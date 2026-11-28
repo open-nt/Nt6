@@ -438,8 +438,11 @@ The calendar that a `QDateTimeEdit` with `calendarPopup()` makes (`CalendarPopup
 `"docked"`; one given with `setCalendarWidget()`, or a property the application sets, is left alone. `showPopup()`
 sets the calendar's `popupAnchor` before it shows, and `QMaterialStyle::isDatePickerPopup()` (a calendar under the
 style whose anchor is a date edit) makes it a menu's container: `drawDatePickerPopup()` fills corners of 16 in
-`SurfaceContainerHigh` with the `OutlineVariant` outline that menus have in the place of their shadow (level 3), the
-grid is not filled square and the navigation bar does not fill its background, so the window shows at the corners.
+`SurfaceContainerHigh`, with no outline; the grid is not filled square and the navigation bar does not fill its
+background, so the window shows at the corners. The calendar is a child of the window, so its shadow (level 3) is
+too: a `DatePopupShadow` sibling made at its first Show as a pop-up, stacked under it, transparent for the mouse,
+following its moves, resizes and hides, drawn as six rings of black at 3 percent rounded as the container
+(16 + ring) and 2 lower. Menus, which are windows of their own, keep the outline in the place of theirs.
 It goes below the field, above it where there is no room, inside the window less `menuWindowMargins()` (8) along a
 side where it fits, as `QMenu::windowArea()` does.
 Not done: the range picker (Qt Widgets' calendar has no range), the confirm and cancel buttons (left to the dialog).

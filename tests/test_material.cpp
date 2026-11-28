@@ -6603,13 +6603,25 @@ void testDatePickerPopup() {
     const QRect place = calendar->geometry();
     CHECK(place.top() == 66 && place.left() == 8);
     CHECK(place.size() == calendar->sizeHint());
-    // The container: round corners that show the window, the color of the picker inside, its outline at the edge.
+    // The container: the color of the picker inside, no outline, and round corners that show the window under the
+    // shadow of level 3, which reaches 6 beyond it and falls 2 lower: darker below the container than above it, and
+    // gone 10 away from it.
     QImage image = window.grab().toImage();
-    CHECK(is(image.pixelColor(place.left() + 1, place.top() + 1), Role::Surface));
-    CHECK(is(image.pixelColor(place.right() - 1, place.bottom() - 1), Role::Surface));
+    const QColor surface = style->color(Role::Surface);
+    const auto darker = [&](const QColor &color) { return color.lightness() < surface.lightness() - 3; };
     CHECK(is(image.pixelColor(place.center().x(), place.top() + 4), Role::SurfaceContainerHigh));
     CHECK(is(image.pixelColor(place.left() + 4, place.center().y()), Role::SurfaceContainerHigh));
-    CHECK(is(image.pixelColor(place.center().x(), place.top()), Role::OutlineVariant));
+    CHECK(is(image.pixelColor(place.center().x(), place.top()), Role::SurfaceContainerHigh));
+    CHECK(darker(image.pixelColor(place.left() + 3, place.top() + 3)));
+    CHECK(darker(image.pixelColor(place.right() - 1, place.bottom() - 1)));
+    CHECK(darker(image.pixelColor(place.center().x(), place.bottom() + 2)));
+    CHECK(image.pixelColor(place.center().x(), place.bottom() + 2).lightness() <
+          image.pixelColor(place.center().x(), place.top() - 2).lightness());
+    CHECK(is(image.pixelColor(place.center().x(), place.bottom() + 10), Role::Surface));
+    CHECK(is(image.pixelColor(place.right() + 10, place.center().y()), Role::Surface));
+    // The shadow does not take the mouse, and goes with the calendar.
+    QWidget *shadow = window.findChild<QWidget *>(QStringLiteral("_nt_datePopupShadow"));
+    CHECK(shadow && shadow->isVisible() && shadow->testAttribute(Qt::WA_TransparentForMouseEvents));
 
     // The year opens a list of the years, one to a row of 48: Down moves a year (in a grid it would be three).
     QLabel *year = calendar->findChildren<QLabel *>().at(1);
@@ -6648,6 +6660,7 @@ void testDatePickerPopup() {
     CHECK(calendar->selectedDate() == QDate(2026, 5, 20)); // choosing a year leaves the selection alone
     key(Qt::Key_Escape);                                   // closes the popup
     CHECK(!calendar->isVisible());
+    CHECK(shadow && !shadow->isVisible());
     // A calendar that is not docked keeps the grid of three.
     calendar->setProperty("materialDatePicker", QVariant());
     open();
@@ -6667,6 +6680,7 @@ void testDatePickerPopup() {
     CHECK(calendar->isVisible());
     CHECK(calendar->geometry().bottom() == 640 - 70 - 1);
     CHECK(calendar->geometry().right() == 400 - 8 - 1);
+    CHECK(shadow && shadow->isVisible() && shadow->geometry() == calendar->geometry().adjusted(-6, -6 + 2, 6, 6 + 2));
     key(Qt::Key_Escape);
 
     // A calendar that the application gives keeps what it has: it is not docked.

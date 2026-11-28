@@ -131,6 +131,11 @@ constexpr int datePickerModeButtonSize = 48; // the icon button at the end of th
 constexpr int datePickerFieldTop = 16;       // the text field of the input mode, under the headline
 constexpr int datePickerFieldBottom = 8;     // and above the actions of the dialog, which have room of their own
 constexpr double datePickerPopupCorner = 16; // the docked picker as a pop-up, a menu's container (corner large)
+// The shadow of the docked picker as a pop-up, at elevation level 3: how far it reaches beyond the container, how far
+// it falls below it, and the opacity of each of its rings, which add up to about 0.18 at the edge.
+constexpr int popupShadowReach = 6;
+constexpr int popupShadowDrop = 2;
+constexpr double popupShadowRing = 0.03;
 constexpr int calendarYearWidth = 72;        // the pill of a year in the grid of years
 constexpr int calendarYearHeight = 36;
 constexpr int calendarMenuArrow = 18; // the arrow after the month and the year, which opens the years
@@ -2382,7 +2387,7 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
         click on the year shows a menu of the years in the same way. The calendar that a QDateEdit or QDateTimeEdit
         with \l{QDateTimeEdit::calendarPopup()}{calendarPopup()} makes is docked, unless the application sets
         another value, and pops up below the field (above it where there is no room) on a menu's container, 8 in from
-        the edges of the window.
+        the edges of the window, with the shadow of elevation level 3 on the window under it.
     \li \c materialButtonGroup of a widget: \c "connected" makes the buttons that are its children a connected
         button group, which Material 3 Expressive has in the place of segmented buttons. A horizontal layout of the
         widget puts them 2 apart unless it is told a spacing; the ends of the row are round, the corners between the
@@ -3553,6 +3558,95 @@ bool QMaterialStyle::drawCompletionText(QPainter *painter, const QRect &area, co
     return true;
 }
 
+namespace {
+
+// The shadow of the docked date picker that a date edit pops up (elevation level 3). The calendar is a child of the
+// window, over the rest of it: the shadow is another child, just under the calendar, transparent for the mouse, that
+// follows it and draws rings of black, rounded as the container, that fade out over 6 and fall 2 lower. The calendar
+// covers what of it is under the container, and its corners show it.
+// True for a calendar that a date edit pops up, under QMaterialStyle.
+bool datePickerPopup(const QWidget *calendar) {
+    return calendar && qobject_cast<const QMaterialStyle *>(calendar->style()) &&
+           qobject_cast<const QDateTimeEdit *>(QtPrivate::WidgetAccess::data(calendar).popupAnchor.data());
+}
+
+class DatePopupShadow : public QWidget {
+public:
+    explicit DatePopupShadow(QCalendarWidget *calendar) : QWidget(calendar->parentWidget()), m_calendar(calendar) {
+        setObjectName(QLatin1String(objectNameOf()));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setFocusPolicy(Qt::NoFocus);
+        hide();
+        calendar->installEventFilter(this);
+        QObject::connect(calendar, &QObject::destroyed, this, &QObject::deleteLater);
+    }
+
+    static const char *objectNameOf() { return "_nt_datePopupShadow"; }
+
+    // The shadow of `calendar`, made the first time it is asked for, beside it.
+    static DatePopupShadow *of(QCalendarWidget *calendar) {
+        QWidget *parent = calendar->parentWidget();
+        if (!parent)
+            return nullptr;
+        for (DatePopupShadow *shadow :
+             parent->findChildren<DatePopupShadow *>(QLatin1String(objectNameOf()), Qt::FindDirectChildrenOnly)) {
+            if (shadow->m_calendar.data() == calendar)
+                return shadow;
+        }
+        return new DatePopupShadow(calendar);
+    }
+
+    // Puts it under the calendar while the calendar shows (or is being shown, as its Show event comes before
+    // isVisible() is true) as the pop-up of a date edit under QMaterialStyle.
+    void follow(bool showing = false) {
+        QCalendarWidget *calendar = m_calendar.data();
+        if (!calendar || calendar->isWindow() || calendar->parentWidget() != parentWidget() ||
+            !(showing || calendar->isVisible()) || !datePickerPopup(calendar)) {
+            hide();
+            return;
+        }
+        const QRect place = calendar->geometry();
+        setGeometry(place.adjusted(-popupShadowReach, -popupShadowReach + popupShadowDrop, popupShadowReach,
+                                   popupShadowReach + popupShadowDrop));
+        m_place = place.translated(-pos());
+        show();
+        stackUnder(calendar);
+        update();
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        // A calendar that is being destroyed is a QCalendarWidget no longer, and is not compared through that pointer.
+        if (auto *calendar = qobject_cast<QCalendarWidget *>(watched); calendar && calendar == m_calendar.data()) {
+            const QEvent::Type type = event->type();
+            if (type == QEvent::Show)
+                follow(true);
+            else if (type == QEvent::Move || type == QEvent::Resize || type == QEvent::StyleChange ||
+                     type == QEvent::ParentChange || type == QEvent::DynamicPropertyChange)
+                follow();
+            else if (type == QEvent::Hide)
+                hide();
+        }
+        return false;
+    }
+
+    void paintEvent(QPaintEvent *event) override {
+        (void)event;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRectF fallen = QRectF(m_place).translated(0, popupShadowDrop);
+        for (int ring = popupShadowReach; ring > 0; --ring)
+            fillRounded(&painter, fallen.adjusted(-ring, -ring, ring, ring), datePickerPopupCorner + ring,
+                        withOpacity(QColor(Qt::black), popupShadowRing));
+    }
+
+private:
+    QPointer<QCalendarWidget> m_calendar;
+    QRect m_place; // where the calendar is, in the shadow's coordinates
+};
+
+} // namespace
+
 /*!
     \reimp
 
@@ -3560,6 +3654,14 @@ bool QMaterialStyle::drawCompletionText(QPainter *painter, const QRect &area, co
     shows only in the first case.
 */
 bool QMaterialStyle::eventFilter(QObject *watched, QEvent *event) {
+    // The pop-up of a date edit lies over the window with a shadow, which follows it from then on.
+    if (event->type() == QEvent::Show) {
+        if (auto *calendar = qobject_cast<QCalendarWidget *>(watched);
+            calendar && calendar->style() == this && isDatePickerPopup(calendar)) {
+            if (DatePopupShadow *shadow = DatePopupShadow::of(calendar))
+                shadow->follow(true);
+        }
+    }
     // The drag handle of a sheet: Space or Enter moves the sheet to its other resting place, or dismisses one that has
     // none, and its focus ring comes and goes with the focus.
     if (auto *handle = qobject_cast<QWidget *>(watched);
@@ -5481,20 +5583,16 @@ QString QMaterialStyle::datePickerHeadlineText(QDate date, const QLocale &locale
     return locale.toString(date, dayFirst ? QStringLiteral("ddd d MMM") : QStringLiteral("ddd, MMM d"));
 }
 
-bool QMaterialStyle::isDatePickerPopup(const QWidget *calendar) {
-    return calendar && qobject_cast<const QMaterialStyle *>(calendar->style()) &&
-           qobject_cast<const QDateTimeEdit *>(QtPrivate::WidgetAccess::data(calendar).popupAnchor.data());
-}
+bool QMaterialStyle::isDatePickerPopup(const QWidget *calendar) { return datePickerPopup(calendar); }
 
 void QMaterialStyle::drawDatePickerPopup(QPainter *painter, const QRect &rect, const QCalendarWidget *calendar) const {
-    // The container of a menu (corner large), in the calendar's color, with the outline that menus have in the place
-    // of their shadow.
+    // The container of a menu (corner large), in the calendar's color. Its shadow is a widget under it (it lies over
+    // its window), so it has no outline.
     const QColor fill =
         calendar->palette().color(calendar->isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::Base);
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
     fillRounded(painter, QRectF(rect), datePickerPopupCorner, fill);
-    strokeRounded(painter, QRectF(rect), datePickerPopupCorner, color(Role::OutlineVariant), 1);
     painter->restore();
 }
 

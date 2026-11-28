@@ -6321,6 +6321,10 @@ bool QMaterialStyle::placeSheet(QDialog *dialog) const {
         return false;
     dialog->ensurePolished();
     dialog->setWindowFlag(Qt::FramelessWindowHint);
+    // The style sizes a sheet: one whose contents are taller than its room keeps to it, its handle at its top, and is
+    // not grown again by its layout.
+    if (QLayout *layout = dialog->layout(); layout && layout->sizeConstraint() == QLayout::SetDefaultConstraint)
+        layout->setSizeConstraint(QLayout::SetNoConstraint);
     const QRect place = sheetPlace(dialog);
     const bool drawer = kind == QLatin1String("drawer");
     // A standard sheet comes to rest collapsed, and a modal one with materialSheetHalf half open.

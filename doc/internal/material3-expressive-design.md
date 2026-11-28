@@ -212,7 +212,9 @@ through any that is not modal or has `Qt::WindowTransparentForInput` (the pictur
 stops at a modal one, which takes it, or is closed by it if it is a sheet; a window without `_nt_modal` counts as
 modal (`routeTouch()` in `qandroidtouchroute_p.h`). The window touched becomes the active one, and the gesture stays
 with it. A sheet that the platform makes shorter than it asked (the screen less 72) keeps the part showing that the
-style meant, so a collapsed sheet keeps its peek. A modal bottom sheet with
+style meant, so a collapsed sheet keeps its peek. The style sizes a sheet: `placeSheet()` turns a layout's
+`SetDefaultConstraint` into `SetNoConstraint`, so contents taller than the room (the window less 72) do not grow the
+sheet past it; the handle stays at its top and the end of the contents goes below. A modal bottom sheet with
 `materialSheetHalf` = true (Nt only) that is taller than half its window opens half open, the top at the middle of
 the window (Compose's partially expanded), and rests there or expanded the same way, or closes when let go nearer the
 bottom; its scrim is whole at both and fades only below half open. A click on the handle (its target of 48) of either

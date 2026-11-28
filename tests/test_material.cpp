@@ -3371,6 +3371,37 @@ void testSheetsAndDrawer() {
 
 // A bottom sheet has a drag handle, and a sheet is dragged toward its edge: let go far enough it closes, and otherwise
 // it springs back. A press beside a modal sheet, in the window that it blocks, closes it too.
+// A modal half sheet whose content is taller than its window still fits in it, with its handle at its top.
+void testSheetTallerThanWindow() {
+    auto *style = new QMaterialStyle;
+    style->setColorScheme(Qt::ColorScheme::Light);
+    style->setMotionEnabled(false);
+    QApplication::setStyle(style);
+    QWidget window;
+    window.setGeometry(100, 50, 400, 700);
+    window.show();
+    QCoreApplication::processEvents();
+    QDialog tall(&window);
+    tall.setProperty("materialSheet", QStringLiteral("bottom"));
+    tall.setProperty("materialSheetHalf", true);
+    auto *rows = new QVBoxLayout(&tall);
+    auto *list = new QWidget;
+    list->setMinimumHeight(700);
+    rows->addWidget(list);
+    tall.setModal(true);
+    tall.show();
+    QCoreApplication::processEvents();
+    // It keeps to the window, 72 below its top, and rests half open; its layout does not grow it again.
+    CHECK(tall.height() == 700 - 72);
+    CHECK(tall.geometry() == QRect(100, 50 + 72 + (700 - 72 - 350), 400, 700 - 72));
+    QCoreApplication::processEvents();
+    CHECK(tall.height() == 700 - 72);
+    // The handle is at its top, above what is in it.
+    const QWidget *handle = tall.findChild<QWidget *>(QStringLiteral("qt_material_sheet_handle"));
+    CHECK(handle && handle->y() == 0 && list->y() == 48);
+    tall.reject();
+}
+
 void testSheetDragging() {
     auto *style = new QMaterialStyle;
     style->setColorScheme(Qt::ColorScheme::Light);
@@ -9561,6 +9592,7 @@ int main(int argc, char *argv[]) {
     testDialogOrderAndFab();
     testRailAndBadges();
     testSheetsAndDrawer();
+    testSheetTallerThanWindow();
     testSheetDragging();
     testStandardAndHalfSheets();
     testStandardSheetShadowAndRouting();

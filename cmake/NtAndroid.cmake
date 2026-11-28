@@ -206,7 +206,9 @@ if(NOT COMMAND qt_add_executable)
             if(CMAKE_VERSION VERSION_LESS 3.19)
                 nt_android_add_apk(${target})
             else()
-                cmake_language(DEFER CALL qt_finalize_target ${target})
+                # A deferred call expands its arguments when it runs, after this function's variables are gone:
+                # the name goes in now.
+                cmake_language(EVAL CODE "cmake_language(DEFER CALL qt_finalize_target [[${target}]])")
             endif()
         endif()
     endfunction()

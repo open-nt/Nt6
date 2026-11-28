@@ -362,8 +362,8 @@ and `drawAppBar()` translates the same way. The animator's `resizes()` makes eac
 `updateGeometry()` too, since a bar with no height left is not painted. `"pinned"` keeps a medium or large bar
 expanded; `"exitUntilCollapsed"` (or none) is the collapse below. A medium or large bar with `enterAlways` collapses
 and goes away, and comes back collapsed until the top. Not done: content that scrolls without a `QAbstractScrollArea` (a `QGraphicsView` is one,
-so it counts; a custom widget that scrolls itself does not). A scroll bar that is replaced with
-`setVerticalScrollBar()` after polishing loses the connection until the area is polished again.
+so it counts; a custom widget that scrolls itself does not). Each vertical scroll bar of a scroll area is watched
+itself (polished, it gets the watcher), so one given with `setVerticalScrollBar()` is followed too.
 
 The date picker has a headline and a choice of years (numbers from `DatePickerModalTokens`). The headline is opt-in:
 `materialDatePicker` `"modal"` on a `QCalendarWidget` puts above the month a header of 120 (`SurfaceContainerHigh`):

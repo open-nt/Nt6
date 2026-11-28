@@ -967,6 +967,17 @@ const char *const appBarWatcher = "_nt_materialAppBarWatcher";
 const char *const barAway = "_nt_materialBarAway";
 const char *const barOffset = "_nt_materialBarOffset";
 
+// True if `bar` belongs to a scroll area: it is in one, as the scroll bars of an area are, in their containers.
+bool inScrollArea(const QScrollBar *bar) {
+    for (const QWidget *parent = bar->parentWidget(); parent; parent = parent->parentWidget()) {
+        if (const auto *area = qobject_cast<const QAbstractScrollArea *>(parent))
+            return area->verticalScrollBar() == bar || area->horizontalScrollBar() == bar;
+        if (parent->isWindow())
+            break;
+    }
+    return false;
+}
+
 // The vertical scroll bar of what scrolls under a bar. For a top app bar it is that of a scroll area of the same window
 // that is shown, starts at or below the bottom of the bar and is at least half as high as the room of the window below
 // the bar; for a docked toolbar one that ends at or above its top and is at least half as high as the room above it.
@@ -2973,14 +2984,14 @@ void QMaterialStyle::polish(QWidget *widget) {
         widget->setPalette(palette);
         widget->setProperty(polishedPalette, true);
     }
-    // A top app bar changes its color while the content under it is scrolled: what scrolls repaints it.
-    if (auto *area = qobject_cast<QAbstractScrollArea *>(widget);
-        area && area->verticalScrollBar() &&
-        !area->findChild<QObject *>(QLatin1String(appBarWatcher), Qt::FindDirectChildrenOnly)) {
-        auto *watcher = new QObject(area); // the connection goes when unpolish() deletes it
+    // A top app bar changes its color while the content under it is scrolled: what scrolls repaints it. The vertical
+    // scroll bars of scroll areas are watched themselves, so that one given with setVerticalScrollBar() is too.
+    if (auto *bar = qobject_cast<QScrollBar *>(widget);
+        bar && bar->orientation() == Qt::Vertical && inScrollArea(bar) &&
+        !bar->findChild<QObject *>(QLatin1String(appBarWatcher), Qt::FindDirectChildrenOnly)) {
+        auto *watcher = new QObject(bar); // the connection goes when unpolish() deletes it
         watcher->setObjectName(QLatin1String(appBarWatcher));
-        QObject::connect(area->verticalScrollBar(), &QScrollBar::valueChanged, watcher,
-                         [area] { updateAppBars(area, true); });
+        QObject::connect(bar, &QScrollBar::valueChanged, watcher, [bar] { updateAppBars(bar, true); });
     }
     // The drawer is all the frame that its list has.
     if (isDrawerList(widget)) {
@@ -3112,10 +3123,10 @@ void QMaterialStyle::unpolish(QWidget *widget) {
         view->setIconSize(QSize());
         widget->setProperty(polishedIconSize, QVariant());
     }
-    if (qobject_cast<QAbstractScrollArea *>(widget)) {
-        delete widget->findChild<QObject *>(QLatin1String(appBarWatcher), Qt::FindDirectChildrenOnly);
+    if (qobject_cast<QAbstractScrollArea *>(widget))
         delete widget->findChild<QObject *>(QLatin1String(scrollHoverWatcher), Qt::FindDirectChildrenOnly);
-    }
+    if (qobject_cast<QScrollBar *>(widget))
+        delete widget->findChild<QObject *>(QLatin1String(appBarWatcher), Qt::FindDirectChildrenOnly);
     if (qobject_cast<QSlider *>(widget))
         delete widget->findChild<QObject *>(QLatin1String(sliderValueWatcher), Qt::FindDirectChildrenOnly);
     if (qobject_cast<QScrollBar *>(widget)) {

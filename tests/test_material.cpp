@@ -5662,6 +5662,17 @@ void testAppBarScrolled() {
     area->verticalScrollBar()->setValue(0);
     CHECK(is(barColor(), Role::Surface));
 
+    // A scroll bar given to the area after it was shown is followed too, and the one it replaced is gone.
+    area->setVerticalScrollBar(new QScrollBar);
+    QCoreApplication::processEvents();
+    paints = 0;
+    area->verticalScrollBar()->setValue(50);
+    QCoreApplication::processEvents();
+    CHECK(paints > 0);
+    CHECK(is(barColor(), Role::SurfaceContainer));
+    area->verticalScrollBar()->setValue(0);
+    CHECK(is(barColor(), Role::Surface));
+
     // With motion the color fades: it sets off from Surface and comes to SurfaceContainer.
     style->setMotionEnabled(true);
     QCoreApplication::processEvents();

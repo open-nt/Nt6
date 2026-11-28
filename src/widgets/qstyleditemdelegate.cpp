@@ -125,8 +125,9 @@ QSize decorationSizeOf(const QStyleOptionViewItem &option) {
 }
 
 // Where the check box, the decoration and the text of an item are in its rectangle: the check box on the left, and the
-// decoration on the side of the text that decorationPosition says.
-Parts layoutParts(const QStyleOptionViewItem &option) {
+// decoration on the side of the text that decorationPosition says. `trailingRoom` is kept free at the trailing end of
+// a Material row without a check box, for the list's trailing icon.
+Parts layoutParts(const QStyleOptionViewItem &option, int trailingRoom = 0) {
     Parts parts;
     const int spacing = spacingOf(option);
     QRect r = option.rect.adjusted(marginOf(option), 0, -marginOf(option), 0);
@@ -136,6 +137,8 @@ Parts layoutParts(const QStyleOptionViewItem &option) {
         parts.check =
             option.widget->style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &option, option.widget);
         r.setRight(parts.check.left() - (kMaterialCheckSlot - parts.check.width()) / 2 - spacing - 1);
+    } else if (isMaterialRow(option) && trailingRoom > 0) {
+        r.setRight(r.right() - trailingRoom);
     } else if (option.features & QStyleOptionViewItem::HasCheckIndicator) {
         const int size = indicatorSize(option);
         parts.check = QRect(r.left(), r.top() + (r.height() - size) / 2, size, size);
@@ -326,7 +329,11 @@ void QStyledItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &o
     else if (opt.backgroundBrush.style() != Qt::NoBrush)
         painter->fillRect(opt.rect, opt.backgroundBrush);
 
-    Parts parts = layoutParts(opt);
+    // Without a check box, the trailing icon of a Material list takes its slot.
+    const QIcon trailing = material && !(opt.features & QStyleOptionViewItem::HasCheckIndicator)
+                               ? QMaterialStyle::listTrailingIcon(opt.widget)
+                               : QIcon();
+    Parts parts = layoutParts(opt, trailing.isNull() ? 0 : QMaterialStyle::listCheckRoom());
     // A Material row of more than one line, or with a trailing text: its text is drawn by the style.
     const bool multiPart =
         material && (opt.features & QStyleOptionViewItem::HasDisplay) && QMaterialStyle::isMultiPartRow(opt.text);
@@ -345,6 +352,9 @@ void QStyledItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &o
         const QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
         style->drawPrimitive(QStyle::PE_IndicatorCheckBox, &box, painter, opt.widget);
     }
+    if (!trailing.isNull())
+        material->drawListTrailingIcon(painter, QMaterialStyle::listTrailingIconRect(opt.rect, opt.text, opt.widget),
+                                       trailing, selected, opt.state & QStyle::State_Enabled);
     if (!parts.decoration.isEmpty() && !opt.decoration.isNull()) {
         // The Material style gives an icon of one color the color of the icons of its lists, and draws its avatars
         // and images.
@@ -391,7 +401,8 @@ QSize QStyledItemDelegate::sizeHint(const QStyleOptionViewItem &option, const QM
         const int size = indicatorSize(opt);
         width += isMaterialRow(opt) ? QMaterialStyle::listCheckRoom() : size + spacing;
         height = std::max(height, size);
-    }
+    } else if (isMaterialRow(opt) && !QMaterialStyle::listTrailingIcon(opt.widget).isNull())
+        width += QMaterialStyle::listCheckRoom();
     const QSize decoration = decorationSizeOf(opt);
     const bool multiPart = isMaterialRow(opt) && QMaterialStyle::isMultiPartRow(opt.text);
     const int text = multiPart ? QMaterialStyle::listRowTextSize(opt.text, opt.font, opt.widget).width()

@@ -413,6 +413,12 @@ private:
     static int listCheckRoom();
     void drawListCheck(QPainter *painter, const QRect &box, Qt::CheckState state, bool enabled,
                        const QWidget *view) const;
+    // The icon that materialListTrailingIcon of `view` puts at the trailing end of each row without a check box, in
+    // the slot of the check box (and taking the same room from the text), where it goes in `row`, and its drawing.
+    static QIcon listTrailingIcon(const QWidget *view);
+    static QRect listTrailingIconRect(const QRect &row, const QString &text, const QWidget *view);
+    void drawListTrailingIcon(QPainter *painter, const QRect &area, const QIcon &icon, bool selected,
+                              bool enabled) const;
     // The line under the current tab of a horizontal tab bar. QTabBar paints a tab at a time, so it asks for the line,
     // which slides from tab to tab, once they are all painted.
     friend class QTabBar;

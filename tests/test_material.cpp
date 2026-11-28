@@ -7875,6 +7875,49 @@ void testListItemExtras() {
         CHECK(pair.items->item(1)->checkState() == Qt::Checked);
     }
 
+    // 1b. materialListTrailingIcon: the same icon at the trailing end of each row, in the slot of a check box, in the
+    // color of the list's icons; a row with a check box shows the box instead.
+    {
+        QPixmap black(24, 24);
+        black.fill(Qt::black);
+        Pair pair =
+            makePair({QStringLiteral("Display"), QStringLiteral("Inbox\t100+"), QStringLiteral("Sound")}, QIcon());
+        pair.items->setProperty("materialListTrailingIcon", QIcon(black));
+        pair.view->setProperty("materialListTrailingIcon", QIcon(black));
+        QListWidgetItem *checked = pair.items->item(2);
+        checked->setFlags(checked->flags() | Qt::ItemIsUserCheckable);
+        checked->setCheckState(Qt::Checked);
+        pair.model->item(2)->setCheckable(true);
+        pair.model->item(2)->setCheckState(Qt::Checked);
+        show(pair);
+        for (const bool items : {true, false}) {
+            const QImage image = window.grab().toImage();
+            const QPoint origin = portOf(pair, items)->mapTo(&window, QPoint(0, 0));
+            const auto at = [&](int x, int y) { return image.pixelColor(origin.x() + x, origin.y() + y); };
+            const QRect one = rowOf(pair, items, 0);
+            CHECK(one.height() == 56);
+            const QRect slot(one.right() + 1 - 16 - 24, one.top() + 16, 24, 24);
+            CHECK(near(at(slot.left() + 1, slot.top() + 1), style->color(Role::OnSurfaceVariant), 3));
+            CHECK(near(at(slot.right() - 1, slot.bottom() - 1), style->color(Role::OnSurfaceVariant), 3));
+            CHECK(near(at(slot.right() + 3, slot.center().y()), surface, 3));
+            CHECK(near(at(slot.left() - 3, slot.center().y()), surface, 3));
+            const QRect inbox = rowOf(pair, items, 1);
+            CHECK(near(at(slot.center().x(), inbox.center().y()), style->color(Role::OnSurfaceVariant), 3));
+            if (textIsDrawn()) {
+                // The trailing text keeps 12 before the slot.
+                const QRect trailing(inbox.right() + 1 - 16 - 24 - 12 - 24, inbox.top() + 16, 24, 24);
+                CHECK(near(ink(image, trailing.translated(origin), surface), style->color(Role::OnSurfaceVariant), 12));
+                CHECK(near(ink(image, QRect(slot.left() - 12, inbox.top() + 2, 12, 52).translated(origin), surface),
+                           surface, 3));
+            }
+            // The checked row has its box: accent color where the icon's corner would be outline-free surface.
+            const QRect sound = rowOf(pair, items, 2);
+            const QRect box(sound.right() + 1 - 16 - 21, sound.top() + (56 - 18) / 2, 18, 18);
+            CHECK(near(at(box.left() + 3, box.top() + 3), style->color(Role::Primary), 3));
+            CHECK(near(at(slot.left() + 1, sound.top() + 17), surface, 3));
+        }
+    }
+
     // 2. Avatars and images: pictures in their own colors, a circle of 40 and a square of 56 with round corners.
     {
         QPixmap red(64, 64);

@@ -2264,6 +2264,9 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
         check box at the trailing end of its row, after any trailing supporting text; a click on it, or Space in a
         QListWidget, toggles it if the item has Qt::ItemIsUserCheckable. The style gives its place as
         \c SE_ItemViewItemCheckIndicator.
+    \li \c materialListTrailingIcon of a QListView or QListWidget: a QIcon that is drawn at the trailing end of each
+        row that has no check box, 24 by 24 in the color of the icons of the list, after any trailing supporting
+        text (a chevron for rows that open a page, say). It is the same on every row; it takes no click of its own.
     \li \c materialListAvatars \c true of a QListView or QListWidget draws the icons of its rows as avatars, pictures
         in their own colors in circles of 40; \c materialListImages \c true draws them as images, squares of 56 with
         round corners, which make a row at least 72 high.
@@ -5519,6 +5522,22 @@ QRect QMaterialStyle::listCheckTarget(const QRect &box, const QRect &row) {
 }
 
 int QMaterialStyle::listCheckRoom() { return listCheckSlot + listTrailingSpace; }
+
+QIcon QMaterialStyle::listTrailingIcon(const QWidget *view) {
+    return view ? view->property("materialListTrailingIcon").value<QIcon>() : QIcon();
+}
+
+QRect QMaterialStyle::listTrailingIconRect(const QRect &row, const QString &text, const QWidget *view) {
+    const int inset = (listCheckSlot - checkBoxSize) / 2;
+    return listCheckRect(row, text, view).adjusted(-inset, -inset, inset, inset);
+}
+
+void QMaterialStyle::drawListTrailingIcon(QPainter *painter, const QRect &area, const QIcon &icon, bool selected,
+                                          bool enabled) const {
+    const QColor ink = !enabled ? withOpacity(color(Role::OnSurface), disabledContentOpacity)
+                                : color(selected ? Role::OnSecondaryContainer : Role::OnSurfaceVariant);
+    paintIcon(painter, area, icon, QIcon::Normal, QIcon::Off, ink);
+}
 
 void QMaterialStyle::drawListCheck(QPainter *painter, const QRect &box, Qt::CheckState state, bool enabled,
                                    const QWidget *view) const {

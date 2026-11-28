@@ -605,7 +605,10 @@ each row as a `SurfaceContainer` item inset 1 at top and bottom (2 between rows,
 pressed layer) with 16 all round. `drawListRow()` is told whether the row is the first or last, and its number: the
 corners of each end of a row grow and shrink on the fast effects spring, a pair of springs per row kept for the
 viewport (`ListSegmentChannel` + 2 × row), and change at once with motion off. A navigation drawer's rows take the
-check box as other rows do, 16 in from the end of the pill. Not done: videos, trailing icons.
+check box as other rows do, 16 in from the end of the pill. `materialListTrailingIcon` (a `QIcon`, Nt only) on a
+list draws that icon at the end of every row without a check box, 24 in the check box's slot and taking the same
+room from the text, in the colour of the list's icons; Qt's item roles have no trailing decoration, so it is one
+icon for the list (a chevron, say) and takes no click. Not done: videos, an icon per row.
 
 **Docked toolbar and icon button widths.** `materialToolBar` = `"docked"` or `"dockedVibrant"` makes a `QToolBar` the
 docked toolbar: 64 high across its whole side (`DockedToolbarTokens`), square corners and no shadow, in

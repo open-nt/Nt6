@@ -1213,10 +1213,15 @@ void QListWidget::paintEvent(QPaintEvent *event) {
             const bool multiPart = material && QMaterialStyle::isMultiPartRow(it->text());
             // The Material style draws the check box of an item that has a check state at the trailing end.
             const QVariant check = material ? it->data(Qt::CheckStateRole) : QVariant();
-            const int checkRoom = check.isValid() ? QMaterialStyle::listCheckRoom() : 0;
+            // Or, without one, the trailing icon of the list.
+            const QIcon trailing = material && !check.isValid() ? QMaterialStyle::listTrailingIcon(this) : QIcon();
+            const int checkRoom = check.isValid() || !trailing.isNull() ? QMaterialStyle::listCheckRoom() : 0;
             if (check.isValid())
                 material->drawListCheck(&painter, QMaterialStyle::listCheckRect(rect, it->text(), this),
                                         static_cast<Qt::CheckState>(check.toInt()), on, this);
+            else if (material && !trailing.isNull())
+                material->drawListTrailingIcon(&painter, QMaterialStyle::listTrailingIconRect(rect, it->text(), this),
+                                               trailing, selected, on);
             if (!it->icon().isNull()) {
                 const QSize picture = material ? QMaterialStyle::listLeadingSize(this) : QSize();
                 const QSize size = picture.isValid() ? picture : iconSize().isValid() ? iconSize() : QSize(16, 16);

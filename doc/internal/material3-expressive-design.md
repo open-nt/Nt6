@@ -100,7 +100,7 @@ policy becomes `Maximum` and `viewportSizeHint()` is the height of its lines, up
 scrolls. Its scroll bars keep to the container, 4 clear of its corners: `QAbstractScrollArea` has private scroll bar
 margins that the style (a friend) sets, zero for every other area. `materialCounter` puts the count of characters at
 the end of the supporting line, alone, as an editor has no `maxLength()`, or as `length/max` with the Nt-only
-`materialMaxLength`, which does not limit the typing. Not done: icons, prefix and suffix (see below).
+`materialMaxLength`, which does not limit the typing. Icons, a prefix and a suffix are below.
 
 Icon buttons are `materialIconButton` = `"standard"`, `"filled"`, `"tonal"` or `"outlined"` on a push or tool button:
 square in the five button sizes with icons of 20, 24, 24, 32 and 40, the buttons' corners and outlines, 48 to a finger.
@@ -163,8 +163,8 @@ the input chip's cross.
 `Primary` circle, today a `Primary` ring and label, names of days and days in body large. The base `paintCell()` asks
 the style, so an application's override that calls it keeps the look, and the colors of its text formats win. The
 style treats the two arrow buttons as standard icon buttons and draws chevrons. Days of other months stay, faint,
-because Qt lets a click on one go to its month. Not done here: ranges, date input and the time
-picker (Qt Widgets has no widget that is one); the headline and the year grid are below.
+because Qt lets a click on one go to its month. Not done here: ranges (Qt Widgets' calendar has none); the
+headline, the date input and the year grid are below, and the time picker is a `QTimeEdit` (`materialTimeInput`).
 
 The navigation rail is a vertical `QTabBar` with `materialTabBar` = `"navigationRail"` (a `QTabWidget` with the tabs
 at the west): 96 wide, `Surface`, destinations of 64 with 4 between them from 44 down, drawn as those of the bar.

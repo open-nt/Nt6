@@ -9563,6 +9563,35 @@ void testExitMotion() {
     CHECK(menu->isVisible() && leftovers().isEmpty());
     wait(800);
 
+    // A standard sheet's shadow stays on its picture as it slides out, and goes with the picture; shown again, the
+    // sheet has it once more.
+    {
+        QDialog standard(&window);
+        standard.setProperty("materialSheet", QStringLiteral("standardBottom"));
+        auto *rows = new QVBoxLayout(&standard);
+        auto *body = new QWidget;
+        body->setFixedHeight(240);
+        rows->addWidget(body);
+        standard.show();
+        wait(600);
+        auto *shadow = window.findChild<QWidget *>(QStringLiteral("_nt_sheetShadow"));
+        CHECK(shadow && shadow->isVisible());
+        const int top = standard.y() - window.y();
+        standard.hide();
+        CHECK(shadow && shadow->isVisible() && shadow->y() == top - 4);
+        wait(30);
+        const QWidget *going = ghostOf(window);
+        CHECK(going && going->y() - window.y() > top);
+        if (going && shadow)
+            CHECK(shadow->isVisible() && shadow->y() == going->y() - window.y() - 4);
+        for (int i = 0; i < 100 && ghostOf(window); ++i)
+            wait(5);
+        CHECK(!ghostOf(window) && shadow && !shadow->isVisible());
+        standard.show();
+        wait(600);
+        CHECK(shadow && shadow->isVisible() && shadow->y() == standard.y() - window.y() - 4);
+    }
+
     // Without motion all of it is at once.
     style->setMotionEnabled(false);
     menu->hide();

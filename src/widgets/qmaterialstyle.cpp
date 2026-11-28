@@ -6463,14 +6463,32 @@ public:
     // isVisible() is true) and is still a standard sheet of QMaterialStyle.
     void follow(bool showing = false) {
         QDialog *dialog = m_dialog.data();
-        QWidget *host = parentWidget();
-        if (!dialog || !host || !(showing || dialog->isVisible()) || !isStandardSheet(dialog) ||
+        if (!dialog || !(showing || dialog->isVisible()) || !isStandardSheet(dialog) ||
             !qobject_cast<const QMaterialStyle *>(dialog->style())) {
             hide();
             return;
         }
-        // The sheet and the window are both windows: their places are on the screen.
-        const QRect sheet(dialog->geometry().topLeft() - host->geometry().topLeft(), dialog->size());
+        placeUnder(dialog->geometry());
+    }
+
+    // Follows the picture of the sheet that slides out after the sheet is hidden, until it is gone.
+    void followGhost(QWidget *ghost) {
+        if (m_ghost != ghost) {
+            m_ghost = ghost;
+            ghost->installEventFilter(this);
+        }
+        placeUnder(ghost->geometry());
+    }
+
+private:
+    // Puts it under a sheet at `place`, on the screen: the sheet (or its picture) and the window are both windows.
+    void placeUnder(const QRect &place) {
+        QWidget *host = parentWidget();
+        if (!host) {
+            hide();
+            return;
+        }
+        const QRect sheet(place.topLeft() - host->geometry().topLeft(), place.size());
         const QRect around = sheet.adjusted(-sheetShadowReach, -sheetShadowReach, sheetShadowReach, 0);
         setGeometry(around.intersected(host->rect()));
         m_sheet = sheet.translated(-pos());
@@ -6485,13 +6503,27 @@ protected:
         // not compared through the pointer of that type.
         if (auto *dialog = qobject_cast<QDialog *>(watched); dialog && dialog == m_dialog.data()) {
             const QEvent::Type type = event->type();
-            if (type == QEvent::Show)
+            if (type == QEvent::Show) {
+                stopFollowingGhost();
                 follow(true);
-            else if (type == QEvent::Move || type == QEvent::Resize || type == QEvent::StyleChange ||
-                     type == QEvent::DynamicPropertyChange)
+            } else if (!m_ghost && (type == QEvent::Move || type == QEvent::Resize || type == QEvent::StyleChange ||
+                                    type == QEvent::DynamicPropertyChange)) {
                 follow();
-            else if (type == QEvent::Hide)
+            } else if (type == QEvent::Hide) {
+                // A sheet that goes leaves a picture of itself sliding out, made just before it is hidden.
+                if (SheetGhost *ghost = SheetGhost::of(dialog); ghost && isVisible() && isStandardSheet(dialog))
+                    followGhost(ghost);
+                else
+                    hide();
+            }
+        } else if (watched && watched == m_ghost.data()) { // compared as a QObject, which it is to the end
+            const QEvent::Type type = event->type();
+            if (auto *ghost = qobject_cast<QWidget *>(watched); ghost && type == QEvent::Move)
+                placeUnder(ghost->geometry());
+            else if (type == QEvent::Hide || type == QEvent::DeferredDelete) {
+                stopFollowingGhost();
                 hide();
+            }
         }
         return false;
     }
@@ -6508,8 +6540,15 @@ protected:
     }
 
 private:
+    void stopFollowingGhost() {
+        if (QObject *ghost = m_ghost.data())
+            ghost->removeEventFilter(this);
+        m_ghost = nullptr;
+    }
+
     QPointer<QDialog> m_dialog;
-    QRect m_sheet; // where the sheet is, in its own coordinates
+    QPointer<QObject> m_ghost; // the picture of the sheet sliding out, which it follows
+    QRect m_sheet;             // where the sheet is, in its own coordinates
 };
 } // namespace
 

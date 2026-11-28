@@ -228,7 +228,9 @@ expanded, as Compose's `BottomSheetDefaults.DragHandle` offers expand, collapse 
 "Drag handle" (accessibleName), and its accessibleDescription gives the state and those actions in Compose's words,
 following each placement, drag and slide ("Collapsed, Expand bottom sheet"; "Half expanded, Expand bottom sheet,
 Dismiss bottom sheet"; "Expanded, Dismiss bottom sheet"); Nt has no accessible action interface for them. Escape
-closes, as before. Not done: the shadow of a standard sheet while its picture slides out, or of one without a parent.
+closes, as before. The shadow of a standard sheet stays on its picture as that slides out: hidden, the sheet's
+`SheetShadow` finds the `SheetGhost` made just before, watches its moves and hides with it, and goes back to the
+sheet when it is shown again. Not done: the shadow of a sheet without a parent (there is no window to draw it in).
 
 `materialTextField` = `"search"` makes a `QLineEdit` the search bar: a `SurfaceContainerHigh` pill of 56 with a
 magnifier at 16 and the text at 56. The style draws the magnifier itself, not as a leading action. Its trailing

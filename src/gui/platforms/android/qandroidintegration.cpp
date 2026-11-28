@@ -344,6 +344,9 @@ void QAndroidBackingStore::flush(QWindow *window, const QRegion &region, const Q
     const QPoint origin = m_screen->pixelOrigin();
     const QRect inside(origin, QSize(buffer.width - origin.x(), buffer.height - origin.y()));
     const qreal ratio = m_screen->ratio();
+    // A dialog that reaches below the room, as a sheet that rests half open or collapsed, stops at the bar at the
+    // bottom; it may go behind the keyboard, which hides it.
+    const int floor = origin.y() + qRound(m_screen->unobstructedGeometry().height() * ratio);
     // Black where the window that fills the screen is not: under the system bars. Every time: the buffers take turns,
     // and one may still hold a frame that was painted before the sizes of the bars were known. The whole frame is made
     // each time: to keep what has not changed, the system would copy it from the frame before, which takes longer.
@@ -390,7 +393,9 @@ void QAndroidBackingStore::flush(QWindow *window, const QRegion &region, const Q
         const int right = std::min(image.width(), buffer.width - at.x());
         // What is slid up does not go over the bar at the top.
         const int first = std::max({0, -at.y(), i == base ? origin.y() - at.y() : 0});
-        for (int y = first; y < std::min(image.height(), buffer.height - at.y()); ++y) {
+        const int last =
+            std::min(image.height(), (i == base ? buffer.height : std::min(buffer.height, floor)) - at.y());
+        for (int y = first; y < last; ++y) {
             const auto *source = reinterpret_cast<const std::uint32_t *>(image.constScanLine(y));
             std::uint32_t *row = line(at.y() + y) + at.x();
             // How far into a rounded corner this row and a column are.

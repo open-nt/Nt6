@@ -5337,11 +5337,23 @@ void QMaterialStyle::drawDatePickerModeIcon(QPainter *painter, const QRect &butt
     painter->restore();
 }
 
+namespace {
+// The title of a calendar is in label large.
+QFont calendarTitleFont(const QWidget *label) {
+    QFont font = label->font();
+    font.setPixelSize(14);
+    font.setWeight(QFont::Medium);
+    return font;
+}
+} // namespace
+
+int QMaterialStyle::calendarTitleWidth(const QWidget *label, const QString &text) {
+    return QFontMetrics(calendarTitleFont(label)).horizontalAdvance(text) + calendarMenuArrow;
+}
+
 void QMaterialStyle::drawCalendarTitle(QPainter *painter, const QRect &rect, const QWidget *label, const QString &text,
                                        bool open) const {
-    QFont font = label->font();
-    font.setPixelSize(14); // label large
-    font.setWeight(QFont::Medium);
+    const QFont font = calendarTitleFont(label);
     const QFontMetrics metrics(font);
     const QString shown = metrics.elidedText(text, Qt::ElideRight, std::max(0, rect.width() - calendarMenuArrow));
     const int width = metrics.horizontalAdvance(shown) + calendarMenuArrow;

@@ -316,7 +316,8 @@ QSize QCalendarWidget::sizeHint() const {
         return QSize((kColumns + headerColumns()) * cell,
                      QMaterialStyle::datePickerInputHeight(m_dateField->sizeHint().height()));
     const int navigation = isNavigationBarVisible() ? navigationHeight() : 0;
-    return QSize((kColumns + headerColumns()) * cell, headlineHeight() + navigation + (kRows + 1) * row);
+    const int bar = isNavigationBarVisible() ? m_navigation->minimumSizeHint().width() : 0;
+    return QSize(std::max((kColumns + headerColumns()) * cell, bar), headlineHeight() + navigation + (kRows + 1) * row);
 }
 
 /*!
@@ -549,6 +550,12 @@ void QCalendarWidget::updateTitle() {
     } else {
         m_title->setText(names.standaloneMonthName(m_month) + QLatin1Char(' ') + QString::number(m_year));
     }
+    // Under the Material style the month and the year are drawn whole, with their arrows: the bar, and the calendar,
+    // are as wide as they need.
+    const bool material = materialStyle(this) != nullptr;
+    for (QLabel *label : {m_title, m_yearTitle})
+        if (label)
+            label->setMinimumWidth(material ? QMaterialStyle::calendarTitleWidth(label, label->text()) : 0);
     m_previous->setEnabled(first > m_minimum);
     m_next->setEnabled(first.addMonths(1) <= m_maximum);
     if (m_yearTitle) {

@@ -5918,6 +5918,25 @@ void testDockedDatePicker() {
     CHECK(year->isVisible() && year->x() > title->x());
     for (QToolButton *arrow : arrows)
         CHECK(arrow->isVisible());
+    // The month and the year are drawn whole, with their arrows: the calendar is as wide as its bar needs, with or
+    // without week numbers.
+    QFont labelLarge = year->font();
+    labelLarge.setPixelSize(14);
+    labelLarge.setWeight(QFont::Medium);
+    const QFontMetrics drawn(labelLarge);
+    const auto whole = [&] {
+        return year->width() >= drawn.horizontalAdvance(QStringLiteral("2026")) + 18 &&
+               title->width() >= drawn.horizontalAdvance(QStringLiteral("May")) + 18 && year->minimumWidth() > 18 &&
+               calendar->sizeHint().width() >= navigation->minimumSizeHint().width();
+    };
+    CHECK(whole());
+    calendar->setVerticalHeaderFormat(QCalendarWidget::ISOWeekNumbers);
+    calendar->resize(calendar->sizeHint());
+    QCoreApplication::processEvents();
+    CHECK(whole());
+    calendar->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+    calendar->resize(calendar->sizeHint());
+    QCoreApplication::processEvents();
     arrows.at(3)->click(); // the next year
     CHECK(calendar->yearShown() == 2027 && calendar->monthShown() == 5);
     CHECK(!arrows.at(3)->isEnabled()); // May 2028 is beyond the range

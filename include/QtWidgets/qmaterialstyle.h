@@ -248,6 +248,8 @@ private:
     // for each, in its cell.
     void drawCalendarTitle(QPainter *painter, const QRect &rect, const QWidget *label, const QString &text,
                            bool open) const;
+    // The width that the title needs to be drawn whole, its arrow included: the least width of its label.
+    static int calendarTitleWidth(const QWidget *label, const QString &text);
     // A year has a state layer while it is `hovered` or `pressed`. How far the years have faded in over the days, on
     // their way to 1 while `choosing` a year and to 0 otherwise, is asked as the calendar paints.
     void drawCalendarYear(QPainter *painter, const QRect &cell, const QCalendarWidget *calendar, int year,

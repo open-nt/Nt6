@@ -5770,6 +5770,40 @@ void testAppBarScrolled() {
     area->verticalScrollBar()->setValue(0);
     CHECK(is(barColor(), Role::Surface));
 
+    // A widget that scrolls itself, with a scroll bar of its own beside it and no scroll area, counts too; a short
+    // scroll bar, as of a small part of the page, does not.
+    {
+        auto *custom = new QWidget;
+        auto *row = new QHBoxLayout(custom);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->addWidget(new QWidget, 1);
+        auto *scroll = new QScrollBar(Qt::Vertical);
+        scroll->setRange(0, 1000);
+        row->addWidget(scroll);
+        auto *small = new QScrollBar(Qt::Vertical);
+        small->setRange(0, 100);
+        small->setFixedHeight(60);
+        row->addWidget(small, 0, Qt::AlignBottom);
+        window.setCentralWidget(custom);
+        QCoreApplication::processEvents();
+        CHECK(is(barColor(), Role::Surface));
+        paints = 0;
+        scroll->setValue(40);
+        QCoreApplication::processEvents();
+        CHECK(paints > 0);
+        CHECK(is(barColor(), Role::SurfaceContainer));
+        scroll->setValue(0);
+        CHECK(is(barColor(), Role::Surface));
+        small->setValue(50);
+        CHECK(is(barColor(), Role::Surface));
+        small->setValue(0);
+        window.setCentralWidget(area = new QScrollArea);
+        page = new QWidget;
+        page->setMinimumSize(300, 2000);
+        area->setWidget(page);
+        QCoreApplication::processEvents();
+    }
+
     // With motion the color fades: it sets off from Surface and comes to SurfaceContainer.
     style->setMotionEnabled(true);
     QCoreApplication::processEvents();

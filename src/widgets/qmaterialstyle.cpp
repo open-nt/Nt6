@@ -982,7 +982,9 @@ bool inScrollArea(const QScrollBar *bar) {
 // The vertical scroll bar of what scrolls under a bar. For a top app bar it is that of a scroll area of the same window
 // that is shown, starts at or below the bottom of the bar and is at least half as high as the room of the window below
 // the bar; for a docked toolbar one that ends at or above its top and is at least half as high as the room above it.
-// A small scroll area elsewhere in the window does not count. Of several, the one that is scrolled furthest.
+// A small scroll area elsewhere in the window does not count. A vertical scroll bar of no scroll area, with which a
+// widget that scrolls itself is scrolled, counts in the same way, by its own place and height. Of several, the one
+// that is scrolled furthest.
 const QScrollBar *contentScrollBar(const QToolBar *bar) {
     const QWidget *window = bar->window();
     const bool below = !isDockedKind(toolBarKind(bar));
@@ -997,6 +999,16 @@ const QScrollBar *contentScrollBar(const QToolBar *bar) {
             continue;
         const int y = area->mapTo(window, QPoint(0, 0)).y();
         if (below ? y < bottom : y + area->height() > top)
+            continue;
+        if (!found || scroll->value() - scroll->minimum() > found->value() - found->minimum())
+            found = scroll;
+    }
+    for (const QScrollBar *scroll : window->findChildren<QScrollBar *>()) {
+        if (scroll->orientation() != Qt::Vertical || !scroll->isVisible() || inScrollArea(scroll) ||
+            2 * scroll->height() < room)
+            continue;
+        const int y = scroll->mapTo(window, QPoint(0, 0)).y();
+        if (below ? y < bottom : y + scroll->height() > top)
             continue;
         if (!found || scroll->value() - scroll->minimum() > found->value() - found->minimum())
             found = scroll;
@@ -2120,7 +2132,9 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
         top of a layout. Its container is the surface color, and fades to the surface container color while the
         content under it is scrolled: a QAbstractScrollArea of the same window that is shown, starts at or below the
         bottom of the bar, is at least half as high as the room of the window below the bar and is scrolled down from
-        the top, as a list or a QScrollArea that fills the central widget is. \c "appBarMedium" and \c "appBarLarge"
+        the top, as a list or a QScrollArea that fills the central widget is. A vertical QScrollBar of no scroll area,
+        as a widget that scrolls itself has beside it, counts in the same way: shown, at or below the bottom of the bar
+        and at least half as high as that room. \c "appBarMedium" and \c "appBarLarge"
         make it the medium or the large flexible app bar, 112 or 120 high when expanded, with its buttons in the top
         row of 64 and the title on a line of its own below them, 16 from the left, in 28 or 36 pixels. Once that scroll
         area is scrolled down the bar collapses to the height of the small one, and the content moves up with it; on
@@ -2988,10 +3002,11 @@ void QMaterialStyle::polish(QWidget *widget) {
         widget->setPalette(palette);
         widget->setProperty(polishedPalette, true);
     }
-    // A top app bar changes its color while the content under it is scrolled: what scrolls repaints it. The vertical
-    // scroll bars of scroll areas are watched themselves, so that one given with setVerticalScrollBar() is too.
+    // A top app bar changes its color while the content under it is scrolled: what scrolls repaints it. Every vertical
+    // scroll bar is watched itself, so that one given with setVerticalScrollBar() is too, and one of no scroll area
+    // that scrolls a widget of its own.
     if (auto *bar = qobject_cast<QScrollBar *>(widget);
-        bar && bar->orientation() == Qt::Vertical && inScrollArea(bar) &&
+        bar && bar->orientation() == Qt::Vertical &&
         !bar->findChild<QObject *>(QLatin1String(appBarWatcher), Qt::FindDirectChildrenOnly)) {
         auto *watcher = new QObject(bar); // the connection goes when unpolish() deletes it
         watcher->setObjectName(QLatin1String(appBarWatcher));

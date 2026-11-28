@@ -23,6 +23,7 @@ class QAbstractButton;
 class QDate;
 class QDateTimeEdit;
 class QDialog;
+class QDialogButtonBox;
 class QTime;
 class QFrame;
 class QLineEdit;
@@ -222,6 +223,12 @@ private:
     static bool timeFormToggled(const QDateTimeEdit *edit);
     static bool hasTimeToggle(const QWidget *widget);
     static QRect timeToggleRect(const QDateTimeEdit *edit);
+    // In a QDialog with one row of buttons, and no other picker with the button, the button is at the start of that
+    // row, as in Material's time picker dialog, and the picker has no row of its own for it: the box that it is in,
+    // or null. The box keeps room for it at its start, where timeToggleInBox() puts it.
+    static QDialogButtonBox *timeToggleBox(const QDateTimeEdit *edit);
+    static QRect timeToggleInBox(const QDialogButtonBox *box);
+    static QMargins timeToggleBoxMargins();
     static bool timePeriodAfter(const QRect &box, const QPoint &pos);
     void drawTimeToggleIcon(QPainter *painter, const QRect &button, const QWidget *widget, bool dial) const;
     // A day of a calendar, as the date picker of Material shows it: QCalendarWidget::paintCell() asks for it. The

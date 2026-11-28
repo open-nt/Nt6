@@ -4200,6 +4200,103 @@ void testTimeDialInDialog() {
     QApplication::setStyle(QStringLiteral("fusion"));
 }
 
+// In a dialog with a row of buttons, the button that switches the time picker is at the start of that row, as in
+// Material's time picker dialog, and the picker has no row of its own for it.
+void testTimeToggleInDialog() {
+    auto *style = new QMaterialStyle;
+    style->setColorScheme(Qt::ColorScheme::Light);
+    style->setMotionEnabled(false);
+    QApplication::setStyle(style);
+
+    QDialog dialog;
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *edit = new QTimeEdit(QTime(9, 41));
+    edit->setDisplayFormat(QStringLiteral("h:mm AP"));
+    edit->setProperty("materialTimeInput", QStringLiteral("dial"));
+    layout->addWidget(edit);
+    auto *box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addWidget(box);
+    dialog.show();
+    dialog.activateWindow();
+    QCoreApplication::processEvents();
+    CHECK(edit->findChildren<QToolButton *>().isEmpty());
+    QToolButton *toggle = nullptr;
+    for (QToolButton *each : box->findChildren<QToolButton *>())
+        if (each->property("materialIconButton").toString() == QLatin1String("standard"))
+            toggle = each;
+    CHECK(toggle && toggle->isVisible());
+    if (!toggle)
+        return;
+    // The picker is 64 lower than with its own row; the button is at the start of the row, centred, and the buttons
+    // of the dialog are after it, the row as high as the icon button.
+    CHECK(edit->sizeHint() == QSize(280, 408));
+    CHECK(box->height() == 48);
+    CHECK(toggle->geometry() == QRect(0, 0, 48, 48));
+    QPushButton *ok = box->button(QDialogButtonBox::Ok);
+    QPushButton *cancel = box->button(QDialogButtonBox::Cancel);
+    CHECK(ok && cancel);
+    if (!ok || !cancel)
+        return;
+    CHECK(std::min(ok->x(), cancel->x()) >= 48 + 8);
+    // Tab goes from the keys to the button, then to the buttons of the dialog.
+    QWindow *handle = dialog.windowHandle();
+    const auto key = [&](int code) {
+        QWindowSystemInterface::handleKeyEvent(handle, QEvent::KeyPress, code, Qt::NoModifier);
+        QWindowSystemInterface::handleKeyEvent(handle, QEvent::KeyRelease, code, Qt::NoModifier);
+        QCoreApplication::processEvents();
+    };
+    auto *line = edit->findChild<QLineEdit *>();
+    CHECK(line != nullptr);
+    if (!line)
+        return;
+    line->setFocus();
+    QCoreApplication::processEvents();
+    key(Qt::Key_Tab);
+    CHECK(QApplication::focusWidget() == toggle);
+    key(Qt::Key_Tab);
+    CHECK(QApplication::focusWidget() == cancel || QApplication::focusWidget() == ok);
+    // A click switches to the input, still without its own row, and back.
+    toggle->click();
+    QCoreApplication::processEvents();
+    CHECK(edit->sizeHint() == QSize(280, 36 + 72 + 20));
+    CHECK(toggle->accessibleName() == QLatin1String("Switch to clock mode for the time input"));
+    toggle->click();
+    QCoreApplication::processEvents();
+    CHECK(edit->sizeHint() == QSize(280, 408));
+    // A wider row keeps the button at its start.
+    dialog.resize(dialog.width() + 100, dialog.height());
+    QCoreApplication::processEvents();
+    CHECK(toggle->geometry() == QRect(0, 0, 48, 48));
+
+    // Hiding the row gives the button back to the picker, under it, and the row its room.
+    box->hide();
+    QCoreApplication::processEvents();
+    CHECK(edit->sizeHint() == QSize(280, 472));
+    CHECK(toggle->parentWidget() == edit);
+    CHECK(box->layout()->contentsMargins() == QMargins());
+
+    // With two pickers in the dialog, each keeps its own button.
+    box->show();
+    auto *second = new QTimeEdit(QTime(10, 0));
+    second->setProperty("materialTimeInput", QStringLiteral("dial"));
+    layout->insertWidget(1, second);
+    QCoreApplication::processEvents();
+    edit->resize(edit->width(), edit->height() + 1); // a resize asks again where the button goes
+    QCoreApplication::processEvents();
+    CHECK(toggle->parentWidget() == edit);
+    CHECK(edit->sizeHint().height() == 472);
+    delete second;
+
+    // Deleting the picker deletes its button in the row, which gives back its room.
+    edit->resize(edit->width(), edit->height() - 1);
+    QCoreApplication::processEvents();
+    CHECK(box->findChildren<QToolButton *>().size() == 1);
+    delete edit;
+    QCoreApplication::processEvents();
+    CHECK(box->findChildren<QToolButton *>().isEmpty());
+    CHECK(box->layout()->contentsMargins() == QMargins());
+}
+
 void testTimeToggle() {
     auto *style = new QMaterialStyle;
     style->setColorScheme(Qt::ColorScheme::Light);
@@ -9466,7 +9563,7 @@ void testScrollBarRest() {
     wait(rest + 700);
     CHECK(handle() == 0);
     // The pointer that comes onto it shows it; once it has left, it goes again.
-    QEvent enter(QEvent::Enter);
+    QEnterEvent enter(QPointF(4, 4), QPointF(bar->mapToGlobal(QPoint(4, 4))));
     QCoreApplication::sendEvent(bar, &enter);
     wait(250);
     CHECK(handle() >= 3);
@@ -9673,6 +9770,7 @@ int main(int argc, char *argv[]) {
     testTimeInput();
     testTimeDial();
     testTimeToggle();
+    testTimeToggleInDialog();
     testTimeDialInDialog();
     testTimeDialMotion();
     testSpinBoxAndScrollBar();

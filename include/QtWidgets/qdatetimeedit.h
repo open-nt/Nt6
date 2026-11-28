@@ -11,6 +11,7 @@
 #include <vector>
 
 class QToolButton;
+class QDialogButtonBox;
 
 class QDateTimeEdit : public QAbstractSpinBox {
     Q_OBJECT
@@ -126,6 +127,7 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     friend class QMaterialStyle;
@@ -172,7 +174,8 @@ private:
     bool m_calendarPopup = false;
     bool m_dialHeld = false; // the dial of the Material style's time picker is pressed, and a drag moves the time
     bool m_dialDragged = false;          // and it has moved since the press, so that the selector follows it at once
-    QToolButton *m_timeToggle = nullptr; // switches between the dial and the input, made when the style wants one
+    QPointer<QToolButton> m_timeToggle;  // switches between the dial and the input, made when the style wants one
+    QPointer<QDialogButtonBox> m_timeToggleBox; // the dialog's buttons, at whose start the button is, if it is there
     QString m_timeToggledFrom;           // the materialTimeInput from which it switched to the other form
 };
 

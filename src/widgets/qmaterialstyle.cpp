@@ -122,6 +122,7 @@ constexpr int periodAcrossSpace = 12;
 constexpr int timeToggleSpace = 24;
 constexpr int timeToggleRow = 40;
 constexpr int timeToggleSize = 48;
+constexpr int timeToggleBoxSpace = 8; // between the button in a dialog's row of buttons and the first of them
 constexpr int calendarCell = 40;   // a day of a calendar, and the circle that shows the one that is chosen
 constexpr int datePickerHeader = 120;        // the headline of a modal date picker, above a divider of 1
 constexpr int datePickerInset = 24;          // of its texts from the left, and 12 from the right
@@ -2231,7 +2232,10 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
         and PM): the headline "Select time", the boxes, under them a dial of the hours (two rings of them for a
         24-hour format, 00 and 13 to 23 inside) or of the minutes, and at the bottom start an icon button with a
         keyboard that switches to the time input, headed "Enter time", whose button, a clock, switches back; the
-        size hint follows the form shown. A press or a drag on the dial chooses the hour,
+        size hint follows the form shown. In a QDialog with one horizontal QDialogButtonBox (and no other picker with
+        the button) the button is at the start of that row instead, before Cancel and OK, as in Material's time
+        picker dialog: the picker has no row for it (280 by 408 with AM and PM), the box keeps 56 at its start and
+        is 48 high, and Tab goes from the picker to the button and then to the dialog's buttons. A press or a drag on the dial chooses the hour,
         on the nearest number, and letting go goes on to the minutes, of which a drag chooses any; a click on a box
         chooses what the dial shows. The selector moves to a value tapped or stepped on a spring, follows a drag at
         once, and the hours and the minutes cross-fade. The time changes through
@@ -5707,9 +5711,11 @@ struct TimePicker {
 // the picker is in the middle of the widget, the headline and 20 over the boxes; the dial is under the boxes, or
 // after them in the horizontal picker, whose choice of AM or PM goes under the boxes, the two in the middle of the
 // height of the dial. The icon button is under all of it.
-TimePicker layOutTimePicker(const QDateTimeEdit *edit, bool dial, bool toggle) {
+// The button has a row under the picker unless it is in the dialog's row of buttons; the headline is there either way.
+TimePicker layOutTimePicker(const QDateTimeEdit *edit, bool dial, bool toggle, bool inBox) {
     TimePicker picker;
     const bool headline = dial || toggle;
+    toggle = toggle && !inBox;
     const bool across = dial && edit->property("materialTimeLayout").toString() == QLatin1String("horizontal");
     const int height = dial ? dialBoxHeight : timeBoxHeight;
     int row = 0;
@@ -5788,15 +5794,50 @@ QDateTimeEdit::Section timeDialSection(const QDateTimeEdit *edit) {
 } // namespace
 
 std::vector<QRect> QMaterialStyle::timeInputRects(const QDateTimeEdit *edit) {
-    return layOutTimePicker(edit, isTimeDial(edit), hasTimeToggle(edit)).boxes;
+    return layOutTimePicker(edit, isTimeDial(edit), hasTimeToggle(edit), timeToggleBox(edit)).boxes;
 }
 
 QRect QMaterialStyle::timeDialRect(const QDateTimeEdit *edit) {
-    return layOutTimePicker(edit, isTimeDial(edit), hasTimeToggle(edit)).dial;
+    return layOutTimePicker(edit, isTimeDial(edit), hasTimeToggle(edit), timeToggleBox(edit)).dial;
 }
 
 QRect QMaterialStyle::timeToggleRect(const QDateTimeEdit *edit) {
-    return hasTimeToggle(edit) ? layOutTimePicker(edit, isTimeDial(edit), true).toggle : QRect();
+    return hasTimeToggle(edit) ? layOutTimePicker(edit, isTimeDial(edit), true, timeToggleBox(edit)).toggle
+                               : QRect(); // empty in a box
+}
+
+QDialogButtonBox *QMaterialStyle::timeToggleBox(const QDateTimeEdit *edit) {
+    if (!hasTimeToggle(edit))
+        return nullptr;
+    QWidget *window = edit->window();
+    if (!qobject_cast<QDialog *>(window))
+        return nullptr;
+    QDialogButtonBox *row = nullptr;
+    for (QDialogButtonBox *box : window->findChildren<QDialogButtonBox *>()) {
+        if (box->window() != window || box->isHidden() || box->orientation() != Qt::Horizontal ||
+            edit->isAncestorOf(box))
+            continue;
+        if (row)
+            return nullptr; // which row would it be?
+        row = box;
+    }
+    if (!row)
+        return nullptr;
+    for (const QDateTimeEdit *other : window->findChildren<QDateTimeEdit *>()) {
+        if (other != edit && other->window() == window && !other->isHidden() && hasTimeToggle(other))
+            return nullptr; // whose button would it be?
+    }
+    return row;
+}
+
+QRect QMaterialStyle::timeToggleInBox(const QDialogButtonBox *box) {
+    return {0, (box->height() - timeToggleSize) / 2, timeToggleSize, timeToggleSize};
+}
+
+QMargins QMaterialStyle::timeToggleBoxMargins() {
+    // The buttons are 40 high: the row grows to the 48 of the icon button.
+    const int over = (timeToggleSize - buttonHeight) / 2;
+    return {timeToggleSize + timeToggleBoxSpace, over, 0, over};
 }
 
 bool QMaterialStyle::timeDialHours(const QDateTimeEdit *edit) {
@@ -5837,7 +5878,7 @@ QTime QMaterialStyle::timeDialTime(const QDateTimeEdit *edit, const QPoint &pos)
 
 void QMaterialStyle::drawTimeInput(QPainter *painter, const QStyleOption *option, const QDateTimeEdit *edit) const {
     const bool dial = isTimeDial(edit);
-    const TimePicker picker = layOutTimePicker(edit, dial, hasTimeToggle(edit));
+    const TimePicker picker = layOutTimePicker(edit, dial, hasTimeToggle(edit), timeToggleBox(edit));
     const std::vector<QRect> &rects = picker.boxes;
     const QStringList parts = timeParts(edit->text());
     const bool usable = enabled(option);
@@ -6327,7 +6368,9 @@ public:
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override {
-        if (watched == m_dialog.data()) {
+        // A dialog that is being destroyed is a QDialog no longer (it sends ChildRemoved as its children go), and is
+        // not compared through the pointer of that type.
+        if (auto *dialog = qobject_cast<QDialog *>(watched); dialog && dialog == m_dialog.data()) {
             const QEvent::Type type = event->type();
             if (type == QEvent::Show)
                 follow(true);
@@ -8167,7 +8210,8 @@ int QMaterialStyle::pixelMetric(PixelMetric metric, const QStyleOption *option, 
 QSize QMaterialStyle::sizeFromContents(ContentsType type, const QStyleOption *option, const QSize &contentsSize,
                                        const QWidget *widget) const {
     if (type == CT_SpinBox && isTimeInput(widget))
-        return layOutTimePicker(static_cast<const QDateTimeEdit *>(widget), isTimeDial(widget), hasTimeToggle(widget))
+        return layOutTimePicker(static_cast<const QDateTimeEdit *>(widget), isTimeDial(widget), hasTimeToggle(widget),
+                                timeToggleBox(static_cast<const QDateTimeEdit *>(widget)))
             .size;
     if (type == CT_SpinBox && option && option->type == QStyleOption::SO_SpinBox) {
         const int symbols = static_cast<const QStyleOptionSpinBox *>(option)->buttonSymbols;

@@ -262,6 +262,11 @@ the input, headed "Enter time" (the boxes at 36, the picker centred like the dia
 switches back; the edit remembers which `materialTimeInput` it switched from, the size hint follows the form (280 by
 472 for the dial with AM/PM, 280 by 192 for the input) and `updateGeometry()` tells the layout. Nt's
 `materialTimeToggle` = `true` gives the plain input the button and headline, `false` takes it from the dial.
+In a `QDialog` with one horizontal `QDialogButtonBox` and no other picker with the button, the button is reparented
+to the start of that box, before Cancel and OK (Compose's `TimePickerDialog` row): the picker loses its row of 64,
+the box's layout gets contents margins of 56, 4, 0, 4 (48 high with 40-high buttons) and the edit follows its
+resizes and hides through an event filter, giving the button and the margins back when the box is hidden, another
+picker gets a button, or the edit is deleted. Tab goes line edit → button → the dialog's buttons.
 `materialTimeLayout` = `"horizontal"` (explicit only) is Compose's horizontal picker: the boxes at the start, a
 period selector of the boxes' width by 38 12 under them, side by side halves, the column in the middle of the dial's
 height, 52 to the dial (524 by 356). The selector's angle (the short way round) and ring radius move on the fast

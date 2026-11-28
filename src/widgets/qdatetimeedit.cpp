@@ -8,6 +8,7 @@
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qinputmethod.h>
 #include <QtWidgets/qcalendarwidget.h>
+#include <QtWidgets/qdialogbuttonbox.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qmaterialstyle.h>
 #include <QtWidgets/qstyle.h>
@@ -157,7 +158,14 @@ QDateTimeEdit::QDateTimeEdit(QTime time, QWidget *parent) : QAbstractSpinBox(par
 /*!
     Destroys the edit.
 */
-QDateTimeEdit::~QDateTimeEdit() = default;
+QDateTimeEdit::~QDateTimeEdit() {
+    // The button of the time picker may be in the dialog's row of buttons, which then gives back its room.
+    if (m_timeToggleBox) {
+        m_timeToggleBox->removeEventFilter(this);
+        m_timeToggleBox->layout()->setContentsMargins(0, 0, 0, 0);
+        delete m_timeToggle;
+    }
+}
 
 void QDateTimeEdit::init(const QDateTime &value, const QString &format) {
     m_minimum = defaultMinimum();
@@ -902,13 +910,28 @@ void QDateTimeEdit::resizeEvent(QResizeEvent *event) {
 */
 void QDateTimeEdit::changeEvent(QEvent *event) {
     QAbstractSpinBox::changeEvent(event);
-    if (event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange)
+    if (event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange ||
+        event->type() == QEvent::ParentChange)
         layoutTimeToggle();
+}
+
+/*!
+    \reimp
+
+    The button of the Material style's time picker that is at the start of a dialog's row of buttons follows that
+    row as it is resized, and comes back to the picker if the row is hidden.
+*/
+bool QDateTimeEdit::eventFilter(QObject *watched, QEvent *event) {
+    // A box that is being destroyed is a QDialogButtonBox no longer, and is not compared through that pointer.
+    if (auto *box = qobject_cast<QDialogButtonBox *>(watched);
+        box && box == m_timeToggleBox && (event->type() == QEvent::Resize || event->type() == QEvent::Hide))
+        layoutTimeToggle();
+    return QAbstractSpinBox::eventFilter(watched, event);
 }
 
 // The Material style's time picker has an icon button at its bottom start that switches between the dial and the
 // input. It is made the first time that the style wants one, after the line edit, so that Tab comes to it from the
-// keys, and goes where the style puts it.
+// keys, and goes where the style puts it: in a dialog, at the start of its row of buttons, which keeps room for it.
 void QDateTimeEdit::layoutTimeToggle() {
     // The dial is set with the finger or the arrow keys: its line edit calls up no on-screen keyboard, which would
     // cover the dial, and one that is shown goes as the dial takes the place of the input.
@@ -918,19 +941,45 @@ void QDateTimeEdit::layoutTimeToggle() {
         if (edit->hasFocus())
             QGuiApplication::inputMethod()->setVisible(!dial);
     }
-    const QRect rect = qobject_cast<const QMaterialStyle *>(style()) ? QMaterialStyle::timeToggleRect(this) : QRect();
+    const bool materialStyle = qobject_cast<const QMaterialStyle *>(style());
+    QDialogButtonBox *box = materialStyle ? QMaterialStyle::timeToggleBox(this) : nullptr;
+    if (box != m_timeToggleBox) {
+        if (m_timeToggleBox) {
+            m_timeToggleBox->removeEventFilter(this);
+            m_timeToggleBox->layout()->setContentsMargins(0, 0, 0, 0);
+        }
+        m_timeToggleBox = box;
+        if (box) {
+            box->installEventFilter(this);
+            box->layout()->setContentsMargins(QMaterialStyle::timeToggleBoxMargins());
+        }
+        if (m_timeToggle) {
+            const bool shown = !m_timeToggle->isHidden();
+            m_timeToggle->setParent(box ? static_cast<QWidget *>(box) : this);
+            m_timeToggle->setVisible(shown);
+            if (QLineEdit *edit = lineEdit())
+                QWidget::setTabOrder(edit, m_timeToggle);
+        }
+        updateGeometry(); // the picker loses its row for the button, or gets it back
+    }
+    const QRect rect = box             ? QMaterialStyle::timeToggleInBox(box)
+                       : materialStyle ? QMaterialStyle::timeToggleRect(this)
+                                       : QRect();
     if (!rect.isValid()) {
         if (m_timeToggle)
             m_timeToggle->hide();
         return;
     }
     if (!m_timeToggle) {
-        m_timeToggle = new QtPrivate::PaintedIconButton(this, [this](QPainter *painter) {
-            if (const auto *material = qobject_cast<const QMaterialStyle *>(style()))
-                material->drawTimeToggleIcon(painter, m_timeToggle->rect(), m_timeToggle,
-                                             QMaterialStyle::isTimeDial(this));
-        });
-        QObject::connect(m_timeToggle, &QToolButton::clicked, this, [this] { toggleTimeForm(); });
+        m_timeToggle =
+            new QtPrivate::PaintedIconButton(box ? static_cast<QWidget *>(box) : this, [this](QPainter *painter) {
+                if (const auto *material = qobject_cast<const QMaterialStyle *>(style()))
+                    material->drawTimeToggleIcon(painter, m_timeToggle->rect(), m_timeToggle,
+                                                 QMaterialStyle::isTimeDial(this));
+            });
+        QObject::connect(m_timeToggle.data(), &QToolButton::clicked, this, [this] { toggleTimeForm(); });
+        if (QLineEdit *edit = lineEdit(); edit && box)
+            QWidget::setTabOrder(edit, m_timeToggle);
     }
     m_timeToggle->setAccessibleName(QMaterialStyle::isTimeDial(this)
                                         ? QMaterialStyle::tr("Switch to text input mode for the time input")

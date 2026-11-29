@@ -2456,74 +2456,75 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
     tap.
 
     \differences
-    Qt Widgets has no Material style. Push buttons, line edits, check boxes, radio buttons, switches, sliders, progress bars (a thin line, with the text beside it), tab bars, combo boxes
-    (the outlined exposed dropdown menu), menus, lists and dialogs are drawn in the Material way so far; the other
-    widgets are drawn as the Fusion style draws them, in the Material colors. Material has no tree and no table:
-    those show their selection in the Material colors, and the rows of a tree are 48 high. The rows of a QListView
-    or QListWidget are 56 high, or 72 and 88 for two and three lines; whether a row has three lines is told by a
-    second line break, not by the width of its text, and a row of two lines shortens its supporting text to one line.
-    Supporting text does not widen a list. List items have no overline, avatars, images, videos, trailing icons or
-    check boxes at the trailing end, and no segmented or expressive (gapped) look. A finger that is dragged
-    on a view selects, unless QScroller::grabGesture() makes it scroll. Menus
-    are the standard menus of Material 3 Expressive in shape (corners of 16, 4 of padding above and below the rows,
-    which are inset 4 from the sides and have shapes of their own, a checked one filled in the tertiary container
-    color), with an outline in the place of their shadow. A section, added with QMenu::addSection(), is a group label: its
-    text in label medium and \c OnSurfaceVariant, 32 high, with no line, after its icon, 20 by 20, if it has one. A line
-    break in the text of an action puts what follows it under the label as supporting text in body medium, a line of 20
-    each, with 8 above and below the text (60 high with one line), which wraps between words so that the menu is no
-    wider than 280 for it; the shortcut stays at the trailing end. A checked row keeps its check mark. Dialogs get the Material container color and text buttons; their rounded corners and the
-    dimming behind them, which fades in while motion is enabled, are the android platform's.
-    Split buttons and connected button groups are of the small size, and FABs of the standard one. The items of a FAB menu open one after another,
-    and go one after another as a picture of them when it closes; they have no check marks, and a row can be chosen anywhere across the menu, left of its pill too.
-    A connected button group is of the small size and lies across; Material's standard button group, whose pressed
-    button widens, is not drawn differently from buttons in a row. Text fields are those of QLineEdit, and
-    take icons, a prefix, a suffix and a counter only as properties and actions (a search bar has its magnifier, and
-    its search view is only the docked one, the popup of a
-    QCompleter, which does not emphasize the part of a row that matches the text, has no header of its own and opens
-    without motion); their caret is the color of the text. A snackbar fades in and out but does not
-    grow as it comes, and is one only in a QMainWindow; showing a message does not queue it. There are no
-    rich tooltips. Chips are push buttons only; there is no separate click on the cross, an avatar is the icon cut to
-    a circle, and a filter chip takes its new width at once. The shadow of an elevated chip or card moves at once
-    from level 1 to level 2 rather than with motion. A card that can be clicked is a push button only, and a press
-    on a child that takes clicks of its own does not press the card. A date picker has no range, no field to type a date in and no
-    button to switch to one, no menu of months, and no buttons to confirm or cancel (those are the dialog's); it keeps
-    the days of the other months, faint, and there is no time picker with a clock dial. The headline is in English and
-    shows the selected date also when the user cannot select one. A year is chosen when the button is released over
-    it. A dialog's headline is made when the dialog is shown, wraps
-    but follows a new window title only when the dialog is shown or resized again, and is not drawn by a subclass whose paintEvent() does not call QDialog's. A text editor has no floating label or
-    supporting text, and one with another frame shape keeps it. A spin box has
-    no floating label or supporting text, and its buttons do not repeat while
-    held; a scroll bar does not hide when the contents are still. A time input is for a format of times alone, does not go on to the minute by itself
-    when the hour has been typed, and names its boxes in English. A card is not a button and shows no press. An app bar has no subtitle, and does not scroll off the screen with the content. A
-    medium or large one collapses by the offset of the scroll area under it, which also moves its content, so the
-    content goes up faster than the finger while the bar collapses; the bar expands again as the content comes back
-    to the top, as with exitUntilCollapsed, not as soon as it is scrolled up (enterAlways). Its titles fade rather
-    than move, and a long title is shortened, not put on two lines. Its color, too, follows a scroll area under it,
-    not a scrolling widget of another kind. A navigation bar has no horizontal items for wide screens. A
-    navigation rail, collapsed or expanded, has no menu button or floating action button of its own, changes its width
-    at once rather than over an animation, is never the modal one over the content, and does not scroll if its
-    destinations do not fit; the navigation drawer is the modal one only. A sheet is no taller than leaves 72 above it, unless what is in it cannot be made shorter: put that in
-    a QScrollArea. A sheet that leaves is a picture of itself while it slides out, and
-    shows no change made to it after it was hidden. Dialogs that are not sheets leave at once, their scrim with them.
-    There are no standard (not modal) sheets. A click beside a sheet dismisses it only if the sheet is modal (shown with
-    exec() or setModal()), and a sheet stays where it was put if its parent's window moves or changes size. A sheet
-    has no state that is partly open, and no key or accessibility action moves it. Badges are on icon buttons,
-    toolbar buttons and the destinations of a navigation bar or rail only. A snackbar finds where a floating action
-    button is when it is placed, and again when one is shown or hidden, not when one is moved. The value
-    indicator of a slider is not shown for a slider whose value is changed by the program, and it is clipped to the
-    slider's window. A slider's ends beside the handle are round on the extra small size. There are no range sliders,
-    as Qt Widgets has no range slider. A busy progress bar moves while motion is enabled, which the other styles of Nt
-    do not do. The shapes of the loading indicator are Nt's own, not Material's, and it shows only that something is
-    going on, not how far it is. A wavy bar lies across; a vertical one is straight. While its wave travels it is painted at every frame. A wavy circular indicator's wave turns as a whole, at a steady
-    speed, and is painted at every frame while it does. A scroll bar whose handle has faded out still takes its room
-    and its clicks, and a scroll area shows its scroll bars only when the pointer is on them, not when it is on the
-    content. A floating toolbar does not hide as the content is scrolled, and has no menu for
-    what does not fit. A docked toolbar does not hide as the content is scrolled either, has no menu for what does not
-    fit and no floating action button of its own, and shows no separators. Icons keep their own colors. Buttons, check boxes, radio buttons, switches, the rows of
-    lists and menus, and the tabs of a horizontal QTabBar ripple; trees and tables do not. A check box, a radio button
-    and a switch are drawn a little in from the left, their middle 20 in, so that the circle of the press fits. The colors of buttons, labels and radio
-    buttons change at once. The line under the tabs slides on a horizontal QTabBar, and not on one at the side. In an
-    item view nothing moves.
+    Qt Widgets has no Material style; this one is Nt's, and the choices that Qt's classes have no function for are the
+    dynamic properties above, so that a program still builds with Qt. Buttons, text fields and text editors, check
+    boxes, radio buttons, switches, sliders, progress indicators, tabs and navigation, combo boxes, spin boxes, date and
+    time edits, calendars, menus, lists, dialogs and sheets, tool bars, snackbars, tooltips, scroll bars, group boxes
+    and frames are drawn in the Material way; trees, tables, headers and the other widgets are drawn as the Fusion style
+    draws them, in the Material colors. Material has no tree and no table: those show their selection in the Material
+    colors, the rows of a tree are 48 high, and they do not ripple.
+
+    Colors: with the system's colors (the default constructor, on Android 12 and later) each palette takes the hue and
+    chroma of the system's, and its tones are made as for any seed, so they are close to the system's own but not
+    always the same. The emphasized type styles (but for the part of a completion that matches) and the axes of a
+    variable font are not used.
+
+    Lists: whether a row has three lines is told by a second line break, not by the width of its text; a row of two
+    lines shortens its supporting text to one line, and supporting text does not widen a list. Qt's item roles have no
+    trailing decoration, so a trailing icon is one for the whole list (\c materialListTrailingIcon) and takes no click.
+    Rows have no videos. A finger that is dragged on a view selects, unless QScroller::grabGesture() makes it scroll.
+
+    Menus are windows of their own, which are opaque, so a menu has an outline in the place of its shadow; a checked row
+    keeps its check mark. The corners of a dialog and the dimming behind it are the android platform's. A dialog's
+    headline is made when the dialog is shown, follows a new window title only when the dialog is shown or resized
+    again, and is not drawn by a subclass whose paintEvent() does not call QDialog's.
+
+    Buttons: split buttons and connected button groups are of the small size, and FABs of the standard one. Material's
+    standard button group, whose pressed button widens, is drawn as buttons in a row. The rows of a FAB menu have no
+    check marks, and a row can be chosen anywhere across the menu. Chips are push buttons: there is no separate click
+    on the cross of an input chip, an avatar is the icon cut to a circle, and a filter chip takes its new width at once.
+    A QFrame that is a card shows no press; a card that can be clicked is a push button, and a press on a child that
+    takes clicks of its own does not press it. An icon of one color is tinted as Material tints it; other icons keep
+    their colors.
+
+    Text fields are QLineEdit, QTextEdit and QPlainTextEdit, with icons, a prefix, a suffix and a counter as
+    properties and QLineEdit's actions. A search view is the popup of a QCompleter. A snackbar is the status bar of a
+    QMainWindow only; it fades in and out but does not grow as it comes, a message does not wait for the one before,
+    and it finds where a floating action button is when it is placed and when one is shown or hidden, not when one is
+    moved. A rich tooltip has no action buttons, since the tooltip's label lets the mouse through.
+
+    Pickers: Qt's calendar has no range, so the date picker has none, and its buttons to confirm or cancel are the
+    dialog's; it keeps the days of the other months, faint, since Qt lets a click on one go to its month, and its
+    headline shows the selected date also when the user cannot select one. A year is chosen when the button is
+    released over it. Qt has no time picker: a QTimeEdit with \c materialTimeInput is the time input and the dial,
+    for a format of times alone.
+
+    Bars and navigation: a medium or large app bar collapses by the offset of the scroll area under it, which also moves
+    its content, so the content goes up faster than the finger while the bar collapses, and its titles fade rather than
+    move; its title takes two lines at most. An app bar follows a QAbstractScrollArea or a vertical QScrollBar under
+    it, not a widget that scrolls without one. A floating toolbar does not hide as the content is scrolled; the menu of
+    a docked or floating toolbar for what does not fit has no entry for a widget, and there is no expanded Material
+    toolbar. A docked toolbar shows no separators. A navigation rail changes between collapsed and expanded at once.
+    The navigation drawer is the modal one only. Badges are on icon buttons, toolbar buttons and the destinations of a
+    navigation bar or rail only.
+
+    Sheets: a sheet is no taller than leaves 72 above it, unless what is in it cannot be made shorter: put that in a
+    QScrollArea. A sheet that leaves is a picture of itself while it slides out, and shows no change made to it after
+    it was hidden; dialogs that are not sheets leave at once. A click beside a sheet dismisses it only if the sheet is
+    modal (shown with exec() or setModal()). Nt has no accessible actions, so those of a sheet's handle are only in its
+    description. A sheet without a parent has no shadow.
+
+    Sliders and progress: the value indicator of a slider is not shown for a value that the program sets, and it is
+    clipped to the slider's window; a slider's ends beside the handle are round on the extra small size. There are no
+    range sliders, as Qt Widgets has none. A busy progress bar moves while motion is enabled, which the other styles of
+    Nt do not do. The shapes of the loading indicator are Nt's own, and it shows only that something is going on, not
+    how far it is. A wavy bar lies across; a vertical one is straight. A wavy bar or circle is painted at every frame
+    while its wave moves. A scroll bar whose handle has faded out still takes its room and its clicks.
+
+    Motion: buttons, check boxes, radio buttons, switches, the rows of lists and menus and the tabs of a horizontal
+    QTabBar ripple; a check box, a radio button and a switch are drawn a little in from the left, their middle 20 in,
+    so that the circle of the press fits. The colors of buttons, labels and radio buttons change at once. The line
+    under the tabs slides on a horizontal QTabBar, and not on one at the side.
     \enddifferences
 
     \sa QStyleFactory, QApplication::setStyle()

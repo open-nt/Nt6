@@ -108,8 +108,7 @@ private:
 
     \differences
     There is no \c alignment, \c accelerated, \c correctionMode, \c frame or
-    \c showGroupSeparator, and no \c validate() or \c fixup(): the subclasses check what the user types. The buttons
-    do not repeat while they are held. A subclass outside Nt can reimplement stepBy() and stepEnabled(), but the text
+    \c showGroupSeparator, and no \c validate() or \c fixup(): the subclasses check what the user types. A subclass outside Nt can reimplement stepBy() and stepEnabled(), but the text
     is always that of a QSpinBox or a QDoubleSpinBox.
     \enddifferences
 

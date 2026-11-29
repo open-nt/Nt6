@@ -6,7 +6,7 @@
 /*!
     \page nt-texttospeech.html
     \title Using Nt TextToSpeech
-    \brief How to speak text with the speech engine of Android, or speech-dispatcher or Piper on Linux.
+    \brief How to speak text with the speech engine of Android, or speech-dispatcher, Piper or Flite on Linux.
 
     Nt TextToSpeech is Qt TextToSpeech: QTextToSpeech speaks text with the engine of the system,
     and QVoice describes its voices. It depends only on Nt Core, and on Linux on Nt Network too,
@@ -119,6 +119,34 @@
     length scale (a rate of 1.0 speaks twice as fast); Piper has no pitch. Piper does not say when
     each word is spoken, so there is no sayingWord(); resume() goes back to the start of the
     sentence that was paused.
+
+    \section1 Flite
+
+    The \c flite engine speaks with \l{http://cmuflite.org}{CMU Flite}, a small synthesizer
+    written in C that needs little memory and starts at once. Its voices are clear but plainly
+    synthetic, and English only. Nt loads \c libflite.so.1 when the engine is made, with
+    \c dlopen, so Flite is needed neither to build Nt nor to run it; the engine is listed in
+    availableEngines() when the library and at least one voice are found. On Debian and Ubuntu,
+    the package \c libflite1 provides the library and the voices \c awb, \c kal, \c kal16,
+    \c rms and \c slt:
+
+    \code
+    QTextToSpeech speech(QStringLiteral("flite"));
+    speech.setVoice(speech.findVoices(QStringLiteral("awb")).value(0));
+    speech.say(QStringLiteral("Flite is speaking, word by word."));
+    \endcode
+
+    The voices are the libraries \c{libflite_cmu_us_<name>.so.1} next to \c libflite, and
+    \c .flitevox files (such as \c cmu_us_aew.flitevox from the Flite web site) in the directories
+    given with the parameter \c voices, in those of \c FLITE_VOICES (separated by colons), and in
+    \c flite under \c{$XDG_DATA_HOME} and each of \c{$XDG_DATA_DIRS}. The default voice is
+    \c slt, or \c kal when \c slt is not there.
+
+    A thread of the engine makes each sentence while the one before plays, with
+    \c pw-play, \c paplay or \c aplay as for Piper (the parameter \c player names another). Flite
+    says when each word starts, so sayingWord() reports the words as they are heard and resume()
+    goes on from the last word. The rate sets the length of the sounds (a rate of 1.0 speaks
+    twice as fast) and the pitch moves the voice up or down by half an octave at most.
 
     \sa QTextToSpeech, QVoice
 */

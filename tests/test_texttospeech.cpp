@@ -279,7 +279,7 @@ void testNoDaemon(const QString &dir) {
     QTextToSpeech tcp;
     CHECK(tcp.state() == QTextToSpeech::Error);
 
-    QTextToSpeech unknown(QStringLiteral("flite"));
+    QTextToSpeech unknown(QStringLiteral("nosuchengine"));
     CHECK(unknown.state() == QTextToSpeech::Error);
     CHECK(unknown.errorReason() == QTextToSpeech::ErrorReason::Initialization);
     CHECK(unknown.engineCapabilities() == QTextToSpeech::Capability::None);
@@ -603,6 +603,81 @@ void testPiper(const QString &dir) {
     CHECK(missing.errorReason() == QTextToSpeech::ErrorReason::Initialization);
 }
 
+// The flite engine with the libflite of the machine, if it has one, and a player that keeps a copy of each file and
+// finishes when the test creates flite-go-<n>.
+void testFlite(const QString &dir) {
+    if (!QTextToSpeech::availableEngines().contains(QLatin1String("flite"))) {
+        std::printf("Skipped: flite engine (no libflite.so.1 with voices)\n");
+        QTextToSpeech missing(QStringLiteral("flite"));
+        CHECK(missing.state() == QTextToSpeech::Error);
+        CHECK(missing.errorReason() == QTextToSpeech::ErrorReason::Initialization);
+        return;
+    }
+    const QString voices = dir + QStringLiteral("/flite-voices");
+    QDir().mkpath(voices);
+    writeFile(voices + QStringLiteral("/cmu_us_broken.flitevox"), "not a voice");
+    writeFile(dir + QStringLiteral("/flite-player"),
+              "#!/bin/sh\n"
+              "d=$(dirname \"$0\")\n"
+              "n=$(( $(cat \"$d/flite-count\" 2>/dev/null || echo 0) + 1 )); echo $n > \"$d/flite-count\"\n"
+              "cp \"$1\" \"$d/flite-$n.wav\"\n"
+              "while [ ! -e \"$d/flite-go-$n\" ]; do sleep 0.01; done\n",
+              true);
+    const auto release = [&](int n) { writeFile(dir + QStringLiteral("/flite-go-") + QString::number(n), ""); };
+    const auto playedWav = [&](int n) {
+        QFile f(dir + QStringLiteral("/flite-") + QString::number(n) + QStringLiteral(".wav"));
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+
+    QTextToSpeech speech(QStringLiteral("flite"), {{QStringLiteral("player"), dir + QStringLiteral("/flite-player")},
+                                                   {QStringLiteral("voices"), voices}});
+    Recorder r(&speech);
+    if (speech.state() != QTextToSpeech::Ready)
+        std::printf("flite engine: %s\n", qPrintable(speech.errorString()));
+    CHECK(speech.state() == QTextToSpeech::Ready);
+    CHECK(speech.engineCapabilities() == (QTextToSpeech::Capability::Speak | QTextToSpeech::Capability::PauseResume |
+                                          QTextToSpeech::Capability::WordByWordProgress));
+    const QList<QVoice> all = speech.availableVoices();
+    CHECK(all.size() >= 2); // a voice library, and the .flitevox of the test
+    CHECK(speech.findVoices(QStringLiteral("broken")).size() == 1);
+    CHECK(speech.locale() == QLocale(QLocale::English, QLocale::UnitedStates));
+    if (!speech.findVoices(QStringLiteral("slt")).isEmpty()) {
+        CHECK(speech.voice().name() == QLatin1String("slt"));
+        CHECK(speech.voice().gender() == QVoice::Female);
+    }
+
+    // Each sentence is a WAV file of its own; the words are reported while it plays.
+    speech.say(QStringLiteral("Hello world. Good bye."));
+    CHECK(waitFor([&] { return playedWav(1).startsWith("RIFF"); }));
+    CHECK(waitFor([&] { return r.words.size() >= 2; }));
+    CHECK(r.words.value(0).word == QLatin1String("Hello") && r.words.value(0).start == 0);
+    CHECK(r.words.value(1).word == QLatin1String("world") && r.words.value(1).start == 6);
+    release(1);
+    CHECK(waitFor([&] { return r.words.size() == 4; }));
+    CHECK(r.words.value(2).word == QLatin1String("Good") && r.words.value(2).start == 13);
+    CHECK(r.words.value(3).word == QLatin1String("bye") && r.words.value(3).start == 18);
+    release(2);
+    CHECK(waitFor([&] { return speech.state() == QTextToSpeech::Ready; }));
+    CHECK(r.errors.isEmpty());
+
+    // A faster rate makes shorter audio.
+    const qsizetype normal = playedWav(1).size();
+    speech.setRate(1.0);
+    CHECK(speech.rate() == 1.0);
+    speech.say(QStringLiteral("Hello world."));
+    CHECK(waitFor([&] { return playedWav(3).startsWith("RIFF"); }));
+    CHECK(playedWav(3).size() < normal * 3 / 4);
+    release(3);
+    CHECK(waitFor([&] { return speech.state() == QTextToSpeech::Ready; }));
+
+    // A voice that cannot be loaded is an error of the configuration.
+    r.clear();
+    speech.setVoice(speech.findVoices(QStringLiteral("broken")).value(0));
+    speech.say(QStringLiteral("Nothing."));
+    CHECK(waitFor([&] { return !r.errors.isEmpty(); }));
+    CHECK(r.errors.value(0) == QTextToSpeech::ErrorReason::Configuration);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -619,6 +694,7 @@ int main(int argc, char **argv) {
         testEngine(daemon, path);
     }
     testPiper(dir.path());
+    testFlite(dir.path());
 
     if (g_failures == 0)
         std::printf("All Nt TextToSpeech tests passed.\n");

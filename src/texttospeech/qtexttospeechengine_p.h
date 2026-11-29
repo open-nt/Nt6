@@ -86,5 +86,8 @@ std::unique_ptr<QTextToSpeechEngine> qtts_createSpeechd(const QVariantMap &param
 std::unique_ptr<QTextToSpeechEngine> qtts_createPiper(const QVariantMap &params,
                                                       QTextToSpeechEngine::Listener *listener, QObject *context);
 bool qtts_piperAvailable();
+std::unique_ptr<QTextToSpeechEngine> qtts_createFlite(const QVariantMap &params,
+                                                      QTextToSpeechEngine::Listener *listener, QObject *context);
+bool qtts_fliteAvailable();
 std::unique_ptr<QTextToSpeechEngine> qtts_createAndroid(const QVariantMap &params,
                                                         QTextToSpeechEngine::Listener *listener, QObject *context);

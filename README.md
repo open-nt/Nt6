@@ -667,7 +667,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt SQL | Nt SQL | ✔ |
 | Qt State Machine | Nt State Machine |  |
 | Qt SVG | Nt SVG | ✔ (see Status) |
-| Qt TextToSpeech | Nt TextToSpeech | ✔ (`QTextToSpeech`, `QVoice`; engines `android` (`android.speech.tts`), `speechd` (speech-dispatcher on Linux, over its socket, no libspeechd), both with word-by-word progress, and `piper` (Piper neural voices on Linux, run as a process, sentence by sentence), all with pause and resume; no `synthesize()`. Guide: [Using Nt TextToSpeech](https://open-nt.github.io/Nt6/nt-texttospeech.html)) |
+| Qt TextToSpeech | Nt TextToSpeech | ✔ (`QTextToSpeech`, `QVoice`; engines `android` (`android.speech.tts`), `speechd` (speech-dispatcher on Linux, over its socket, no libspeechd), both with word-by-word progress, `piper` (Piper neural voices on Linux, run as a process, sentence by sentence) and `flite` (CMU Flite on Linux, loaded with `dlopen`, with word-by-word progress), all with pause and resume; no `synthesize()`. Guide: [Using Nt TextToSpeech](https://open-nt.github.io/Nt6/nt-texttospeech.html)) |
 | (none, [Nt Only](#nt-only)) | Nt Twin | ✔ (geodesy, entities, DIS) |
 | (none, [Nt Only](#nt-only)) | Nt Twin Network | ✔ |
 | (none, [Nt Only](#nt-only)) | Nt Comms | ✔ |

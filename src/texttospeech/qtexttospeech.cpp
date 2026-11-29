@@ -51,17 +51,19 @@
     \row \li \c piper \li Linux \li Piper, a neural synthesizer, run as a process with the voices
          found in \c{~/.local/share/piper} and the other places listed in
          \l{Using Nt TextToSpeech}, played with \c pw-play, \c paplay or \c aplay
+    \row \li \c flite \li Linux \li CMU Flite, loaded at run time from \c libflite.so.1, with its
+         voice libraries and \c .flitevox voices, played in the same way
     \endtable
 
     The default engine is the first of availableEngines(); \c piper is listed when the \c piper
-    program is found. The \c android and \c speechd engines report each word as it is spoken;
-    \c piper reports none. Pausing works the same way with all of them: pause() stops the engine,
+    program is found, and \c flite when \c libflite.so.1 and a voice are. The \c android,
+    \c speechd and \c flite engines report each word as it is spoken; \c piper reports none. Pausing works the same way with all of them: pause() stops the engine,
     and resume() speaks the rest of the utterance from the last word that was reported, or with
     \c piper from the start of the sentence.
 
-    The \c piper engine takes parameters: \c piper, the program (a name or a path); \c voices, a
-    directory or a list of directories of voices to search first; and \c player, a program that
-    plays the WAV file it is given:
+    The \c piper and \c flite engines take parameters: \c piper, the program (a name or a path);
+    \c voices, a directory or a list of directories of voices to search first; and \c player, a
+    program that plays the WAV file it is given:
 
     \code
     QTextToSpeech speech(QStringLiteral("piper"),
@@ -82,7 +84,8 @@
     utterance that is being spoken. The speechd engine lists the voices of the output module that
     speech-dispatcher uses by default and does not take \c inet_socket addresses. The piper engine
     has no pitch, so setPitch() changes nothing there, and a new voice or rate starts Piper again,
-    which loads the voice anew. Only the piper engine takes parameters. There are no engine
+    which loads the voice anew. The flite engine speaks English only, as Flite's voices do. Only the
+    piper and flite engines take parameters. There are no engine
     plugins and no QML type. There is no engine on Windows or macOS yet.
     \enddifferences
 
@@ -297,6 +300,10 @@ QStringList QTextToSpeechEngine::available() {
     if (qtts_piperAvailable())
         names << QStringLiteral("piper");
 #endif
+#if defined(NT_TTS_FLITE)
+    if (qtts_fliteAvailable())
+        names << QStringLiteral("flite");
+#endif
     return names;
 }
 
@@ -313,6 +320,10 @@ std::unique_ptr<QTextToSpeechEngine> QTextToSpeechEngine::create(const QString &
 #if defined(NT_TTS_PIPER)
     if (name == QLatin1String("piper"))
         return qtts_createPiper(params, listener, context);
+#endif
+#if defined(NT_TTS_FLITE)
+    if (name == QLatin1String("flite"))
+        return qtts_createFlite(params, listener, context);
 #endif
     Q_UNUSED(name)
     Q_UNUSED(params)
@@ -337,8 +348,8 @@ QTextToSpeech::QTextToSpeech(const QString &engine, QObject *parent) : QTextToSp
 
 /*!
     Constructs a text-to-speech object with the given \a parent, using the \a engine named, with
-    \a params for the engine; see the parameters of the \c piper engine above. The other engines take
-    none.
+    \a params for the engine; see the parameters of the \c piper and \c flite engines above. The other
+    engines take none.
 */
 QTextToSpeech::QTextToSpeech(const QString &engine, const QVariantMap &params, QObject *parent)
     : QObject(parent), d(std::make_unique<QTextToSpeechPrivate>(this)) {

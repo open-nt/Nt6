@@ -1501,9 +1501,11 @@ if(NT_ANDROID)
     target_sources(NtTextToSpeech PRIVATE src/texttospeech/qtexttospeech_android.cpp)
 elseif(UNIX AND NOT APPLE)
     target_sources(NtTextToSpeech PRIVATE src/texttospeech/qtexttospeech_speechd.cpp
-        src/texttospeech/qtexttospeech_piper.cpp)
-    target_compile_definitions(NtTextToSpeech PRIVATE NT_TTS_SPEECHD NT_TTS_PIPER)
-    target_link_libraries(NtTextToSpeech PRIVATE NtNetwork)
+        src/texttospeech/qtexttospeech_piper.cpp src/texttospeech/qtexttospeech_flite.cpp
+        src/texttospeech/qtexttospeechsentences.cpp)
+    # Flite is loaded with dlopen when the engine is made; nothing of it is needed to build.
+    target_compile_definitions(NtTextToSpeech PRIVATE NT_TTS_SPEECHD NT_TTS_PIPER NT_TTS_FLITE)
+    target_link_libraries(NtTextToSpeech PRIVATE NtNetwork ${CMAKE_DL_LIBS})
 endif()
 nt_set_compile_options(NtTextToSpeech)
 

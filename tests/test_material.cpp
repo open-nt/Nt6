@@ -10003,9 +10003,62 @@ void testCircularWavyProgress() {
 
 } // namespace
 
+// Run by nt_material_hidpi_tests, with QT_SCALE_FACTOR=2: the picture of a closing FAB menu, which a phone draws at a
+// device pixel ratio of 2 or more, is the menu as it was, not a part of it at twice its size.
+void testFabMenuGhostAtRatio() {
+    auto *style = new QMaterialStyle;
+    style->setColorScheme(Qt::ColorScheme::Light);
+    QApplication::setStyle(style);
+    QWidget window;
+    window.resize(400, 500);
+    auto *layout = new QVBoxLayout(&window);
+    layout->addStretch(1);
+    auto *fab = new QPushButton;
+    fab->setProperty("materialButton", QStringLiteral("fab"));
+    auto *menu = new QMenu(fab);
+    menu->addAction(QStringLiteral("Note"));
+    menu->addAction(QStringLiteral("Shopping list"));
+    menu->addAction(QStringLiteral("Reminder"));
+    fab->setMenu(menu);
+    layout->addWidget(fab, 0, Qt::AlignRight);
+    window.show();
+    QCoreApplication::processEvents();
+    fab->showMenu();
+    wait(800);
+    const QImage before = window.grab().toImage();
+    CHECK(before.devicePixelRatio() == 2);
+    const QRect where = menu->geometry();
+    // The picture is held where it starts: at once, all of the menu, as it was.
+    QtPrivate::motionSlowdown = 1e9;
+    menu->hide();
+    QCoreApplication::processEvents();
+    const QImage after = window.grab().toImage();
+    QtPrivate::motionSlowdown = slowdown;
+    CHECK(!window.findChildren<QWidget *>(QStringLiteral("_nt_fabMenuGhost")).isEmpty());
+    const QRect pixels(where.x() * 2, where.y() * 2, where.width() * 2, where.height() * 2);
+    int differ = 0;
+    for (int y = pixels.top(); y <= pixels.bottom(); ++y)
+        for (int x = pixels.left(); x <= pixels.right(); ++x)
+            if (!near(before.pixelColor(x, y), after.pixelColor(x, y), 24))
+                ++differ;
+    // Only the antialiased edges of the pills may differ.
+    CHECK(differ < pixels.width() * pixels.height() / 50);
+    wait(600);
+    CHECK(window.findChildren<QWidget *>(QStringLiteral("_nt_fabMenuGhost")).isEmpty());
+}
+
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     QtPrivate::motionSlowdown = slowdown;
+    if (argc > 1 && QByteArray(argv[1]) == "hidpi") {
+        testFabMenuGhostAtRatio();
+        if (g_failures) {
+            std::printf("%d failure(s)\n", g_failures);
+            return 1;
+        }
+        std::printf("all material hidpi tests passed\n");
+        return 0;
+    }
     testHct();
     testScheme();
     testWidgets();

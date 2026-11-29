@@ -4312,7 +4312,10 @@ protected:
             painter.save();
             painter.setOpacity(shown);
             painter.setClipPath(shape);
-            painter.drawPixmap(pill, m_picture, pill);
+            // The source is in the picture's own pixels, which a screen with a device pixel ratio has more of.
+            const qreal ratio = m_picture.devicePixelRatio();
+            painter.drawPixmap(QRectF(pill), m_picture,
+                               QRectF(pill.x() * ratio, pill.y() * ratio, pill.width() * ratio, pill.height() * ratio));
             painter.restore();
         }
     }

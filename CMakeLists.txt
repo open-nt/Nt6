@@ -646,6 +646,27 @@ endif()
 nt_set_compile_options(NtMqtt)
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_MQTT
 
+# Nt Cast (Nt only): finds Cast devices on the network and plays media on them, on Nt Network. Not on Zephyr.
+if(NOT NT_ZEPHYR)
+add_library(NtCast
+    src/cast/qcastdevice.cpp
+    src/cast/qcastdiscovery.cpp
+    src/cast/qcastmdns.cpp
+    src/cast/qcastmedia.cpp
+    src/cast/qcastmessage.cpp)
+add_library(Nt::Cast ALIAS NtCast)
+target_include_directories(NtCast
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtCast>
+        $<INSTALL_INTERFACE:include/nt6/QtCast>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/cast
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtCast PUBLIC NtNetwork)
+nt_set_compile_options(NtCast)
+endif()
+
 # Nt SerialBus: the CAN part of Qt Serial Bus. It needs Nt Core only. Linux has SocketCAN, Zephyr (CONFIG_NT_SERIALBUS)
 # its CAN drivers, and every platform the virtual bus inside the process.
 if(NOT NT_ZEPHYR OR CONFIG_NT_SERIALBUS)
@@ -1714,6 +1735,9 @@ endif()
 nt_moc_library(NtMqtt include/QtMqtt)
 set(NT_MOC_DEFINES)
 endif()
+if(TARGET NtCast)
+nt_moc_library(NtCast include/QtCast)
+endif()
 if(NOT NT_ZEPHYR OR CONFIG_NT_FM)
 nt_moc_library(NtFM include/QtFM)
 endif()
@@ -2325,6 +2349,9 @@ if(NT_BUILD_TESTS)
     target_link_libraries(nt_material_tests PRIVATE Nt::Widgets)
     add_test(NAME nt_material_tests COMMAND nt_material_tests)
     set_tests_properties(nt_material_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    # The same, at a device pixel ratio of 2, for what a phone's screen shows differently.
+    add_test(NAME nt_material_hidpi_tests COMMAND nt_material_tests hidpi)
+    set_tests_properties(nt_material_hidpi_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=2")
     nt_set_compile_options(nt_material_tests)
 
     # Touch input: QTouchEvent sequences for windows and widgets, and the first finger as the mouse.
@@ -2667,6 +2694,16 @@ if(NT_BUILD_TESTS)
     target_link_libraries(nt_mqtt_tests PRIVATE Nt::Mqtt)
     add_test(NAME nt_mqtt_tests COMMAND nt_mqtt_tests)
     nt_set_compile_options(nt_mqtt_tests)
+
+    # Nt Cast: the bytes of messages and mDNS packets, and Discovery, Device and MediaController against a fake
+    # responder and a fake device inside the test.
+    if(TARGET NtCast AND NT_HAVE_OPENSSL)
+        add_executable(nt_cast_tests tests/test_cast.cpp)
+        target_include_directories(nt_cast_tests PRIVATE tests src/cast)
+        target_link_libraries(nt_cast_tests PRIVATE Nt::Cast OpenSSL::SSL OpenSSL::Crypto)
+        add_test(NAME nt_cast_tests COMMAND nt_cast_tests)
+        nt_set_compile_options(nt_cast_tests)
+    endif()
 
     # Nt Sensors: QSensor against a fake backend, and the Industrial I/O backend on a sysfs tree written by the test.
     add_executable(nt_sensors_tests tests/test_sensors.cpp)

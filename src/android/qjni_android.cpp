@@ -802,6 +802,14 @@ QJniObject QJniObject::getStaticObjectField(const char *className, const char *f
 }
 
 /*!
+    \fn template <typename T, std::enable_if_t<std::is_pointer_v<T> && QtPrivate::Jni::Type<T>::known, int>> QJniObject QJniObject::getStaticObjectField(const char *className, const char *fieldName)
+    \overload
+
+    Returns the object in the static field \a fieldName of \a className, whose signature is that of \c T
+    (\c jstring, \c jobject or \c jclass).
+*/
+
+/*!
     \fn template <typename T> void QJniObject::setStaticField(const char *className, const char *fieldName, const T &value)
 
     Sets the static field \a fieldName of \a className to \a value.

@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qcompleter.h>
+#include "qmaterialstyle_p.h"
 
 #include "qwidget_p.h"
 
@@ -370,7 +371,7 @@ void QCompleter::showPopup(const QRect &rect) {
         at.setY(std::max(0, m_widget->mapTo(top, area.topLeft()).y() - height));
     QRect geometry(at, QSize(area.width(), height));
     // The Material style puts it in its full-screen search view, as many rows as fit.
-    if (qobject_cast<const QMaterialStyle *>(m_popup->style()))
+    if (QtPrivate::materialStyle(m_popup->style()))
         geometry = QMaterialStyle::completerPopupGeometry(
             m_popup, m_widget, geometry, completionCount() * m_popup->rowHeight() + 2 * m_popup->frameWidth());
     m_popup->setGeometry(geometry);

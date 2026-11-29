@@ -10,6 +10,7 @@
 
 #include "qmaterialcolor_p.h"
 #include "qmaterialmotion_p.h"
+#include "qmaterialstyle_p.h"
 #include "platforms/android/qandroidtouchroute_p.h"
 #include "platforms/offscreen/qoffscreenintegration_p.h"
 #include "qpa/qwindowsysteminterface_p.h"
@@ -4198,6 +4199,155 @@ void testTimeDialInDialog() {
     QCoreApplication::processEvents();
     CHECK(edit->time().hour() == 21);
     QApplication::setStyle(QStringLiteral("fusion"));
+}
+
+// The system's five palettes, as a test says they are.
+std::vector<QColor> g_testPalettes;
+std::vector<QColor> testPalettes() { return g_testPalettes; }
+
+// A style made without a seed takes the hue and chroma of each of the system's palettes (dynamic color), so that a
+// theme of greys gives greys, and follows them when the system's theme changes while the application runs.
+void testSystemColors() {
+    const auto hueOf = [](const QColor &color) { return QtPrivate::Hct::fromColor(color).hue; };
+    const auto chromaOf = [](const QColor &color) { return QtPrivate::Hct::fromColor(color).chroma; };
+    const auto sameHue = [](double a, double b) { return std::abs(std::remainder(a - b, 360.0)) < 3; };
+    const QColor blue(0x3a, 0x6e, 0xc4), slate(0x5c, 0x67, 0x7e), green(0x3f, 0x8a, 0x4f), grey(0x77, 0x77, 0x7a),
+        greyBlue(0x70, 0x75, 0x80);
+    g_testPalettes = {blue, slate, green, grey, greyBlue};
+    QtPrivate::setMaterialSystemPalettes(testPalettes);
+    CHECK(QMaterialStyle::systemSeedColor() == blue);
+
+    auto *style = new QMaterialStyle;
+    style->setColorScheme(Qt::ColorScheme::Light);
+    style->setMotionEnabled(false);
+    CHECK(style->seedColor() == blue);
+    // Each palette has the system's hue: the tertiary one the green's, not the seed's turned by 60 degrees.
+    CHECK(sameHue(hueOf(style->color(Role::Primary)), hueOf(blue)));
+    CHECK(sameHue(hueOf(style->color(Role::Secondary)), hueOf(slate)));
+    CHECK(sameHue(hueOf(style->color(Role::Tertiary)), hueOf(green)));
+    CHECK(sameHue(hueOf(style->color(Role::SurfaceVariant)), hueOf(greyBlue)));
+    // A theme of greys gives greys.
+    {
+        g_testPalettes = {grey, grey, grey, grey, grey};
+        QMaterialStyle greys;
+        greys.setColorScheme(Qt::ColorScheme::Light);
+        CHECK(chromaOf(greys.color(Role::Primary)) < 4);
+        CHECK(chromaOf(greys.color(Role::Tertiary)) < 4);
+        CHECK(chromaOf(greys.color(Role::Error)) > 40); // errors stay red
+        g_testPalettes = {blue, slate, green, grey, greyBlue};
+    }
+
+    QApplication::setStyle(style);
+    QWidget window;
+    auto *filled = new QPushButton(QStringLiteral("Save"), &window);
+    filled->setProperty("materialButton", QStringLiteral("filled"));
+    filled->setGeometry(10, 10, 120, 40);
+    window.resize(200, 80);
+    window.show();
+    QCoreApplication::processEvents();
+    const auto fill = [&] { return filled->grab().toImage().pixelColor(8, 20); };
+    CHECK(near(fill(), style->color(Role::Primary), 3));
+
+    // The user picks another wallpaper: the system's theme changes, and with it the colors and the widgets.
+    const QColor orange(0xc4, 0x6a, 0x2c);
+    g_testPalettes = {orange, slate, green, grey, greyBlue};
+    int polished = 0;
+    struct PolishCounter : QObject {
+        int *count;
+        explicit PolishCounter(int *c) : count(c) {}
+        bool eventFilter(QObject *, QEvent *event) override {
+            if (event->type() == QEvent::StyleChange)
+                ++*count;
+            return false;
+        }
+    } counter(&polished);
+    filled->installEventFilter(&counter);
+    QEvent changed(QEvent::ThemeChange);
+    QCoreApplication::sendEvent(QCoreApplication::instance(), &changed);
+    QCoreApplication::processEvents();
+    CHECK(style->seedColor() == orange);
+    CHECK(sameHue(hueOf(style->color(Role::Primary)), hueOf(orange)));
+    CHECK(near(fill(), style->color(Role::Primary), 3));
+    CHECK(polished == 1);
+    // A theme change that leaves the colors as they were polishes nothing again.
+    QEvent same(QEvent::ThemeChange);
+    QCoreApplication::sendEvent(QCoreApplication::instance(), &same);
+    QCoreApplication::processEvents();
+    CHECK(polished == 1);
+    filled->removeEventFilter(&counter);
+
+    // A style with a seed of its own does not follow the system, nor does one given a seed later.
+    const QColor before = style->color(Role::Primary);
+    style->setSeedColor(blue);
+    g_testPalettes = {green, slate, green, grey, greyBlue};
+    QEvent again(QEvent::ThemeChange);
+    QCoreApplication::sendEvent(QCoreApplication::instance(), &again);
+    QCoreApplication::processEvents();
+    CHECK(style->seedColor() == blue);
+    CHECK(!sameHue(hueOf(style->color(Role::Primary)), hueOf(green)));
+    CHECK(before != style->color(Role::Primary)); // the seed's own scheme now
+    QMaterialStyle seeded(QColor(0x80, 0x20, 0x60));
+    CHECK(seeded.seedColor() == QColor(0x80, 0x20, 0x60));
+
+    QtPrivate::setMaterialSystemPalettes(nullptr);
+    g_testPalettes.clear();
+    QApplication::setStyle(QStringLiteral("Fusion"));
+}
+
+// Behind a QProxyStyle (an application's own tweaks over Material) everything of Material stays: the widgets and the
+// style see the QMaterialStyle that the proxy hands its work to.
+void testBehindProxyStyle() {
+    auto *material = new QMaterialStyle;
+    material->setColorScheme(Qt::ColorScheme::Light);
+    material->setMotionEnabled(false);
+    auto *proxy = new QProxyStyle(material);
+    QApplication::setStyle(proxy);
+    CHECK(QApplication::style() == proxy);
+
+    QWidget window;
+    window.resize(400, 640);
+    auto *tabs = new QTabBar(&window);
+    tabs->addTab(QStringLiteral("Walnut"));
+    tabs->addTab(QStringLiteral("Pecan"));
+    tabs->setGeometry(0, 0, 400, 48);
+    auto *time = new QTimeEdit(QTime(9, 41), &window);
+    time->setDisplayFormat(QStringLiteral("h:mm AP"));
+    time->setProperty("materialTimeInput", QStringLiteral("dial"));
+    time->move(0, 60);
+    auto *date = new QDateEdit(QDate(2026, 5, 20), &window);
+    date->setCalendarPopup(true);
+    date->setGeometry(2, 560, 220, 56);
+    window.show();
+    QCoreApplication::processEvents();
+
+    // The label of the current tab is in the accent color, the other one is not.
+    if (textIsDrawn()) {
+        const QImage image = tabs->grab().toImage();
+        const auto accented = [&](const QRect &tab) {
+            int count = 0;
+            for (int y = tab.top(); y < tab.bottom() - 4; ++y)
+                for (int x = tab.left(); x <= tab.right(); ++x)
+                    count += near(image.pixelColor(x, y), material->color(Role::Primary), 40) ? 1 : 0;
+            return count;
+        };
+        CHECK(accented(tabs->tabRect(0)) > 10);
+        CHECK(accented(tabs->tabRect(1)) == 0);
+    }
+    // The time picker has its dial and its button.
+    CHECK(time->sizeHint() == QSize(280, 472));
+    bool button = false;
+    for (QToolButton *each : time->findChildren<QToolButton *>())
+        button = button || each->property("materialIconButton").toString() == QLatin1String("standard");
+    CHECK(button);
+    // The date popup is docked, with its shadow.
+    QKeyEvent f4(QEvent::KeyPress, Qt::Key_F4, Qt::NoModifier);
+    QCoreApplication::sendEvent(date, &f4);
+    QCoreApplication::processEvents();
+    CHECK(date->calendarWidget()->isVisible());
+    QWidget *shadow = window.findChild<QWidget *>(QStringLiteral("_nt_datePopupShadow"));
+    CHECK(shadow && shadow->isVisible());
+    date->calendarWidget()->hide();
+    QApplication::setStyle(QStringLiteral("Fusion"));
 }
 
 // In a dialog with a row of buttons, the button that switches the time picker is at the start of that row, as in
@@ -9866,6 +10016,8 @@ int main(int argc, char *argv[]) {
     testTimeDial();
     testTimeToggle();
     testTimeToggleInDialog();
+    testBehindProxyStyle();
+    testSystemColors();
     testTimeDialInDialog();
     testTimeDialMotion();
     testSpinBoxAndScrollBar();

@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtoolbar.h>
+#include "qmaterialstyle_p.h"
 #include <QtWidgets/qstyle.h>
 
 #include <QtGui/qevent.h>
@@ -438,7 +439,7 @@ QSize QToolBar::minimumSizeHint() const {
 // The Material style of a horizontal top app bar or docked toolbar, whose height follows what scrolls under it; null
 // for another toolbar.
 const QMaterialStyle *QToolBar::scrollingStyle() const {
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     return material && m_orientation == Qt::Horizontal &&
                    (QMaterialStyle::isAppBar(this) || QMaterialStyle::isDockedToolBar(this))
                ? material
@@ -549,7 +550,7 @@ void QToolBar::actionEvent(QActionEvent *event) {
     }
     case QEvent::ActionChanged: {
         // The spacing of a docked toolbar is between the buttons that are shown, and it keeps its separators hidden.
-        bool refit = qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isDockedToolBar(this);
+        bool refit = QtPrivate::materialStyle(style()) && QMaterialStyle::isDockedToolBar(this);
         const bool overflowed = std::find(m_overflow.begin(), m_overflow.end(), action) != m_overflow.end();
         for (const Item &item : m_items) {
             if (item.action != action)
@@ -594,13 +595,11 @@ void QToolBar::actionEvent(QActionEvent *event) {
 
 // True for the floating toolbar of the Material style, which asks for it with a property.
 bool QToolBar::isFloatingForStyle() const {
-    return qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isFloatingToolBar(this);
+    return QtPrivate::materialStyle(style()) && QMaterialStyle::isFloatingToolBar(this);
 }
 
 // True for a tool bar whose actions go to the extension menu when they do not fit: any but a top app bar.
-bool QToolBar::canExtend() const {
-    return !(qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isAppBar(this));
-}
+bool QToolBar::canExtend() const { return !(QtPrivate::materialStyle(style()) && QMaterialStyle::isAppBar(this)); }
 
 // The length of `size` along the tool bar.
 int QToolBar::alongOf(const QSize &size) const {
@@ -721,7 +720,7 @@ void QToolBar::relayout() {
 }
 
 void QToolBar::layOutItems() {
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     const bool floating = isFloatingForStyle();
     // A docked toolbar spreads its buttons out along it, from 4 to 32 apart (DockedToolbarTokens), and centres them
     // where 32 leaves room at the ends.
@@ -791,7 +790,7 @@ void QToolBar::extensionClicked() {
 // True if the tool bar expands rather than opening the menu, as a QToolBarLayout of Qt that uses no popup menu: in
 // a main window, and elsewhere when widgets did not fit, if the expanded bar is not as large as its parent across.
 bool QToolBar::canExpand() {
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     if (material && (QMaterialStyle::isDockedToolBar(this) || QMaterialStyle::isAppBar(this) || isFloatingForStyle()))
         return false;
     QWidget *parent = parentWidget();
@@ -983,7 +982,7 @@ void QToolBar::paintEvent(QPaintEvent *event) {
     // An expanded tool bar covers what is under it.
     if (m_expanded)
         QPainter(this).fillRect(rect(), palette().brush(QPalette::Window));
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style()); material && material->isAppBar(this)) {
+    if (const auto *material = QtPrivate::materialStyle(style()); material && material->isAppBar(this)) {
         QPainter painter(this);
         material->drawAppBar(&painter, this);
         // A medium or large one, or one that scrolls away, changes its height along a spring: each frame asks for the
@@ -992,8 +991,7 @@ void QToolBar::paintEvent(QPaintEvent *event) {
             updateGeometry();
         return;
     }
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style());
-        material && QMaterialStyle::isDockedToolBar(this)) {
+    if (const auto *material = QtPrivate::materialStyle(style()); material && QMaterialStyle::isDockedToolBar(this)) {
         QPainter painter(this);
         material->drawDockedToolBar(&painter, this);
         // One that scrolls away changes its height along a spring, as an app bar does.

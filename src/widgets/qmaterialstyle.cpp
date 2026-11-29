@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qmaterialstyle.h>
+#include "qmaterialstyle_p.h"
 
 #include "qmaterialcolor_p.h"
 #include "qmaterialmotion_p.h"
@@ -12,6 +13,7 @@
 #include <QtCore/qhash.h>
 #include <QtCore/qpointer.h>
 #include <QtCore/qscopeguard.h>
+#include <QtCore/qtimer.h>
 #include <QtGui/qaction.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qfont.h>
@@ -1507,12 +1509,12 @@ bool isGroupedMenu(const QWidget *menu) {
 } // namespace
 
 bool QMaterialStyle::opensSubMenusInPlace(const QWidget *menu) {
-    return menu && qobject_cast<const QMaterialStyle *>(menu->style()) &&
+    return menu && QtPrivate::materialStyle(menu->style()) &&
            menu->property("materialMenu").toString() == QLatin1String("vertical");
 }
 
 QMargins QMaterialStyle::menuWindowMargins(const QWidget *menu) {
-    if (!menu || !qobject_cast<const QMaterialStyle *>(menu->style()) || isFabMenu(menu))
+    if (!menu || !QtPrivate::materialStyle(menu->style()) || isFabMenu(menu))
         return QMargins();
     return QMargins(menuWindowMargin, menuWindowMargin, menuWindowMargin, menuWindowMargin);
 }
@@ -2071,8 +2073,11 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
     QApplication::setStyle(new QMaterialStyle(QColor(0x00, 0x6c, 0x4c)));
     \endcode
 
-    Without a seed color, the scheme is made from the color of the system's theme where there is one, on Android 12
-    and later (see systemSeedColor()).
+    It may be wrapped in a QProxyStyle, which changes what it overrides and hands the rest on: the widgets see the
+    Material style behind it (or behind a chain of them) and keep all of Material.
+
+    Without a seed color, the scheme is made from the colors of the system's theme where there are some, on Android 12
+    and later, and follows them when the user changes them while the application runs (see systemSeedColor()).
 
     The scheme is light or dark as the system says, unless setColorScheme() says otherwise. Sizes are in logical
     pixels, which on Android are the dp of Material: buttons are 40 high, text fields 56, and check boxes and radio
@@ -2458,7 +2463,7 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
     or QListWidget are 56 high, or 72 and 88 for two and three lines; whether a row has three lines is told by a
     second line break, not by the width of its text, and a row of two lines shortens its supporting text to one line.
     Supporting text does not widen a list. List items have no overline, avatars, images, videos, trailing icons or
-    check boxes at the trailing end, and no segmented or expressive (gapped) look. Behind a QProxyStyle they are drawn as Fusion draws them. A finger that is dragged
+    check boxes at the trailing end, and no segmented or expressive (gapped) look. A finger that is dragged
     on a view selects, unless QScroller::grabGesture() makes it scroll. Menus
     are the standard menus of Material 3 Expressive in shape (corners of 16, 4 of padding above and below the rows,
     which are inset 4 from the sides and have shapes of their own, a checked one filled in the tertiary container
@@ -2489,8 +2494,7 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
     supporting text, and one with another frame shape keeps it. A spin box has
     no floating label or supporting text, and its buttons do not repeat while
     held; a scroll bar does not hide when the contents are still. A time input is for a format of times alone, does not go on to the minute by itself
-    when the hour has been typed, and names its boxes in English. A card is not a button and shows no press. A card or
-    a divider behind a QProxyStyle is drawn as a plain frame. An app bar has no subtitle, and does not scroll off the screen with the content. A
+    when the hour has been typed, and names its boxes in English. A card is not a button and shows no press. An app bar has no subtitle, and does not scroll off the screen with the content. A
     medium or large one collapses by the offset of the scroll area under it, which also moves its content, so the
     content goes up faster than the finger while the bar collapses; the bar expands again as the content comes back
     to the top, as with exitUntilCollapsed, not as soon as it is scrolled up (enterAlways). Its titles fade rather
@@ -2563,12 +2567,66 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
 */
 
 /*!
-    Constructs the style with the system's color, systemSeedColor(), where there is one: the application then has the
-    colors that the user chose for the device. Elsewhere the seed is that of the Material baseline scheme, a violet.
+    Constructs the style with the system's colors where there are some (dynamic color, on Android 12 and later): the
+    application then has the colors that the user chose for the device, and follows them when they change while it
+    runs. Elsewhere the seed is that of the Material baseline scheme, a violet.
 
     \sa systemSeedColor()
 */
-QMaterialStyle::QMaterialStyle() : QMaterialStyle(defaultSeedColor()) {}
+QMaterialStyle::QMaterialStyle() : QMaterialStyle(defaultSeedColor()) {
+    m_followsSystem = true;
+    takeSystemColors(QtPrivate::materialSystemPalettes());
+}
+
+namespace {
+
+QtPrivate::MaterialSystemPalettes g_systemPalettes = nullptr; // a test's, in the place of the system's
+
+// The middle tone of each of the system's palettes, read from the resources of Android 12 and later.
+std::vector<QColor> androidSystemPalettes() {
+    std::vector<QColor> colors;
+#ifdef __ANDROID__
+    constexpr int dynamicColorLevel = 31; // Android 12, which has the system's palettes
+    if (QNativeInterface::QAndroidApplication::sdkVersion() < dynamicColorLevel)
+        return colors;
+    const QJniObject context(QNativeInterface::QAndroidApplication::context());
+    if (!context.isValid())
+        return colors;
+    for (const char *name : {"system_accent1_500", "system_accent2_500", "system_accent3_500", "system_neutral1_500",
+                             "system_neutral2_500"}) {
+        const jint id = QJniObject::getStaticField<jint>("android/R$color", name);
+        const jint argb = id != 0 ? context.callMethod<jint>("getColor", "(I)I", id) : 0;
+        if (argb == 0) // nothing came back
+            return {};
+        colors.push_back(QColor::fromRgb(static_cast<QRgb>(argb)));
+    }
+#endif
+    return colors;
+}
+
+} // namespace
+
+void QtPrivate::setMaterialSystemPalettes(MaterialSystemPalettes palettes) { g_systemPalettes = palettes; }
+
+std::vector<QColor> QtPrivate::materialSystemPalettes() {
+    return g_systemPalettes ? g_systemPalettes() : androidSystemPalettes();
+}
+
+bool QMaterialStyle::takeSystemColors(const std::vector<QColor> &palettes) {
+    std::vector<double> system;
+    if (palettes.size() == 5) {
+        for (const QColor &palette : palettes) {
+            const QtPrivate::Hct hct = QtPrivate::Hct::fromColor(palette);
+            system.push_back(hct.hue);
+            system.push_back(hct.chroma);
+        }
+        m_seed = palettes.front();
+    }
+    if (system == m_system)
+        return false;
+    m_system = std::move(system);
+    return true;
+}
 
 /*!
     \since 6.0
@@ -2577,25 +2635,16 @@ QMaterialStyle::QMaterialStyle() : QMaterialStyle(defaultSeedColor()) {}
     the user's choice (dynamic color): the middle tone of the system's first accent palette. On an older Android and on
     other platforms the color is invalid.
 
-    The style makes its scheme from this one color, as it does from any seed. It does not take the other colors of the
-    system's palettes, so they are close to those of the system's own applications and not always the same; and a theme
-    of greys gives a scheme with a color. The color is read when this is called: a style does not follow a later change
-    of the system's theme.
+    A style made with a seed makes its whole scheme from that one color, so a style made with this one has colors close
+    to those of the system's applications but not always the same. A style made with the default constructor takes
+    the hue and chroma of each of the system's five palettes (three accents and two neutrals) instead, as the system's
+    applications have them, so that a theme of greys gives a scheme of greys; and it follows them when the system's
+    theme changes while the application runs (when the application comes back to the front, or the configuration
+    changes), updating every widget.
 */
 QColor QMaterialStyle::systemSeedColor() {
-#ifdef __ANDROID__
-    constexpr int dynamicColorLevel = 31; // Android 12, which has the system's palettes
-    if (QNativeInterface::QAndroidApplication::sdkVersion() >= dynamicColorLevel) {
-        const jint id = QJniObject::getStaticField<jint>("android/R$color", "system_accent1_500");
-        const QJniObject context(QNativeInterface::QAndroidApplication::context());
-        if (id != 0 && context.isValid()) {
-            const jint argb = context.callMethod<jint>("getColor", "(I)I", id);
-            if (argb != 0) // nothing came back
-                return QColor::fromRgb(static_cast<QRgb>(argb));
-        }
-    }
-#endif
-    return QColor();
+    const std::vector<QColor> palettes = QtPrivate::materialSystemPalettes();
+    return palettes.empty() ? QColor() : palettes.front();
 }
 
 /*!
@@ -2640,11 +2689,15 @@ QMaterialStyle::~QMaterialStyle() = default;
 */
 
 /*!
-    Sets the seed color to \a color: its hue becomes the hue of the accents and, faintly, of the backgrounds. Set it
-    before the style is made the style of the application; afterwards, set the palette of the application to
-    standardPalette() and update the widgets.
+    Sets the seed color to \a color: its hue becomes the hue of the accents and, faintly, of the backgrounds. The
+    style then no longer follows the system's colors. Set it before the style is made the style of the application;
+    afterwards, set the palette of the application to standardPalette() and update the widgets.
 */
-void QMaterialStyle::setSeedColor(const QColor &color) { m_seed = color; }
+void QMaterialStyle::setSeedColor(const QColor &color) {
+    m_seed = color;
+    m_followsSystem = false;
+    m_system.clear();
+}
 
 /*!
     \fn Qt::ColorScheme QMaterialStyle::colorScheme() const
@@ -2709,10 +2762,16 @@ QColor QMaterialStyle::color(Role role) const {
         chroma = 84;
         break;
     }
+    // With the system's colors, each palette but the error one has the hue and chroma of the system's.
+    if (const auto index = static_cast<std::size_t>(entry.palette); m_system.size() == 10 && entry.palette != E) {
+        hue = m_system[2 * index];
+        chroma = m_system[2 * index + 1];
+    }
     // Solving for a colour takes a while, and painting asks for the same few over and over.
     const int tone = isDark() ? entry.dark : entry.light;
     static QHash<quint64, QRgb> cache;
-    const quint64 key = (quint64(m_seed.rgb()) << 16) | quint64(static_cast<int>(role) << 8) | quint64(tone);
+    const auto hundredths = [](double value) { return static_cast<quint64>(std::llround(std::max(0.0, value) * 100)); };
+    const quint64 key = (hundredths(hue) << 40) | (hundredths(chroma) << 16) | quint64(tone);
     auto it = cache.constFind(key);
     if (it == cache.constEnd())
         it = cache.insert(key, QtPrivate::Hct::toColor(hue, chroma, tone).rgb());
@@ -3490,7 +3549,7 @@ void QMaterialStyle::openFullScreenSearch(QLineEdit *edit) const {
 }
 
 bool QMaterialStyle::completerOffersAll(const QWidget *widget) {
-    return widget && qobject_cast<const QMaterialStyle *>(widget->style()) && isFullScreenSearchField(widget);
+    return widget && QtPrivate::materialStyle(widget->style()) && isFullScreenSearchField(widget);
 }
 
 QRect QMaterialStyle::completerPopupGeometry(const QWidget *popup, const QWidget *widget, const QRect &proposed,
@@ -3567,7 +3626,7 @@ namespace {
 // covers what of it is under the container, and its corners show it.
 // True for a calendar that a date edit pops up, under QMaterialStyle.
 bool datePickerPopup(const QWidget *calendar) {
-    return calendar && qobject_cast<const QMaterialStyle *>(calendar->style()) &&
+    return calendar && QtPrivate::materialStyle(calendar->style()) &&
            qobject_cast<const QDateTimeEdit *>(QtPrivate::WidgetAccess::data(calendar).popupAnchor.data());
 }
 
@@ -3655,10 +3714,17 @@ private:
     shows only in the first case.
 */
 bool QMaterialStyle::eventFilter(QObject *watched, QEvent *event) {
+    // The system's theme may have changed: a style that follows its colors takes the new ones, and the widgets are
+    // polished again, after this event (the style's filter on the application is taken off and put back then).
+    if (event->type() == QEvent::ThemeChange && watched == QCoreApplication::instance() && m_followsSystem &&
+        takeSystemColors(QtPrivate::materialSystemPalettes()) &&
+        QtPrivate::materialStyle(QApplication::style()) == this) {
+        QTimer::singleShot(0, this, [] { QtPrivate::WidgetAccess::restyleApplication(); });
+    }
     // The pop-up of a date edit lies over the window with a shadow, which follows it from then on.
     if (event->type() == QEvent::Show) {
         if (auto *calendar = qobject_cast<QCalendarWidget *>(watched);
-            calendar && calendar->style() == this && isDatePickerPopup(calendar)) {
+            calendar && QtPrivate::materialStyle(calendar->style()) == this && isDatePickerPopup(calendar)) {
             if (DatePopupShadow *shadow = DatePopupShadow::of(calendar))
                 shadow->follow(true);
         }
@@ -3668,7 +3734,7 @@ bool QMaterialStyle::eventFilter(QObject *watched, QEvent *event) {
     if (auto *handle = qobject_cast<QWidget *>(watched);
         handle && watched->objectName() == QLatin1String(sheetHandleName)) {
         auto *dialog = qobject_cast<QDialog *>(handle->parentWidget());
-        if (dialog && dialog->style() == this) {
+        if (dialog && QtPrivate::materialStyle(dialog->style()) == this) {
             if (event->type() == QEvent::KeyPress) {
                 const auto *key = static_cast<const QKeyEvent *>(event);
                 if ((key->key() == Qt::Key_Space || key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) &&
@@ -3690,7 +3756,7 @@ bool QMaterialStyle::eventFilter(QObject *watched, QEvent *event) {
     // it, and the dialog grows or shrinks by the room that came or went, as it does when it is shown again.
     if (event->type() == QEvent::WindowTitleChange || event->type() == QEvent::WindowIconChange) {
         auto *dialog = qobject_cast<QDialog *>(watched);
-        if (dialog && dialog->isWindow() && dialog->isVisible() && dialog->style() == this) {
+        if (dialog && dialog->isWindow() && dialog->isVisible() && QtPrivate::materialStyle(dialog->style()) == this) {
             const int before = dialog->contentsMargins().top();
             prepareHeadline(dialog);
             if (const int more = dialog->contentsMargins().top() - before; more != 0)
@@ -3753,14 +3819,15 @@ bool QMaterialStyle::eventFilter(QObject *watched, QEvent *event) {
         auto *edit = qobject_cast<QLineEdit *>(watched);
         const bool returned = edit && m_activatedWindow && m_activatedWindow.data() == edit->window();
         m_activatedWindow = nullptr;
-        if (edit && !returned && edit->style() == this && opensFullScreenSearch(edit))
+        if (edit && !returned && QtPrivate::materialStyle(edit->style()) == this && opensFullScreenSearch(edit))
             openFullScreenSearch(edit);
     } else if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress ||
                event->type() == QEvent::TouchBegin) {
         m_activatedWindow = nullptr;
         // A tap on a bar that has the focus already (its window gave it the focus as it opened) opens the view too.
         auto *edit = qobject_cast<QLineEdit *>(watched);
-        if (event->type() == QEvent::MouseButtonPress && edit && edit->hasFocus() && edit->style() == this &&
+        if (event->type() == QEvent::MouseButtonPress && edit && edit->hasFocus() &&
+            QtPrivate::materialStyle(edit->style()) == this &&
             static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton && opensFullScreenSearch(edit))
             openFullScreenSearch(edit);
     }
@@ -3784,7 +3851,8 @@ bool QMaterialStyle::eventFilter(QObject *watched, QEvent *event) {
     }
     // The room around the text of a multi-line field follows the height of its lines.
     if (event->type() == QEvent::FontChange) {
-        if (auto *widget = qobject_cast<QWidget *>(watched); widget && isTextEditor(widget) && widget->style() == this)
+        if (auto *widget = qobject_cast<QWidget *>(watched);
+            widget && isTextEditor(widget) && QtPrivate::materialStyle(widget->style()) == this)
             layOutEditorField(static_cast<QAbstractScrollArea *>(widget));
     }
     // A floating action button that comes or goes, as with the page that it is on, moves a snackbar that is shown.
@@ -3800,7 +3868,7 @@ bool QMaterialStyle::eventFilter(QObject *watched, QEvent *event) {
     }
     if (event->type() == QEvent::DynamicPropertyChange) {
         auto *widget = qobject_cast<QWidget *>(watched);
-        if (widget && widget->style() == this &&
+        if (widget && QtPrivate::materialStyle(widget->style()) == this &&
             static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName().startsWith("material"))
             propertyChanged(widget);
     }
@@ -6465,7 +6533,7 @@ public:
     void follow(bool showing = false) {
         QDialog *dialog = m_dialog.data();
         if (!dialog || !(showing || dialog->isVisible()) || !isStandardSheet(dialog) ||
-            !qobject_cast<const QMaterialStyle *>(dialog->style())) {
+            !QtPrivate::materialStyle(dialog->style())) {
             hide();
             return;
         }
@@ -6599,9 +6667,9 @@ bool QMaterialStyle::placeSheet(QDialog *dialog) const {
 void QMaterialStyle::followWindow(QWidget *window) const {
     const QList<QDialog *> dialogs = window->findChildren<QDialog *>();
     for (QDialog *dialog : dialogs) {
-        if (!dialog->isWindow() || !dialog->isVisible() || dialog->style() != this || !isStandardSheet(dialog) ||
-            dialog->parentWidget() == nullptr || dialog->parentWidget()->window() != window ||
-            (m_sheetDrag && m_sheetDrag->dialog.data() == dialog))
+        if (!dialog->isWindow() || !dialog->isVisible() || QtPrivate::materialStyle(dialog->style()) != this ||
+            !isStandardSheet(dialog) || dialog->parentWidget() == nullptr ||
+            dialog->parentWidget()->window() != window || (m_sheetDrag && m_sheetDrag->dialog.data() == dialog))
             continue;
         // Expanded or collapsed, as it was.
         QWindow *handle = dialog->windowHandle();
@@ -6744,8 +6812,8 @@ bool QMaterialStyle::sheetMouseEvent(QObject *watched, QEvent *event) {
     // does. (On Android the platform closes it on a tap on the scrim.)
     if (type == QEvent::MouseButtonPress && watched->isWindowType()) {
         auto *sheet = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-        if (!sheet || sheet->style() != this || sheetKind(sheet).isEmpty() || !sheet->isVisible() ||
-            sheet->windowHandle() == watched)
+        if (!sheet || QtPrivate::materialStyle(sheet->style()) != this || sheetKind(sheet).isEmpty() ||
+            !sheet->isVisible() || sheet->windowHandle() == watched)
             return false;
         const QList<QWidget *> tops = QApplication::topLevelWidgets();
         const bool blocked = std::any_of(tops.begin(), tops.end(), [watched](const QWidget *top) {
@@ -6762,7 +6830,7 @@ bool QMaterialStyle::sheetMouseEvent(QObject *watched, QEvent *event) {
     // A press on the sheet itself, its handle or its background, or on a child that leaves the mouse to it.
     if (type == QEvent::MouseButtonPress) {
         if (mouse->button() != Qt::LeftButton || !dialog->isWindow() || !dialog->isVisible() ||
-            dialog->style() != this || sheetKind(dialog).isEmpty())
+            QtPrivate::materialStyle(dialog->style()) != this || sheetKind(dialog).isEmpty())
             return false;
         // It may still be on its way in: it stays where it is now.
         QtPrivate::Transition::stop(dialog, QStringLiteral("_nt_sheetSlide"));

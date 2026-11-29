@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qmenu.h>
+#include "qmaterialstyle_p.h"
 
 #include "qmaterialmotion_p.h"
 #include "qwidget_p.h"
@@ -466,7 +467,7 @@ void QMenu::relayout() {
 
 // The rows as they are now, without the container, to slide out of the menu as another level comes in.
 QImage QMenu::rowsPicture() const {
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     if (!material || !material->isMotionEnabled() || !isVisible() || size().isEmpty())
         return QImage();
     const qreal ratio = devicePixelRatio() > 0 ? devicePixelRatio() : 1.0;

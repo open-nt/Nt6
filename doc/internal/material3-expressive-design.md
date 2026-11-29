@@ -728,10 +728,17 @@ dialog window, so it is activated while it slides and Back or a tap beside it cl
 
 ## Open points
 
-- `QTabBar` draws its labels itself and asks `QMaterialStyle` for their color; behind a `QProxyStyle` the selected
-  label is not accented.
-- Dynamic colour is the seed only: `systemSeedColor()` reads `android.R.color.system_accent1_500` on API 31 and later,
-  and the default constructor uses it. The system's own five palettes are not copied (their tones would be closer to
-  other applications'), a grey theme still gives a coloured scheme, and a change of theme is not followed while the
-  application runs.
+(Done 2026-11-29: behind a `QProxyStyle` the widgets and the style find the `QMaterialStyle` through
+`QtPrivate::materialStyle()` in `qmaterialstyle_p.h`, which follows `baseStyle()`, so tab labels, time pickers,
+popups and every other Material behaviour stay.)
+
+- Dynamic colour (done 2026-11-29): the default constructor reads the 500 tone of the system's five palettes
+  (`system_accent1..3_500`, `system_neutral1..2_500`, API 31 and later) and takes each one's HCT hue and chroma for
+  the primary, secondary, tertiary, neutral and neutral variant palettes (the error palette stays), so a grey theme
+  gives greys. The Android platform posts `QEvent::ThemeChange` to the application on a configuration change and on
+  resume; a style that follows the system reads the palettes again and, if they changed, re-polishes every widget
+  (`WidgetAccess::restyleApplication()`, what `setStyle()` does, after the event). An explicit seed, in the
+  constructor or `setSeedColor()`, stops following. Tests replace the palettes with
+  `QtPrivate::setMaterialSystemPalettes()`. Not checked on a device: a change of wallpaper while the application runs
+  (the activity might be recreated by the system rather than told).
 - The emphasized type styles and the Roboto Flex variable font axes.

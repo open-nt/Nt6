@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qplaintextedit.h>
+#include "qmaterialstyle_p.h"
 
 #include <QtCore/qmimedata.h>
 #include <QtGui/qclipboard.h>
@@ -606,8 +607,7 @@ void QPlainTextEdit::layoutText() {
     }
     m_laying = false;
     // A Material text field that grows with its text asks for another height.
-    if (m_lines.size() != linesBefore && qobject_cast<const QMaterialStyle *>(style()) &&
-        QMaterialStyle::growsWithContent(this))
+    if (m_lines.size() != linesBefore && QtPrivate::materialStyle(style()) && QMaterialStyle::growsWithContent(this))
         updateGeometry();
 }
 
@@ -1048,7 +1048,7 @@ void QPlainTextEdit::paintEvent(QPaintEvent *event) {
     }
     const int stop = std::max(1, static_cast<int>(m_tabStop));
     const QFontMetrics fm = fontMetrics();
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     if (m_text.isEmpty() && !m_placeholder.isEmpty() && !(material && material->hidesPlaceholder(this))) {
         painter.setPen(pal.color(group, QPalette::PlaceholderText));
         painter.drawText(QRect(offsetX, offsetY, all.width() - 2 * margin(), lh),
@@ -1119,7 +1119,7 @@ void QPlainTextEdit::paintEvent(QPaintEvent *event) {
     The height of the lines of text. The Material style asks for it to make a text field grow with what is typed.
 */
 QSize QPlainTextEdit::viewportSizeHint() const {
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     if (!material || !QMaterialStyle::growsWithContent(this))
         return QAbstractScrollArea::viewportSizeHint();
     const int lines = std::max(1, static_cast<int>(m_lines.size()));

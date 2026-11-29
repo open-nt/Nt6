@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qdialog.h>
+#include "qmaterialstyle_p.h"
 
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlayout.h>
@@ -117,7 +118,7 @@ void QDialog::setModal(bool modal) { setWindowModality(modal ? Qt::ApplicationMo
 */
 void QDialog::paintEvent(QPaintEvent *event) {
     QWidget::paintEvent(event);
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style())) {
+    if (const auto *material = QtPrivate::materialStyle(style())) {
         QPainter painter(this);
         material->drawHeadline(&painter, this);
     }
@@ -129,7 +130,7 @@ void QDialog::paintEvent(QPaintEvent *event) {
     A dialog with the Material style's headline has a height for its width, since the headline wraps.
 */
 bool QDialog::hasHeightForWidth() const {
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     return QWidget::hasHeightForWidth() || (material && material->headlineTop(this, width()) >= 0);
 }
 
@@ -141,7 +142,7 @@ bool QDialog::hasHeightForWidth() const {
 */
 int QDialog::heightForWidth(int w) const {
     int height = QWidget::heightForWidth(w);
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     const int top = material ? material->headlineTop(this, w) : -1;
     if (top < 0)
         return height;
@@ -173,7 +174,7 @@ void QDialog::fitPlatformWidth() {
 */
 void QDialog::setVisible(bool visible) {
     // A sheet of the Material style goes to its edge every time, as the window it is on may have changed.
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     // Before the dialog takes its size: where there is no title bar, the Material style draws the title inside.
     if (visible && isWindow() && !isVisible() && material) {
         const int before = contentsMargins().top();
@@ -378,7 +379,7 @@ void QDialog::setSizeGripEnabled(bool enabled) {
 void QDialog::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);
     // The Material style's headline wraps to the new width, and takes more or less room above the contents.
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style()))
+    if (const auto *material = QtPrivate::materialStyle(style()))
         material->fitHeadline(this);
     if (m_sizeGrip) {
         m_sizeGrip->move(width() - m_sizeGrip->width(), height() - m_sizeGrip->height());

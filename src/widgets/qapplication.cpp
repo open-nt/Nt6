@@ -36,9 +36,42 @@ void sendPaletteChange() {
     }
 }
 
+// The widgets that the old style polished are unpolished by it, and polished by `style`, which becomes the style
+// of the application (it may be the same one, which changed its looks); then they are told.
+void restyle(QStyle *style) {
+    const QList<QWidget *> widgets = QApplication::allWidgets();
+    const auto usesApplicationStyle = [](QWidget *w) { return w->style() == g_style.get(); };
+    auto *app = qobject_cast<QApplication *>(QCoreApplication::instance());
+    if (g_style) {
+        for (QWidget *w : widgets) {
+            if (QtPrivate::WidgetAccess::data(w).polished && usesApplicationStyle(w))
+                g_style->unpolish(w);
+        }
+        g_style->unpolish(app);
+    }
+    if (style != g_style.get())
+        g_style.reset(style);
+    g_style->polish(app);
+    for (QWidget *w : widgets) {
+        if (QtPrivate::WidgetAccess::data(w).polished && usesApplicationStyle(w))
+            g_style->polish(w);
+    }
+    for (QWidget *w : QApplication::allWidgets()) {
+        QEvent change(QEvent::StyleChange);
+        QCoreApplication::sendEvent(w, &change);
+    }
+    if (!g_palette)
+        sendPaletteChange();
+}
+
 } // namespace
 
 namespace QtPrivate {
+
+void WidgetAccess::restyleApplication() {
+    if (g_style)
+        restyle(g_style.get());
+}
 
 void WidgetAccess::registerTopLevel(QWidget *w) { g_topLevels.push_back(w); }
 
@@ -217,31 +250,7 @@ QStyle *QApplication::style() {
 void QApplication::setStyle(QStyle *style) {
     if (style && style == g_style.get())
         return;
-    // The widgets that the old style polished are unpolished by it, and polished by the new one.
-    const QList<QWidget *> widgets = allWidgets();
-    const auto usesApplicationStyle = [](QWidget *w) { return w->style() == g_style.get(); };
-    if (g_style) {
-        for (QWidget *w : widgets) {
-            if (QtPrivate::WidgetAccess::data(w).polished && usesApplicationStyle(w))
-                g_style->unpolish(w);
-        }
-        g_style->unpolish(qobject_cast<QApplication *>(QCoreApplication::instance()));
-    }
-    if (style)
-        g_style.reset(style);
-    else
-        g_style = std::make_unique<QFusionStyle>();
-    g_style->polish(qobject_cast<QApplication *>(QCoreApplication::instance()));
-    for (QWidget *w : widgets) {
-        if (QtPrivate::WidgetAccess::data(w).polished && usesApplicationStyle(w))
-            g_style->polish(w);
-    }
-    for (QWidget *w : allWidgets()) {
-        QEvent change(QEvent::StyleChange);
-        QCoreApplication::sendEvent(w, &change);
-    }
-    if (!g_palette)
-        sendPaletteChange();
+    restyle(style ? style : new QFusionStyle);
 }
 
 /*!

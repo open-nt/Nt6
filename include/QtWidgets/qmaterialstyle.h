@@ -473,8 +473,14 @@ private:
     void drawExpandedRail(QPainter *painter, const QTabBar *bar, int top) const;
     void drawHorizontalNavigationBar(QPainter *painter, const QTabBar *bar) const;
 
+    // Takes the hue and chroma of each of the system's five palettes (see systemSeedColor()) for its own, or none
+    // when `palettes` is empty; returns whether they changed.
+    bool takeSystemColors(const std::vector<QColor> &palettes);
+
     QColor m_seed;
     Qt::ColorScheme m_scheme = Qt::ColorScheme::Unknown; // Unknown follows the system
+    bool m_followsSystem = false; // made with the system's colors, and follows them when they change
+    std::vector<double> m_system; // the hue and chroma of each of the system's palettes, when the colors are its
     bool m_keyboard = false;                             // the focus was last moved with the keyboard
     bool m_motion = true;
     std::unique_ptr<QtPrivate::Animator> m_animator;

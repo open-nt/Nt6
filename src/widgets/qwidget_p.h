@@ -120,6 +120,9 @@ struct WidgetAccess {
     static QWidget *up(const QWidget *w) { return w->isWindow() ? nullptr : w->parentWidget(); }
     // Whether a modal window that is shown blocks the input of the window `top`.
     static bool blockedByModal(const QWidget *top);
+    // The style of the application changed its looks (QMaterialStyle, to the system's new colors): the widgets are
+    // polished by it again and told, as QApplication::setStyle() does for a new style.
+    static void restyleApplication();
     // Keeps the list of the modal windows that are shown, in the order they were shown.
     static void modalShown(QWidget *top);
     static void modalHidden(QWidget *top);

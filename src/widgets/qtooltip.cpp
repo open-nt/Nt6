@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtooltip.h>
+#include "qmaterialstyle_p.h"
 #include <QtWidgets/qmaterialstyle.h>
 
 #include <optional>
@@ -184,7 +185,7 @@ protected:
 private:
     static constexpr int kMarginX = 5;
     static constexpr int kMarginY = 3;
-    bool isMaterial() const { return qobject_cast<const QMaterialStyle *>(style()) != nullptr; }
+    bool isMaterial() const { return QtPrivate::materialStyle(style()) != nullptr; }
     // A plain tooltip of the Material style has 8 at its sides and 4 above and below, and is at least 24 high.
     int marginX() const { return isMaterial() ? 8 : kMarginX; }
     int marginY() const { return isMaterial() ? 4 : kMarginY; }
@@ -222,7 +223,7 @@ private:
         return QSize(width + 2 * kRichMarginX, title.height() + space + body.height() + 2 * kRichMarginY + kRichShadow);
     }
     void paintRich(QPainter &painter) const {
-        const auto *material = qobject_cast<const QMaterialStyle *>(style());
+        const auto *material = QtPrivate::materialStyle(style());
         const QColor ink =
             material ? material->color(QMaterialStyle::Role::OnSurfaceVariant) : palette().color(QPalette::ToolTipText);
         const int width = this->width() - 2 * kRichMarginX;

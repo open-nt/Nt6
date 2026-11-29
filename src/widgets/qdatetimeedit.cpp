@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qdatetimeedit.h>
+#include "qmaterialstyle_p.h"
 
 #include "qpaintediconbutton_p.h"
 #include "qwidget_p.h"
@@ -784,8 +785,7 @@ QAbstractSpinBox::StepEnabled QDateTimeEdit::stepEnabled() const {
 */
 void QDateTimeEdit::mousePressEvent(QMouseEvent *event) {
     // In the Material style's time input, a click chooses a box; in the choice of AM or PM, a half.
-    if (qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isTimeInput(this) &&
-        event->button() == Qt::LeftButton) {
+    if (QtPrivate::materialStyle(style()) && QMaterialStyle::isTimeInput(this) && event->button() == Qt::LeftButton) {
         const std::vector<QRect> rects = QMaterialStyle::timeInputRects(this);
         // On the dial of the time picker, the number under the press is chosen, and a drag goes on choosing.
         if (QMaterialStyle::isTimeDial(this) && QMaterialStyle::onTimeDial(this, event->pos())) {
@@ -936,13 +936,13 @@ bool QDateTimeEdit::eventFilter(QObject *watched, QEvent *event) {
 void QDateTimeEdit::layoutTimeToggle() {
     // The dial is set with the finger or the arrow keys: its line edit calls up no on-screen keyboard, which would
     // cover the dial, and one that is shown goes as the dial takes the place of the input.
-    const bool dial = qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isTimeDial(this);
+    const bool dial = QtPrivate::materialStyle(style()) && QMaterialStyle::isTimeDial(this);
     if (QLineEdit *edit = lineEdit(); edit && edit->testAttribute(Qt::WA_InputMethodEnabled) == dial) {
         edit->setAttribute(Qt::WA_InputMethodEnabled, !dial);
         if (edit->hasFocus())
             QGuiApplication::inputMethod()->setVisible(!dial);
     }
-    const bool materialStyle = qobject_cast<const QMaterialStyle *>(style());
+    const bool materialStyle = QtPrivate::materialStyle(style());
     QDialogButtonBox *box = materialStyle ? QMaterialStyle::timeToggleBox(this) : nullptr;
     if (box != m_timeToggleBox) {
         if (m_timeToggleBox) {
@@ -974,7 +974,7 @@ void QDateTimeEdit::layoutTimeToggle() {
     if (!m_timeToggle) {
         m_timeToggle =
             new QtPrivate::PaintedIconButton(box ? static_cast<QWidget *>(box) : this, [this](QPainter *painter) {
-                if (const auto *material = qobject_cast<const QMaterialStyle *>(style()))
+                if (const auto *material = QtPrivate::materialStyle(style()))
                     material->drawTimeToggleIcon(painter, m_timeToggle->rect(), m_timeToggle,
                                                  QMaterialStyle::isTimeDial(this));
             });

@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtabbar.h>
+#include "qmaterialstyle_p.h"
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
@@ -552,7 +553,7 @@ std::vector<QRect> QTabBar::layoutTabs() const {
     }
     // The destinations of a navigation bar of the Material style share its width alike, or, with the icon beside the
     // label, are as wide as the widest needs and in the middle, if they fit.
-    if (qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isNavigationBar(this)) {
+    if (QtPrivate::materialStyle(style()) && QMaterialStyle::isNavigationBar(this)) {
         const int shown =
             static_cast<int>(std::count_if(m_tabs.begin(), m_tabs.end(), [](const Tab &tab) { return tab.visible; }));
         const int each = QMaterialStyle::hasHorizontalNavigationItems(this)
@@ -599,7 +600,7 @@ std::vector<QRect> QTabBar::layoutTabs() const {
         }
     }
     // Material's primary tabs share the width of their bar. Under other styles expanding() is only kept.
-    if (m_expanding && !vert && room > sum && qobject_cast<const QMaterialStyle *>(style())) {
+    if (m_expanding && !vert && room > sum && QtPrivate::materialStyle(style())) {
         const long long shown = std::count_if(lengths.begin(), lengths.end(), [](int length) { return length > 0; });
         if (shown > 0) {
             // What is left over goes to every tab alike, and the pixels that do not divide to the first ones.
@@ -621,9 +622,7 @@ std::vector<QRect> QTabBar::layoutTabs() const {
     return rects;
 }
 
-bool QTabBar::isRail() const {
-    return qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isNavigationRail(this);
-}
+bool QTabBar::isRail() const { return QtPrivate::materialStyle(style()) && QMaterialStyle::isNavigationRail(this); }
 
 int QTabBar::railRange() const {
     if (!isRail())
@@ -658,7 +657,7 @@ int QTabBar::railTop() const {
 int QTabBar::railScroll() const { return std::clamp(m_railScroll, 0, railRange()); }
 
 int QTabBar::railShown() const {
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     if (!m_railSprung || !material)
         return railScroll();
     const int target = railScroll();
@@ -669,7 +668,7 @@ int QTabBar::railShown() const {
 void QTabBar::scrollRailTo(int scroll, bool spring) {
     scroll = std::clamp(scroll, 0, railRange());
     const int shown = railShown();
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     if (spring && material && material->isMotionEnabled() && scroll != shown) {
         if (!m_railSprung)
             material->placeRailScroll(this, shown);
@@ -1100,7 +1099,7 @@ void QTabBar::paintEvent(QPaintEvent *event) {
     (void)event;
     QPainter painter(this);
     painter.setFont(font());
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    if (const auto *material = QtPrivate::materialStyle(style());
         material && (QMaterialStyle::isNavigationBar(this) || QMaterialStyle::isNavigationRail(this))) {
         if (m_railSprung && railShown() != m_railPlaced) { // the buttons of the destinations go with them
             m_railPlaced = railShown();
@@ -1163,7 +1162,7 @@ void QTabBar::paintEvent(QPaintEvent *event) {
             text = fontMetrics().elidedText(text, m_elideMode, textRect.width());
         QColor ink = palette().color(group, QPalette::WindowText);
         // Material gives the selected tab's label the accent color, which a palette has no role for.
-        if (const auto *material = qobject_cast<const QMaterialStyle *>(style()); material && group == QPalette::Active)
+        if (const auto *material = QtPrivate::materialStyle(style()); material && group == QPalette::Active)
             ink = material->color(i != m_current ? QMaterialStyle::Role::OnSurfaceVariant
                                   : property("materialTabBar").toString() == QLatin1String("secondary")
                                       ? QMaterialStyle::Role::OnSurface
@@ -1188,7 +1187,7 @@ void QTabBar::paintEvent(QPaintEvent *event) {
         drawTab(m_current);
     if (m_dragging >= 0)
         drawTab(m_dragging);
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     if (material && !vert && m_current >= 0 && m_tabs[static_cast<std::size_t>(m_current)].visible) {
         QRect current = rects[static_cast<std::size_t>(m_current)];
         if (m_current == m_dragging)

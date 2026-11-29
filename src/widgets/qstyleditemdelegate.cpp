@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qstyleditemdelegate.h>
+#include "qmaterialstyle_p.h"
 
 #include <QtCore/qdatetime.h>
 #include <QtCore/qmetaobject.h>
@@ -91,7 +92,7 @@ constexpr int kMaterialTreeHeight = 48;
 constexpr int kMaterialCheckSlot = 24; // the trailing check box of a Material row is in the middle of it
 
 bool isMaterial(const QStyleOptionViewItem &option) {
-    return option.widget && qobject_cast<const QMaterialStyle *>(option.widget->style());
+    return option.widget && QtPrivate::materialStyle(option.widget->style());
 }
 
 // A row of a list in the Material style: an item of the icon mode is not a row.

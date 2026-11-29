@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtoolbutton.h>
+#include "qmaterialstyle_p.h"
 #include <QtWidgets/qmaterialstyle.h>
 
 #include <QtGui/qevent.h>
@@ -228,7 +229,7 @@ void QToolButton::paintEvent(QPaintEvent *event) {
     const bool split = activeMenu() && m_popupMode == MenuButtonPopup;
     // The Material style draws a split button whole, and says what color its label has; so it does for the buttons of
     // a floating toolbar.
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     bool inked = false; // the style gave the color of the label, and of an icon of one color
     if (material && split) {
         option.rect = content;
@@ -339,7 +340,7 @@ QMenu *QToolButton::activeMenu() const {
 
 QRect QToolButton::menuArrowRect() const {
     // Wide enough for a finger in the Material style.
-    const int wanted = qobject_cast<const QMaterialStyle *>(style()) ? 48 : 14;
+    const int wanted = QtPrivate::materialStyle(style()) ? 48 : 14;
     const int width = std::min(wanted, this->width() / 2);
     return QRect(this->width() - width, 0, width, height());
 }

@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qlineedit.h>
+#include "qmaterialstyle_p.h"
 
 #include "qwidget_p.h"
 #include <QtWidgets/qmaterialstyle.h>
@@ -525,24 +526,24 @@ QRect QLineEdit::textArea() const {
 }
 
 int QLineEdit::sideShift() const {
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style()))
+    if (const auto *material = QtPrivate::materialStyle(style()))
         return material->fieldIconShift(this);
     return style()->pixelMetric(QStyle::PM_LineEditIconMargin, nullptr, this) / 4;
 }
 
 int QLineEdit::sideInset() const {
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     return material ? material->fieldIconInset(this) : 0;
 }
 
 // An avatar at the trailing end goes past the clear button, at the edge.
 bool QLineEdit::isAvatar(const QAction *action) const {
-    return qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isFieldAvatar(action);
+    return QtPrivate::materialStyle(style()) && QMaterialStyle::isFieldAvatar(action);
 }
 
 // The prefix or the suffix that the Material style shows beside the text.
 QString QLineEdit::affix(bool suffix) const {
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     return material ? material->fieldAffix(this, suffix) : QString();
 }
 
@@ -887,7 +888,7 @@ void QLineEdit::paintEvent(QPaintEvent *event) {
     const QRect textRect(origin, top, xOf(static_cast<int>(m_text.size())) + 4, fm.height());
     painter.setClipRect(contents);
     // In the Material style, a label that rests stands where the placeholder would.
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     if (m_text.isEmpty() && !(material && material->hidesPlaceholder(this))) {
         painter.setPen(palette().color(group, QPalette::PlaceholderText));
         const Qt::Alignment h = QStyle::visualAlignment(layoutDirection(), m_alignment) & Qt::AlignHorizontal_Mask;
@@ -959,7 +960,7 @@ void QLineEdit::mousePressEvent(QMouseEvent *event) {
         event->ignore();
         return;
     }
-    auto *material = qobject_cast<QMaterialStyle *>(style());
+    auto *material = QtPrivate::materialStyle(style());
     if (clearButtonShown() && clearButtonRect().contains(event->pos())) {
         m_clearPressed = true;
         if (material)

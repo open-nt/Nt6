@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtabwidget.h>
+#include "qmaterialstyle_p.h"
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
@@ -652,7 +653,7 @@ private:
 } // namespace
 
 bool QTabWidget::isMaterialRail() const {
-    return qobject_cast<const QMaterialStyle *>(m_bar->style()) && QMaterialStyle::isNavigationRail(m_bar);
+    return QtPrivate::materialStyle(m_bar->style()) && QMaterialStyle::isNavigationRail(m_bar);
 }
 
 bool QTabWidget::isOpenModalRail() const {
@@ -699,7 +700,7 @@ void QTabWidget::layoutChildren() {
     auto *scrim = static_cast<RailScrim *>(m_scrim.data());
     if (verticalBar()) {
         const bool modal = isOpenModalRail();
-        const auto *material = qobject_cast<const QMaterialStyle *>(m_bar->style());
+        const auto *material = QtPrivate::materialStyle(m_bar->style());
         const bool motion = material && material->isMotionEnabled() && isVisible();
         if (modal && !scrim) {
             scrim = new RailScrim(this, m_bar);

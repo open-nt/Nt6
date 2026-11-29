@@ -490,6 +490,11 @@ public:
     bool ownsMode(QClipboard::Mode mode) const override { return mode == QClipboard::Clipboard && m_data[mode]; }
 };
 
+// Tells the application that the system's theme may have changed, after this round of the platform's events.
+void themeChanged() {
+    if (QCoreApplication *app = QCoreApplication::instance())
+        QCoreApplication::postEvent(app, new QEvent(QEvent::ThemeChange));
+}
 } // namespace
 
 QPlatformClipboard *QAndroidIntegration::clipboard() const {
@@ -602,8 +607,10 @@ void QAndroidIntegration::processEvents() {
         case Event::WindowCreated:
         case Event::WindowResized:
         case Event::ConfigChanged:
-            if (event.kind == Event::ConfigChanged)
+            if (event.kind == Event::ConfigChanged) {
                 QWindowSystemInterface::handleColorSchemeChange(colorScheme());
+                themeChanged();
+            }
             windowChanged();
             break;
         case Event::WindowDestroyed:
@@ -629,6 +636,8 @@ void QAndroidIntegration::processEvents() {
             break;
         case Event::Resume:
             QtPrivate::GuiAccess::setApplicationState(Qt::ApplicationActive);
+            // The user may have changed the wallpaper or the theme's colors while the application was away.
+            themeChanged();
             break;
         case Event::Close:
             if (QGuiApplication::instance())

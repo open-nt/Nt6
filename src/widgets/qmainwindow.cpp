@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qmainwindow.h>
+#include "qmaterialstyle_p.h"
 #include <QtWidgets/qmaterialstyle.h>
 #include <QtWidgets/qstyle.h>
 
@@ -866,7 +867,7 @@ void QMainWindow::unmanage(QWidget *widget) { m_layout->removeWidget(widget); }
 
 QStatusBar *QMainWindow::floatingStatus() const {
     auto *status = qobject_cast<QStatusBar *>(m_status.data());
-    if (!status || status->isHidden() || !qobject_cast<const QMaterialStyle *>(status->style()) ||
+    if (!status || status->isHidden() || !QtPrivate::materialStyle(status->style()) ||
         !QMaterialStyle::isSnackbar(status))
         return nullptr;
     return status;

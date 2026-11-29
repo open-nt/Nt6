@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qstatusbar.h>
+#include "qmaterialstyle_p.h"
 #include <QtWidgets/qmaterialstyle.h>
 
 #include <QtGui/qevent.h>
@@ -217,7 +218,7 @@ void QStatusBar::showMessage(const QString &text, int timeout) {
         clearMessage();
         return;
     }
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     const bool snackbar = material && QMaterialStyle::isSnackbar(this);
     if (snackbar && m_message != text)
         material->snackbarLeaves(this);
@@ -255,8 +256,7 @@ void QStatusBar::clearMessage() {
     }
     if (m_message.isEmpty())
         return;
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style());
-        material && QMaterialStyle::isSnackbar(this))
+    if (const auto *material = QtPrivate::materialStyle(style()); material && QMaterialStyle::isSnackbar(this))
         material->snackbarLeaves(this);
     m_message.clear();
     for (Entry &e : m_entries) {
@@ -303,7 +303,7 @@ QSize QStatusBar::sizeHint() const {
 QSize QStatusBar::minimumSizeHint() const { return QSize(0, sizeHint().height()); }
 
 QWidget *QStatusBar::closeButton() {
-    const bool wanted = qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isSnackbar(this) &&
+    const bool wanted = QtPrivate::materialStyle(style()) && QMaterialStyle::isSnackbar(this) &&
                         property("materialCloseButton").toBool();
     auto *button = findChild<SnackbarClose *>(QStringLiteral("_nt_snackbarClose"), Qt::FindDirectChildrenOnly);
     if (!wanted) {
@@ -322,7 +322,7 @@ QWidget *QStatusBar::closeButton() {
 
 void QStatusBar::layoutEntries() {
     // The actions of a snackbar are 40 high, in the middle of what shows above its shadow.
-    const bool snackbar = qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isSnackbar(this);
+    const bool snackbar = QtPrivate::materialStyle(style()) && QMaterialStyle::isSnackbar(this);
     const int top = snackbar ? std::max(0, (this->height() - 2 - 40) / 2) : kTopMargin;
     const int height =
         snackbar ? std::min(40, this->height()) : std::max(0, this->height() - kTopMargin - kBottomMargin);
@@ -389,8 +389,7 @@ void QStatusBar::changeEvent(QEvent *event) {
 void QStatusBar::paintEvent(QPaintEvent *event) {
     (void)event;
     QPainter painter(this);
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style());
-        material && QMaterialStyle::isSnackbar(this)) {
+    if (const auto *material = QtPrivate::materialStyle(style()); material && QMaterialStyle::isSnackbar(this)) {
         material->drawSnackbar(&painter, this);
         const auto *close = findChild<SnackbarClose *>(QStringLiteral("_nt_snackbarClose"), Qt::FindDirectChildrenOnly);
         if (close && !close->isHidden() && !m_message.isEmpty()) {

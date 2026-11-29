@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qpushbutton.h>
+#include "qmaterialstyle_p.h"
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
@@ -174,11 +175,10 @@ void QPushButton::paintEvent(QPaintEvent *event) {
     QStyleOptionButton option;
     initStyleOption(&option);
     style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style()))
+    if (const auto *material = QtPrivate::materialStyle(style()))
         material->drawButtonBadge(&painter, this);
     // A floating action button of the Material style shows its menu without an arrow.
-    const bool fab =
-        qobject_cast<const QMaterialStyle *>(style()) && property("materialButton").toString() == QLatin1String("fab");
+    const bool fab = QtPrivate::materialStyle(style()) && property("materialButton").toString() == QLatin1String("fab");
     if (m_menu && !fab) {
         // The arrow that tells the button opens a menu.
         QStyleOption arrow = option;
@@ -314,7 +314,7 @@ void QPushButton::showMenu() {
                 guard->setDown(false);
         },
         Qt::SingleShotConnection);
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     if (!material || !material->popupFabMenu(this, m))
         m->popup(mapToGlobal(QPoint(0, height())));
 }

@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qlistwidget.h>
+#include "qmaterialstyle_p.h"
 
 #include <QtCore/qdatastream.h>
 
@@ -490,7 +491,7 @@ int QListWidget::rowHeight() const {
         }
     }
     // The Material style's rows are for a finger; those of a completer's popup are as high as the style says.
-    if (m_viewMode == QListView::ListMode && qobject_cast<const QMaterialStyle *>(style())) {
+    if (m_viewMode == QListView::ListMode && QtPrivate::materialStyle(style())) {
         const int popupRow = QMaterialStyle::completerRowHeight(this);
         height = std::max(height, popupRow > 0 ? popupRow : materialRowHeight);
     }
@@ -945,7 +946,7 @@ void QListWidget::layoutItems() const {
     }
     // Rows one under the other, rowHeight() high or as high as the size hint of their item.
     const int base = std::max(1, rowHeight());
-    const bool material = qobject_cast<const QMaterialStyle *>(style()) != nullptr;
+    const bool material = QtPrivate::materialStyle(style()) != nullptr;
     const QSize picture = material ? QMaterialStyle::listLeadingSize(this) : QSize();
     int top = m_spacing;
     for (std::size_t r = 0; r < m_items.size(); ++r) {
@@ -1169,7 +1170,7 @@ void QListWidget::paintEvent(QPaintEvent *event) {
         const QListWidgetItem *it = m_items[static_cast<std::size_t>(r)];
         const bool selected = it->isSelected();
         const bool on = isEnabled() && (it->flags() & Qt::ItemIsEnabled);
-        const auto *material = iconMode ? nullptr : qobject_cast<const QMaterialStyle *>(style());
+        const auto *material = iconMode ? nullptr : QtPrivate::materialStyle(style());
         if (material)
             material->drawListRow(&painter, rect, selected, on,
                                   it->background().style() != Qt::NoBrush ? QBrush(it->background().color()) : QBrush(),
@@ -1338,7 +1339,7 @@ void QListWidget::mouseReleaseEvent(QMouseEvent *event) {
     const bool clicked = r >= 0 && r == m_pressed && enabled(r);
     m_pressed = -1;
     // A click on the check box of a Material row toggles it, as Qt's delegate does, before the click is told.
-    if (clicked && m_viewMode == QListView::ListMode && qobject_cast<const QMaterialStyle *>(style())) {
+    if (clicked && m_viewMode == QListView::ListMode && QtPrivate::materialStyle(style())) {
         const QRect rect = itemRect(r).translated(0, -verticalScrollBar()->value());
         const QRect box = QMaterialStyle::listCheckRect(rect, item(r)->text(), this);
         if (QMaterialStyle::listCheckTarget(box, rect).contains(event->pos()))
@@ -1491,7 +1492,7 @@ void QListWidget::keyPressEvent(QKeyEvent *event) {
         break;
     case Qt::Key_Space:
         // Under the Material style, which draws the check box, Space toggles that of a checkable item.
-        if (m_current >= 0 && m_viewMode == QListView::ListMode && qobject_cast<const QMaterialStyle *>(style()) &&
+        if (m_current >= 0 && m_viewMode == QListView::ListMode && QtPrivate::materialStyle(style()) &&
             toggleCheck(m_current)) {
             event->accept();
             return;

@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtextedit.h>
+#include "qmaterialstyle_p.h"
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
@@ -268,7 +269,7 @@ void QTextEdit::paintEvent(QPaintEvent *event) {
     m_document->drawContents(&painter, QRectF(dx, dy, all.width(), all.height()));
     painter.translate(dx, dy);
     // The label of a Material text field, where it lies over the text.
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style()))
+    if (const auto *material = QtPrivate::materialStyle(style()))
         material->drawEditorLabel(&painter, this);
 }
 

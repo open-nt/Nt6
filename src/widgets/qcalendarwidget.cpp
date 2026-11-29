@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qcalendarwidget.h>
+#include "qmaterialstyle_p.h"
 
 #include "qpaintediconbutton_p.h"
 
@@ -26,9 +27,7 @@ constexpr int kYearRow = 52;    // a pill of 36 and 16 between two
 constexpr int kMonthRow = 48;   // the rows of the menus of months and years of the docked picker
 constexpr int kChoiceTop = 8;   // above the first row of either
 
-const QMaterialStyle *materialStyle(const QWidget *widget) {
-    return qobject_cast<const QMaterialStyle *>(widget->style());
-}
+const QMaterialStyle *materialStyle(const QWidget *widget) { return QtPrivate::materialStyle(widget->style()); }
 
 // The font with the properties that the format sets.
 QFont formatted(QFont font, const QTextCharFormat &format) {
@@ -307,7 +306,7 @@ QSize QCalendarWidget::sizeHint() const {
     const QFontMetrics fm = fontMetrics();
     int cell = std::max(fm.horizontalAdvance(QStringLiteral("Wed")) + 8, fm.height() + 8);
     int row = fm.height() + 8;
-    if (qobject_cast<const QMaterialStyle *>(style())) {
+    if (QtPrivate::materialStyle(style())) {
         // A day of Material's date picker is a circle of 40, which the names of the days nearly fill.
         cell = std::max(fm.horizontalAdvance(QStringLiteral("Wed")) + 4, 40);
         row = std::max(row, 40);
@@ -658,7 +657,7 @@ void QCalendarWidget::paintCell(QPainter *painter, const QRect &rect, QDate date
     painter->save();
     if (format.background().style() != Qt::NoBrush)
         painter->fillRect(rect, format.background());
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style())) {
+    if (const auto *material = QtPrivate::materialStyle(style())) {
         if (!format.isEmpty())
             painter->setFont(formatted(font(), format));
         material->drawCalendarDay(painter, rect, this, date.day(), date == m_selected && inMonth,

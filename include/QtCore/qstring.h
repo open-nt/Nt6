@@ -1593,6 +1593,16 @@ private:
 };
 
 /*!
+    Returns a QString holding \a a followed by \a b. This makes
+    `QLatin1String("a") + QLatin1String("b")` work as in Qt 6.
+*/
+inline QString operator+(QLatin1StringView a, QLatin1StringView b) {
+    QString r(a);
+    r.append(b);
+    return r;
+}
+
+/*!
     Returns the view as a QString.
 */
 inline QString QLatin1StringView::toString() const { return QString(*this); }

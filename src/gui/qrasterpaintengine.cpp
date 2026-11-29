@@ -68,6 +68,8 @@ bool QRasterPaintEngine::begin(QPaintDevice *device) {
     setPaintDevice(device);
     m_state = QPaintEngineState();
     m_clip.assign(1, image->rect());
+    m_masked = false;
+    m_maskId = 0;
     setActive(true);
     return true;
 }
@@ -84,9 +86,52 @@ void QRasterPaintEngine::updateState(const QPaintEngineState &state) {
     const QRect bounds = m_image->rect();
     if (!state.hasClipping()) {
         m_clip.assign(1, bounds);
+        m_masked = false;
         return;
     }
     m_clip = makeDisjoint(state.clipRegion().intersected(bounds).rects());
+    updateClipMask(state);
+}
+
+void QRasterPaintEngine::updateClipMask(const QPaintEngineState &state) {
+    if (state.m_clipPaths.isEmpty()) {
+        m_masked = false;
+        return;
+    }
+    QRect bounds;
+    for (const QRect &c : m_clip)
+        bounds = bounds.united(c);
+    // The same paths over the same pixels: the mask made for them still holds.
+    if (m_masked && state.m_clipPathsId == m_maskId && bounds == m_maskRect)
+        return;
+    m_masked = true;
+    m_maskId = state.m_clipPathsId;
+    m_maskRect = bounds;
+    m_mask.assign(static_cast<std::size_t>(bounds.width()) * static_cast<std::size_t>(bounds.height()), 255);
+    if (bounds.isEmpty())
+        return;
+    // Each path is filled as white on a surface over the bounds; its alpha is how much of each pixel it covers. Where
+    // there are several, a pixel is inside all of them.
+    for (const QPaintEngineState::ClipPath &clip : state.m_clipPaths) {
+        QtRasterPrivate::PathGeometry geometry;
+        if (!QtRasterPrivate::pathGeometry(clip.path, QTransform::fromTranslate(-bounds.x(), -bounds.y()), true,
+                                           QPen(Qt::NoPen), clip.antialias, &geometry)) {
+            std::fill(m_mask.begin(), m_mask.end(), uchar(0)); // an empty path clips everything
+            return;
+        }
+        QtRasterPrivate::Surface coverage(bounds.width(), bounds.height());
+        QtRasterPrivate::Shader white;
+        white.color = 0xffffffffu;
+        coverage.fill(geometry.fill,
+                      geometry.evenOdd ? QtRasterPrivate::FillRule::EvenOdd : QtRasterPrivate::FillRule::NonZero,
+                      white);
+        for (std::size_t i = 0; i < m_mask.size(); ++i) {
+            unsigned c = coverage.pixels[i] >> 24u;
+            if (!clip.antialias)
+                c = c >= 128u ? 255u : 0u;
+            m_mask[i] = static_cast<uchar>((m_mask[i] * c + 127u) / 255u);
+        }
+    }
 }
 
 QRgb QRasterPaintEngine::premultiplied(const QColor &color) const {
@@ -195,11 +240,16 @@ void QRasterPaintEngine::fillRect(const QRect &rect, QRgb premult) {
             continue;
         for (int y = r.top(); y <= r.bottom(); ++y) {
             uint *line = asPixels(m_image->scanLine(y)) + r.left();
-            if (plain)
+            if (m_masked) {
+                for (int x = 0; x < r.width(); ++x)
+                    if (const int c = clipped(r.left() + x, y, 255); c != 0)
+                        blend(line + x, premult, c);
+            } else if (plain) {
                 std::fill(line, line + r.width(), solid);
-            else
+            } else {
                 for (int x = 0; x < r.width(); ++x)
                     blend(line + x, premult);
+            }
         }
     }
 }
@@ -393,7 +443,8 @@ void QRasterPaintEngine::drawImage(const QRect &rect, const QImage &image, const
                 QRgb p = toPremultiplied(srcLine[sx], srcFormat);
                 if (!opaqueFast)
                     p = scaleChannels(p, opacity);
-                blend(dstLine + x, p);
+                if (const int c = clipped(x, y, 255); c != 0)
+                    blend(dstLine + x, p, c);
             }
         }
     }
@@ -487,7 +538,8 @@ void QRasterPaintEngine::drawTransformedImage(const QRectF &rect, const QImage &
                 } else {
                     p = pixelAt(static_cast<int>(std::floor(center.x())), static_cast<int>(std::floor(center.y())));
                 }
-                blend(dstLine + x, scaleChannels(p, opacity), coverage);
+                if (coverage = clipped(x, y, coverage); coverage != 0)
+                    blend(dstLine + x, scaleChannels(p, opacity), coverage);
             }
         }
     }
@@ -508,7 +560,7 @@ void QRasterPaintEngine::drawAlphaMask(const QPoint &topLeft, const uchar *mask,
                 mask + static_cast<qsizetype>(y - target.top()) * stride + (r.left() - target.left());
             uint *line = asPixels(m_image->scanLine(y)) + r.left();
             for (int x = 0; x < r.width(); ++x) {
-                const int c = coverage[x];
+                const int c = coverage[x] != 0 ? clipped(r.left() + x, y, coverage[x]) : 0;
                 if (c != 0)
                     blend(line + x, color, c);
             }
@@ -714,6 +766,8 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
                 unsigned c = cov[x - box.x()] >> 24u;
                 if (!antialias)
                     c = c >= 128u ? 255u : 0u;
+                if (c != 0u)
+                    c = static_cast<unsigned>(clipped(x, y, static_cast<int>(c)));
                 if (c != 0u)
                     blend(line + x, gradient ? shader.at(x + 0.5, y + 0.5) : solid, static_cast<int>(c));
             }

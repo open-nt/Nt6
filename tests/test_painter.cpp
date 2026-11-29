@@ -2,7 +2,8 @@
 //
 // Tests for the vector drawing of Nt GUI: QTransform, QPainterPath and its set operations, QPainterPathStroker,
 // QPolygon, gradients, pens with caps, joins and dashes, and QPainter drawing them with floating-point
-// coordinates, transformations and antialiasing, checked through pixels. The SVG generator writes paths too.
+// coordinates, transformations, antialiasing and clip paths, checked through pixels. The SVG generator writes paths
+// too.
 #include <QtCore/qbuffer.h>
 #include <QtGui/QtGui>
 #include <QtGui/qguiapplication.h>
@@ -724,6 +725,162 @@ static void testImageCacheKey() {
     CHECK(c.cacheKey() != a.cacheKey() && c.cacheKey() != b.cacheKey());
 }
 
+// Clip paths: exact shapes, aliased or antialiased, through every kind of drawing; intersected with each other and with
+// rectangles, under transformations, saved and restored, and turned off and on.
+static void testClipPaths() {
+    QPainterPath circle;
+    circle.addEllipse(QRectF(0, 0, 40, 40));
+    const auto black = [](QRgb p) { return isColor(p, 0, 0, 0, 0); };
+
+    // 1. A circle: the middle is painted, the corners of its bounding rectangle are not.
+    const QImage aliased = paint(40, 40, [&](QPainter &p) {
+        p.setClipPath(circle);
+        p.fillRect(QRect(0, 0, 40, 40), Qt::black);
+    });
+    CHECK(black(aliased.pixel(20, 20)) && black(aliased.pixel(2, 20)) && black(aliased.pixel(20, 37)));
+    CHECK(white(aliased.pixel(1, 1)) && white(aliased.pixel(38, 1)) && white(aliased.pixel(38, 38)));
+    // Aliased, each pixel is in or out.
+    bool twoTone = true;
+    for (int y = 0; y < 40; ++y)
+        for (int x = 0; x < 40; ++x)
+            twoTone = twoTone && (black(aliased.pixel(x, y)) || white(aliased.pixel(x, y)));
+    CHECK(twoTone);
+    // The region is the bounding rectangle.
+    {
+        QImage image(40, 40, QImage::Format_RGB32);
+        QPainter p(&image);
+        p.setClipPath(circle);
+        CHECK(p.clipRegion() == QRegion(0, 0, 40, 40));
+    }
+
+    // 2. Antialiased, the edge is in between.
+    const QImage smooth = paint(40, 40, [&](QPainter &p) {
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setClipPath(circle);
+        p.fillRect(QRect(0, 0, 40, 40), Qt::black);
+    });
+    int between = 0;
+    for (int y = 0; y < 40; ++y)
+        for (int x = 0; x < 40; ++x)
+            between += !black(smooth.pixel(x, y)) && !white(smooth.pixel(x, y)) ? 1 : 0;
+    CHECK(between > 20);
+    CHECK(black(smooth.pixel(20, 20)) && white(smooth.pixel(1, 1)));
+
+    // 3. Images, paths, lines and alpha masks are clipped as rectangles are.
+    QImage red(40, 40, QImage::Format_RGB32);
+    red.fill(QColor(255, 0, 0));
+    const QImage images = paint(40, 40, [&](QPainter &p) {
+        p.setClipPath(circle);
+        p.drawImage(QPoint(0, 0), red);
+    });
+    CHECK(color(images.pixel(20, 20), 255, 0, 0) && white(images.pixel(1, 1)));
+    const QImage scaledImage = paint(40, 40, [&](QPainter &p) {
+        p.setClipPath(circle);
+        p.drawImage(QRectF(0, 0, 40, 40), red, QRectF(0, 0, 20, 20));
+        p.rotate(0.0001); // a transformed image
+        p.drawImage(QPointF(0, 0), red);
+    });
+    CHECK(color(scaledImage.pixel(20, 20), 255, 0, 0) && white(scaledImage.pixel(1, 1)));
+    const QImage paths = paint(40, 40, [&](QPainter &p) {
+        p.setClipPath(circle);
+        p.setPen(QPen(Qt::black, 3));
+        p.drawLine(0, 1, 40, 1);   // all outside but the middle
+        p.setBrush(Qt::black);
+        p.drawEllipse(QRectF(-10, 25, 60, 30)); // a path through the clip
+    });
+    CHECK(black(paths.pixel(20, 1)) && white(paths.pixel(2, 1)) && black(paths.pixel(20, 36)) &&
+          white(paths.pixel(1, 38)));
+
+    // 4. Intersected: only what is inside both is painted.
+    QPainterPath right;
+    right.addRect(QRectF(20, 0, 20, 40));
+    const QImage both = paint(40, 40, [&](QPainter &p) {
+        p.setClipPath(circle);
+        p.setClipPath(right, Qt::IntersectClip);
+        p.fillRect(QRect(0, 0, 40, 40), Qt::black);
+    });
+    CHECK(black(both.pixel(30, 20)) && white(both.pixel(10, 20)) && white(both.pixel(38, 1)));
+    // A rectangle intersected keeps the path.
+    const QImage withRect = paint(40, 40, [&](QPainter &p) {
+        p.setClipPath(circle);
+        p.setClipRect(QRectF(0, 0, 40, 20), Qt::IntersectClip);
+        p.fillRect(QRect(0, 0, 40, 40), Qt::black);
+    });
+    CHECK(black(withRect.pixel(20, 10)) && white(withRect.pixel(20, 30)) && white(withRect.pixel(1, 1)));
+    // Replaced: a region or a new path takes the place of the old path.
+    const QImage replaced = paint(40, 40, [&](QPainter &p) {
+        p.setClipPath(circle);
+        p.setClipRegion(QRegion(0, 0, 40, 40));
+        p.fillRect(QRect(0, 0, 40, 40), Qt::black);
+    });
+    CHECK(black(replaced.pixel(1, 1)));
+    const QImage replacedPath = paint(40, 40, [&](QPainter &p) {
+        p.setClipPath(circle);
+        p.setClipPath(right);
+        p.fillRect(QRect(0, 0, 40, 40), Qt::black);
+    });
+    CHECK(black(replacedPath.pixel(38, 1)) && white(replacedPath.pixel(10, 20)));
+    // An empty path clips everything.
+    const QImage empty = paint(40, 40, [&](QPainter &p) {
+        p.setClipPath(QPainterPath());
+        p.fillRect(QRect(0, 0, 40, 40), Qt::black);
+    });
+    CHECK(white(empty.pixel(20, 20)));
+
+    // 5. Saved and restored, and turned off and on again.
+    const QImage restored = paint(40, 40, [&](QPainter &p) {
+        p.save();
+        p.setClipPath(right);
+        p.restore();
+        p.setClipPath(circle);
+        p.save();
+        p.setClipRegion(QRegion(0, 0, 40, 40));
+        p.restore();
+        p.fillRect(QRect(0, 0, 40, 40), Qt::black);
+    });
+    CHECK(black(restored.pixel(5, 20)) && white(restored.pixel(1, 1)));
+    const QImage toggled = paint(40, 40, [&](QPainter &p) {
+        p.setClipPath(circle);
+        p.setClipping(false);
+        p.fillRect(QRect(0, 0, 40, 2), Qt::black);
+        p.setClipping(true);
+        p.fillRect(QRect(0, 38, 40, 2), Qt::black);
+    });
+    CHECK(black(toggled.pixel(1, 1)) && white(toggled.pixel(1, 39)) && black(toggled.pixel(20, 39)));
+
+    // 6. Under a transformation: the path and a rectangle follow it exactly, rather than their bounding rectangles.
+    const QImage moved = paint(40, 40, [&](QPainter &p) {
+        p.translate(20, 0);
+        p.setClipPath(circle);
+        p.resetTransform();
+        p.fillRect(QRect(0, 0, 40, 40), Qt::black);
+    });
+    CHECK(black(moved.pixel(39, 20)) && white(moved.pixel(10, 20)) && white(moved.pixel(21, 1)));
+    const QImage rotated = paint(40, 40, [&](QPainter &p) {
+        p.translate(20, 20);
+        p.rotate(45);
+        p.setClipRect(QRectF(-10, -10, 20, 20));
+        p.resetTransform();
+        p.fillRect(QRect(0, 0, 40, 40), Qt::black);
+    });
+    // A diamond: its middle and its points, not the corners of the square around it.
+    CHECK(black(rotated.pixel(20, 20)) && black(rotated.pixel(20, 7)) && black(rotated.pixel(7, 20)));
+    CHECK(white(rotated.pixel(9, 9)) && white(rotated.pixel(30, 30)));
+
+    // 7. On an image with a device pixel ratio of 2, in device pixels.
+    {
+        QImage image(80, 80, QImage::Format_RGB32);
+        image.setDevicePixelRatio(2);
+        image.fill(Qt::white);
+        QPainter p(&image);
+        p.setClipPath(circle);
+        p.fillRect(QRect(0, 0, 40, 40), Qt::black);
+        p.end();
+        CHECK(black(image.pixel(40, 40)) && black(image.pixel(4, 40)) && white(image.pixel(3, 3)) &&
+              white(image.pixel(76, 76)));
+    }
+}
+
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     testTransform();
@@ -732,6 +889,7 @@ int main(int argc, char *argv[]) {
     testPathSetOperations();
     testPensAndBrushes();
     testPainting();
+    testClipPaths();
     testSvgPaths();
     testTransformedImages();
     testImageCacheKey();

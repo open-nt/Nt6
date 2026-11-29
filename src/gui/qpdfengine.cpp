@@ -281,6 +281,12 @@ bool PdfEngine::open(double fillAlpha, double strokeAlpha) {
         for (const QRect &r : region.rects())
             clip += rectOperators(r.x(), r.y(), r.width(), r.height());
         clip += "W n\n";
+        // Each clip path cuts the clip further, with its own fill rule.
+        for (const QPaintEngineState::ClipPath &path : m_state.m_clipPaths) {
+            if (path.path.isEmpty())
+                return false;
+            clip += pathOperators(path.path) + (path.path.fillRule() == Qt::OddEvenFill ? "W* n\n" : "W n\n");
+        }
     }
     m_content += "q\n" + clip + alphaState(fillAlpha, strokeAlpha);
     return true;

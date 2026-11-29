@@ -8,6 +8,7 @@
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qinputmethod.h>
 #include <QtWidgets/qcalendarwidget.h>
+#include <QtWidgets/qdialog.h>
 #include <QtWidgets/qdialogbuttonbox.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qmaterialstyle.h>
@@ -990,7 +991,8 @@ void QDateTimeEdit::layoutTimeToggle() {
 }
 
 // Switches the time picker from the form that materialTimeInput asks for to the other one, or back. The picker is of
-// another size, which a layout is told of.
+// another size, which a layout is told of. A dialog that it is in, which its layout grows but never shrinks, fits the
+// smaller form too, as Material's time picker dialog does; a sheet is left where the style keeps it.
 void QDateTimeEdit::toggleTimeForm() {
     m_timeToggledFrom = QMaterialStyle::timeFormToggled(this) ? QString() : property("materialTimeInput").toString();
     m_dialHeld = false;
@@ -999,6 +1001,14 @@ void QDateTimeEdit::toggleTimeForm() {
     layoutEdit();
     layoutTimeToggle();
     update();
+    auto *dialog = qobject_cast<QDialog *>(window());
+    if (!dialog || !dialog->isVisible() || !dialog->layout() || dialog->property("materialSheet").isValid())
+        return;
+    dialog->layout()->activate();
+    const int width = dialog->width();
+    const int height = dialog->hasHeightForWidth() ? dialog->heightForWidth(width) : dialog->sizeHint().height();
+    if (height > 0 && height < dialog->height())
+        dialog->resize(width, std::max(height, dialog->minimumSizeHint().height()));
 }
 
 // The text of `dt` in the display format, with the span of each section.

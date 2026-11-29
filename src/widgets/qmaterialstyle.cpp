@@ -2254,7 +2254,8 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
         size hint follows the form shown. In a QDialog with one horizontal QDialogButtonBox (and no other picker with
         the button) the button is at the start of that row instead, before Cancel and OK, as in Material's time
         picker dialog: the picker has no row for it (280 by 408 with AM and PM), the box keeps 56 at its start and
-        is 48 high, and Tab goes from the picker to the button and then to the dialog's buttons. A press or a drag on the dial chooses the hour,
+        is 48 high, and Tab goes from the picker to the button and then to the dialog's buttons. A dialog that the
+        picker is in (not a sheet) fits the form shown: it shrinks to the input and grows again for the dial. A press or a drag on the dial chooses the hour,
         on the nearest number, and letting go goes on to the minutes, of which a drag chooses any; a click on a box
         chooses what the dial shows. The selector moves to a value tapped or stepped on a spring, follows a drag at
         once, and the hours and the minutes cross-fade. The time changes through

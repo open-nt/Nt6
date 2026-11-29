@@ -269,6 +269,9 @@ to the start of that box, before Cancel and OK (Compose's `TimePickerDialog` row
 the box's layout gets contents margins of 56, 4, 0, 4 (48 high with 40-high buttons) and the edit follows its
 resizes and hides through an event filter, giving the button and the margins back when the box is hidden, another
 picker gets a button, or the edit is deleted. Tab goes line edit → button → the dialog's buttons.
+A `QDialog` (not a sheet) that the picker is in fits the form it switches to: `toggleTimeForm()` activates the
+dialog's layout and resizes it to its height for its width when that is less (a layout grows a shown window but
+never shrinks it); the dial grows it again through the layout's minimum.
 `materialTimeLayout` = `"horizontal"` (explicit only) is Compose's horizontal picker: the boxes at the start, a
 period selector of the boxes' width by 38 12 under them, side by side halves, the column in the middle of the dial's
 height, 52 to the dial (524 by 356). The selector's angle (the short way round) and ring radius move on the fast

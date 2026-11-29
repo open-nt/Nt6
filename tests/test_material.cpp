@@ -4255,14 +4255,19 @@ void testTimeToggleInDialog() {
     CHECK(QApplication::focusWidget() == toggle);
     key(Qt::Key_Tab);
     CHECK(QApplication::focusWidget() == cancel || QApplication::focusWidget() == ok);
-    // A click switches to the input, still without its own row, and back.
+    // A click switches to the input, still without its own row, and back. The dialog shrinks to the input, which is
+    // 280 lower, and grows again for the dial.
+    const int tall = dialog.height();
     toggle->click();
     QCoreApplication::processEvents();
     CHECK(edit->sizeHint() == QSize(280, 36 + 72 + 20));
     CHECK(toggle->accessibleName() == QLatin1String("Switch to clock mode for the time input"));
+    CHECK(dialog.height() == tall - (408 - (36 + 72 + 20)));
+    CHECK(edit->height() == 36 + 72 + 20);
     toggle->click();
     QCoreApplication::processEvents();
     CHECK(edit->sizeHint() == QSize(280, 408));
+    CHECK(dialog.height() == tall && edit->height() == 408);
     // A wider row keeps the button at its start.
     dialog.resize(dialog.width() + 100, dialog.height());
     QCoreApplication::processEvents();

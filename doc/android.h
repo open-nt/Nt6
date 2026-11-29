@@ -43,9 +43,15 @@
 
     Use \c android-26 or newer as the platform. FreeType is downloaded and built with Nt for text (the system fonts
     in \c /system/fonts are used); \c NT_FREETYPE_SOURCE_DIR names a source tree to use instead, for a build without
-    network access. Zstandard and JPEG are left out; Vulkan is built with the headers of the NDK. The NDK has neither
+    network access. Zstandard and libjpeg are left out; Vulkan is built with the headers of the NDK. The NDK has neither
     OpenSSL nor SQLite, so by default Nt Network is built without TLS (no QSslSocket or \c https:) and Nt SQL without the
     \c QSQLITE driver.
+
+    \section2 JPEG
+
+    QImage reads JPEG on Android 11 and later with the system's image decoder (\c AImageDecoder in \c libjnigraphics),
+    looked up when first needed, so nothing more goes into the APK and Nt still starts on older versions, where
+    QImageReader::supportedImageFormats() leaves JPEG out. Writing JPEG is not available on Android.
 
     \section2 TLS
 

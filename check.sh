@@ -219,7 +219,10 @@ check_tidy() {
 
 check_cppcheck() {
     need cppcheck || return $?
-    cppcheck --enable=warning,performance,portability --std=c++17 --inline-suppr \
+    # One preprocessor configuration per file: by default cppcheck tries up to twelve combinations of the #ifdefs it
+    # finds, which made this step about ten times slower and ran CI's Check past its six-hour limit. Code that only
+    # other configurations compile (Android, Zephyr, builds without TLS) is no longer analysed here.
+    cppcheck --enable=warning,performance,portability --std=c++17 --inline-suppr --max-configs=1 \
         --suppressions-list=.cppcheck-suppressions --error-exitcode=1 --quiet \
         -Iinclude -Iinclude/QtCore -Iinclude/QtNetwork -Iinclude/QtGpio -Iinclude/QtSerialPort -Iinclude/QtSql -Iinclude/QtDBus -Iinclude/QtHttpServer -Iinclude/QtWebSockets -Iinclude/QtGui -Iinclude/QtWidgets -Iinclude/QtSvg -Iinclude/QtSvgWidgets -Iinclude/QtCharts -Iinclude/QtOpenGL -Iinclude/QtOpenGLWidgets -Iinclude/QtQml -Iinclude/QtFM -Iinclude/QtFMQml -Iinclude/QtGamepad -Iinclude/QtGltf -Iinclude/QtBarcode -Iinclude/QtFlags -Iinclude/QtPositioning -Iinclude/QtTextToSpeech -Iinclude/QtSensors -Iinclude/QtProtobuf -Iinclude/QtProtobufWellKnownTypes -Iinclude/QtSerialBus -Iinclude/QtMqtt -Iinclude/QtCast -Iinclude/QtDevice -Iinclude/QtTwin -Iinclude/QtComms -Iinclude/QtTwinNetwork -Iinclude/QtMultimedia -Iinclude/QtMultimediaWidgets -Iinclude/QtConcurrent -Iinclude/QtXml -Iinclude/QtMaterialSymbols -Iinclude/QtTest -Iinclude/QtWaylandCompositor -I"$build_root/release/generated" -Isrc \
         -j "$jobs" src tools

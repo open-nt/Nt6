@@ -92,6 +92,11 @@ endif()
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/generated/QtCore/qconfig.h include/QtCore/qassoc_p.h
     DESTINATION ${NT_INSTALL_INCLUDEDIR}/QtCore
     COMPONENT Development)
+# The code that ntprotobufgen writes includes qprotobufcodec_p.h, so a project that runs the generator against an
+# installed Nt needs it, although it is private.
+install(FILES include/QtProtobuf/qprotobufcodec_p.h
+    DESTINATION ${NT_INSTALL_INCLUDEDIR}/QtProtobuf
+    COMPONENT Development)
 install(EXPORT Nt6Targets
     NAMESPACE Nt6::
     DESTINATION ${NT_INSTALL_CMAKEDIR}

@@ -646,8 +646,9 @@ endif()
 nt_set_compile_options(NtMqtt)
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_MQTT
 
-# Nt Cast (Nt only): finds Cast devices on the network and plays media on them, on Nt Network. Not on Zephyr.
-if(NOT NT_ZEPHYR)
+# Nt Cast (Nt only): finds Cast devices on the network and plays media on them, on Nt Network. Cast devices take
+# only TLS connections, so it is built only when Nt Network has TLS (NT_HAVE_TLS). Not on Zephyr.
+if(NOT NT_ZEPHYR AND NT_HAVE_TLS)
 add_library(NtCast
     src/cast/qcastdevice.cpp
     src/cast/qcastdiscovery.cpp

@@ -11,8 +11,9 @@
     Nt Cast is a sender for Google Cast devices: Chromecasts, Google and Nest speakers and displays, and televisions
     with Cast built in. It finds them on the local network, connects to them, follows their volume and the
     applications that run on them, and plays media on them with the Default Media Receiver or a receiver
-    application of your own. It needs only Nt Network, and runs headless. Link with \c Nt::Cast. Qt has no Cast
-    module; the classes are in the \c QtCast namespace.
+    application of your own. It needs only Nt Network, built with TLS (Nt Cast is left out of a build without
+    OpenSSL), and runs headless. Link with \c Nt::Cast. Qt has no Cast module; the classes are in the \c QtCast
+    namespace.
 
     \section1 A Quick Test
 

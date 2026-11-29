@@ -631,8 +631,9 @@ public:
 
 private:
     File *parse(const std::string &key, std::unique_ptr<File> file, const std::string &text, const std::string &shown) {
-        File *raw = file.get();
-        m_files[key] = std::move(file);
+        std::unique_ptr<File> &owned = m_files[key];
+        owned = std::move(file);
+        File *raw = owned.get();
         Parser(Lexer(text, shown).tokens(), raw).parse();
         for (const std::string &import : raw->imports) {
             if (wellknown::find(import))

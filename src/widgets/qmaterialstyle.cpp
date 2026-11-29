@@ -2318,7 +2318,8 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
     \li \c materialList \c "segmented" of a QListView or QListWidget makes it a segmented list, as in Material 3
         Expressive: each row a container of its own, 2 from the next, with corners of 16 at the ends of the list and
         of 4 between rows; a selected row is in the secondary container and round all over, its corners growing on a
-        spring while motion is enabled.
+        spring while motion is enabled. The list has no background of its own (its \c Base color is transparent), so
+        between and around the rows is what it lies on, such as a sheet.
     \li \c materialSheet of a QDialog: \c "bottom" makes it a modal bottom sheet, against the bottom of its parent's
         window, as high as what is in it and no wider than 640; \c "drawer" makes it a modal drawer, against the left
         edge, as high as the window and up to 360 wide. It slides in from its edge and has no title bar. Closed, it is
@@ -3107,6 +3108,10 @@ void QMaterialStyle::polish(QWidget *widget) {
             palette.setColor(QPalette::Base, color(Role::SurfaceContainerLow));
             palette.setColor(QPalette::Text, color(Role::OnSurfaceVariant));
         }
+        // The rows of a segmented list are its containers: between and around them is what the list lies on, such as
+        // a sheet, rather than a background of its own.
+        if (isSegmentedList(widget))
+            palette.setColor(QPalette::Base, Qt::transparent);
         widget->setPalette(palette);
         widget->setProperty(polishedPalette, true);
     }

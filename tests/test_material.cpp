@@ -8377,6 +8377,22 @@ void testListItemExtras() {
             CHECK(near(at(middle.left() + 2, middle.bottom() - 3), surface, 3));
             CHECK(near(at(middle.left() + 16, middle.top() + 3), chosen, 3));
         }
+        // The list has no background of its own: between the rows is what it lies on, as a sheet's container.
+        const QColor below(0x20, 0x80, 0x40);
+        QPalette palette = window.palette();
+        palette.setColor(QPalette::Window, below);
+        window.setPalette(palette);
+        QCoreApplication::processEvents();
+        for (const bool items : {true, false}) {
+            const QImage image = window.grab().toImage();
+            const QPoint origin = portOf(pair, items)->mapTo(&window, QPoint(0, 0));
+            const auto at = [&](int x, int y) { return image.pixelColor(origin.x() + x, origin.y() + y); };
+            const QRect first = rowOf(pair, items, 0), middle = rowOf(pair, items, 1);
+            const int x = first.center().x();
+            CHECK(near(at(x, first.center().y()), container, 3));
+            CHECK(near(at(x, middle.top()), below, 3));
+            CHECK(near(at(first.left() + 2, first.top() + 3), below, 3));
+        }
     }
 }
 
@@ -8712,8 +8728,9 @@ void testDockedToolBarOverflowAndFab() {
         QCoreApplication::processEvents();
         style->setMotionEnabled(true);
         const auto corner = [&] {
-            const QRect middle = list.visualItemRect(list.item(1));
-            return list.viewport()->grab().toImage().pixelColor(middle.left() + 2, middle.top() + 3);
+            // The whole list: its viewport has no background of its own, and shows the list's window between rows.
+            const QPoint at = list.viewport()->mapTo(&list, list.visualItemRect(list.item(1)).topLeft());
+            return list.grab().toImage().pixelColor(at.x() + 2, at.y() + 3);
         };
         const QColor surface = style->color(Role::Surface);
         CHECK(near(corner(), container, 3)); // a corner of 4 between rows

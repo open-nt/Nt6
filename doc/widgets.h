@@ -640,6 +640,12 @@
     \c QT_SCALE_FACTOR environment variable. The default style follows the desktop's color scheme, which is read from the
     desktop portal; set your own palette with QApplication::setPalette(), or the scheme with QStyleHints::setColorScheme().
 
+    \section1 The Material 3 Expressive Style
+
+    QMaterialStyle draws the same widgets in the look of Material 3 Expressive, as an Android application has it, with
+    a color scheme made from one seed color. \l{Material 3 Expressive} shows each widget in it, with the code that
+    makes it.
+
     \section1 Comparing with Qt
 
     The widget examples use only the API that Nt shares with Qt, so the same sources build against Qt 6: the \c qt

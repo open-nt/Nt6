@@ -23,8 +23,8 @@
     Nt Core, Network, Sql, D-Bus, Xml, Concurrent, Test, Qml, FM, Gpio, Sensors, SerialBus, Protobuf, Mqtt, Device,
     WebSockets, HttpServer, Positioning, Twin, Comms and Twin Network, and Nt GUI with Widgets, Svg, Svg Widgets,
     Charts, OpenGL, OpenGL Widgets, Multimedia and Multimedia Widgets. Several of these have only been compiled for
-    Android, not run on it; Android has no D-Bus for Nt D-Bus to talk to. Left out are Serial Port, Gamepad, Gltf and
-    Barcode (they depend on Linux devices or have not been tried) and the Wayland compositor.
+    Android, not run on it; Android has no D-Bus for Nt D-Bus to talk to. Left out are Serial Port, Gamepad, Gltf,
+    Barcode and Flags (they depend on Linux devices or have not been tried) and the Wayland compositor.
 
     Nt Multimedia has the cameras (see \l{Cameras and position}) and no audio devices yet. Nt Positioning has the
     position source of the system, \c android.

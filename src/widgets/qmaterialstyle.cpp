@@ -2079,6 +2079,8 @@ void QMaterialStyle::layOutEditorField(QAbstractScrollArea *editor) {
     Without a seed color, the scheme is made from the colors of the system's theme where there are some, on Android 12
     and later, and follows them when the user changes them while the application runs (see systemSeedColor()).
 
+    The \l{Material 3 Expressive} page shows each widget in this style, with a picture and the code that makes it.
+
     The scheme is light or dark as the system says, unless setColorScheme() says otherwise. Sizes are in logical
     pixels, which on Android are the dp of Material: buttons are 40 high, text fields 56, and check boxes and radio
     buttons have a height of at least 48 for a finger, as do the rows of menus and of the list of a combo box. A menu

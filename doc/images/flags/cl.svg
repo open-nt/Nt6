@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="60" height="40" viewBox="0 0 30 20">
+<title>Chile</title>
+<rect x="0" y="0" width="30" height="20" fill="#ffffff"/>
+<rect x="0" y="10" width="30" height="10" fill="#d52b1e"/>
+<rect x="0" y="0" width="10" height="10" fill="#0039a6"/>
+<polygon points="5,2.5 5.5613,4.2275 7.3776,4.2275 5.9082,5.2951 6.4695,7.0225 5,5.9549 3.5305,7.0225 4.0918,5.2951 2.6224,4.2275 4.4387,4.2275" fill-rule="evenodd" fill="#ffffff"/>
+</svg>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="80" height="40" viewBox="0 0 20 10">
+<title>Cuba</title>
+<rect x="0" y="0" width="20" height="10" fill="#002590"/>
+<rect x="0" y="2" width="20" height="8" fill="#ffffff"/>
+<rect x="0" y="4" width="20" height="6" fill="#002590"/>
+<rect x="0" y="6" width="20" height="4" fill="#ffffff"/>
+<rect x="0" y="8" width="20" height="2" fill="#002590"/>
+<polygon points="0,0 8.6603,5 0,10" fill-rule="evenodd" fill="#cc0d0d"/>
+<polygon points="2.8868,3.3333 3.2609,4.485 4.4718,4.485 3.4922,5.1967 3.8664,6.3484 2.8868,5.6366 1.9071,6.3484 2.2813,5.1967 1.3017,4.485 2.5126,4.485" fill-rule="evenodd" fill="#ffffff"/>
+</svg>

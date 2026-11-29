@@ -107,6 +107,18 @@
     nt_android_add_apk(app PACKAGE com.example.app ICON icon.png)
     \endcode
 
+    For an adaptive icon (Android 8 and later), with its round variant and the monochrome layer of themed icons
+    (Android 13 and later), give an Android \c res directory with \c RESOURCES instead of \c ICON. It is compiled
+    into the APK with \c aapt2, so it can hold any other resources the application's Java uses as well:
+
+    \code
+    nt_android_add_apk(app PACKAGE com.example.app RESOURCES android/res)
+    \endcode
+
+    The icon is \c{@mipmap/ic_launcher} when the directory has a \c{mipmap*/ic_launcher.*}, typically
+    \c{mipmap-anydpi-v26/ic_launcher.xml} naming the background, foreground and monochrome layers, and the round icon
+    \c{@mipmap/ic_launcher_round} when it has a \c{mipmap*/ic_launcher_round.*}.
+
     \section1 Calling Java
 
     QJniObject, QJniEnvironment and QNativeInterface::QAndroidApplication of Nt Core call the Java APIs of Android,

@@ -27,7 +27,8 @@ qt_add_executable(nt_android_jni jni.cpp)
 target_link_libraries(nt_android_jni PRIVATE Qt6::Gui)
 
 # An application that adds its own activity (a subclass of NtActivity), a service, Java sources and permissions to the
-# APK (nt_android_add_apk() options), as an application with Android integration of its own does.
+# APK, and its adaptive launcher icon from a res directory (nt_android_add_apk() options), as an application with
+# Android integration of its own does.
 qt_add_executable(nt_android_app MANUAL_FINALIZATION app/app.cpp)
 target_link_libraries(nt_android_app PRIVATE Qt6::Widgets)
 if(ANDROID)
@@ -37,5 +38,6 @@ if(ANDROID)
         ACTIVITY org.nt.smoke.SmokeActivity
         PERMISSIONS ACCESS_FINE_LOCATION android.permission.CAMERA
         JAVA_SOURCES app/SmokeActivity.java app/SmokeService.java
-        MANIFEST_APPLICATION app/application.xml)
+        MANIFEST_APPLICATION app/application.xml
+        RESOURCES app/res)
 endif()

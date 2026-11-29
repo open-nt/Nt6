@@ -940,6 +940,14 @@ void testMosquitto() {
         std::printf("skipped the mosquitto checks: no mosquitto on the PATH (set NT_MOSQUITTO)\n");
         return;
     }
+    // Ubuntu confines /usr/sbin/mosquitto with AppArmor: it may read configuration only under /etc/mosquitto and takes
+    // no signals, so the broker of the test could neither start nor be stopped. A copy elsewhere is not confined.
+    if (qEnvironmentVariableIsEmpty("NT_MOSQUITTO") && binary == QStringLiteral("/usr/sbin/mosquitto") &&
+        QFile::exists(QStringLiteral("/etc/apparmor.d/mosquitto"))) {
+        std::printf("skipped the mosquitto checks: AppArmor confines /usr/sbin/mosquitto (copy it elsewhere and set "
+                    "NT_MOSQUITTO)\n");
+        return;
+    }
     QTcpServer probe;
     probe.listen(QHostAddress::LocalHost, 0);
     const quint16 port = probe.serverPort();
@@ -972,7 +980,10 @@ void testMosquitto() {
     CHECK(connectClient(legacy, port));
     legacy.disconnectFromHost();
     broker.terminate();
-    broker.waitForFinished(3000);
+    if (!broker.waitForFinished(3000)) {
+        broker.kill();
+        broker.waitForFinished(3000);
+    }
     std::printf("checked the client against %s\n", qPrintable(binary));
 }
 

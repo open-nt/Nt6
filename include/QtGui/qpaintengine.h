@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QtCore/qline.h>
+#include <QtCore/qlist.h>
 #include <QtCore/qpoint.h>
 #include <QtCore/qrect.h>
 #include <QtGui/qbrush.h>
@@ -13,6 +14,10 @@
 #include <QtGui/qtransform.h>
 
 class QPaintDevice;
+class QRasterPaintEngine;
+namespace QtPrivate {
+class PdfEngine;
+}
 
 class QPaintEngineState {
 public:
@@ -27,10 +32,19 @@ public:
 
 private:
     friend class QPainter;
+    friend class QRasterPaintEngine;
+    friend class QtPrivate::PdfEngine;
+    // A path that the clip is intersected with, in device coordinates, and whether its edge is antialiased.
+    struct ClipPath {
+        QPainterPath path;
+        bool antialias = false;
+    };
     QPen m_pen;
     QBrush m_brush;
-    QRegion m_clip;
+    QRegion m_clip; // with clip paths, the region holds them: they cut it further
     bool m_clipping = false;
+    QList<ClipPath> m_clipPaths;
+    quint64 m_clipPathsId = 0; // changes whenever the clip paths do, so that an engine can keep what it made of them
     qreal m_opacity = 1.0;
     QPainter::CompositionMode m_mode = QPainter::CompositionMode_SourceOver;
     QTransform m_transform;

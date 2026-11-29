@@ -9,6 +9,7 @@
 #include "qtextlayout_p.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <vector>
@@ -20,6 +21,9 @@ struct QPainter::Data {
         QPoint translation;
         QRegion clip; // device coordinates
         bool clipping = false;
+        // Paths that cut the clip further, in device pixels (the scale applied), and what changes with them.
+        QList<QPaintEngineState::ClipPath> clipPaths;
+        quint64 clipPathsId = 0;
         qreal opacity = 1.0;
         CompositionMode mode = CompositionMode_SourceOver;
         RenderHints hints;
@@ -168,6 +172,10 @@ struct QPainter::Data {
             s.m_clip = state.clipping ? s.m_clip.intersected(devRegion(systemClip)) : devRegion(systemClip);
             s.m_clipping = true;
         }
+        if (state.clipping && !state.clipPaths.isEmpty()) {
+            s.m_clipPaths = state.clipPaths;
+            s.m_clipPathsId = state.clipPathsId;
+        }
         s.m_opacity = state.opacity;
         s.m_mode = state.mode;
         s.m_transform = toDevice();
@@ -235,11 +243,10 @@ struct QPainter::Data {
 
     \differences
     There is no viewport or window. Text follows the transformation in position, not in rotation: it is drawn
-    upright at the size of its font. Images are rotated, sheared and mirrored with the transformation. Clipping
-    is by rectangles of the device: a clip under a rotation is its bounding rectangle. Text is drawn without kerning or shaping, in the color of the pen. The
-    composition modes are the Porter-Duff ones and Plus; there are no blend modes such as Multiply, and no raster
-    operations. A mode changes only the pixels that the shape, image or text drawn covers. Pens draw with the color of
-    their brush.
+    upright at the size of its font. Images are rotated, sheared and mirrored with the transformation. Text is drawn
+    without kerning or shaping, in the color of the pen. The composition modes are the Porter-Duff ones and Plus;
+    there are no blend modes such as Multiply, and no raster operations. A mode changes only the pixels that the
+    shape, image or text drawn covers. Pens draw with the color of their brush.
     \enddifferences
 
     \sa QPaintDevice, QPaintEngine, QPen, QBrush, QImage
@@ -767,38 +774,88 @@ void QPainter::setClipRect(const QRectF &rect, Qt::ClipOperation operation) {
         setClipping(false);
         return;
     }
-    QRegion region(rect.toAlignedRect());
-    if (operation == Qt::IntersectClip && hasClipping())
-        region = clipRegion().intersected(region);
-    setClipRegion(region);
+    if (!d->simple()) {
+        // Under a transformation that scales, rotates or moves by part of a pixel, the rectangle is a clip path.
+        QPainterPath path;
+        path.addRect(rect);
+        setClipPath(path, operation);
+        return;
+    }
+    if (operation == Qt::IntersectClip && hasClipping()) {
+        // The clip paths stay, and cut the smaller region.
+        const QList<QPaintEngineState::ClipPath> paths = d->state.clipPaths;
+        const quint64 id = d->state.clipPathsId;
+        setClipRegion(clipRegion().intersected(QRegion(rect.toAlignedRect())));
+        d->state.clipPaths = paths;
+        d->state.clipPathsId = id;
+        if (d->active)
+            d->sync();
+        return;
+    }
+    setClipRegion(QRegion(rect.toAlignedRect()));
 }
 
 /*!
-    Sets the clip to \a path, combined with the current clip as \a operation says. Nt clips by rectangles, so the
-    clip is the bounding rectangle of the path.
+    Sets the clip to \a path, combined with the current clip as \a operation says. The path is filled with its
+    fill rule, and its edge is antialiased if the painter antialiases (QPainter::Antialiasing) when the clip is set.
+    clipRegion() returns the bounding rectangle of the clip.
+
+    \sa setClipRect(), setClipRegion()
 */
 void QPainter::setClipPath(const QPainterPath &path, Qt::ClipOperation operation) {
-    setClipRect(path.boundingRect(), operation);
+    if (operation == Qt::NoClip) {
+        setClipping(false);
+        return;
+    }
+    static std::atomic<quint64> lastId{0};
+    // The region holds the path's bounding rectangle, through the transformation, as clipRegion() reports it.
+    const QTransform toBase = d->user() * QTransform::fromTranslate(d->baseOffset.x(), d->baseOffset.y());
+    const QPainterPath inBase = toBase.map(path);
+    const QRegion bounds(inBase.boundingRect().toAlignedRect());
+    const bool intersect = operation == Qt::IntersectClip && d->state.clipping;
+    QList<QPaintEngineState::ClipPath> paths = intersect ? d->state.clipPaths : QList<QPaintEngineState::ClipPath>();
+    QPaintEngineState::ClipPath clip;
+    clip.path = d->scale == 1.0 ? inBase : QTransform::fromScale(d->scale, d->scale).map(inBase);
+    clip.path.setFillRule(path.fillRule());
+    clip.antialias = d->state.hints.testFlag(Antialiasing);
+    paths.append(clip);
+    d->state.clip = intersect ? d->state.clip.intersected(bounds) : bounds;
+    d->state.clipping = true;
+    d->state.clipPaths = paths;
+    d->state.clipPathsId = ++lastId;
+    if (d->active)
+        d->sync();
 }
 
 /*!
     Sets the clip to \a region, given in the current coordinate system, and
-    turns clipping on. An empty region clips everything.
+    turns clipping on. An empty region clips everything. A clip path set before is replaced.
 
     \sa setClipRect(), clipRegion()
 */
 void QPainter::setClipRegion(const QRegion &region) {
-    if (d->simple()) {
-        d->state.clip = region.translated(d->state.translation);
-    } else {
-        // Clipping is by rectangles of the device: a rotated clip is clipped to its bounding rectangles.
-        const QTransform t = d->user() * QTransform::fromTranslate(d->baseOffset.x(), d->baseOffset.y());
-        QRegion mapped;
+    if (!d->simple()) {
+        // Under a transformation that scales, rotates or moves by part of a pixel, the region is a clip path.
+        QPainterPath path;
+        path.setFillRule(Qt::WindingFill);
         for (const QRect &r : region.rects())
-            mapped += t.mapRect(QRectF(r)).toAlignedRect();
-        d->state.clip = mapped;
+            path.addRect(QRectF(r));
+        if (path.isEmpty()) {
+            d->state.clip = QRegion();
+            d->state.clipping = true;
+            d->state.clipPaths.clear();
+            d->state.clipPathsId = 0;
+            if (d->active)
+                d->sync();
+            return;
+        }
+        setClipPath(path, Qt::ReplaceClip);
+        return;
     }
+    d->state.clip = region.translated(d->state.translation);
     d->state.clipping = true;
+    d->state.clipPaths.clear();
+    d->state.clipPathsId = 0;
     if (d->active)
         d->sync();
 }

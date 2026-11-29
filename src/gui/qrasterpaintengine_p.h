@@ -39,9 +39,25 @@ private:
     // Paints the polygons, in device coordinates, with the brush (or the color of the pen if `pen` is set).
     void paintCoverage(const void *polygons, bool evenOdd, const QBrush &brush, bool pen, const QTransform &toDevice);
 
+    // Makes the mask of the clip paths of the state over the bounds of m_clip, unless it has it already.
+    void updateClipMask(const QPaintEngineState &state);
+    // `coverage` of the pixel (x, y), cut by the mask of the clip paths. The pixel is inside m_clip.
+    int clipped(int x, int y, int coverage) const {
+        if (!m_masked)
+            return coverage;
+        const auto i = static_cast<std::size_t>(y - m_maskRect.top()) * static_cast<std::size_t>(m_maskRect.width()) +
+                       static_cast<std::size_t>(x - m_maskRect.left());
+        return (coverage * m_mask[i] + 127) / 255;
+    }
+
     QImage *m_image = nullptr;
     QPaintEngineState m_state;
     std::vector<QRect> m_clip; // device space; the image rectangle when there is no clip
+    // The clip paths as coverage from 0 to 255, one byte a pixel over m_maskRect, while m_masked is set.
+    bool m_masked = false;
+    std::vector<uchar> m_mask;
+    QRect m_maskRect;
+    quint64 m_maskId = 0;
 };
 
 namespace QtRasterPrivate {

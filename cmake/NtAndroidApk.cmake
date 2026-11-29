@@ -188,19 +188,31 @@ endif()
 file(REMOVE "${NT_WORK}/aligned.apk")
 _nt_run("${NT_BUILD_TOOLS}/zipalign" -f -p 4 "${NT_WORK}/base.apk" "${NT_WORK}/aligned.apk")
 
-# The debug key of the SDK, made on first use. Two packages built at once may both find none: the second one's
-# keytool then fails because the first one has made the key, which is as good.
+# The debug key of the SDK, made on first use. Packages built at once take turns: keytool writes the keystore in place,
+# so one that only waited for the file to exist could sign with half of it. It is made under a temporary name and
+# renamed into place, so that nothing else that reads it meanwhile sees half of it either.
+get_filename_component(_key_dir "${NT_KEYSTORE}" DIRECTORY)
+file(MAKE_DIRECTORY "${_key_dir}")
+file(LOCK "${NT_KEYSTORE}.lock" GUARD PROCESS TIMEOUT 300 RESULT_VARIABLE _locked)
+if(NOT _locked EQUAL 0)
+    message(FATAL_ERROR "cannot lock ${NT_KEYSTORE}.lock: ${_locked}")
+endif()
 if(NOT EXISTS "${NT_KEYSTORE}")
-    get_filename_component(_key_dir "${NT_KEYSTORE}" DIRECTORY)
-    file(MAKE_DIRECTORY "${_key_dir}")
     find_program(NT_KEYTOOL keytool REQUIRED)
-    execute_process(COMMAND "${NT_KEYTOOL}" -genkeypair -keystore "${NT_KEYSTORE}" -storepass android -keypass android
-        -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+    string(RANDOM LENGTH 8 _suffix)
+    set(_new_key "${NT_KEYSTORE}.${_suffix}.tmp")
+    execute_process(COMMAND "${NT_KEYTOOL}" -genkeypair -keystore "${_new_key}" -storetype PKCS12 -storepass android
+        -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000
+        -dname "CN=Android Debug,O=Android,C=US"
         RESULT_VARIABLE _result OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
-    if(NOT _result EQUAL 0 AND NOT EXISTS "${NT_KEYSTORE}")
+    if(NOT _result EQUAL 0)
+        file(REMOVE "${_new_key}")
+        file(LOCK "${NT_KEYSTORE}.lock" RELEASE)
         message(FATAL_ERROR "failed (${_result}): keytool -genkeypair\n${_out}")
     endif()
+    file(RENAME "${_new_key}" "${NT_KEYSTORE}")
 endif()
+file(LOCK "${NT_KEYSTORE}.lock" RELEASE)
 file(REMOVE "${NT_APK}")
 _nt_run("${NT_BUILD_TOOLS}/apksigner" sign --ks "${NT_KEYSTORE}" --ks-pass pass:android --key-pass pass:android
     --ks-key-alias androiddebugkey --out "${NT_APK}" "${NT_WORK}/aligned.apk")

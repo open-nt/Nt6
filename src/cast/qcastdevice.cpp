@@ -513,7 +513,7 @@ void DevicePrivate::receiverStatus(const QJsonObject &status) {
         muted = volumeObject.value(QStringLiteral("muted")).toBool();
     QList<Application> apps;
     const QJsonArray list = status.value(QStringLiteral("applications")).toArray();
-    for (const QJsonValue &value : list) {
+    for (const auto &value : list) {
         const QJsonObject object = value.toObject();
         Application app;
         app.appId = object.value(QStringLiteral("appId")).toString();
@@ -522,7 +522,7 @@ void DevicePrivate::receiverStatus(const QJsonObject &status) {
         app.transportId = object.value(QStringLiteral("transportId")).toString();
         app.statusText = object.value(QStringLiteral("statusText")).toString();
         const QJsonArray namespaces = object.value(QStringLiteral("namespaces")).toArray();
-        for (const QJsonValue &ns : namespaces)
+        for (const auto &ns : namespaces)
             app.namespaces.append(ns.toObject().value(QStringLiteral("name")).toString());
         apps.append(app);
     }

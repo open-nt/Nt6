@@ -10001,8 +10001,6 @@ void testCircularWavyProgress() {
     QApplication::setStyle(QStringLiteral("Fusion"));
 }
 
-} // namespace
-
 // Run by nt_material_hidpi_tests, with QT_SCALE_FACTOR=2: the picture of a closing FAB menu, which a phone draws at a
 // device pixel ratio of 2 or more, is the menu as it was, not a part of it at twice its size.
 void testFabMenuGhostAtRatio() {
@@ -10027,25 +10025,26 @@ void testFabMenuGhostAtRatio() {
     wait(800);
     const QImage before = window.grab().toImage();
     CHECK(before.devicePixelRatio() == 2);
-    const QRect where = menu->geometry();
-    // The picture is held where it starts: at once, all of the menu, as it was.
-    QtPrivate::motionSlowdown = 1e9;
+    // The item by the button is the last to go (40 ms after the menu closes), so straight after, its picture is the
+    // item as it was, pixel for pixel; drawn from the wrong part of the picture, it is something else.
+    const QRect row = menu->actionGeometry(menu->actions().constLast()).translated(menu->pos());
     menu->hide();
-    QCoreApplication::processEvents();
     const QImage after = window.grab().toImage();
-    QtPrivate::motionSlowdown = slowdown;
     CHECK(!window.findChildren<QWidget *>(QStringLiteral("_nt_fabMenuGhost")).isEmpty());
-    const QRect pixels(where.x() * 2, where.y() * 2, where.width() * 2, where.height() * 2);
     int differ = 0;
-    for (int y = pixels.top(); y <= pixels.bottom(); ++y)
-        for (int x = pixels.left(); x <= pixels.right(); ++x)
+    int total = 0;
+    for (int y = row.top() * 2; y < (row.top() + row.height() - 8) * 2; ++y)
+        for (int x = row.left() * 2; x < (row.left() + row.width()) * 2; ++x) {
+            ++total;
             if (!near(before.pixelColor(x, y), after.pixelColor(x, y), 24))
                 ++differ;
-    // Only the antialiased edges of the pills may differ.
-    CHECK(differ < pixels.width() * pixels.height() / 50);
+        }
+    CHECK(total > 0 && differ < total / 50); // only the antialiased edges may differ
     wait(600);
     CHECK(window.findChildren<QWidget *>(QStringLiteral("_nt_fabMenuGhost")).isEmpty());
 }
+
+} // namespace
 
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);

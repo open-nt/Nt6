@@ -1921,6 +1921,14 @@ if(NT_HAVE_VULKAN)
     target_compile_definitions(ntgltfview PRIVATE NT_DLSS_LIBRARY_DIR="${_nt_dlss_library_dir}")
 endif()
 
+# ntcast: tries Cast devices from the command line with Nt Cast: lists them, shows their status, plays a URL, and puts
+# SMPTE colour bars on a screen (served from the computer it runs on) as a quick test.
+if(TARGET NtCast AND TARGET NtGui)
+    add_executable(ntcast tools/ntcast/main.cpp)
+    target_link_libraries(ntcast PRIVATE Nt::Cast Nt::Gui)
+    nt_set_compile_options(ntcast)
+endif()
+
 # ntdisplayemu: SSD1322 and HD44780 displays, switches and LEDs in a window, which Nt GPIO programs started with
 # NT_GPIO_EMULATOR=ntdisplayemu talk to instead of the hardware. The bench is a library of its own for the tests.
 if(TARGET NtWidgets AND TARGET NtNetwork AND TARGET NtGpio AND NOT NT_ZEPHYR)
@@ -2695,6 +2703,15 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_mqtt_tests COMMAND nt_mqtt_tests)
     nt_set_compile_options(nt_mqtt_tests)
 
+    # ntcast's test card and the server that hands it out, with no device.
+    if(TARGET ntcast)
+        add_executable(nt_ntcast_tests tests/test_ntcast.cpp)
+        target_include_directories(nt_ntcast_tests PRIVATE tools/ntcast)
+        target_link_libraries(nt_ntcast_tests PRIVATE Nt::Gui Nt::Network)
+        add_test(NAME nt_ntcast_tests COMMAND nt_ntcast_tests)
+        set_tests_properties(nt_ntcast_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_ntcast_tests)
+    endif()
     # Nt Cast: the bytes of messages and mDNS packets, and Discovery, Device and MediaController against a fake
     # responder and a fake device inside the test.
     if(TARGET NtCast AND NT_HAVE_OPENSSL)

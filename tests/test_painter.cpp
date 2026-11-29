@@ -881,6 +881,39 @@ static void testClipPaths() {
     }
 }
 
+// A clip path on a picture with a device pixel ratio of 2, as a phone's screen has: the painter scales by 2, and the
+// path is in the same logical coordinates as what it clips, both for fills and for pictures drawn in.
+static void testClipPathsAtRatio() {
+    QImage image(400, 400, QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(2);
+    image.fill(Qt::white);
+    QPixmap red(400, 400);
+    red.setDevicePixelRatio(2);
+    red.fill(Qt::red);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    QPainterPath top;
+    top.addRoundedRect(QRectF(20, 20, 100, 50), 25, 25);
+    p.save();
+    p.setClipPath(top);
+    p.fillRect(QRect(0, 0, 200, 200), Qt::blue);
+    p.restore();
+    QPainterPath bottom;
+    bottom.addRoundedRect(QRectF(20, 100, 100, 50), 25, 25);
+    p.save();
+    p.setClipPath(bottom);
+    p.drawPixmap(QRectF(20, 100, 100, 50), red, QRectF(40, 200, 200, 100));
+    p.restore();
+    p.end();
+    const auto at = [&](int x, int y) { return image.pixelColor(x * 2, y * 2); }; // in logical coordinates
+    CHECK(at(70, 45) == QColor(Qt::blue));
+    CHECK(at(150, 45) == QColor(Qt::white) && at(70, 10) == QColor(Qt::white));
+    CHECK(at(21, 21) == QColor(Qt::white)); // outside the rounded corner
+    CHECK(at(70, 125) == QColor(Qt::red));
+    CHECK(at(150, 125) == QColor(Qt::white) && at(70, 160) == QColor(Qt::white));
+    CHECK(at(21, 101) == QColor(Qt::white));
+}
+
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     testTransform();
@@ -890,6 +923,7 @@ int main(int argc, char *argv[]) {
     testPensAndBrushes();
     testPainting();
     testClipPaths();
+    testClipPathsAtRatio();
     testSvgPaths();
     testTransformedImages();
     testImageCacheKey();

@@ -338,7 +338,7 @@ void MediaControllerPrivate::mediaStatus(const QJsonArray &list) {
         playerState = MediaController::Idle;
     } else {
         QJsonObject status = list.first().toObject();
-        for (const QJsonValue &value : list)
+        for (const auto &value : list)
             if (value.toObject().value(QStringLiteral("mediaSessionId")).toInt() == session)
                 status = value.toObject();
         session = status.value(QStringLiteral("mediaSessionId")).toInt();

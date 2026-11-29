@@ -14,6 +14,23 @@
     application of your own. It needs only Nt Network, and runs headless. Link with \c Nt::Cast. Qt has no Cast
     module; the classes are in the \c QtCast namespace.
 
+    \section1 A Quick Test
+
+    The \c ntcast tool, installed with the other tools, tries a device from the command line. \c{ntcast testcard}
+    puts SMPTE colour bars on its screen, served over HTTP from the computer it runs on, which shows at once that
+    the device is found, takes a connection, launches the Default Media Receiver and can fetch from the computer:
+
+    \code
+    $ ntcast list
+    Living Room TV               Chromecast Ultra         192.168.1.118   168667f0719b2984b7c6a236b04b9071
+    $ ntcast testcard "Living Room TV"
+    serving http://192.168.1.222:40211/smpte-bars.png
+    Living Room TV shows the test card (fetched 1 time)
+    \endcode
+
+    \c{ntcast status}, \c{play}, \c{stop} and \c{volume} do the rest of what this page shows; \c{--hold} keeps the
+    card served until the tool is stopped, and \c{ntcast card bars.png} writes the card to a file.
+
     \section1 Finding Devices
 
     QtCast::Discovery asks for devices with multicast DNS and reports each one that answers:

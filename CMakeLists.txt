@@ -761,6 +761,7 @@ endif() # NT_ZEPHYR AND CONFIG_NT_MULTIMEDIA
 # is set. Its default sound output on Zephyr is the audio codec of Nt Multimedia, when CONFIG_NT_MULTIMEDIA is set too.
 set(NT_FM_SOURCES
     src/fm/qfmbank.cpp
+    src/fm/qfmdtmf.cpp
     src/fm/qfmengine.cpp
     src/fm/qfmmidi.cpp
     src/fm/qfmmusic.cpp

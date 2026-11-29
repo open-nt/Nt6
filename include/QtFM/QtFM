@@ -2,6 +2,7 @@
 #include "qfmpatch.h"
 #include "qfmbank.h"
 #include "qfmsequence.h"
+#include "qfmdtmf.h"
 #include "qfmchip.h"
 #include "qfmaudiooutput.h"
 #include "qfmengine.h"

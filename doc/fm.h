@@ -237,6 +237,20 @@
     engine.play(jingle, later);
     \endcode
 
+    \section1 Telephone Tones
+
+    QtFM::Dtmf makes the tones of a telephone keypad: each key is two sine waves at once, a row frequency and a column
+    frequency. Dtmf::tone() gives the patch of one key, and Dtmf::dial() a Sequence of a whole number, which skips
+    spaces, dashes and other characters that are no key:
+
+    \code
+    engine.play(Dtmf::tone(QLatin1Char('#')));
+    // 0800 123 456: 100 ms of each key, 100 ms between them.
+    engine.play(Dtmf::dial(QStringLiteral("0800 123 456")));
+    \endcode
+
+    A tone can also be rendered offline with Engine::renderToWav(), for an audio link or a recorded prompt.
+
     \section1 AdLib and Yamaha Chips
 
     Nt FM has its own emulation of the OPL2 of the AdLib and Sound Blaster and of the OPL3 of later

@@ -116,6 +116,30 @@ static void testCertificates() {
     file.close();
     CHECK(QSslCertificate::fromPath(file.fileName()).first() == c);
     CHECK(QSslCertificate::fromPath(dir.filePath("missing")).isEmpty());
+    // Patterns (as Android's store, one authority per file): a.pem and b.crt at the top, sub/c.pem below.
+    const auto writeCert = [&dir](const QString &name, const QSslCertificate &cert) {
+        QFile out(dir.filePath(name));
+        CHECK(out.open(QIODevice::WriteOnly));
+        out.write(cert.toPem());
+    };
+    CHECK(QDir(dir.path()).mkpath("sub"));
+    writeCert("a.pem", f->ca.certificate);
+    writeCert("b.crt", f->selfSigned.certificate);
+    writeCert("sub/c.pem", f->expired.certificate);
+    using Syntax = QSslCertificate::PatternSyntax;
+    CHECK(!dir.path().contains(QRegularExpression("[$()*+.?\\[\\]^{}|\\\\]"))); // used as a pattern below
+    CHECK(QSslCertificate::fromPath(dir.filePath("*.pem"), QSsl::Pem, Syntax::Wildcard).size() == 2); // a, c.pem
+    CHECK(QSslCertificate::fromPath(dir.filePath("*"), QSsl::Pem, Syntax::Wildcard).size() == 3);     // not sub/c
+    CHECK(QSslCertificate::fromPath(dir.filePath("*/*.pem"), QSsl::Pem, Syntax::Wildcard) ==
+          QList<QSslCertificate>{f->expired.certificate});
+    CHECK(QSslCertificate::fromPath(dir.filePath("?.crt"), QSsl::Pem, Syntax::Wildcard) ==
+          QList<QSslCertificate>{f->selfSigned.certificate});
+    CHECK(QSslCertificate::fromPath(dir.path() + "/[ab]\\..*", QSsl::Pem, Syntax::RegularExpression).size() == 2);
+    CHECK(QSslCertificate::fromPath(dir.path() + "/.*\\.pem", QSsl::Pem,
+                                    Syntax::RegularExpression)
+              .size() == 3);                                           // a regular expression's .* crosses '/'
+    CHECK(QSslCertificate::fromPath(dir.filePath("*.pem")).isEmpty()); // FixedString: no file named "*.pem"
+    CHECK(QSslCertificate::fromPath(dir.filePath("*.none"), QSsl::Pem, Syntax::Wildcard).isEmpty());
     CHECK(QSslCertificate(&file).isNull());
 
     const QSslKey &k = f->good.key;

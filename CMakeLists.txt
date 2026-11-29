@@ -334,9 +334,32 @@ endif()
 # TLS uses the system's OpenSSL, or Mbed TLS on Zephyr (CONFIG_NT_TLS). Without either, QSslSocket and https:
 # are absent. The two libraries sit behind src/network/qtlsbackend_p.h.
 option(NT_USE_OPENSSL "Build TLS support with the system OpenSSL" ${_nt_hosted})
+# The Android NDK has no OpenSSL. NT_ANDROID_OPENSSL_ROOT names a build of it for Android, laid out as KDAB's
+# android_openssl (<root>/ssl_3/include, <root>/ssl_3/<ABI>/libssl.a and libcrypto.a), which is linked
+# statically. It is not part of Nt; see doc/android.h. Without it Nt for Android has no TLS.
+set(NT_ANDROID_OPENSSL_ROOT "" CACHE PATH "OpenSSL for Android, in the layout of KDAB's android_openssl")
+if(ANDROID AND NT_USE_OPENSSL AND NT_ANDROID_OPENSSL_ROOT)
+    set(OPENSSL_USE_STATIC_LIBS ON)
+    set(OPENSSL_INCLUDE_DIR "${NT_ANDROID_OPENSSL_ROOT}/ssl_3/include" CACHE PATH "OpenSSL headers" FORCE)
+    set(OPENSSL_SSL_LIBRARY "${NT_ANDROID_OPENSSL_ROOT}/ssl_3/${ANDROID_ABI}/libssl.a" CACHE FILEPATH "libssl" FORCE)
+    set(OPENSSL_CRYPTO_LIBRARY "${NT_ANDROID_OPENSSL_ROOT}/ssl_3/${ANDROID_ABI}/libcrypto.a" CACHE FILEPATH
+        "libcrypto" FORCE)
+endif()
 set(NT_HAVE_OPENSSL OFF)
 if(NT_USE_OPENSSL)
+    if(ANDROID)
+        # FindOpenSSL asks pkg-config for a static OpenSSL's dependencies; the build machine's openssl.pc would add
+        # its own libraries (jitterentropy, zstd) to an Android link, so pkg-config sees none during the lookup.
+        set(_nt_pkg_config_libdir "$ENV{PKG_CONFIG_LIBDIR}")
+        set(_nt_pkg_config_path "$ENV{PKG_CONFIG_PATH}")
+        set(ENV{PKG_CONFIG_LIBDIR} "${CMAKE_CURRENT_BINARY_DIR}/no-pkgconfig")
+        set(ENV{PKG_CONFIG_PATH} "")
+    endif()
     find_package(OpenSSL 1.1.1 QUIET)
+    if(ANDROID)
+        set(ENV{PKG_CONFIG_LIBDIR} "${_nt_pkg_config_libdir}")
+        set(ENV{PKG_CONFIG_PATH} "${_nt_pkg_config_path}")
+    endif()
     if(OPENSSL_FOUND)
         set(NT_HAVE_OPENSSL ON)
     else()

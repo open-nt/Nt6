@@ -36,8 +36,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build
+          # OpenSSL for Android, for TLS (doc/android.h): KDAB's build, at a pinned commit.
+          git clone https://github.com/KDAB/android_openssl.git "$RUNNER_TEMP/android_openssl"
+          git -C "$RUNNER_TEMP/android_openssl" checkout b71f147
           cmake -S . -B build-nt -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
+              -DNT_ANDROID_OPENSSL_ROOT="$RUNNER_TEMP/android_openssl" \
               -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=$ANDROID_PLATFORM \
               -DNT_BUILD_TESTS=OFF -DNT_WARNINGS_AS_ERRORS=ON \
               -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/nt-android"

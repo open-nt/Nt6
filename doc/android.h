@@ -43,8 +43,26 @@
 
     Use \c android-26 or newer as the platform. FreeType is downloaded and built with Nt for text (the system fonts
     in \c /system/fonts are used); \c NT_FREETYPE_SOURCE_DIR names a source tree to use instead, for a build without
-    network access. Zstandard and JPEG are left out; Vulkan is built with the headers of the NDK. The NDK has neither OpenSSL nor SQLite,
-    so Nt Network is built without TLS (no QSslSocket or \c https:) and Nt SQL without the \c QSQLITE driver.
+    network access. Zstandard and JPEG are left out; Vulkan is built with the headers of the NDK. The NDK has neither
+    OpenSSL nor SQLite, so by default Nt Network is built without TLS (no QSslSocket or \c https:) and Nt SQL without the
+    \c QSQLITE driver.
+
+    \section2 TLS
+
+    For TLS, give Nt a build of OpenSSL for Android in \c NT_ANDROID_OPENSSL_ROOT, laid out as KDAB's
+    \l{https://github.com/KDAB/android_openssl}{android_openssl} (OpenSSL 3, Apache 2.0, the build Qt for Android
+    uses): \c{<root>/ssl_3/include} and \c{<root>/ssl_3/<ABI>/libssl.a} and \c libcrypto.a. OpenSSL is not part of Nt
+    and is not installed with it:
+
+    \code
+    git clone https://github.com/KDAB/android_openssl.git
+    cmake -S Nt -B build-nt-android ... -DNT_ANDROID_OPENSSL_ROOT=$PWD/android_openssl
+    \endcode
+
+    Nt Network then links OpenSSL statically, so nothing more goes into the APK, and \c Nt6Config.cmake names the
+    same libraries for the applications built against it. The system's certificate authorities come from Android's
+    store (QSslConfiguration::systemCaCertificates()): the updatable one of the Conscrypt module from Android 14,
+    else \c{/system/etc/security/cacerts}. Certificates a user installs in Android's settings are not read.
 
     \section1 Building an application
 

@@ -11,10 +11,14 @@
     until the broker acknowledges it, and then \c Subscribed, or \c Error if the broker refused it.
     Each message whose topic the filter matches arrives with messageReceived().
 
+    With MQTT 5, reasonCode(), reason() and userProperties() hold what the broker sent in the
+    acknowledgement of the last subscription or unsubscription; a refused unsubscription also goes
+    to \c Error.
+
     \differences
     The subscription stays an object of the client after it is unsubscribed, until the client is
-    destroyed; subscribing to the same filter again makes a new one. There is no reason code, no
-    subscription identifier and no user properties, which come with MQTT 5.
+    destroyed; subscribing to the same filter again makes a new one. \c reason and \c reasonCode
+    are not properties of the meta-object.
     \enddifferences
 
     \sa QMqttClient::subscribe()
@@ -29,7 +33,7 @@
     \value SubscriptionPending The broker has not yet acknowledged the subscription.
     \value Subscribed The broker acknowledged the subscription.
     \value UnsubscriptionPending The broker has not yet acknowledged the unsubscription.
-    \value Error The broker refused the subscription.
+    \value Error The broker refused the subscription, or with MQTT 5 the unsubscription.
 */
 
 QMqttSubscription::QMqttSubscription(QObject *parent) : QObject(parent) {}
@@ -63,6 +67,28 @@ bool QMqttSubscription::isSharedSubscription() const { return !m_topic.sharedSub
     Returns the name of the shared subscription, or an empty string.
 */
 QString QMqttSubscription::sharedSubscriptionName() const { return m_topic.sharedSubscriptionName(); }
+
+/*!
+    \since 6.0
+
+    Returns the reason code of the broker's acknowledgement of the subscription (SUBACK) or unsubscription
+    (UNSUBACK). For MQTT 3.1 and 3.1.1 it is the granted QoS or \c UnspecifiedError.
+*/
+QMqtt::ReasonCode QMqttSubscription::reasonCode() const { return m_reasonCode; }
+
+/*!
+    \since 6.0
+
+    Returns the reason string that the broker sent with its acknowledgement, if any (MQTT 5).
+*/
+QString QMqttSubscription::reason() const { return m_reason; }
+
+/*!
+    \since 6.0
+
+    Returns the user properties that the broker sent with its acknowledgement (MQTT 5).
+*/
+QMqttUserProperties QMqttSubscription::userProperties() const { return m_userProperties; }
 
 /*!
     Unsubscribes from the topic filter.

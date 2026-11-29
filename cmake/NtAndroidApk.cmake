@@ -113,13 +113,19 @@ if(NT_ICON)
     set(_nt_icon_attribute " android:icon=\"@mipmap/ic_launcher\"")
 endif()
 
+# The <queries> entry lets Nt TextToSpeech see the text-to-speech engines, which Android 11 and later hide otherwise.
 file(WRITE "${NT_WORK}/AndroidManifest.xml" "<?xml version=\"1.0\" encoding=\"utf-8\"?>
 <manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"
     package=\"${NT_PACKAGE}\"
     android:versionCode=\"${NT_VERSION_CODE}\"
     android:versionName=\"${NT_VERSION_NAME}\">
     <uses-sdk android:minSdkVersion=\"${NT_MIN_SDK}\" android:targetSdkVersion=\"${NT_TARGET_SDK}\"/>
-${_nt_permission_xml}    <application android:label=\"${_label}\"${_nt_icon_attribute} android:hasCode=\"${_nt_has_code}\" android:extractNativeLibs=\"true\">
+${_nt_permission_xml}    <queries>
+        <intent>
+            <action android:name=\"android.intent.action.TTS_SERVICE\"/>
+        </intent>
+    </queries>
+    <application android:label=\"${_label}\"${_nt_icon_attribute} android:hasCode=\"${_nt_has_code}\" android:extractNativeLibs=\"true\">
         <activity android:name=\"${_nt_activity}\"
             android:label=\"${_label}\"
             android:exported=\"true\"

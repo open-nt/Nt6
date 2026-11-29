@@ -10,6 +10,10 @@
 # added to it. Each file.proto gives <OUTPUT_DIRECTORY>/<path>.qpb.h and .qpb.cpp, where <path> is the file's path under
 # the first PROTO_INCLUDES directory that holds it, or else its name; OUTPUT_DIRECTORY (the current binary directory by
 # default) is added to the include path of the target, so that the headers are included as "<path>.qpb.h".
+#
+# The well-known types (google/protobuf/timestamp.proto and the others) are built into ntprotobufgen: a file may import
+# them without having them on its include path, and the target is linked with Nt::ProtobufWellKnownTypes, which has
+# their classes. Listed in PROTO_FILES, they are skipped.
 
 if(NOT TARGET ntprotobufgen)
     message(FATAL_ERROR "NtProtobuf.cmake needs the ntprotobufgen target")
@@ -39,6 +43,10 @@ function(nt_add_protobuf target)
     set(headers)
     set(sources)
     foreach(proto IN LISTS arg_PROTO_FILES)
+        if(proto MATCHES "(^|/)google/protobuf/(any|api|duration|empty|field_mask|source_context|struct|timestamp|type|wrappers)\\.proto$")
+            # A well-known type: its class is in Nt::ProtobufWellKnownTypes, linked below.
+            continue()
+        endif()
         get_filename_component(abs "${proto}" ABSOLUTE)
         get_filename_component(protodir "${abs}" DIRECTORY)
         set(rel "")
@@ -78,6 +86,10 @@ function(nt_add_protobuf target)
     target_sources(${target} PRIVATE ${sources} ${headers})
     target_include_directories(${target} PUBLIC "${outdir}")
     target_link_libraries(${target} PUBLIC Nt::Protobuf)
+    if(TARGET Nt::ProtobufWellKnownTypes)
+        # For the imports of google/protobuf/*.proto, which ntprotobufgen answers with the classes of this library.
+        target_link_libraries(${target} PUBLIC Nt::ProtobufWellKnownTypes)
+    endif()
     if(arg_OUTPUT_HEADERS)
         set(${arg_OUTPUT_HEADERS} "${headers}" PARENT_SCOPE)
     endif()

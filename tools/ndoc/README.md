@@ -77,6 +77,7 @@ The syntax is a subset of QDoc's, so a comment reads the same as it would in Qt.
 | `\badcode` ... `\endcode` | A code block that is never highlighted |
 | `\snippet file tag` | Code between `//! [tag]` markers in a file under `snippets` |
 | `\image file alt text` | An image from a directory listed under `images` |
+| `\inlineimage file {alt text}` | An image within a line of text or a table cell |
 | `\section1 Title`, `\section2 Title` | Headings; `\section1` also joins the contents list |
 | `\target name` | An anchor for `\l` |
 | `\list` ... `\li` ... `\endlist` | A list; `\list 1` is numbered |

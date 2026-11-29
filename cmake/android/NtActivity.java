@@ -12,6 +12,9 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.Looper;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
@@ -21,6 +24,9 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
+
+import java.util.Locale;
+import java.util.Set;
 
 public class NtActivity extends NativeActivity {
     // Registered by Nt GUI when the application starts.
@@ -38,6 +44,10 @@ public class NtActivity extends NativeActivity {
     // when a source starts. Optional values are NaN when the fix lacks them.
     private static native void nativeLocation(long source, double latitude, double longitude, double altitude,
             float accuracy, float verticalAccuracy, float bearing, float speed, long time, boolean satellite);
+
+    // What the text-to-speech engine with the given id of Nt TextToSpeech did (see NtTts); registered by Nt
+    // TextToSpeech when an engine is made.
+    private static native void nativeTtsEvent(long engine, int kind, String utterance, int start, int end);
 
     private InputView inputView;
 
@@ -161,6 +171,133 @@ public class NtActivity extends NativeActivity {
                     LocationManager.GPS_PROVIDER.equals(l.getProvider()));
         } catch (UnsatisfiedLinkError e) {
             // Nt Positioning is not in the application.
+        }
+    }
+
+    // Makes the text-to-speech engine of Nt TextToSpeech with the given id; called from the application thread
+    // through JNI. The engine starts in the background and says when it is ready with nativeTtsEvent().
+    public Object createNtTts(long engine) {
+        return new NtTts(this, engine);
+    }
+
+    // android.speech.tts.TextToSpeech for one QTextToSpeech. Its methods are called from the application thread;
+    // the events come on threads of Android and go to nativeTtsEvent(): kind 0 when the engine is ready, 1 when it
+    // failed to start (start is the status), 2 when a word from start to end is spoken, 3 when an utterance is done
+    // and 4 when it failed (start is the error code).
+    static final class NtTts extends UtteranceProgressListener implements TextToSpeech.OnInitListener {
+        private final long engine;
+        private final TextToSpeech tts;
+
+        NtTts(Context context, long engine) {
+            this.engine = engine;
+            tts = new TextToSpeech(context, this);
+            tts.setOnUtteranceProgressListener(this);
+        }
+
+        @Override
+        public void onInit(int status) {
+            event(status == TextToSpeech.SUCCESS ? 0 : 1, null, status, 0);
+        }
+
+        // The installed voices, one a line: name, BCP 47 language tag, and "network" or "local", by tabs.
+        public String voices() {
+            StringBuilder lines = new StringBuilder();
+            try {
+                Set<Voice> voices = tts.getVoices();
+                if (voices == null)
+                    return "";
+                for (Voice v : voices) {
+                    Set<String> features = v.getFeatures();
+                    if (features != null && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))
+                        continue;
+                    lines.append(v.getName()).append('\t').append(v.getLocale().toLanguageTag()).append('\t')
+                            .append(v.isNetworkConnectionRequired() ? "network" : "local").append('\n');
+                }
+            } catch (RuntimeException e) {
+                // A broken engine: no voices.
+            }
+            return lines.toString();
+        }
+
+        // The name of the voice that speaks, or of the default voice, or "".
+        public String voice() {
+            try {
+                Voice v = tts.getVoice();
+                if (v == null)
+                    v = tts.getDefaultVoice();
+                return v == null ? "" : v.getName();
+            } catch (RuntimeException e) {
+                return "";
+            }
+        }
+
+        public boolean setVoice(String name) {
+            try {
+                Set<Voice> voices = tts.getVoices();
+                if (voices != null) {
+                    for (Voice v : voices) {
+                        if (v.getName().equals(name))
+                            return tts.setVoice(v) == TextToSpeech.SUCCESS;
+                    }
+                }
+            } catch (RuntimeException e) {
+                // A broken engine: the voice is not set.
+            }
+            return false;
+        }
+
+        public boolean setLanguage(String tag) {
+            return tts.setLanguage(Locale.forLanguageTag(tag)) >= TextToSpeech.LANG_AVAILABLE;
+        }
+
+        // Speaks text at once, dropping what was being spoken; rate and pitch are factors (1 is normal), volume is 0-1.
+        public boolean speak(String text, String utterance, float rate, float pitch, float volume) {
+            tts.setSpeechRate(rate);
+            tts.setPitch(pitch);
+            Bundle params = new Bundle();
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
+            return tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utterance) == TextToSpeech.SUCCESS;
+        }
+
+        public void stop() {
+            tts.stop();
+        }
+
+        public void shutdown() {
+            tts.shutdown();
+        }
+
+        @Override
+        public void onStart(String utterance) {
+        }
+
+        @Override
+        public void onDone(String utterance) {
+            event(3, utterance, 0, 0);
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onError(String utterance) {
+            event(4, utterance, TextToSpeech.ERROR, 0);
+        }
+
+        @Override
+        public void onError(String utterance, int errorCode) {
+            event(4, utterance, errorCode, 0);
+        }
+
+        @Override
+        public void onRangeStart(String utterance, int start, int end, int frame) {
+            event(2, utterance, start, end);
+        }
+
+        private void event(int kind, String utterance, int start, int end) {
+            try {
+                nativeTtsEvent(engine, kind, utterance, start, end);
+            } catch (UnsatisfiedLinkError e) {
+                // Nt TextToSpeech is not in the application.
+            }
         }
     }
 

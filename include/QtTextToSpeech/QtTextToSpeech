@@ -1,0 +1,2 @@
+#include "qvoice.h"
+#include "qtexttospeech.h"

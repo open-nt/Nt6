@@ -7,6 +7,10 @@
 //
 //   ntprotobufgen [-I <dir>]... [--output-dir <dir>] [--root <dir>] <file.proto>...
 //
+// The well-known types (google/protobuf/timestamp.proto and the others, see wellknown.h) are built in: an import of
+// one is answered from there and the generated code includes <QtProtobufWellKnownTypes/<name>.qpb.h>. They are
+// generated only with --well-known-types, which the build of the Nt Protobuf Well-Known Types library passes.
+//
 // Imports are looked up in the -I directories and the directory of the importing file; only the files named on the
 // command line are generated. The outputs go to <output-dir>/<path>.qpb.{h,cpp}, where <path> is the file's path under
 // --root (or under the -I directory that holds it, or else its name), without .proto.
@@ -22,6 +26,8 @@
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include "wellknown.h"
 
 namespace fs = std::filesystem;
 
@@ -221,6 +227,7 @@ struct File {
     std::vector<std::unique_ptr<Message>> messages;
     std::vector<std::unique_ptr<Enum>> enums;
     std::vector<File *> importFiles;
+    bool wellKnown = false; // one of the files of wellknown.h, whose classes are in Nt Protobuf Well-Known Types
     bool proto3() const { return syntax == "proto3"; }
 };
 
@@ -581,6 +588,13 @@ public:
     explicit Loader(std::vector<fs::path> includes) : m_includes(std::move(includes)) {}
 
     File *load(const fs::path &path, const fs::path &root) {
+        for (const wellknown::Source &w : wellknown::kFiles) {
+            const std::string name = w.name;
+            const std::string p = path.generic_string();
+            if (p == name || (p.size() > name.size() && p.compare(p.size() - name.size(), name.size(), name) == 0 &&
+                              p[p.size() - name.size() - 1] == '/'))
+                return loadWellKnown(name);
+        }
         const fs::path canonical = fs::weakly_canonical(path);
         auto it = m_files.find(canonical.string());
         if (it != m_files.end())
@@ -593,13 +607,20 @@ public:
         auto file = std::make_unique<File>();
         file->path = canonical;
         file->relative = relativeName(canonical, root);
-        File *raw = file.get();
-        m_files[canonical.string()] = std::move(file);
-        Parser(Lexer(text.str(), path.string()).tokens(), raw).parse();
-        for (const std::string &import : raw->imports)
-            raw->importFiles.push_back(load(findImport(import, canonical.parent_path()), fs::path()));
-        index(raw);
-        return raw;
+        return parse(canonical.string(), std::move(file), text.str(), path.string());
+    }
+
+    // A file of wellknown.h, by the name it is imported as.
+    File *loadWellKnown(const std::string &name) {
+        const std::string key = "<well-known>/" + name;
+        auto it = m_files.find(key);
+        if (it != m_files.end())
+            return it->second.get();
+        auto file = std::make_unique<File>();
+        file->path = fs::path(name);
+        file->relative = fs::path(name).stem().string();
+        file->wellKnown = true;
+        return parse(key, std::move(file), wellknown::find(name), name);
     }
 
     // Resolves the field types of file and its imports.
@@ -609,6 +630,20 @@ public:
     }
 
 private:
+    File *parse(const std::string &key, std::unique_ptr<File> file, const std::string &text, const std::string &shown) {
+        File *raw = file.get();
+        m_files[key] = std::move(file);
+        Parser(Lexer(text, shown).tokens(), raw).parse();
+        for (const std::string &import : raw->imports) {
+            if (wellknown::find(import))
+                raw->importFiles.push_back(loadWellKnown(import));
+            else
+                raw->importFiles.push_back(load(findImport(import, raw->path.parent_path()), fs::path()));
+        }
+        index(raw);
+        return raw;
+    }
+
     std::string relativeName(const fs::path &file, const fs::path &root) const {
         std::vector<fs::path> roots;
         if (!root.empty())
@@ -779,7 +814,24 @@ std::string nestedNs(const Message *m) {
 
 std::string parentPath(const Message *parent) { return parent ? nestedNs(parent) + "::" : std::string(); }
 
+bool isAny(const Message *m) { return m && m->file->wellKnown && m->fullName == "google.protobuf.Any"; }
+
+// The well-known types whose JSON form is not an object; the Well-Known Types library implements it by hand.
+bool hasJsonValue(const Message *m) {
+    static const std::set<std::string> names = {
+        "google.protobuf.Timestamp",   "google.protobuf.Duration",    "google.protobuf.FieldMask",
+        "google.protobuf.Struct",      "google.protobuf.Value",       "google.protobuf.ListValue",
+        "google.protobuf.DoubleValue", "google.protobuf.FloatValue",  "google.protobuf.Int64Value",
+        "google.protobuf.UInt64Value", "google.protobuf.Int32Value",  "google.protobuf.UInt32Value",
+        "google.protobuf.BoolValue",   "google.protobuf.StringValue", "google.protobuf.BytesValue"};
+    return m->file->wellKnown && names.count(m->fullName) != 0;
+}
+
+bool isNullValue(const Enum *e) { return e && e->file->wellKnown && e->fullName == "google.protobuf.NullValue"; }
+
 std::string qualifiedMessage(const Message *m) {
+    if (isAny(m))
+        return "::QtProtobuf::Any";
     const std::string ns = nsOf(m->file->package);
     return "::" + (ns.empty() ? "" : ns + "::") + parentPath(m->parent) + m->name;
 }
@@ -936,9 +988,24 @@ public:
         h << "#include <QtCore/qbytearray.h>\n#include <QtCore/qhash.h>\n#include <QtCore/qlist.h>\n"
              "#include <QtCore/qshareddata.h>\n#include <QtCore/qstring.h>\n#include <QtProtobuf/qprotobufmessage.h>\n"
              "#include <QtProtobuf/qtprotobuftypes.h>\n\n#include <cstdint>\n";
-        for (const File *import : m_file->importFiles)
-            h << "#include \"" << import->relative << ".qpb.h\"\n";
+        if (m_file->wellKnown)
+            h << "#include <QtCore/qdatetime.h>\n\n#include <chrono>\n";
+        for (const File *import : m_file->importFiles) {
+            if (import->wellKnown)
+                h << "#include <QtProtobufWellKnownTypes/" << import->relative << ".qpb.h>\n";
+            else
+                h << "#include \"" << import->relative << ".qpb.h\"\n";
+        }
+        if (usesAny())
+            h << "#include <QtProtobufWellKnownTypes/qprotobufanysupport.h>\n";
         h << "\n";
+        if (m_file->wellKnown && m_file->relative == "any") {
+            // google.protobuf.Any is the hand-written QtProtobuf::Any.
+            h << "#include <QtProtobufWellKnownTypes/qprotobufanysupport.h>\n\n";
+            h << "namespace google::protobuf {\nusing Any = ::QtProtobuf::Any;\nusing AnyRepeated = QList<Any>;\n}\n";
+            h << "\n#endif // " << guard << "\n";
+            return h.str();
+        }
         const std::string ns = nsOf(m_file->package);
         if (!ns.empty())
             h << "namespace " << ns << " {\n\n";
@@ -981,6 +1048,22 @@ public:
     }
 
 private:
+    static bool messageUsesAny(const Message *m) {
+        for (const Field &f : m->fields)
+            if (isAny(f.message))
+                return true;
+        for (auto &n : m->messages)
+            if (messageUsesAny(n.get()))
+                return true;
+        return false;
+    }
+    bool usesAny() const {
+        for (auto &m : m_file->messages)
+            if (messageUsesAny(m.get()))
+                return true;
+        return false;
+    }
+
     // --- header --------------------------------------------------------------------------------------------------
 
     void openNested(std::ostream &h, const Message *parent) {
@@ -993,6 +1076,8 @@ private:
     }
 
     void declare(std::ostream &h, const Message *m) {
+        if (isAny(m))
+            return;
         openNested(h, m->parent);
         h << "class " << m->name << ";\n";
         h << "using " << m->name << "Repeated = QList<" << m->name << ">;\n";
@@ -1021,16 +1106,22 @@ private:
     }
 
     void classes(std::ostream &h, const Message *m) {
+        if (isAny(m))
+            return;
         for (auto &n : m->messages) // nested classes first: the outer class names them
             classes(h, n.get());
         openNested(h, m->parent);
         const std::string data = m->name + "_QtProtobufData";
         h << "class " << data << ";\n";
         h << "class " << m->name << " : public QProtobufMessage {\npublic:\n";
-        for (auto &n : m->messages)
+        for (auto &n : m->messages) {
             h << "    using " << n->name << " = " << nestedNs(m) << "::" << n->name << ";\n";
-        for (auto &e : m->enums)
+            h << "    using " << n->name << "Repeated = " << nestedNs(m) << "::" << n->name << "Repeated;\n";
+        }
+        for (auto &e : m->enums) {
             h << "    using " << e->name << " = " << nestedNs(m) << "::" << e->name << ";\n";
+            h << "    using " << e->name << "Repeated = " << nestedNs(m) << "::" << e->name << "Repeated;\n";
+        }
         h << "    enum QtProtobufFieldEnum {\n";
         for (const Field &f : m->fields)
             h << "        " << capital(f.name) << "ProtoFieldNumber = " << f.number << ",\n";
@@ -1072,7 +1163,13 @@ private:
             h << "    " << capital(o.name) << "Fields " << camel(o.name) << "Field() const;\n";
             h << "    void clear" << capital(o.name) << "();\n";
         }
-        h << "\n    const QtProtobufPrivate::QProtobufPropertyOrdering *propertyOrdering() const override;\n";
+        if (m->fullName == "google.protobuf.Timestamp" && m_file->wellKnown)
+            h << "\n    static Timestamp fromDateTime(const QDateTime &dateTime);\n    QDateTime toDateTime() const;\n";
+        if (m->fullName == "google.protobuf.Duration" && m_file->wellKnown)
+            h << "\n    static Duration fromChronoDuration(std::chrono::nanoseconds duration);\n"
+                 "    std::chrono::nanoseconds toChronoDuration() const;\n";
+        h << "\n    static const QtProtobufPrivate::QProtobufPropertyOrdering staticPropertyOrdering;\n";
+        h << "    const QtProtobufPrivate::QProtobufPropertyOrdering *propertyOrdering() const override;\n";
         h << "    static void registerTypes();\n";
         h << "\nprotected:\n";
         h << "    void ntClear() override;\n    void ntEncode(QtProtobufPrivate::Writer &writer) const override;\n"
@@ -1081,6 +1178,9 @@ private:
              "    bool ntFromJson(const QJsonObject &object, QString *error) override;\n"
              "    QVariant ntProperty(QAnyStringView name) const override;\n"
              "    bool ntSetProperty(QAnyStringView name, const QVariant &value) override;\n";
+        if (hasJsonValue(m))
+            h << "    bool ntToJsonValue(QJsonValue *value) const override;\n"
+                 "    bool ntFromJsonValue(const QJsonValue &value, QString *error, bool *handled) override;\n";
         h << "\nprivate:\n    QSharedDataPointer<" << data << "> dptr;\n};\n";
         closeNested(h, m->parent);
         h << "\n";
@@ -1091,7 +1191,7 @@ private:
     void enumHelpers(std::ostream &s, const Enum *e) {
         const std::string t = qualifiedEnum(e);
         const std::string id = mangle(e->fullName);
-        s << "QJsonValue enumToJson_" << id << "(" << t << " value) {\n    switch (qint32(value)) {\n";
+        s << "[[maybe_unused]] QJsonValue enumToJson_" << id << "(" << t << " value) {\n    switch (qint32(value)) {\n";
         std::set<long long> seen;
         for (const EnumValue &v : e->values) {
             if (!seen.insert(v.number).second)
@@ -1099,7 +1199,7 @@ private:
             s << "    case " << v.number << ":\n        return QJsonValue(QStringLiteral(\"" << v.name << "\"));\n";
         }
         s << "    default:\n        return QJsonValue(double(qint32(value)));\n    }\n}\n\n";
-        s << "bool enumFromJson_" << id << "(const QJsonValue &json, " << t << " *value) {\n";
+        s << "[[maybe_unused]] bool enumFromJson_" << id << "(const QJsonValue &json, " << t << " *value) {\n";
         s << "    if (json.isString()) {\n        const QString name = json.toString();\n";
         for (const EnumValue &v : e->values)
             s << "        if (name == QLatin1String(\"" << v.name << "\")) {\n            *value = " << t << "("
@@ -1190,6 +1290,8 @@ private:
             return "QJsonValue(" + expr + ")";
         if (isBytes(type))
             return "QtProtobufPrivate::Json::fromBytes(" + expr + ")";
+        if (isNullValue(f.enumType))
+            return "QJsonValue(QJsonValue::Null)";
         if (f.enumType)
             return "enumToJson_" + mangle(f.enumType->fullName) + "(" + expr + ")";
         return "QtProtobufPrivate::Json::fromMessage(" + expr + ")";
@@ -1223,6 +1325,9 @@ private:
             return "if (!QtProtobufPrivate::Json::toString(" + json + ", &" + target + ")) " + fail;
         if (isBytes(type))
             return "if (!QtProtobufPrivate::Json::toBytes(" + json + ", &" + target + ")) " + fail;
+        if (isNullValue(f.enumType))
+            return "if (!" + json + ".isNull() && !enumFromJson_" + mangle(f.enumType->fullName) + "(" + json + ", &" +
+                   target + ")) " + fail;
         if (f.enumType)
             return "if (!enumFromJson_" + mangle(f.enumType->fullName) + "(" + json + ", &" + target + ")) " + fail;
         return "if (!QtProtobufPrivate::Json::toMessage(" + json + ", &" + target + ", error)) return false;";
@@ -1262,6 +1367,8 @@ private:
     }
 
     void implementation(std::ostream &s, const Message *m) {
+        if (isAny(m))
+            return;
         for (auto &n : m->messages)
             implementation(s, n.get());
         const std::string cls = qualifiedMessage(m).substr(2); // no leading ::, which would join the return type
@@ -1303,10 +1410,11 @@ private:
         s << "\n";
 
         // Ordering and registration.
-        s << "namespace {\nQProtobufMessage *create_" << id << "() { return new " << cls << "; }\n";
-        s << "const QtProtobufPrivate::QProtobufPropertyOrdering ordering_" << id << " = {\"" << m->fullName
-          << "\", &create_" << id << "};\n";
-        s << "const QtProtobufPrivate::MessageRegistration registration_" << id << "(&ordering_" << id << ");\n}\n\n";
+        s << "namespace {\nQProtobufMessage *create_" << id << "() { return new " << cls << "; }\n}\n";
+        s << "const QtProtobufPrivate::QProtobufPropertyOrdering " << cls << "::staticPropertyOrdering = {\""
+          << m->fullName << "\", &create_" << id << "};\n";
+        s << "namespace {\nconst QtProtobufPrivate::MessageRegistration registration_" << id << "(&" << cls
+          << "::staticPropertyOrdering);\n}\n\n";
 
         // Special members.
         s << cls << "::" << m->name << "() : dptr(new " << data << ") {}\n";
@@ -1326,7 +1434,7 @@ private:
             s << "\n        && dptr->" << camel(o.name) << "Case == other.dptr->" << camel(o.name) << "Case";
         s << ";\n}\n";
         s << "const QtProtobufPrivate::QProtobufPropertyOrdering *" << cls
-          << "::propertyOrdering() const { return &ordering_" << id << "; }\n";
+          << "::propertyOrdering() const { return &staticPropertyOrdering; }\n";
         s << "void " << cls << "::registerTypes() {}\n";
         s << "void " << cls << "::ntClear() {\n    QProtobufMessage::ntClear();\n    dptr = QSharedDataPointer<" << data
           << ">(new " << data << ");\n}\n\n";
@@ -1549,8 +1657,12 @@ private:
             const std::string cap = capital(f.name);
             const std::string jsonName = f.jsonName.empty() ? jsonNameOf(f.name) : f.jsonName;
             const std::string what = m->name + "." + f.name;
-            s << "    if (QtProtobufPrivate::Json::find(object, \"" << jsonName << "\", \"" << f.name
-              << "\", &json)) {\n";
+            const bool nullIsValue =
+                (f.message && f.message->file->wellKnown && f.message->fullName == "google.protobuf.Value" &&
+                 !f.isMap && f.label != Label::Repeated) ||
+                (isNullValue(f.enumType) && f.label != Label::Repeated && !f.isMap);
+            s << "    if (QtProtobufPrivate::Json::" << (nullIsValue ? "findValue" : "find") << "(object, \""
+              << jsonName << "\", \"" << f.name << "\", &json)) {\n";
             if (f.isMap) {
                 const std::string keyCpp = elementType(f.keyType, f, false);
                 s << "        if (!json.isObject()) {\n            *error = QStringLiteral(\"" << what
@@ -1582,8 +1694,11 @@ private:
         s << "QVariant " << cls
           << "::ntProperty(QAnyStringView name) const {\n    const QString n = name.toString();\n";
         for (const Field &f : m->fields) {
-            if (f.label == Label::Repeated || f.isMap || f.message)
+            if (f.label == Label::Repeated || f.isMap || f.message) {
+                s << "    if (n == QLatin1String(\"" << camel(f.name) << "\"))\n        return QVariant::fromValue("
+                  << camel(f.name) << "());\n";
                 continue;
+            }
             const std::string name = camel(f.name);
             std::string v = "dptr->" + name;
             if (f.enumType)
@@ -1606,8 +1721,13 @@ private:
              "    const QString n = name.toString();\n    bool ok = false;\n    (void)ok;\n    if (!value.isValid())\n "
              "       return false;\n";
         for (const Field &f : m->fields) {
-            if (f.label == Label::Repeated || f.isMap || f.message)
+            if (f.label == Label::Repeated || f.isMap || f.message) {
+                const FieldCpp c = cppOf(f);
+                s << "    if (n == QLatin1String(\"" << camel(f.name) << "\")) {\n        if (value.metaType() != "
+                  << "QMetaType::fromType<" << c.storage << ">())\n            return false;\n        set"
+                  << capital(f.name) << "(value.value<" << c.storage << ">());\n        return true;\n    }\n";
                 continue;
+            }
             const FieldCpp c = cppOf(f);
             const std::string name = camel(f.name);
             const std::string cap = capital(f.name);
@@ -1646,6 +1766,7 @@ int main(int argc, char **argv) {
     std::vector<fs::path> inputs;
     fs::path outputDir = ".";
     fs::path root;
+    bool wellKnown = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const auto value = [&](const std::string &option) {
@@ -1661,6 +1782,8 @@ int main(int argc, char **argv) {
             outputDir = value(arg);
         else if (arg == "--root")
             root = value(arg);
+        else if (arg == "--well-known-types")
+            wellKnown = true;
         else if (arg == "--help" || arg == "-h") {
             std::printf("usage: ntprotobufgen [-I <dir>]... [--output-dir <dir>] [--root <dir>] <file.proto>...\n");
             return 0;
@@ -1677,6 +1800,11 @@ int main(int argc, char **argv) {
     Loader loader(includes);
     for (const fs::path &input : inputs) {
         File *file = loader.load(input, root);
+        if (file->wellKnown && !wellKnown) {
+            // Its classes are those of the Nt Protobuf Well-Known Types library, which is linked instead.
+            warn(input.string() + " is a well-known type of Nt Protobuf; link Nt::ProtobufWellKnownTypes instead");
+            continue;
+        }
         loader.resolve(file);
         const fs::path base = outputDir / file->relative;
         fs::create_directories(base.parent_path());

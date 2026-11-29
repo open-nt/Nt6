@@ -1,5 +1,6 @@
 #include "qabstractprotobufserializer.h"
 #include "qprotobufjsonserializer.h"
 #include "qprotobufmessage.h"
+#include "qprotobufrepeatediterator.h"
 #include "qprotobufserializer.h"
 #include "qtprotobuftypes.h"

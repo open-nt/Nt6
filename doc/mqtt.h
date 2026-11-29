@@ -6,7 +6,7 @@
 /*!
     \page nt-mqtt.html
     \title Using Nt Mqtt
-    \brief Publishing and subscribing to an MQTT broker, from a desktop or a Zephyr board.
+    \brief Publishing and subscribing to an MQTT broker over MQTT 3.1.1 or 5, from a desktop or a Zephyr board.
 
     Nt Mqtt is the client of Qt MQTT. It needs only Nt Network, so it runs headless and on Zephyr,
     where it sends the telemetry of a device to a broker such as Mosquitto. Link with \c Nt::Mqtt
@@ -67,6 +67,45 @@
     });
     \endcode
 
+    \section1 MQTT 5
+
+    Set the protocol version to \c MQTT_5_0 before connecting. The calls above work unchanged,
+    and the properties of MQTT 5 come in classes of their own. QMqttConnectionProperties adds to
+    CONNECT, for instance a session that the broker keeps for an hour after the device goes
+    away; QMqttClient::serverConnectionProperties() then holds what the broker answered:
+
+    \code
+    client.setProtocolVersion(QMqttClient::MQTT_5_0);
+    client.setCleanSession(false);
+    QMqttConnectionProperties properties;
+    properties.setSessionExpiryInterval(3600);
+    properties.setMaximumTopicAlias(16);    // the broker may shorten the topics it sends
+    client.setConnectionProperties(properties);
+    QObject::connect(&client, &QMqttClient::connected, [&client] {
+        const QMqttServerConnectionProperties server = client.serverConnectionProperties();
+        qDebug() << "broker takes QoS up to" << server.maximumQoS();
+    });
+    \endcode
+
+    QMqttPublishProperties travel with a message: a content type, user properties, a lifetime,
+    and the response topic and correlation data of a request that expects an answer. A topic
+    alias saves sending a long topic again and again:
+
+    \code
+    QMqttPublishProperties telemetry;
+    telemetry.setTopicAlias(1);             // the first message sends the topic, later ones only the alias
+    telemetry.setContentType(QStringLiteral("text/plain"));
+    telemetry.setMessageExpiryInterval(60); // stale after a minute
+    client.publish(QMqttTopicName(QStringLiteral("devices/device1/temperature")), telemetry, reading);
+    \endcode
+
+    A received message has its properties in QMqttMessage::publishProperties(). Each
+    acknowledgement carries a reason code, in QMqttClient::messageStatusChanged() for a
+    published message and in QMqttSubscription::reasonCode() for a subscription. When the broker
+    refuses or ends the connection, QMqttServerConnectionProperties::reasonCode() says why.
+    QMqttClient::authenticate() takes part in enhanced authentication, such as SCRAM; see
+    QMqttAuthenticationProperties.
+
     \section1 On Zephyr
 
     Set \c CONFIG_NT_NETWORK and \c CONFIG_NT_MQTT, and \c CONFIG_NT_TLS for brokers on TLS. The
@@ -74,8 +113,9 @@
 
     \section1 What Is Missing
 
-    MQTT 5 and its properties, the resending of messages that were in flight when a connection
-    was lost, and a WebSocket transport of its own.
+    The resending of messages that were in flight when a connection was lost, and a WebSocket
+    transport of its own. In MQTT 5, the client cannot send a DISCONNECT with a reason code, and
+    picks no topic aliases by itself.
 
     \sa {Nt Mqtt C++ Classes}, {Nt on Zephyr}
 */

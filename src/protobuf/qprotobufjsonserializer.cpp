@@ -2,6 +2,7 @@
 #include <QtProtobuf/qprotobufcodec_p.h>
 #include <QtProtobuf/qprotobufjsonserializer.h>
 
+#include <QtCore/qjsonarray.h>
 #include <QtCore/qjsondocument.h>
 
 #include <cmath>
@@ -26,6 +27,9 @@ QJsonValue fromFloat(float value) { return fromDouble(double(value)); }
 QJsonValue fromBytes(const QByteArray &value) { return QJsonValue(QString::fromLatin1(value.toBase64())); }
 
 QJsonValue fromMessage(const QProtobufMessage &message) {
+    QJsonValue special;
+    if (MessageAccess::toJsonValue(message, &special))
+        return special;
     QJsonObject object;
     MessageAccess::toJson(message, object);
     return object;
@@ -129,6 +133,10 @@ bool toBytes(const QJsonValue &value, QByteArray *out) {
 }
 
 bool toMessage(const QJsonValue &value, QProtobufMessage *message, QString *error) {
+    bool handled = true;
+    const bool ok = MessageAccess::fromJsonValue(message, value, error, &handled);
+    if (handled)
+        return ok;
     if (!value.isObject()) {
         *error = QStringLiteral("a message must be a JSON object");
         return false;
@@ -143,6 +151,43 @@ bool find(const QJsonObject &object, const char *json, const char *proto, QJsonV
     if (found.isUndefined() || found.isNull())
         return false;
     *value = found;
+    return true;
+}
+
+bool findValue(const QJsonObject &object, const char *json, const char *proto, QJsonValue *value) {
+    QJsonValue found = object.value(QLatin1String(json));
+    if (found.isUndefined())
+        found = object.value(QLatin1String(proto));
+    if (found.isUndefined())
+        return false;
+    *value = found;
+    return true;
+}
+
+QByteArray toText(const QJsonValue &value) {
+    if (value.isObject())
+        return QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact);
+    if (value.isArray())
+        return QJsonDocument(value.toArray()).toJson(QJsonDocument::Compact);
+    // A document holds only an object or an array: write the value as the one item of an array, and drop the brackets.
+    const QByteArray text = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
+    return text.mid(1, text.size() - 2);
+}
+
+bool fromText(QByteArrayView text, QJsonValue *value, QString *error) {
+    QJsonParseError parseError;
+    QByteArray wrapped;
+    wrapped.reserve(text.size() + 2);
+    wrapped.append('[');
+    wrapped.append(text.data(), text.size());
+    wrapped.append(']');
+    const QJsonDocument document = QJsonDocument::fromJson(wrapped, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isArray() || document.array().size() != 1) {
+        *error = parseError.error != QJsonParseError::NoError ? parseError.errorString()
+                                                              : QStringLiteral("not one JSON value");
+        return false;
+    }
+    *value = document.array().at(0);
     return true;
 }
 
@@ -165,8 +210,15 @@ bool find(const QJsonObject &object, const char *json, const char *proto, QJsonV
     qDebug() << person.serialize(&json);   // {"name":"Ada","id":1815}
     \endcode
 
+    The well-known types of the Nt Protobuf Well-Known Types library have the special forms of the
+    mapping: a \c google.protobuf.Timestamp is an RFC 3339 string, a \c Duration a string such as
+    \c{"1.5s"}, a \c Struct any JSON object, a wrapper its bare value, and a QtProtobuf::Any the
+    JSON of the message it holds with an \c{"@type"} member. A message of such a type may be the
+    whole document, so the document need not be an object.
+
     \differences
-    The well-known types, such as \c google.protobuf.Timestamp, have no special JSON form yet.
+    Parsing is lenient where the mapping allows a choice: unknown field names are ignored, and
+    both the JSON names and the names of the \c .proto file are read.
     \enddifferences
 
     \sa QProtobufSerializer
@@ -193,25 +245,23 @@ QAbstractProtobufSerializer::Error QProtobufJsonSerializer::lastError() const { 
 QString QProtobufJsonSerializer::lastErrorString() const { return m_errorString; }
 
 QByteArray QProtobufJsonSerializer::serializeMessage(const QProtobufMessage *message) const {
-    QJsonObject object;
-    QtProtobufPrivate::MessageAccess::toJson(*message, object);
-    return QJsonDocument(object).toJson(QJsonDocument::Compact);
+    m_error = Error::None;
+    m_errorString.clear();
+    return QtProtobufPrivate::Json::toText(QtProtobufPrivate::Json::fromMessage(*message));
 }
 
 bool QProtobufJsonSerializer::deserializeMessage(QProtobufMessage *message, QByteArrayView data) const {
     m_error = Error::None;
     m_errorString.clear();
-    QJsonParseError parseError;
-    const QJsonDocument document = QJsonDocument::fromJson(data.toByteArray(), &parseError);
-    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+    QJsonValue value;
+    QString error;
+    if (!QtProtobufPrivate::Json::fromText(data, &value, &error)) {
         m_error = Error::InvalidFormat;
-        m_errorString = parseError.error != QJsonParseError::NoError ? parseError.errorString()
-                                                                     : QStringLiteral("not a JSON object");
+        m_errorString = error;
         return false;
     }
     QtProtobufPrivate::MessageAccess::clear(message);
-    QString error;
-    if (!QtProtobufPrivate::MessageAccess::fromJson(message, document.object(), &error)) {
+    if (!QtProtobufPrivate::Json::toMessage(value, message, &error)) {
         m_error = Error::InvalidFormat;
         m_errorString = error;
         return false;

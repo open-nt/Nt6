@@ -261,9 +261,9 @@ void QtProtobuf::qRegisterProtobufTypes() {}
 
     \differences
     The serializers call functions that ntprotobufgen generates rather than reading the fields
-    through the meta-object system, so a serializer of your own cannot be written. property() and
-    setProperty() handle the scalar, string, bytes and enum fields; messages, lists and maps are
-    reached through the getters.
+    through the meta-object system, so a serializer of your own cannot be written. There is no
+    QMetaObject for a message: property() and setProperty() find the fields by the names of their
+    getters, and QProtobufRepeatedIterator walks a list of messages that property() returns.
     \enddifferences
 
     \sa QProtobufSerializer, QProtobufJsonSerializer, {Using Nt Protobuf}
@@ -301,16 +301,30 @@ QProtobufMessage::~QProtobufMessage() = default;
 
 /*!
     Returns the value of the field whose getter is called \a propertyName, or an invalid QVariant
-    if there is none or it is a message, list or map.
+    if there is none. A scalar is returned as the \c int, \c uint, \c qlonglong, \c qulonglong,
+    \c float, \c double or \c bool that holds it, an enum as an \c int, and a message, list or map
+    field as the C++ type of its getter, such as \c Person::PhoneNumberRepeated.
 */
 QVariant QProtobufMessage::property(QAnyStringView propertyName) const { return ntProperty(propertyName); }
 
 /*!
     Sets the field whose getter is called \a propertyName to \a value. Returns \c false if there is
-    no such scalar, string, bytes or enum field, or \a value cannot be converted to its type.
+    no such field, or \a value cannot be converted to its type. A message, list or map field takes
+    a variant that holds the C++ type of its getter.
 */
 bool QProtobufMessage::setProperty(QAnyStringView propertyName, const QVariant &value) {
     return ntSetProperty(propertyName, value);
+}
+
+/*!
+    \overload
+    \since 6.0
+
+    Sets the field whose getter is called \a propertyName to \a value, which is moved from.
+*/
+bool QProtobufMessage::setProperty(QAnyStringView propertyName, QVariant &&value) {
+    const QVariant moved = std::move(value);
+    return ntSetProperty(propertyName, moved);
 }
 
 /*!
@@ -419,6 +433,24 @@ QVariant QProtobufMessage::ntProperty(QAnyStringView name) const {
 bool QProtobufMessage::ntSetProperty(QAnyStringView name, const QVariant &value) {
     (void)name;
     (void)value;
+    return false;
+}
+
+/*!
+    \internal
+*/
+bool QProtobufMessage::ntToJsonValue(QJsonValue *value) const {
+    (void)value;
+    return false;
+}
+
+/*!
+    \internal
+*/
+bool QProtobufMessage::ntFromJsonValue(const QJsonValue &value, QString *error, bool *handled) {
+    (void)value;
+    (void)error;
+    *handled = false;
     return false;
 }
 

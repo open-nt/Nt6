@@ -5,9 +5,10 @@ not construct from an official specification from these files: all flags with em
 Chakra, the Sun of May, the maple leaf, the calligraphy of Saudi Arabia, Iraq and Iran), flags whose law gives no size
 for a star, and the remaining flags of the world and its territories. No flag is approximated.
 
-Each file is in the **public domain**, for the reason Commons gives on its file page, listed below. They are not under
-the MIT license of the rest of the repository, but public-domain material carries no conditions, so Nt Flags compiles
-them in. See [LICENSE](LICENSE).
+Each file is in the **public domain**, for the reason Commons gives on its file page, listed below, **except
+`Flag_of_Oman.svg`**, which is under the Open Government Licence - Oman 1.0 (see "The flag of Oman" below). The files
+are not under the MIT license of the rest of the repository. Public-domain material carries no conditions, so Nt
+Flags compiles them in; the flag of Oman is compiled in too, with the conditions below. See [LICENSE](LICENSE).
 
 - Source: `https://commons.wikimedia.org/wiki/File:<name>`, downloaded from `upload.wikimedia.org` on 2026-11-29.
   Each SHA-1 below was checked against the download.
@@ -51,6 +52,7 @@ them in. See [LICENSE](LICENSE).
 | `Flag_of_Ecuador.svg` | Ecuador | 2014-07-20 | `784256b8eedc7c56fb0eb0557b06a66605b4dad9` | CC0, Cc-zero, PD-EC-exempt, PD-OpenClipart | President of the Republic of Ecuador, first uploaded by Denelson83 as Flag of Ecuador.svg, modifications by Husunqu, Zscout370 |
 | `Flag_of_Egypt.svg` | Egypt | 2026-11-07 | `16fdb21de3768547227e8aecc3afb73387bd54eb` | PD-Egypt, PD-ineligible | several; see the file history on Commons |
 | `Flag_of_El_Salvador.svg` | El Salvador | 2026-03-31 | `a4d2dd4c90057dfc75b9bc865fe10d60a70d9faf` | PD-US-expired-text, PD-ineligible, PD-old-50-1923, PD-old-50-expired, PD-old-X-expired, PD-old-text | several; see the file history on Commons |
+| `Flag_of_England.svg` | England | 2021-05-24 | `e775153a8f921d9c6010a8b4181fa8835e5006f2` | PD-shape | Original: traditional Vector: Nicholas Shanks |
 | `Flag_of_Equatorial_Guinea.svg` | Equatorial Guinea | 2026-03-31 | `03062e98fb255b5c96760be9f91dc9d7a8e879b0` | CC0, Cc-zero, PD-OpenClipart, PD-ineligible | several; see the file history on Commons |
 | `Flag_of_Eritrea.svg` | Eritrea | 2023-08-07 | `7adfdf3f7308e3aaf6eaec98a3a33e9ccd1bad34` | CC0, Cc-zero, PD-Eritrea, PD-OpenClipart | Unknown authorUnknown author |
 | `Flag_of_Eswatini.svg` | Eswatini | 2026-03-31 | `a277a61b9ea21d38692b64585b0f71fb3dd58870` | CC0, Cc-zero, PD-OpenClipart, PD-ineligible | Sobhuza II |
@@ -127,6 +129,7 @@ them in. See [LICENSE](LICENSE).
 | `Flag_of_Samoa.svg` | Samoa | 2023-01-14 | `db839f02df40768bba8515d9005031e5160204d2` | PD-shape | several; see the file history on Commons |
 | `Flag_of_San_Marino.svg` | San Marino | 2026-03-31 | `42f77cb42dff2ebfffaa5e90dca39abfa3a6e558` | PD-San Marino, PD-SanMarino | Zscout370 |
 | `Flag_of_Saudi_Arabia.svg` | Saudi Arabia | 2023-03-23 | `6dd7dc77fe79e821a28d8322afce4c1b68f2e6bb` | PD-Saudi Arabia, PD-ineligible | The Shura Council |
+| `Flag_of_Scotland.svg` | Scotland | 2022-08-22 | `c1cbff0b38aab01c2b93e1f2ccea8e70ed27722b` | PD-flag | none known |
 | `Flag_of_Senegal.svg` | Senegal | 2023-04-12 | `4eae3c0128eb5a07222213e959a269067d00027a` | PD-shape | Original upload by Nightstallion |
 | `Flag_of_Serbia.svg` | Serbia | 2023-09-30 | `43e029719ff3f5d517228da856669498dc79e9b2` | PD-SerbiaGov | several; see the file history on Commons |
 | `Flag_of_Seychelles.svg` | Seychelles | 2026-11-28 | `978c19d2d1f86d6e45834932a0bf7f15abc8ebbb` | PD-shape | User:Vxb83 |
@@ -160,6 +163,7 @@ them in. See [LICENSE](LICENSE).
 | `Flag_of_Vatican_City_(2023–present).svg` | Vatican City | 2024-10-17 | `00563363b792470c5718400439675a556beb20e5` | PD-retouched-user | Goran_tek-en |
 | `Flag_of_Venezuela.svg` | Venezuela | 2024-03-09 | `2cc53adfde42fda71450e863301ce1c97e0cd136` | PD-Venezuela, PD-shape | several; see the file history on Commons |
 | `Flag_of_Vietnam.svg` | Vietnam | 2025-07-08 | `2780a2913815d3a9d69b5a516bef398c297d1ea6` | PD-Vietnam, PD-ineligible | several; see the file history on Commons |
+| `Flag_of_Wales.svg` | Wales | 2026-03-31 | `c8eb8725ff8271995beff985be8f6d4c9ba26d78` | CC0, Cc-zero, PD-OpenClipart, PD-UK-Gov, PD-UKGov | Unknown Vector graphics by Tobias Jakobs |
 | `Flag_of_Zambia.svg` | Zambia | 2026-08-21 | `c1e13ce96a9ee17c37a70126bb85d6df24297a18` | PD-Zambia, PD-ineligible | Gabriel Ellison |
 | `Flag_of_Zimbabwe.svg` | Zimbabwe | 2026-04-20 | `4e413e51b8be7ee5b97d431f1dd31832529e0f83` | PD-Zimbabwe, PD-ineligible | several; see the file history on Commons |
 | `Flag_of_the_Bahamas.svg` | Bahamas | 2024-10-13 | `3db489eff3b554033bf065b636c56850b9ad66a7` | PD-shape | Government of Bahamas |
@@ -185,6 +189,34 @@ them in. See [LICENSE](LICENSE).
 | `Flag_of_the_Turks_and_Caicos_Islands.svg` | Turks and Caicos Islands | 2019-02-22 | `1ed39a5d1f4e2db02fad2366c15a32bcb5bf6313` | PD-UKGov, PD-because | Unknown authorUnknown author |
 | `Flag_of_the_United_States_Virgin_Islands.svg` | United States Virgin Islands | 2022-12-11 | `7a84af182f67e117d7f92538b57b82a97572c088` | CC0, Cc-zero, PD-Art, PD-OpenClipart, PD-USGov-Unincorporated, PD-art-category | Percival Wilson Sparks. sparksfamilyassn.org. Retrieved on 2026-05-26. |
 
+## The flag of Oman
+
+`Flag_of_Oman.svg` is **not** in the public domain.
+
+| File | Flag | Version (upload date) | SHA-1 | License | Author on Commons |
+|---|---|---|---|---|---|
+| `Flag_of_Oman.svg` | Oman | 2026-11-28 | `23854a23cb4cb9f8c3842d844beae65c552102ab` | Open Government Licence - Oman 1.0 (Commons: OGL-om) | several; see the file history on Commons |
+
+Commons says the file was vectorised from Royal Decrees of the Sultanate of Oman
+(<https://qanoon.om/p/2004/rd2004053/> and <https://decree.om/2026/rd20260099/>) and is licensed under the
+[Open Government Licence - Oman 1.0](https://www.oman.om/en/home-footer-level/faq/open-government-licence-oman).
+That page rejects automated requests, so the terms below are as Commons summarises them (template `OGL-om`), not
+read from the licence itself:
+
+- It permits use for any commercial or non-commercial purpose, including in a product or application.
+- It requires acknowledging the source and, where possible, linking to the licence.
+- It forbids any use prejudicial to the honour or reputation of the data provider.
+- It grants **no** right to use personal data, **official government emblems**, data under third-party copyright,
+  or data protected by patents or trade marks.
+
+**The flag of Oman carries the national emblem, which the licence does not cover.** It is included in Nt Flags by
+the maintainer's decision, with this notice. A program that draws the flag of Oman with Nt Flags should show this
+acknowledgement, for example in its about box or notices:
+
+> Flag of Oman: vectorised by Wikimedia Commons contributors from Royal Decrees of the Sultanate of Oman. Licensed
+> under the Open Government Licence - Oman 1.0,
+> https://www.oman.om/en/home-footer-level/faq/open-government-licence-oman
+
 ## Insignia
 
 Every one of these files carries Commons' *Insignia* notice: the use of national flags and coats of arms is
@@ -194,6 +226,7 @@ program may do with it; that is for the program's author to check.
 
 ## Adding or updating a flag
 
-Take a file, unchanged, from Commons only if its file page puts it in the public domain, record the version, SHA-1,
+Take a file, unchanged, from Commons only if its file page puts it in the public domain (any other license needs the
+maintainer's approval first, as the flag of Oman had), record the version, SHA-1,
 reasons and author above, and add the flag to the table in `src/flags/qcountryflag.cpp`. The build compiles every
 `.svg` file in `svg/` into Nt Flags.

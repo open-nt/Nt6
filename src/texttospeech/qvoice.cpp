@@ -1,0 +1,165 @@
+// MIT License - see LICENSE
+#include "qvoice.h"
+
+#include <QtCore/qcoreapplication.h>
+#include <QtCore/qdatastream.h>
+
+/*!
+    \class QVoice
+    \inmodule NtTextToSpeech
+    \since 6.1
+    \brief The QVoice class describes one voice of a text-to-speech engine.
+
+    A voice has a name, the locale it speaks, and, where the engine says so, a gender and an age.
+    Voices come from the engine, through QTextToSpeech::availableVoices() or
+    QTextToSpeech::findVoices(), and are given back to QTextToSpeech::setVoice():
+
+    \code
+    QTextToSpeech speech;
+    const QList<QVoice> voices = speech.findVoices(QLocale::English, QVoice::Female);
+    if (!voices.isEmpty())
+        speech.setVoice(voices.first());
+    \endcode
+
+    A voice made with the default constructor has no name and does not belong to any engine. Voices
+    compare equal when they are the same voice of the same engine, and can be written to and read
+    from a QDataStream (name, locale name, gender, age and what the engine knows the voice by).
+
+    \differences
+    The engines rarely know the gender or the age: the Android engine reports neither, and
+    speech-dispatcher only for voices whose variant is named after one (\c male1, \c female2), so
+    most voices are QVoice::Unknown and QVoice::Other. Voices stream their locale by name.
+    \enddifferences
+
+    \sa QTextToSpeech
+*/
+
+/*!
+    \enum QVoice::Gender
+    The gender of a voice.
+
+    \value Male The voice is male.
+    \value Female The voice is female.
+    \value Unknown The engine does not say.
+*/
+
+/*!
+    \enum QVoice::Age
+    The age of a voice.
+
+    \value Child The voice is a child's.
+    \value Teenager The voice is a teenager's.
+    \value Adult The voice is an adult's.
+    \value Senior The voice is an old person's.
+    \value Other The engine does not say.
+*/
+
+/*!
+    Constructs a voice with no name, the C locale, an unknown gender and age.
+*/
+QVoice::QVoice() = default;
+
+/*!
+    \fn QString QVoice::name() const
+    Returns the name of the voice, as the engine calls it.
+*/
+
+/*!
+    \fn QVoice::Gender QVoice::gender() const
+    Returns the gender of the voice.
+*/
+
+/*!
+    \fn QVoice::Age QVoice::age() const
+    Returns the age of the voice.
+*/
+
+/*!
+    \fn QLocale QVoice::locale() const
+    Returns the locale whose language the voice speaks.
+*/
+
+/*!
+    \fn QLocale::Language QVoice::language() const
+    Returns the language of locale().
+*/
+
+/*!
+    \fn void QVoice::swap(QVoice &other)
+    Swaps this voice with \a other.
+*/
+
+/*!
+    Returns the name of \a gender, translated, such as "Female".
+*/
+QString QVoice::genderName(QVoice::Gender gender) {
+    switch (gender) {
+    case Male:
+        return QCoreApplication::translate("QVoice", "Male");
+    case Female:
+        return QCoreApplication::translate("QVoice", "Female");
+    case Unknown:
+        break;
+    }
+    return QCoreApplication::translate("QVoice", "Unknown Gender");
+}
+
+/*!
+    Returns the name of \a age, translated, such as "Adult".
+*/
+QString QVoice::ageName(QVoice::Age age) {
+    switch (age) {
+    case Child:
+        return QCoreApplication::translate("QVoice", "Child");
+    case Teenager:
+        return QCoreApplication::translate("QVoice", "Teenager");
+    case Adult:
+        return QCoreApplication::translate("QVoice", "Adult");
+    case Senior:
+        return QCoreApplication::translate("QVoice", "Senior");
+    case Other:
+        break;
+    }
+    return QCoreApplication::translate("QVoice", "Other Age");
+}
+
+bool QVoice::equals(const QVoice &other) const {
+    return m_name == other.m_name && m_locale == other.m_locale && m_gender == other.m_gender && m_age == other.m_age &&
+           m_data == other.m_data;
+}
+
+QDataStream &operator<<(QDataStream &stream, const QVoice &voice) {
+    stream << voice.m_name << voice.m_locale.name() << qint32(voice.m_gender) << qint32(voice.m_age) << voice.m_data;
+    return stream;
+}
+
+QDataStream &operator>>(QDataStream &stream, QVoice &voice) {
+    QString name;
+    QString locale;
+    qint32 gender = 0;
+    qint32 age = 0;
+    QVariant data;
+    stream >> name >> locale >> gender >> age >> data;
+    if (stream.status() != QDataStream::Ok)
+        return stream;
+    voice.m_name = name;
+    voice.m_locale = QLocale(locale);
+    voice.m_gender = gender >= QVoice::Male && gender <= QVoice::Unknown ? QVoice::Gender(gender) : QVoice::Unknown;
+    voice.m_age = age >= QVoice::Child && age <= QVoice::Other ? QVoice::Age(age) : QVoice::Other;
+    voice.m_data = data;
+    return stream;
+}
+
+QVoice QtPrivate::makeVoice(const QString &name, const QLocale &locale, int gender, int age, const QVariant &data) {
+    QVoice voice;
+    voice.m_name = name;
+    voice.m_locale = locale;
+    voice.m_gender = QVoice::Gender(gender);
+    voice.m_age = QVoice::Age(age);
+    voice.m_data = data;
+    return voice;
+}
+
+QVariant QtPrivate::voiceData(const QVoice &voice) { return voice.m_data; }
+
+#include "moc_qvoice.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

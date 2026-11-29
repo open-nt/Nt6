@@ -9,6 +9,11 @@
 #include "nttest/common.qpb.h"
 #include "nttest/everything.qpb.h"
 #include "nttest/legacy.qpb.h"
+#include "nttest/wellknown.qpb.h"
+
+#include <QtProtobufWellKnownTypes/qprotobufanysupport.h>
+#include <QtProtobufWellKnownTypes/struct.qpb.h>
+#include <QtProtobufWellKnownTypes/timestamp.qpb.h>
 
 #include <cmath>
 #include <cstdio>
@@ -334,7 +339,19 @@ void testReflection() {
     CHECK(p.property("id").toInt() == 1815);
     CHECK(p.property("big").toLongLong() == -9000000000LL);
     CHECK(p.property("mood").toInt() == -2);
-    CHECK(!p.property("phones").isValid() && !p.property("nothing").isValid());
+    CHECK(!p.property("nothing").isValid());
+    // Messages, lists and maps come as the types of their getters.
+    const QVariant phones = p.property("phones");
+    CHECK(phones.isValid() && phones.value<nttest::Person::PhoneNumberRepeated>() == p.phones());
+    CHECK((p.property("scores").value<QHash<QString, QtProtobuf::int32>>() == p.scores()));
+    nttest::Person::PhoneNumberRepeated more = p.phones();
+    nttest::Person::PhoneNumber extra;
+    extra.setNumber(QStringLiteral("555-0123"));
+    more.append(extra);
+    CHECK(p.setProperty("phones", QVariant::fromValue(more)) && p.phones() == more);
+    CHECK(!p.setProperty("phones", QStringLiteral("not a list")));
+    QVariant moved = QVariant::fromValue(QStringLiteral("Cy"));
+    CHECK(p.setProperty("name", std::move(moved)) && p.name() == QStringLiteral("Cy"));
     CHECK(p.setProperty("name", QStringLiteral("Bea")) && p.name() == QStringLiteral("Bea"));
     CHECK(p.setProperty("id", 7) && p.id() == 7);
     CHECK(!p.setProperty("nothing", 1));
@@ -349,7 +366,217 @@ void testReflection() {
         QProtobufSerializer serializer;
         CHECK(made->deserialize(&serializer, makePerson().serialize(&serializer)));
         CHECK(made->property("name").toString() == QStringLiteral("Ada"));
+        CHECK(qprotobufmessage_cast<nttest::Person *>(made.get()) != nullptr);
+        CHECK(qprotobufmessage_cast<const nttest::Scalars *>(static_cast<const QProtobufMessage *>(made.get())) ==
+              nullptr);
     }
+    CHECK(qprotobufmessage_cast<nttest::Person *>(static_cast<QProtobufMessage *>(nullptr)) == nullptr);
+}
+
+void testRepeatedIterator() {
+    QProtobufRepeatedIterator none;
+    CHECK(!none.isValid() && !none.hasNext() && none.next() == nullptr && none.addNext() == nullptr);
+
+    nttest::Person p = makePerson();
+    auto phones = p.property("phones").value<nttest::Person::PhoneNumberRepeated>();
+    const qsizetype before = phones.size();
+    QProtobufRepeatedIterator it = QProtobufRepeatedIterator::fromList(&phones);
+    CHECK(it.isValid());
+    qsizetype seen = 0;
+    while (it.hasNext()) {
+        QProtobufMessage *item = it.next();
+        CHECK(item && item->property("number").toString() == phones.at(seen).number());
+        ++seen;
+    }
+    CHECK(seen == before && it.next() == nullptr);
+    QProtobufMessage *added = it.addNext();
+    CHECK(added && added->setProperty("number", QStringLiteral("555-0999")));
+    it.push();
+    CHECK(phones.size() == before + 1 && phones.last().number() == QStringLiteral("555-0999"));
+    CHECK(!it.hasNext()); // past the pushed item
+    QProtobufRepeatedIterator taken = std::move(it);
+    CHECK(taken.isValid() && !it.isValid()); // NOLINT(bugprone-use-after-move): checks the moved-from state
+    CHECK(p.setProperty("phones", QVariant::fromValue(phones)) && p.phones().size() == before + 1);
+}
+
+nttest::wkt::Event makeEvent() {
+    nttest::wkt::Event e;
+    google::protobuf::Timestamp when;
+    when.setSeconds(63108020); // 1972-01-01T10:00:20Z
+    when.setNanos(21000000);
+    e.setWhen(when);
+    google::protobuf::Duration took;
+    took.setSeconds(-1);
+    took.setNanos(-500000000);
+    e.setTook(took);
+    nttest::common::Color color;
+    color.setRgb(0x336699);
+    QProtobufSerializer serializer;
+    e.setPayload(QtProtobuf::Any::fromMessage(&serializer, color));
+    google::protobuf::Value number;
+    number.setNumberValue(2.5);
+    google::protobuf::Value text;
+    text.setStringValue(QStringLiteral("x"));
+    google::protobuf::ListValue list;
+    list.mutValues().append(number);
+    list.mutValues().append(text);
+    google::protobuf::Value listValue;
+    listValue.setListValue(list);
+    e.mutExtra().mutFields().insert(QStringLiteral("n"), number);
+    e.mutExtra().mutFields().insert(QStringLiteral("l"), listValue);
+    google::protobuf::Value null;
+    null.setNullValue(google::protobuf::NullValue::NULL_VALUE);
+    e.setAnything(null);
+    google::protobuf::Int32Value count;
+    count.setValue(0); // set, though zero: a wrapper is there to tell
+    e.setCount(count);
+    google::protobuf::StringValue label;
+    label.setValue(QStringLiteral("hi"));
+    e.setLabel(label);
+    e.mutMask().setPaths({QStringLiteral("user.display_name"), QStringLiteral("photo")});
+    e.mutNothing();
+    google::protobuf::Duration inner;
+    inner.setSeconds(3);
+    e.mutAttachments().append(QtProtobuf::Any::fromMessage(&serializer, inner));
+    google::protobuf::Int64Value big;
+    big.setValue(-9000000000LL);
+    e.setBig(big);
+    return e;
+}
+
+void testWellKnownTypes() {
+    QProtobufSerializer serializer;
+    QProtobufJsonSerializer json;
+    const nttest::wkt::Event e = makeEvent();
+    CHECK(roundTrip(e, &serializer) == e);
+
+    // The special JSON forms of the proto3 mapping.
+    const QByteArray text = e.serialize(&json);
+    QJsonParseError parseError;
+    const QJsonObject o = QJsonDocument::fromJson(text, &parseError).object();
+    CHECK(parseError.error == QJsonParseError::NoError);
+    CHECK(o.value(QLatin1String("when")).toString() == QStringLiteral("1972-01-01T10:00:20.021Z"));
+    CHECK(o.value(QLatin1String("took")).toString() == QStringLiteral("-1.500s"));
+    const QJsonObject payload = o.value(QLatin1String("payload")).toObject();
+    CHECK(payload.value(QLatin1String("@type")).toString() ==
+          QStringLiteral("type.googleapis.com/nttest.common.Color"));
+    CHECK(payload.value(QLatin1String("rgb")).toDouble() == double(0x336699));
+    const QJsonObject extra = o.value(QLatin1String("extra")).toObject();
+    CHECK(extra.value(QLatin1String("n")).toDouble() == 2.5);
+    CHECK(extra.value(QLatin1String("l")).toArray().size() == 2);
+    CHECK(extra.value(QLatin1String("l")).toArray().at(1).toString() == QStringLiteral("x"));
+    CHECK(o.contains(QLatin1String("anything")) && o.value(QLatin1String("anything")).isNull());
+    CHECK(o.value(QLatin1String("count")).isDouble() && o.value(QLatin1String("count")).toDouble() == 0);
+    CHECK(o.value(QLatin1String("label")).toString() == QStringLiteral("hi"));
+    CHECK(o.value(QLatin1String("mask")).toString() == QStringLiteral("user.displayName,photo"));
+    CHECK(o.value(QLatin1String("nothing")).toObject().isEmpty());
+    const QJsonObject attachment = o.value(QLatin1String("attachments")).toArray().at(0).toObject();
+    CHECK(attachment.value(QLatin1String("@type")).toString() ==
+          QStringLiteral("type.googleapis.com/google.protobuf.Duration"));
+    CHECK(attachment.value(QLatin1String("value")).toString() == QStringLiteral("3s"));
+    CHECK(o.value(QLatin1String("big")).toString() == QStringLiteral("-9000000000"));
+
+    nttest::wkt::Event back;
+    CHECK(back.deserialize(&json, text));
+    if (!(back == e))
+        std::printf("  JSON round trip differs: %s\n", text.constData());
+    CHECK(back == e);
+    CHECK(back.hasAnything() && back.anything().kindField() == google::protobuf::Value::KindFields::NullValue);
+
+    // Parsing what other writers write: offsets, fractions of any length, the names of the .proto file.
+    nttest::wkt::Event read;
+    CHECK(read.deserialize(&json, R"({"when":"1972-01-01T12:00:20.5+02:00","took":"0.000000001s",)"
+                                  R"("anything":{"a":[true,null]},"label":"","mask":""})"));
+    CHECK(read.when().seconds() == 63108020 && read.when().nanos() == 500000000);
+    CHECK(read.took().seconds() == 0 && read.took().nanos() == 1);
+    CHECK(read.anything().kindField() == google::protobuf::Value::KindFields::StructValue);
+    CHECK(read.anything().structValue().fields().value(QStringLiteral("a")).listValue().values().size() == 2);
+    CHECK(read.hasLabel() && read.label().value().isEmpty());
+    CHECK(read.hasMask() && read.mask().paths().isEmpty());
+    for (const char *bad : {R"({"when":"1972-13-01T00:00:00Z"})", R"({"when":"1972-01-01 00:00:00Z"})",
+                            R"({"when":"10000-01-01T00:00:00Z"})", R"({"took":"1.5"})", R"({"took":"1.0000000001s"})",
+                            R"({"payload":{"@type":"type.googleapis.com/nttest.Nobody"}})", R"({"payload":{"rgb":1}})",
+                            R"({"count":"x"})", R"({"extra":[1]})"}) {
+        nttest::wkt::Event wrong;
+        if (wrong.deserialize(&json, bad))
+            std::printf("  accepted %s\n", bad);
+        CHECK(!wrong.deserialize(&json, bad));
+    }
+
+    // A message of a well-known type may be the whole JSON document.
+    google::protobuf::Timestamp epoch;
+    CHECK(epoch.serialize(&json) == "\"1970-01-01T00:00:00Z\"");
+    google::protobuf::Timestamp early;
+    CHECK(early.deserialize(&json, "\"0001-01-01T00:00:00Z\"") && early.seconds() == -62135596800LL);
+    CHECK(early.serialize(&json) == "\"0001-01-01T00:00:00Z\"");
+    google::protobuf::Value v;
+    CHECK(v.deserialize(&json, "[1, \"two\", {\"three\": 3}]"));
+    CHECK(v.listValue().values().size() == 3);
+    CHECK(v.serialize(&json) == "[1,\"two\",{\"three\":3}]");
+
+    // Conversions to the time types of Nt Core.
+    const QDateTime moment = QDateTime::fromMSecsSinceEpoch(-1500, Qt::UTC);
+    const google::protobuf::Timestamp stamp = google::protobuf::Timestamp::fromDateTime(moment);
+    CHECK(stamp.seconds() == -2 && stamp.nanos() == 500000000);
+    CHECK(stamp.toDateTime() == moment);
+    const google::protobuf::Duration d =
+        google::protobuf::Duration::fromChronoDuration(std::chrono::milliseconds(-1500));
+    CHECK(d.seconds() == -1 && d.nanos() == -500000000);
+    CHECK(d.toChronoDuration() == std::chrono::milliseconds(-1500));
+}
+
+void testAny() {
+    QProtobufSerializer serializer;
+    nttest::Person person = makePerson();
+    const QtProtobuf::Any any = QtProtobuf::Any::fromMessage(&serializer, person);
+    CHECK(any.typeUrl() == QStringLiteral("type.googleapis.com/nttest.Person"));
+    CHECK(any.value() == person.serialize(&serializer));
+    const std::optional<nttest::Person> unpacked = any.unpack<nttest::Person>(&serializer);
+    CHECK(unpacked && *unpacked == person);
+    CHECK(!any.unpack<nttest::Scalars>(&serializer)); // another type
+    const QtProtobuf::Any custom = QtProtobuf::Any::fromMessage(&serializer, person, QAnyStringView("example.com/"));
+    CHECK(custom.typeUrl() == QStringLiteral("example.com/nttest.Person"));
+    CHECK(custom.unpack<nttest::Person>(&serializer).has_value());
+    CHECK(any.property("typeUrl").toString() == any.typeUrl());
+
+    QtProtobuf::Any copy = roundTrip(any, &serializer);
+    CHECK(copy == any && !(copy != any));
+    QProtobufJsonSerializer json;
+    QtProtobuf::Any fromJson = roundTrip(any, &json);
+    CHECK(fromJson.typeUrl() == any.typeUrl());
+    CHECK(fromJson.unpack<nttest::Person>(&serializer) == std::optional<nttest::Person>(person));
+    QtProtobuf::Any empty;
+    CHECK(empty.serialize(&json) == "{}");
+
+    // An Any of a type that is not linked in is written as its bytes, and read back as an error.
+    QtProtobuf::Any unknown;
+    unknown.setTypeUrl(QStringLiteral("type.googleapis.com/nttest.Nobody"));
+    unknown.setValue(QByteArray("\x08\x01", 2));
+    CHECK(unknown.serialize(&json).contains("\"value\":\"CAE=\""));
+}
+
+void testWellKnownProtoc() {
+#ifdef NT_PROTOC
+    // protoc reads the well-known types that Nt writes.
+    QProtobufSerializer serializer;
+    QProcess decode;
+    decode.start(QStringLiteral(NT_PROTOC),
+                 {QStringLiteral("--decode=nttest.wkt.Event"), QStringLiteral("-I") + QStringLiteral(NT_PROTO_DIR),
+                  QStringLiteral(NT_PROTO_DIR "/nttest/wellknown.proto")});
+    CHECK(decode.waitForStarted());
+    decode.write(makeEvent().serialize(&serializer));
+    decode.closeWriteChannel();
+    CHECK(decode.waitForFinished());
+    const QByteArray text = decode.readAllStandardOutput();
+    if (decode.exitCode() != 0)
+        std::printf("protoc said: %s\n", decode.readAllStandardError().constData());
+    CHECK(decode.exitCode() == 0);
+    CHECK(text.contains("seconds: 63108020") && text.contains("nanos: 21000000"));
+    CHECK(text.contains("type_url: \"type.googleapis.com/nttest.common.Color\""));
+    CHECK(text.contains("null_value: NULL_VALUE"));
+    CHECK(text.contains("paths: \"user.display_name\""));
+    CHECK(text.contains("value: -9000000000"));
+#endif
 }
 
 void testProtoc() {
@@ -415,7 +642,11 @@ int main(int argc, char **argv) {
     testJson();
     testProto2();
     testReflection();
+    testRepeatedIterator();
+    testWellKnownTypes();
+    testAny();
     testProtoc();
+    testWellKnownProtoc();
     if (g_failures) {
         std::printf("%d failure(s)\n", g_failures);
         return 1;

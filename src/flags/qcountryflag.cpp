@@ -516,6 +516,9 @@ const Flag kFlags[] = {
          c.borderedStar(180 + 24 * s, 48 - 24 * k, 5, red, 1, kWhite);
          c.borderedStar(180 - 28 * s, 48 + 28 * k, 6, red, 1, kWhite);
      }},
+    // Not public domain: under the Open Government Licence - Oman 1.0, which does not cover the
+    // national emblem on it; see third_party/flag-emblems/README.md.
+    {"OM", "OMN", "Oman", 1050, 600, [](Canvas &c) { c.svg("Flag_of_Oman.svg"); }},
     {"PA", "PAN", "Panama", 900, 600, [](Canvas &c) { c.svg("Flag_of_Panama.svg"); }},
     {"PE", "PER", "Peru", 3, 2, [](Canvas &c) { c.verticalStripes({0xffd91023, kWhite, 0xffd91023}); }},
     {"PF", "PYF", "French Polynesia", 3, 2, [](Canvas &c) { c.svg("Flag_of_French_Polynesia.svg"); }},
@@ -682,16 +685,29 @@ const Alias kAliases[] = {
 };
 
 constexpr int kAliasCount = int(sizeof(kAliases) / sizeof(kAliases[0]));
-constexpr int kAliasBase = kFlagCount + kVariantCount;
+// Flags of the subdivisions of a country, by ISO 3166-2 code. Northern Ireland (GB-NIR) has had no
+// official flag of its own since 1972 and is left out.
+const Flag kSubdivisions[] = {
+    {"GB-ENG", "", "England", 5, 3, [](Canvas &c) { c.svg("Flag_of_England.svg"); }},
+    {"GB-SCT", "", "Scotland", 5, 3, [](Canvas &c) { c.svg("Flag_of_Scotland.svg"); }},
+    {"GB-WLS", "", "Wales", 5, 3, [](Canvas &c) { c.svg("Flag_of_Wales.svg"); }},
+};
+
+constexpr int kSubdivisionCount = int(sizeof(kSubdivisions) / sizeof(kSubdivisions[0]));
+constexpr int kSubdivisionBase = kFlagCount + kVariantCount;
+constexpr int kAliasBase = kSubdivisionBase + kSubdivisionCount;
 
 int lookupNational(QStringView code);
 
-// Indices up to kFlagCount are national flags, then come the variants and then the aliases.
+// Indices up to kFlagCount are national flags, then come the variants, the subdivisions and the
+// aliases.
 const Flag &flagAt(int index) {
     if (index < kFlagCount)
         return kFlags[index];
-    if (index < kAliasBase)
+    if (index < kSubdivisionBase)
         return kVariantFlags[index - kFlagCount].flag;
+    if (index < kAliasBase)
+        return kSubdivisions[index - kSubdivisionBase];
     return kFlags[lookupNational(QString::fromLatin1(kAliases[index - kAliasBase].flag))];
 }
 
@@ -721,6 +737,10 @@ int lookup(QStringView code) {
         if (code.compare(QLatin1String(kAliases[i].alpha2), Qt::CaseInsensitive) == 0 ||
             code.compare(QLatin1String(kAliases[i].alpha3), Qt::CaseInsensitive) == 0)
             return kAliasBase + i;
+    }
+    for (int i = 0; i < kSubdivisionCount; ++i) {
+        if (code.compare(QLatin1String(kSubdivisions[i].alpha2), Qt::CaseInsensitive) == 0)
+            return kSubdivisionBase + i;
     }
     return -1;
 }
@@ -776,6 +796,7 @@ QByteArray resizedSvg(QByteArray svg, const QSize &size) {
     const QByteArray width = attribute("width");
     const QByteArray height = attribute("height");
     QByteArray viewBox = attribute("viewBox");
+    attribute("preserveAspectRatio"); // replaced below; an attribute may appear only once
     if (viewBox.isEmpty())
         viewBox = "0 0 " + width + ' ' + height;
     root += " width=\"" + QByteArray::number(size.width()) + "\" height=\"" + QByteArray::number(size.height()) +
@@ -823,16 +844,21 @@ QByteArray colorName(QRgb rgb) { return QColor(rgb).name(QColor::HexRgb).toLatin
     \endcode
 
     A flag is either built from simple shapes in the units of its official construction sheet, or
-    drawn with QSvgRenderer from a public-domain SVG file from Wikimedia Commons, kept unchanged in
+    drawn with QSvgRenderer from an SVG file from Wikimedia Commons, kept unchanged in
     \c third_party/flag-emblems with its source; every flag with an emblem, such as a coat of arms,
     is of the second kind. Either way toImage(), toSvg() and paint() agree and stay sharp at any
-    size. No flag is approximated. proportions() gives the width and height ratio,
+    size. No flag is approximated. All these files are in the public domain except the flag of
+    Oman, which is under the Open Government Licence - Oman 1.0: a program that draws it should
+    acknowledge it as \l{Using Nt Flags} describes. proportions() gives the width and height ratio,
     and paint() stretches the flag to fill the target rectangle; use imageSize() or proportions()
     to keep the ratio. A country with separate civil and state flags gets its civil flag.
 
     A territory whose official flag is that of the country it belongs to, such as Guadeloupe or
     Svalbard, has that flag: isoCode() and name() are the territory's, and flagIsoCode() says whose
     flag it is.
+
+    Subdivisions with flags of their own are constructed by their ISO 3166-2 code, such as
+    \c{QCountryFlag("GB-ENG")} for England, and listed by subdivisions().
 
     Some countries have other official flags besides the national one, such as the Australian
     Aboriginal Flag; construct those with a variant name, listed by variants():
@@ -874,7 +900,8 @@ QCountryFlag::QCountryFlag(QLocale::Territory territory) {
 
 /*!
     Constructs the flag of the country whose ISO 3166-1 alpha-2 or alpha-3 code is \a isoCode,
-    such as \c{"FR"} or \c{"FRA"}, in upper or lower case. With an empty \a variant this is the
+    such as \c{"FR"} or \c{"FRA"}, or of the subdivision whose ISO 3166-2 code it is, such as
+    \c{"GB-SCT"}, in upper or lower case. With an empty \a variant this is the
     national flag; otherwise it is the country's other official flag of that name, such as
     \c{"aboriginal"} for Australia. The flag is null if there is no such flag.
 
@@ -897,8 +924,8 @@ QCountryFlag::QCountryFlag(QStringView isoCode, QStringView variant) : m_index(l
 */
 
 /*!
-    Returns the ISO 3166-1 alpha-2 code of the country, such as \c{"FR"}, or an empty string for
-    a null flag.
+    Returns the ISO 3166-1 alpha-2 code of the country, such as \c{"FR"}, or the ISO 3166-2 code
+    of a subdivision, such as \c{"GB-WLS"}. Returns an empty string for a null flag.
 
     \sa isoCode3()
 */
@@ -946,7 +973,7 @@ QString QCountryFlag::name() const {
     QLocale::Territory does not name it or the flag is null.
 */
 QLocale::Territory QCountryFlag::territory() const {
-    return isNull() ? QLocale::AnyTerritory : QLocale::codeToTerritory(isoCode());
+    return isNull() ? QLocale::AnyTerritory : QLocale::codeToTerritory(QStringView(isoCode()).left(2));
 }
 
 /*!
@@ -1094,9 +1121,9 @@ void QCountryFlag::paint(QPainter *painter, const QRectF &target) const {
     \sa variants()
 */
 QString QCountryFlag::variant() const {
-    return m_index < kFlagCount || m_index >= kAliasBase
-               ? QString()
-               : QString::fromLatin1(kVariantFlags[m_index - kFlagCount].variant);
+    if (m_index < kFlagCount || m_index >= kSubdivisionBase)
+        return QString();
+    return QString::fromLatin1(kVariantFlags[m_index - kFlagCount].variant);
 }
 
 /*!
@@ -1116,6 +1143,26 @@ QStringList QCountryFlag::variants(QStringView isoCode) {
             names.append(QString::fromLatin1(v.variant));
     }
     return names;
+}
+
+/*!
+    Returns the ISO 3166-2 codes of the subdivisions of the country whose ISO 3166-1 code is
+    \a isoCode that have a flag of their own, such as \c{"GB-ENG"}, \c{"GB-SCT"} and
+    \c{"GB-WLS"} for the United Kingdom. Returns an empty list if there are none.
+
+    \sa isoCode()
+*/
+QStringList QCountryFlag::subdivisions(QStringView isoCode) {
+    QStringList codes;
+    const int national = lookupNational(isoCode);
+    if (national < 0)
+        return codes;
+    const QByteArray prefix = QByteArray(kFlags[national].alpha2) + '-';
+    for (const Flag &flag : kSubdivisions) {
+        if (QByteArray(flag.alpha2).startsWith(prefix))
+            codes.append(QString::fromLatin1(flag.alpha2));
+    }
+    return codes;
 }
 
 /*!

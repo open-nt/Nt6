@@ -4,10 +4,12 @@
 // emblems, by looking flags up every way the API allows, and by comparing the SVG images of the
 // guide with what QCountryFlag writes now (NT_UPDATE_DOC_IMAGES=1 rewrites them).
 #include <QtCore>
+#include <QtCore/qxmlstream.h>
 #include <QtFlags>
 #include <QtGui/qpainter.h>
 
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 static int g_failures = 0;
@@ -86,6 +88,32 @@ void testLookup() {
     CHECK(QCountryFlag::variants(u"CX").isEmpty());
     CHECK(QCountryFlag("AQ").isNull());
     CHECK(QCountryFlag("AF").isNull()); // which flag is Afghanistan's is disputed; see the guide
+    CHECK(QCountryFlag("EH").isNull());
+    CHECK(!QCountryFlag("OM").isNull());
+
+    // Subdivisions, by ISO 3166-2 code.
+    const QCountryFlag scotland("gb-sct");
+    CHECK(!scotland.isNull());
+    CHECK(scotland.isoCode() == QStringLiteral("GB-SCT"));
+    CHECK(scotland.isoCode3().isEmpty());
+    CHECK(scotland.flagIsoCode() == QStringLiteral("GB-SCT"));
+    CHECK(scotland.name() == QStringLiteral("Scotland"));
+    CHECK(scotland.territory() == QLocale::UnitedKingdom);
+    CHECK(scotland.variant().isEmpty());
+    CHECK(scotland.proportions() == QSize(5, 3));
+    CHECK(scotland != QCountryFlag("GB"));
+    CHECK(QCountryFlag("GB-ENG").name() == QStringLiteral("England"));
+    CHECK(QCountryFlag("GB-WLS").name() == QStringLiteral("Wales"));
+    CHECK(QCountryFlag("GB-NIR").isNull()); // no official flag of its own since 1972
+    CHECK(QCountryFlag::subdivisions(u"GB") ==
+          (QStringList{QStringLiteral("GB-ENG"), QStringLiteral("GB-SCT"), QStringLiteral("GB-WLS")}));
+    CHECK(QCountryFlag::subdivisions(u"gbr").size() == 3);
+    CHECK(QCountryFlag::subdivisions(u"FR").isEmpty());
+    CHECK(!QCountryFlag::availableIsoCodes().contains(QStringLiteral("GB-ENG")));
+    CHECK(sample("GB-ENG", 0.5, 0.5) != 0xffffffff); // the cross
+    CHECK(sample("GB-ENG", 0.1, 0.1) == 0xffffffff);
+    CHECK(sample("GB-SCT", 0.5, 0.5) == 0xffffffff);
+    CHECK(sample("GB-SCT", 0.5, 0.1) != 0xffffffff);
 
     // Variants: other official flags of a country.
     const QCountryFlag aboriginal("AU", u"aboriginal");
@@ -108,7 +136,7 @@ void testLookup() {
     CHECK(!QCountryFlag::availableIsoCodes().contains(QStringLiteral("aboriginal")));
 
     const QStringList codes = QCountryFlag::availableIsoCodes();
-    CHECK(codes.size() >= 245);
+    CHECK(codes.size() >= 246);
     QStringList sorted = codes;
     sorted.sort();
     CHECK(sorted == codes);
@@ -268,7 +296,9 @@ void testColors() {
     // from toSvg() as published, with only its root element's size changed.
     const auto body = [](const QByteArray &svg) { return svg.mid(svg.indexOf('>', svg.indexOf("<svg"))); };
     QHash<QByteArray, QString> drawnBy;
-    for (const QString &code : QCountryFlag::availableIsoCodes()) {
+    QStringList everyCode = QCountryFlag::availableIsoCodes();
+    everyCode += QCountryFlag::subdivisions(u"GB");
+    for (const QString &code : std::as_const(everyCode)) {
         const QCountryFlag flag(code);
         if (flag.flagIsoCode() != code)
             continue;
@@ -281,7 +311,7 @@ void testColors() {
     }
     const QDir emblems(QStringLiteral(NT_SOURCE_DIR "/third_party/flag-emblems/svg"));
     const QStringList files = emblems.entryList({QStringLiteral("*.svg")}, QDir::Files);
-    CHECK(files.size() >= 169);
+    CHECK(files.size() >= 173);
     CHECK(drawnBy.size() == files.size());
     for (const QString &name : files) {
         QFile file(emblems.filePath(name));
@@ -333,9 +363,18 @@ void testDocumentationImages() {
         flags.emplace_back(code);
         for (const QString &variant : QCountryFlag::variants(code))
             flags.emplace_back(code, variant);
+        for (const QString &subdivision : QCountryFlag::subdivisions(code))
+            flags.emplace_back(subdivision);
     }
     for (const QCountryFlag &flag : flags) {
         const QByteArray svg = flag.toSvg(40);
+        // Well-formed XML, which browsers insist on (Nt SVG is more forgiving).
+        QXmlStreamReader xml(svg);
+        while (!xml.atEnd())
+            xml.readNext();
+        if (xml.hasError())
+            std::printf("  %s: %s\n", qPrintable(flag.isoCode()), qPrintable(xml.errorString()));
+        CHECK(!xml.hasError());
         QString name = flag.isoCode().toLower();
         if (!flag.variant().isEmpty())
             name += QLatin1Char('-') + flag.variant();

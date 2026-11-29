@@ -109,15 +109,56 @@
     \c json_name), 64-bit integers as strings, bytes in base64, enum values by name and maps as
     objects.
 
+    \section1 The Well-Known Types
+
+    The files of \c google/protobuf that every implementation knows are built into the generator: a
+    \c .proto file may import \c google/protobuf/timestamp.proto and the others without having them
+    on its include path. Their classes are in the library \c Nt::ProtobufWellKnownTypes
+    (\c Qt6::ProtobufWellKnownTypes), which \c qt_add_protobuf() links, and the generated code
+    includes their headers as \c{<QtProtobufWellKnownTypes/timestamp.qpb.h>}:
+
+    \table
+    \header \li Type \li Header \li In JSON
+    \row \li \c Timestamp \li \c timestamp.qpb.h \li an RFC 3339 string, \c{"2026-11-29T10:00:00.250Z"}
+    \row \li \c Duration \li \c duration.qpb.h \li seconds with an \c s, \c{"1.500s"}
+    \row \li QtProtobuf::Any \li \c qprotobufanysupport.h \li the message inside, with \c{"@type"}
+    \row \li \c Struct, \c Value, \c ListValue \li \c struct.qpb.h \li an object, any value, an array
+    \row \li \c FieldMask \li \c field_mask.qpb.h \li the paths in lowerCamelCase, joined by commas
+    \row \li \c Int32Value and the other wrappers \li \c wrappers.qpb.h \li the bare value
+    \row \li \c Empty \li \c empty.qpb.h \li an empty object
+    \row \li \c Type, \c Api and their parts \li \c type.qpb.h, \c api.qpb.h \li objects
+    \endtable
+
+    The classes are in the namespace \c google::protobuf, except QtProtobuf::Any. \c Timestamp has \c fromDateTime() and \c toDateTime() for QDateTime, and \c Duration has
+    \c fromChronoDuration() and \c toChronoDuration() for \c std::chrono::nanoseconds. A field of
+    type \c google.protobuf.Any is a QtProtobuf::Any, which packs and unpacks a message:
+
+    \code
+    QProtobufSerializer serializer;
+    event.setPayload(QtProtobuf::Any::fromMessage(&serializer, person));
+    if (auto read = event.payload().unpack<tutorial::Person>(&serializer))
+        qDebug() << read->name();
+    \endcode
+
+    For the JSON of an Any, the class of the message inside must be linked in, so that
+    QProtobufMessage::constructByName() finds it by the name in the type URL.
+
+    \section1 Generic Access
+
+    QProtobufMessage::property() and QProtobufMessage::setProperty() reach every field by the name of
+    its getter: scalars as numbers, enums as \c int, and messages, lists and maps as the type of the
+    getter in a QVariant. QProtobufRepeatedIterator walks a list of messages through
+    QProtobufMessage, and \c qprotobufmessage_cast() casts a QProtobufMessage back to its generated
+    class.
+
     \section1 What Is Missing
 
-    gRPC services and the generator's \c QML option are not supported, and the well-known types
-    (\c google/protobuf/timestamp.proto and the others) are not shipped yet, so a file that imports
-    them needs them on its include path, and they have no special JSON form. Extensions, groups and
-    editions are not supported. The naming of the generated API follows Qt's documentation where it
-    shows it; the forms it does not show (the namespaces of nested types, the oneof and presence
-    functions) follow the conventions of Qt Protobuf as far as they are known, and may differ in
-    details.
+    gRPC services (Qt GRPC and \c qtgrpcgen) are not supported: a \c service in a \c .proto file is
+    skipped with a warning. The generator's \c QML option, the Qt types of \c QtProtobufQtCoreTypes
+    and \c QtProtobufQtGuiTypes, extensions, groups and editions are not supported either. The naming
+    of the generated API follows Qt's documentation where it shows it; the forms it does not show
+    (the namespaces of nested types, the oneof and presence functions) follow the conventions of Qt
+    Protobuf as far as they are known, and may differ in details.
 
-    \sa {Nt Protobuf C++ Classes}
+    \sa {Nt Protobuf C++ Classes}, {Nt Protobuf Well-Known Types C++ Classes}
 */

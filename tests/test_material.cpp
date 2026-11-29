@@ -458,10 +458,28 @@ void testSpring() {
     CHECK(farthest(Spring(0, 0, 100, QtPrivate::fastEffectsSpring)) <= 100 + 1e-9);
 }
 
+// A sanitizer slows everything down several times over, so an animation could be over, or not yet under way, by the time
+// a check looks at it part of the way there. Under one, the springs of the style run this many times slower (see
+// main()), and so does every wait.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+constexpr int slowdown = 4;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+constexpr int slowdown = 4;
+#else
+constexpr int slowdown = 1;
+#endif
+#else
+constexpr int slowdown = 1;
+#endif
+
+// The real time in which the springs run `milliseconds` of their own.
+int scaled(int milliseconds) { return milliseconds * slowdown; }
+
 void wait(int milliseconds) {
     QElapsedTimer clock;
     clock.start();
-    while (clock.elapsed() < milliseconds) {
+    while (clock.elapsed() < scaled(milliseconds)) {
         QCoreApplication::processEvents();
         QThread::msleep(4);
     }
@@ -3462,6 +3480,9 @@ void testSheetDragging() {
     CHECK(sheet.geometry() == rest);
     mouse(&sheet, QEvent::MouseMove, grip + QPoint(0, high / 4));
     CHECK(sheet.y() == rest.y() + high / 4);
+    // Held there for longer than a fling is measured over (100 ms), so that the release is not taken for a fling down,
+    // however slowly the moves above came.
+    QThread::msleep(120);
     mouse(&sheet, QEvent::MouseButtonRelease, grip + QPoint(0, high / 4));
     CHECK(sheet.isVisible() && sheet.geometry() == rest);
     CHECK(sheet.windowHandle()->property("_nt_sheetOffset").toInt() == 0);
@@ -9638,7 +9659,7 @@ void testExitMotion() {
     CHECK(lowest > rest.y() + high / 2);
 
     // exec() returns as soon as the sheet is closed, while its picture still slides.
-    QTimer::singleShot(400, &sheet, [&sheet] { sheet.reject(); });
+    QTimer::singleShot(scaled(400), &sheet, [&sheet] { sheet.reject(); });
     CHECK(sheet.exec() == QDialog::Rejected);
     CHECK(!sheet.isVisible() && finished == 2);
     ghost = ghostOf(window);
@@ -9726,7 +9747,7 @@ void testExitMotion() {
     QElapsedTimer clock;
     clock.start();
     qint64 farGone = -1, closeGone = -1;
-    while (clock.elapsed() < 400 && (farGone < 0 || closeGone < 0)) {
+    while (clock.elapsed() < scaled(400) && (farGone < 0 || closeGone < 0)) {
         if (farGone < 0 && near(pillEnd(farthest), surface, 20))
             farGone = clock.elapsed();
         if (closeGone < 0 && near(pillEnd(closest), surface, 20))
@@ -9984,6 +10005,7 @@ void testCircularWavyProgress() {
 
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
+    QtPrivate::motionSlowdown = slowdown;
     testHct();
     testScheme();
     testWidgets();

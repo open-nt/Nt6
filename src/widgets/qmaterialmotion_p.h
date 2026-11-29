@@ -8,6 +8,7 @@
 #include <QtWidgets/qwidget.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <vector>
@@ -28,6 +29,16 @@ constexpr SpringSpec slowSpatialSpring{0.8, 200};
 constexpr SpringSpec fastEffectsSpring{1.0, 3800};
 constexpr SpringSpec defaultEffectsSpring{1.0, 1600};
 constexpr SpringSpec slowEffectsSpring{1.0, 800};
+
+// How many times slower than real time the springs run: 1, unless a test that runs under a sanitizer, which slows
+// everything else down several times over, slows them as much so that what it looks at part of the way is still there.
+inline std::atomic<double> motionSlowdown{1.0};
+
+// The time on `clock` in seconds, as the springs see it.
+inline double motionSeconds(const QElapsedTimer &clock) {
+    return static_cast<double>(clock.nsecsElapsed()) * 1e-9 /
+           std::max(motionSlowdown.load(std::memory_order_relaxed), 1e-3);
+}
 
 // A damped harmonic oscillator on its way from a position and a velocity to a target, worked out in closed form.
 class Spring {
@@ -89,7 +100,7 @@ public:
     // changes, the spring sets off from where the value is, with the speed that it has.
     double value(const QWidget *widget, int channel, double target, SpringSpec spec, double precision) {
         const Key key{widget, channel};
-        const double now = static_cast<double>(m_clock.nsecsElapsed()) * 1e-9;
+        const double now = motionSeconds(m_clock);
         auto it = m_motions.find(key);
         if (it == m_motions.end() || it->widget.isNull()) {
             // A widget that took the place of a deleted one at the same address starts afresh.
@@ -131,12 +142,12 @@ public:
         Motion motion;
         motion.widget = const_cast<QWidget *>(widget); // NOLINT(cppcoreguidelines-pro-type-const-cast)
         motion.spring = Spring(position, 0, position, defaultEffectsSpring);
-        motion.start = static_cast<double>(m_clock.nsecsElapsed()) * 1e-9;
+        motion.start = motionSeconds(m_clock);
         m_motions.insert(Key{widget, channel}, motion);
     }
 
     // The time that things which never come to rest are drawn at, in seconds.
-    double seconds() const { return static_cast<double>(m_clock.nsecsElapsed()) * 1e-9; }
+    double seconds() const { return motionSeconds(m_clock); }
 
     // Repaints `widget` once more, soon. What never rests asks each time it is painted, so that the repainting ends
     // with the first time that it is not: when the widget is hidden, or has nothing left to show moving.
@@ -177,7 +188,7 @@ private:
     };
 
     void tick() {
-        const double now = static_cast<double>(m_clock.nsecsElapsed()) * 1e-9;
+        const double now = motionSeconds(m_clock);
         std::vector<QPointer<QWidget>> painting;
         painting.swap(m_painting); // each asks again as it is painted
         for (const QPointer<QWidget> &widget : painting) {
@@ -238,7 +249,7 @@ private:
     void tick() {
         if (m_done)
             return;
-        const double seconds = static_cast<double>(m_clock.nsecsElapsed()) * 1e-9;
+        const double seconds = motionSeconds(m_clock);
         const bool rests = m_spring.restsAt(seconds, 0.002);
         if (!m_step(rests ? 1.0 : m_spring.at(seconds).position) || rests)
             finish();

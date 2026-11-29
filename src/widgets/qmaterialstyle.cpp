@@ -4318,7 +4318,7 @@ protected:
     }
 
 private:
-    double seconds() const { return static_cast<double>(m_clock.nsecsElapsed()) * 1e-9; }
+    double seconds() const { return QtPrivate::motionSeconds(m_clock); }
     // When the last item is gone.
     double lastGoes() const {
         return static_cast<double>(std::max<std::size_t>(m_pills.size(), 1) - 1) * fabMenuCloseStagger +

@@ -1278,6 +1278,10 @@ static void testThreadedEngine() {
         spinEvents(1);
         ++round;
     }
+    // The output thread goes on pulling while nothing else is asked of the engine. Under a sanitizer it may not have
+    // had a second of audio by now; it only has to get there.
+    while (output.frames.load() <= 48000 && timer.elapsed() < 20000)
+        spinEvents(1);
     engine.stop();
     CHECK(output.frames.load() > 48000);
     CHECK(finished > 0);

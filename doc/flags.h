@@ -435,5 +435,25 @@
     been held by the Commonwealth of Australia since 2022, which lets anyone reproduce it free of
     charge, provided it is shown with respect.
 
+    \section1 Flags a Program Supplies
+
+    Some flags are not in Nt Flags because their design is under copyright and may be reproduced
+    only with permission, such as the Torres Strait Islander Flag, whose copyright the Torres
+    Strait Island Regional Council manages. A program that has that permission, and artwork it may
+    use, registers the flag with QCountryFlag::registerFlag(); from then on it is drawn and looked
+    up like any other:
+
+    \code
+    QFile file(QStringLiteral(":/flags/torres-strait.svg")); // with the copyright holder's permission
+    if (file.open(QIODevice::ReadOnly))
+        QCountryFlag::registerFlag(u"AU", u"torres-strait", file.readAll(),
+                                   QStringLiteral("Torres Strait Islander Flag"));
+
+    QCountryFlag flag("AU", u"torres-strait");
+    \endcode
+
+    A program can register a flag for a code Nt Flags has no flag for in the same way, including a
+    subdivision by its ISO 3166-2 code. It cannot replace a flag of Nt Flags.
+
     \sa QCountryFlag
 */

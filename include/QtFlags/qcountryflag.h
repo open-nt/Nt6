@@ -36,6 +36,8 @@ public:
     static QStringList availableIsoCodes();
     static QStringList variants(QStringView isoCode);
     static QStringList subdivisions(QStringView isoCode);
+    static bool registerFlag(QStringView isoCode, QStringView variant, const QByteArray &svg,
+                             const QString &name = QString());
 
     friend bool operator==(const QCountryFlag &a, const QCountryFlag &b) noexcept { return a.m_index == b.m_index; }
     friend bool operator!=(const QCountryFlag &a, const QCountryFlag &b) noexcept { return a.m_index != b.m_index; }

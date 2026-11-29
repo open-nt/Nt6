@@ -7,6 +7,8 @@
 #include <limits>
 #include <memory>
 
+#include <sys/socket.h>
+
 static int g_failures = 0;
 #define CHECK(cond)                                                              \
     do {                                                                         \
@@ -353,6 +355,29 @@ static void testNetworkInterface() {
     v6.setIp(QHostAddress("fe80::1"));
     v6.setPrefixLength(64);
     CHECK(v6.prefixLength() == 64 && v6.netmask() == QHostAddress("ffff:ffff:ffff:ffff::"));
+}
+
+// QLocalSocket::waitForReadyRead() as in Qt: it sends what was written while it waits, and only new data counts.
+static void testLocalSocketWaitForReadyRead() {
+    int fds[2];
+    CHECK(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+    QLocalSocket a;
+    QLocalSocket b;
+    CHECK(a.setSocketDescriptor(fds[0]) && b.setSocketDescriptor(fds[1]));
+    CHECK(a.write("ping") == 4);     // buffered, not sent yet
+    CHECK(!a.waitForReadyRead(100)); // sends it, and no answer comes
+    CHECK(a.bytesToWrite() == 0);
+    CHECK(b.waitForReadyRead(2000) && b.bytesAvailable() == 4);
+    CHECK(!b.waitForReadyRead(50)); // the four bytes in the buffer are not new
+    int reads = 0;
+    QObject::connect(&b, &QIODevice::readyRead, [&] {
+        ++reads;
+        b.readAll(); // a slot that empties the buffer: the data was still new
+    });
+    CHECK(a.write("pong") == 4 && a.flush());
+    CHECK(b.waitForReadyRead(2000) && reads == 1);
+    a.close();
+    CHECK(!b.waitForReadyRead(2000)); // closed without data
 }
 
 static void testLocalSockets() {
@@ -1102,6 +1127,7 @@ int main(int argc, char **argv) {
     testHostInfo();
     testNetworkInterface();
     testLocalSockets();
+    testLocalSocketWaitForReadyRead();
     testHttpHeaders();
     testHttp();
     testTypedHeaders();

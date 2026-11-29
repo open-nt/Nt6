@@ -5,7 +5,6 @@
 // are events, which come between the answers when notifications are on. Each utterance goes as SSML with a mark
 // before each word, so that the INDEX MARK events say which word is being spoken. Commands wait for their answer
 // (on a local socket that takes a moment); events are handed on from the event loop, never from inside a command.
-// Writes are flushed before waiting, since QLocalSocket::waitForReadyRead() does not send them.
 
 #include "qtexttospeechengine_p.h"
 
@@ -350,8 +349,7 @@ private:
         return m_replies.takeFirst();
     }
 
-    // Takes everything the socket has into m_input, so that waitForReadyRead() waits for new bytes, and sorts the
-    // complete answers from the events.
+    // Takes everything the socket has into m_input, and sorts the complete answers from the events.
     void parse() {
         m_input += m_socket.readAll();
         qsizetype from = 0;

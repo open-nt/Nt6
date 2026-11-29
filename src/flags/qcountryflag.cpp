@@ -9,12 +9,14 @@
 #include "qcountryflag.h"
 
 #include <QtCore/qfile.h>
+#include <QtCore/qmutex.h>
 #include <QtCore/qpoint.h>
 #include <QtGui/qcolor.h>
 #include <QtGui/qpainter.h>
 #include <QtSvg/qsvgrenderer.h>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <initializer_list>
 #include <numeric>
@@ -745,7 +747,7 @@ int lookup(QStringView code) {
     return -1;
 }
 
-int lookup(QStringView code, QStringView variant) {
+int lookupBuiltIn(QStringView code, QStringView variant) {
     if (variant.isEmpty())
         return lookup(code);
     const int national = lookupNational(code);
@@ -766,8 +768,6 @@ Canvas canvasOf(int index) {
     return canvas;
 }
 
-// Coordinates are written to a ten-thousandth of a unit, which is far below a pixel and hides the
-// last bits of sin() and cos() that differ between platforms.
 QByteArray svgFile(const char *file) {
     static const bool registered = (initFlagResources(), true);
     Q_UNUSED(registered);
@@ -802,6 +802,98 @@ QByteArray resizedSvg(QByteArray svg, const QSize &size) {
     root += " width=\"" + QByteArray::number(size.width()) + "\" height=\"" + QByteArray::number(size.height()) +
             "\" viewBox=\"" + viewBox + "\" preserveAspectRatio=\"none\"";
     return svg.replace(begin, end - begin, root);
+}
+
+// Coordinates are written to a ten-thousandth of a unit, which is far below a pixel and hides the
+// last bits of sin() and cos() that differ between platforms.
+// The proportions of an SVG flag from its root element's width and height, or its viewBox if they
+// are missing or not plain numbers, as the smallest whole width and height with that ratio.
+bool svgProportions(const QByteArray &svg, int &width, int &height) {
+    const qsizetype begin = svg.indexOf("<svg");
+    const qsizetype end = begin < 0 ? -1 : svg.indexOf('>', begin);
+    if (end < 0)
+        return false;
+    const QByteArray root = svg.mid(begin, end - begin);
+    const auto attribute = [&root](const char *name) {
+        const QByteArray key = QByteArray(" ") + name + "=\"";
+        const qsizetype at = root.indexOf(key);
+        if (at < 0)
+            return QByteArray();
+        const qsizetype from = at + key.size();
+        return root.mid(from, root.indexOf('"', from) - from).trimmed();
+    };
+    const auto plain = [](QByteArray v, double &out) {
+        if (v.endsWith("px"))
+            v.chop(2);
+        bool ok = false;
+        out = v.toDouble(&ok);
+        return ok && out > 0;
+    };
+    double w = 0;
+    double h = 0;
+    if (!plain(attribute("width"), w) || !plain(attribute("height"), h)) {
+        const QList<QByteArray> box = attribute("viewBox").simplified().replace(',', ' ').split(' ');
+        if (box.size() != 4 || !plain(box.at(2), w) || !plain(box.at(3), h))
+            return false;
+    }
+    const qint64 W = qRound64(w * 1000);
+    const qint64 H = qRound64(h * 1000);
+    const qint64 divisor = std::gcd(W, H);
+    if (divisor <= 0 || W / divisor > INT_MAX || H / divisor > INT_MAX)
+        return false;
+    width = int(W / divisor);
+    height = int(H / divisor);
+    return true;
+}
+
+// Flags that a program supplies with QCountryFlag::registerFlag(). Entries are never removed, so a
+// QCountryFlag's index stays valid; registering the same flag again replaces its artwork.
+struct Registered {
+    QString code;    // upper case
+    QString variant; // lower case; empty for the flag of a country or subdivision itself
+    QString name;
+    QByteArray svg;
+    int width = 0;
+    int height = 0;
+};
+
+QMutex &registryMutex() {
+    static QMutex mutex;
+    return mutex;
+}
+
+std::vector<Registered> &registry() {
+    static std::vector<Registered> flags;
+    return flags;
+}
+
+constexpr int kRegisteredBase = kAliasBase + kAliasCount;
+
+bool isAlias(int index) { return index >= kAliasBase && index < kRegisteredBase; }
+
+Registered registeredAt(int index) {
+    const QMutexLocker locker(&registryMutex());
+    return registry().at(std::size_t(index - kRegisteredBase));
+}
+
+int lookupRegistered(QStringView code, QStringView variant) {
+    const QMutexLocker locker(&registryMutex());
+    const std::vector<Registered> &flags = registry();
+    for (std::size_t i = 0; i < flags.size(); ++i) {
+        if (code.compare(flags[i].code, Qt::CaseInsensitive) == 0 &&
+            variant.compare(flags[i].variant, Qt::CaseInsensitive) == 0)
+            return kRegisteredBase + int(i);
+    }
+    return -1;
+}
+
+int lookup(QStringView code, QStringView variant) {
+    const int builtIn = lookupBuiltIn(code, variant);
+    if (builtIn >= 0)
+        return builtIn;
+    // A registered flag is found by its alpha-2 code; an alpha-3 code of a known country maps to it.
+    const int national = code.size() == 3 ? lookupNational(code) : -1;
+    return lookupRegistered(national >= 0 ? QString::fromLatin1(kFlags[national].alpha2) : code.toString(), variant);
 }
 
 QByteArray number(double value) {
@@ -860,6 +952,9 @@ QByteArray colorName(QRgb rgb) { return QColor(rgb).name(QColor::HexRgb).toLatin
     Subdivisions with flags of their own are constructed by their ISO 3166-2 code, such as
     \c{QCountryFlag("GB-ENG")} for England, and listed by subdivisions().
 
+    A program can add flags that Nt Flags does not include, with artwork it has the right to use,
+    by registering them with registerFlag().
+
     Some countries have other official flags besides the national one, such as the Australian
     Aboriginal Flag; construct those with a variant name, listed by variants():
 
@@ -895,7 +990,7 @@ QByteArray colorName(QRgb rgb) { return QColor(rgb).name(QColor::HexRgb).toLatin
 */
 QCountryFlag::QCountryFlag(QLocale::Territory territory) {
     if (territory != QLocale::AnyTerritory)
-        m_index = lookup(QLocale::territoryToCode(territory));
+        m_index = lookup(QLocale::territoryToCode(territory), QStringView());
 }
 
 /*!
@@ -903,9 +998,10 @@ QCountryFlag::QCountryFlag(QLocale::Territory territory) {
     such as \c{"FR"} or \c{"FRA"}, or of the subdivision whose ISO 3166-2 code it is, such as
     \c{"GB-SCT"}, in upper or lower case. With an empty \a variant this is the
     national flag; otherwise it is the country's other official flag of that name, such as
-    \c{"aboriginal"} for Australia. The flag is null if there is no such flag.
+    \c{"aboriginal"} for Australia. Flags a program registered with registerFlag() are found too.
+    The flag is null if there is no such flag.
 
-    \sa variants()
+    \sa variants(), registerFlag()
 */
 QCountryFlag::QCountryFlag(QStringView isoCode, QStringView variant) : m_index(lookup(isoCode, variant)) {}
 
@@ -930,7 +1026,9 @@ QCountryFlag::QCountryFlag(QStringView isoCode, QStringView variant) : m_index(l
     \sa isoCode3()
 */
 QString QCountryFlag::isoCode() const {
-    if (m_index >= kAliasBase)
+    if (m_index >= kRegisteredBase)
+        return registeredAt(m_index).code;
+    if (isAlias(m_index))
         return QString::fromLatin1(kAliases[m_index - kAliasBase].alpha2);
     return isNull() ? QString() : QString::fromLatin1(flagAt(m_index).alpha2);
 }
@@ -943,7 +1041,11 @@ QString QCountryFlag::isoCode() const {
 
     \sa isoCode()
 */
-QString QCountryFlag::flagIsoCode() const { return isNull() ? QString() : QString::fromLatin1(flagAt(m_index).alpha2); }
+QString QCountryFlag::flagIsoCode() const {
+    if (m_index >= kRegisteredBase)
+        return registeredAt(m_index).code;
+    return isNull() ? QString() : QString::fromLatin1(flagAt(m_index).alpha2);
+}
 
 /*!
     Returns the ISO 3166-1 alpha-3 code of the country, such as \c{"FRA"}, or an empty string for
@@ -952,7 +1054,12 @@ QString QCountryFlag::flagIsoCode() const { return isNull() ? QString() : QStrin
     \sa isoCode()
 */
 QString QCountryFlag::isoCode3() const {
-    if (m_index >= kAliasBase)
+    if (m_index >= kRegisteredBase) {
+        const QString code = registeredAt(m_index).code;
+        const int builtIn = code.size() == 2 ? lookup(code) : -1;
+        return builtIn >= 0 ? QCountryFlag(code).isoCode3() : QString();
+    }
+    if (isAlias(m_index))
         return QString::fromLatin1(kAliases[m_index - kAliasBase].alpha3);
     return isNull() ? QString() : QString::fromLatin1(flagAt(m_index).alpha3);
 }
@@ -963,7 +1070,14 @@ QString QCountryFlag::isoCode3() const {
     null flag.
 */
 QString QCountryFlag::name() const {
-    if (m_index >= kAliasBase)
+    if (m_index >= kRegisteredBase) {
+        const Registered flag = registeredAt(m_index);
+        if (!flag.name.isEmpty())
+            return flag.name;
+        const int builtIn = lookup(flag.code);
+        return builtIn >= 0 ? QCountryFlag(flag.code).name() : flag.code;
+    }
+    if (isAlias(m_index))
         return QString::fromUtf8(kAliases[m_index - kAliasBase].name);
     return isNull() ? QString() : QString::fromUtf8(flagAt(m_index).name);
 }
@@ -983,6 +1097,10 @@ QLocale::Territory QCountryFlag::territory() const {
 QSize QCountryFlag::proportions() const {
     if (isNull())
         return QSize();
+    if (m_index >= kRegisteredBase) {
+        const Registered flag = registeredAt(m_index);
+        return QSize(flag.width, flag.height);
+    }
     const Flag &flag = flagAt(m_index);
     const int divisor = std::gcd(flag.width, flag.height);
     return QSize(flag.width / divisor, flag.height / divisor);
@@ -996,8 +1114,8 @@ QSize QCountryFlag::proportions() const {
 QSize QCountryFlag::imageSize(int height) const {
     if (isNull() || height <= 0)
         return QSize();
-    const Flag &flag = flagAt(m_index);
-    return QSize(std::max(1, qRound(double(height) * flag.width / flag.height)), height);
+    const QSize ratio = proportions();
+    return QSize(std::max(1, qRound(double(height) * ratio.width() / ratio.height())), height);
 }
 
 /*!
@@ -1028,6 +1146,8 @@ QByteArray QCountryFlag::toSvg(int height) const {
     const QSize size = imageSize(height);
     if (size.isEmpty())
         return QByteArray();
+    if (m_index >= kRegisteredBase)
+        return resizedSvg(registeredAt(m_index).svg, size);
     const Canvas canvas = canvasOf(m_index);
     if (!canvas.shapes().empty() && canvas.shapes().front().kind == Shape::Svg)
         return resizedSvg(svgFile(canvas.shapes().front().file), size);
@@ -1079,6 +1199,14 @@ QByteArray QCountryFlag::toSvg(int height) const {
 void QCountryFlag::paint(QPainter *painter, const QRectF &target) const {
     if (isNull() || !painter || target.isEmpty())
         return;
+    if (m_index >= kRegisteredBase) {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        QSvgRenderer renderer(registeredAt(m_index).svg);
+        renderer.render(painter, target);
+        painter->restore();
+        return;
+    }
     const Canvas canvas = canvasOf(m_index);
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
@@ -1121,6 +1249,8 @@ void QCountryFlag::paint(QPainter *painter, const QRectF &target) const {
     \sa variants()
 */
 QString QCountryFlag::variant() const {
+    if (m_index >= kRegisteredBase)
+        return registeredAt(m_index).variant;
     if (m_index < kFlagCount || m_index >= kSubdivisionBase)
         return QString();
     return QString::fromLatin1(kVariantFlags[m_index - kFlagCount].variant);
@@ -1142,6 +1272,11 @@ QStringList QCountryFlag::variants(QStringView isoCode) {
         if (qstrcmp(v.flag.alpha2, kFlags[national].alpha2) == 0)
             names.append(QString::fromLatin1(v.variant));
     }
+    const QMutexLocker locker(&registryMutex());
+    for (const Registered &flag : registry()) {
+        if (!flag.variant.isEmpty() && flag.code == QLatin1String(kFlags[national].alpha2))
+            names.append(flag.variant);
+    }
     return names;
 }
 
@@ -1162,6 +1297,11 @@ QStringList QCountryFlag::subdivisions(QStringView isoCode) {
         if (QByteArray(flag.alpha2).startsWith(prefix))
             codes.append(QString::fromLatin1(flag.alpha2));
     }
+    const QMutexLocker locker(&registryMutex());
+    for (const Registered &flag : registry()) {
+        if (flag.variant.isEmpty() && flag.code.startsWith(QLatin1String(prefix)) && !codes.contains(flag.code))
+            codes.append(flag.code);
+    }
     return codes;
 }
 
@@ -1178,6 +1318,69 @@ QStringList QCountryFlag::availableIsoCodes() {
         codes.append(QString::fromLatin1(flag.alpha2));
     for (const Alias &alias : kAliases)
         codes.append(QString::fromLatin1(alias.alpha2));
+    const QMutexLocker locker(&registryMutex());
+    for (const Registered &flag : registry()) {
+        if (flag.variant.isEmpty() && flag.code.size() == 2 && !codes.contains(flag.code))
+            codes.append(flag.code);
+    }
     codes.sort();
     return codes;
+}
+
+/*!
+    \since 6.1
+
+    Registers \a svg, an SVG document, as the flag \a variant of the country or territory whose
+    ISO 3166-1 alpha-2 code is \a isoCode, or of the subdivision whose ISO 3166-2 code it is, and
+    returns \c true. With an empty \a variant it is the flag of the country or subdivision itself.
+    \a name is what name() returns; if it is empty, name() returns the country's name.
+
+    This lets a program draw a flag that Nt Flags does not include, such as one whose design needs
+    permission to reproduce, with artwork the program has the right to use:
+
+    \code
+    QFile file(QStringLiteral(":/flags/torres-strait.svg")); // used with the copyright holder's permission
+    if (file.open(QIODevice::ReadOnly))
+        QCountryFlag::registerFlag(u"AU", u"torres-strait", file.readAll(), QStringLiteral("Torres Strait Islander Flag"));
+    QCountryFlag flag("AU", u"torres-strait");
+    \endcode
+
+    A registered flag is drawn with QSvgRenderer; its proportions come from the width and height of
+    the document's root element, or its viewBox. Registering the same flag again replaces its
+    artwork, also for the QCountryFlag objects that already refer to it; a registered flag cannot
+    be removed. The flags of Nt Flags take precedence and cannot be replaced.
+
+    Returns \c false, and registers nothing, if \a isoCode is not two letters, optionally followed
+    by a hyphen and one to three letters or digits; if \a variant has characters other than
+    lower-case letters, digits and hyphens; if Nt Flags already has that flag; or if \a svg is not
+    an SVG document that QSvgRenderer can draw. This function is thread-safe.
+
+    \sa variants(), subdivisions(), availableIsoCodes()
+*/
+bool QCountryFlag::registerFlag(QStringView isoCode, QStringView variant, const QByteArray &svg, const QString &name) {
+    const QString code = isoCode.toString().toUpper();
+    const auto letter = [](QChar c) { return c >= QLatin1Char('A') && c <= QLatin1Char('Z'); };
+    const auto alnum = [&letter](QChar c) { return letter(c) || (c >= QLatin1Char('0') && c <= QLatin1Char('9')); };
+    bool valid = code.size() == 2 || (code.size() >= 4 && code.size() <= 6 && code.at(2) == QLatin1Char('-'));
+    for (qsizetype i = 0; valid && i < code.size(); ++i)
+        valid = i < 2 ? letter(code.at(i)) : i == 2 || alnum(code.at(i));
+    for (const QChar c : variant)
+        valid = valid && ((c >= QLatin1Char('a') && c <= QLatin1Char('z')) ||
+                          (c >= QLatin1Char('0') && c <= QLatin1Char('9')) || c == QLatin1Char('-'));
+    if (!valid || lookupBuiltIn(code, variant) >= 0)
+        return false;
+    int width = 0;
+    int height = 0;
+    if (!svgProportions(svg, width, height) || !QSvgRenderer(svg).isValid())
+        return false;
+    const QMutexLocker locker(&registryMutex());
+    std::vector<Registered> &flags = registry();
+    const auto same = [&](const Registered &f) { return f.code == code && f.variant == variant; };
+    const auto it = std::find_if(flags.begin(), flags.end(), same);
+    Registered entry{code, variant.toString(), name, svg, width, height};
+    if (it != flags.end())
+        *it = std::move(entry);
+    else
+        flags.push_back(std::move(entry));
+    return true;
 }

@@ -353,6 +353,87 @@ void testPaint() {
         "<polygon points=\"0,0 1.5,1 0,2\" fill-rule=\"evenodd\" fill=\"#11457e\"/>"));
 }
 
+// Flags a program supplies: drawn from its SVG, found like any other, never replacing a built-in one.
+void testRegisteredFlags() {
+    const QByteArray stripes = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"200\">"
+                               "<rect width=\"300\" height=\"100\" fill=\"#00ff00\"/>"
+                               "<rect y=\"100\" width=\"300\" height=\"100\" fill=\"#0000ff\"/></svg>";
+    CHECK(QCountryFlag("AU", u"test-pattern").isNull());
+    CHECK(QCountryFlag::registerFlag(u"au", u"test-pattern", stripes, QStringLiteral("Test Pattern")));
+    const QCountryFlag pattern("AU", u"test-pattern");
+    CHECK(!pattern.isNull());
+    CHECK(pattern == QCountryFlag("AUS", u"test-pattern"));
+    CHECK(pattern.isoCode() == QStringLiteral("AU"));
+    CHECK(pattern.isoCode3() == QStringLiteral("AUS"));
+    CHECK(pattern.variant() == QStringLiteral("test-pattern"));
+    CHECK(pattern.name() == QStringLiteral("Test Pattern"));
+    CHECK(pattern.territory() == QLocale::Australia);
+    CHECK(pattern.proportions() == QSize(3, 2));
+    CHECK(QCountryFlag::variants(u"AU").contains(QStringLiteral("test-pattern")));
+    CHECK(QCountryFlag::variants(u"AU").contains(QStringLiteral("aboriginal")));
+    const QImage image = pattern.toImage(60);
+    CHECK(image.size() == QSize(90, 60));
+    CHECK((image.pixel(45, 10) | 0xff000000) == 0xff00ff00);
+    CHECK((image.pixel(45, 50) | 0xff000000) == 0xff0000ff);
+    const QByteArray svg = pattern.toSvg(60);
+    CHECK(svg.contains("width=\"90\" height=\"60\" viewBox=\"0 0 300 200\""));
+
+    // Registering again replaces the artwork, also for flags that already refer to it.
+    const QByteArray red = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 10\">"
+                           "<rect width=\"20\" height=\"10\" fill=\"#ff0000\"/></svg>";
+    CHECK(QCountryFlag::registerFlag(u"AU", u"test-pattern", red));
+    CHECK(pattern.proportions() == QSize(2, 1));
+    CHECK((pattern.toImage(20).pixel(5, 5) | 0xff000000) == 0xffff0000);
+    CHECK(pattern.name() == QStringLiteral("Australia")); // no name given this time
+    CHECK(QCountryFlag::variants(u"AU").count(QStringLiteral("test-pattern")) == 1);
+
+    // A code Nt Flags lacks: a user-assigned one, and a subdivision.
+    CHECK(QCountryFlag("XA").isNull());
+    CHECK(QCountryFlag::registerFlag(u"XA", {}, red, QStringLiteral("Example")));
+    CHECK(QCountryFlag("xa").name() == QStringLiteral("Example"));
+    CHECK(QCountryFlag("XA").isoCode3().isEmpty());
+    CHECK(QCountryFlag("XA").territory() == QLocale::AnyTerritory);
+    CHECK(QCountryFlag::availableIsoCodes().contains(QStringLiteral("XA")));
+    CHECK(QCountryFlag::registerFlag(u"GB-ZZZ", {}, red, QStringLiteral("Example Shire")));
+    CHECK(QCountryFlag::subdivisions(u"GB").contains(QStringLiteral("GB-ZZZ")));
+    CHECK(QCountryFlag("GB-ZZZ").territory() == QLocale::UnitedKingdom);
+
+    // Rejected: built-in flags, bad codes and variants, documents that are not SVG.
+    CHECK(!QCountryFlag::registerFlag(u"FR", {}, red));
+    CHECK(!QCountryFlag::registerFlag(u"GP", {}, red));
+    CHECK(!QCountryFlag::registerFlag(u"AU", u"aboriginal", red));
+    CHECK(!QCountryFlag::registerFlag(u"GB-SCT", {}, red));
+    CHECK(!QCountryFlag::registerFlag(u"A", {}, red));
+    CHECK(!QCountryFlag::registerFlag(u"A1", {}, red));
+    CHECK(!QCountryFlag::registerFlag(u"XAB", {}, red));
+    CHECK(!QCountryFlag::registerFlag(u"XA-", {}, red));
+    CHECK(!QCountryFlag::registerFlag(u"XA", u"Upper Case", red));
+    CHECK(!QCountryFlag::registerFlag(u"XB", {}, QByteArray("not svg")));
+    CHECK(!QCountryFlag::registerFlag(u"XB", {}, QByteArray()));
+    CHECK(QCountryFlag("FR").toImage(20).pixel(1, 10) != 0xffff0000);
+    CHECK(QCountryFlag("XB").isNull());
+
+    // Registration from several threads at once.
+    std::vector<QThread *> threads;
+    for (int t = 0; t < 4; ++t) {
+        threads.push_back(QThread::create([t, &red] {
+            for (int i = 0; i < 20; ++i)
+                QCountryFlag::registerFlag(u"XC", QStringLiteral("t%1-%2").arg(t).arg(i % 5), red);
+        }));
+        threads.back()->start();
+    }
+    for (QThread *thread : threads) {
+        thread->wait();
+        delete thread;
+    }
+    int found = 0;
+    for (int t = 0; t < 4; ++t) {
+        for (int i = 0; i < 5; ++i)
+            found += !QCountryFlag("XC", QStringLiteral("t%1-%2").arg(t).arg(i)).isNull();
+    }
+    CHECK(found == 20);
+}
+
 // The images of the Nt Flags guide are this test's output; NT_UPDATE_DOC_IMAGES=1 rewrites them.
 void testDocumentationImages() {
     const bool update = qEnvironmentVariableIsSet("NT_UPDATE_DOC_IMAGES");
@@ -401,6 +482,7 @@ int main() {
     testColors();
     testPaint();
     testDocumentationImages();
+    testRegisteredFlags();
     if (g_failures == 0)
         std::printf("All flags tests passed\n");
     return g_failures == 0 ? 0 : 1;

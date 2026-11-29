@@ -5089,6 +5089,19 @@ void testMultilineFieldsAndCaret() {
 
     // One line in a container of 56, with the room for the label on the outline and for the line below.
     const int line = notes->fontMetrics().height();
+    // Whatever the font, its least height is no more than that of its one line: a field's margins are large, the
+    // more so with a small font, and do not add to the room that a scroll area keeps for a scroll bar.
+    CHECK(notes->minimumSizeHint().height() <= notes->sizeHint().height());
+    {
+        QPlainTextEdit small;
+        small.setProperty("materialTextField", QStringLiteral("outlined"));
+        small.setProperty("materialLabel", QStringLiteral("Small"));
+        QFont font = small.font();
+        font.setPixelSize(10);
+        small.setFont(font);
+        small.ensurePolished();
+        CHECK(small.minimumSizeHint().height() <= small.sizeHint().height());
+    }
     CHECK(notes->height() == 8 + 56 + 20);
     CHECK(story->height() >= 56 && story->height() < 56 + line);
     const QPoint text = notes->viewport()->mapTo(notes, QPoint(0, 0));

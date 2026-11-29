@@ -309,8 +309,13 @@ QSize QAbstractScrollArea::sizeHint() const {
 QSize QAbstractScrollArea::minimumSizeHint() const {
     const int extent = style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this);
     const int frame = 2 * frameWidth();
+    // Room for a scroll bar, unless the contents ask for less: a text field of one line that grows with its lines
+    // is no taller at the least than with its line.
+    int high = 3 * extent;
+    if (const QSize contents = viewportSizeHint(); contents.isValid())
+        high = std::min(high, contents.height());
     return QSize(frame + m_margins.left() + m_margins.right() + 3 * extent,
-                 frame + m_margins.top() + m_margins.bottom() + 3 * extent);
+                 frame + m_margins.top() + m_margins.bottom() + high);
 }
 
 /*!

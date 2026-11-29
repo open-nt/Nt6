@@ -182,13 +182,18 @@ endif()
 file(REMOVE "${NT_WORK}/aligned.apk")
 _nt_run("${NT_BUILD_TOOLS}/zipalign" -f -p 4 "${NT_WORK}/base.apk" "${NT_WORK}/aligned.apk")
 
-# The debug key of the SDK, made on first use.
+# The debug key of the SDK, made on first use. Two packages built at once may both find none: the second one's
+# keytool then fails because the first one has made the key, which is as good.
 if(NOT EXISTS "${NT_KEYSTORE}")
     get_filename_component(_key_dir "${NT_KEYSTORE}" DIRECTORY)
     file(MAKE_DIRECTORY "${_key_dir}")
     find_program(NT_KEYTOOL keytool REQUIRED)
-    _nt_run("${NT_KEYTOOL}" -genkeypair -keystore "${NT_KEYSTORE}" -storepass android -keypass android
-        -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US")
+    execute_process(COMMAND "${NT_KEYTOOL}" -genkeypair -keystore "${NT_KEYSTORE}" -storepass android -keypass android
+        -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+        RESULT_VARIABLE _result OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
+    if(NOT _result EQUAL 0 AND NOT EXISTS "${NT_KEYSTORE}")
+        message(FATAL_ERROR "failed (${_result}): keytool -genkeypair\n${_out}")
+    endif()
 endif()
 file(REMOVE "${NT_APK}")
 _nt_run("${NT_BUILD_TOOLS}/apksigner" sign --ks "${NT_KEYSTORE}" --ks-pass pass:android --key-pass pass:android

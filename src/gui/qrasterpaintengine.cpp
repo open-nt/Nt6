@@ -137,8 +137,10 @@ void QRasterPaintEngine::updateClipMask(const QPaintEngineState &state) {
     QRect bounds;
     for (const QRect &c : m_clip)
         bounds = bounds.united(c);
-    // The same paths over the same pixels: the mask made for them still holds.
-    if (m_masked && state.m_clipPathsId == m_maskId && bounds == m_maskRect)
+    // The same paths over pixels that the mask already covers: the mask made for them still holds. The clip
+    // region often narrows for a moment and comes back (drawText() clips to its rectangle and restores): a
+    // table of text under a rounded clip path made its whole mask again for every cell.
+    if (m_masked && state.m_clipPathsId == m_maskId && m_maskRect.contains(bounds))
         return;
     m_masked = true;
     m_maskId = state.m_clipPathsId;

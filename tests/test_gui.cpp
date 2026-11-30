@@ -30,6 +30,7 @@
 #include "qpa/qwindowsysteminterface_p.h"
 #include "qwindow_p.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -129,6 +130,18 @@ static void testRegion() {
     CHECK(c.boundingRect() == QRect(0, 0, 15, 15));
     CHECK(a == QRegion(QRect(0, 0, 10, 10)) && a != c);
     CHECK(a.intersected(QRegion(QRect(5, 5, 10, 10))).boundingRect() == QRect(5, 5, 5, 5));
+
+    // Iteration (Qt 6): range-for walks the same rectangles as rects(), in order.
+    CHECK(empty.begin() == empty.end() && empty.cbegin() == empty.cend() && empty.rbegin() == empty.rend());
+    const std::vector<QRect> listed = b.rects();
+    std::vector<QRect> walked;
+    for (const QRect &r : b)
+        walked.push_back(r);
+    CHECK(walked == listed && b.end() - b.begin() == b.rectCount());
+    std::vector<QRect> backwards(b.rbegin(), b.rend());
+    CHECK(backwards.size() == listed.size() && backwards.front() == listed.back() &&
+          backwards.back() == listed.front());
+    CHECK(std::distance(b.cbegin(), b.cend()) == 2 && std::distance(b.crbegin(), b.crend()) == 2);
 }
 
 static void testPenBrush() {
@@ -569,6 +582,111 @@ static void testPainterShapes() {
     }
     CHECK(img.pixel(10, 10) == 0xff0000ffu && img.pixel(14, 14) == 0xffffffffu && img.pixel(17, 17) == 0xff00ff00u);
     CHECK(img.pixel(0, 0) == 0xffffff00u && img.pixel(0, 19) == 0xff00ffffu);
+
+    // A rectangle on fractional pixels under a scale (a QGraphicsView fitted to its window) is filled straight from
+    // the overlap of each row and column; it matches the general polygon fill, here forced by a fifth corner.
+    for (const bool antialias : {true, false}) {
+        QImage direct = newImage(40, 30), general = newImage(40, 30);
+        const QRectF rect(3.3, 2.6, 10.1, 7.7);
+        {
+            QPainter p(&direct);
+            p.setRenderHint(QPainter::Antialiasing, antialias);
+            p.scale(1.5, 1.5);
+            p.fillRect(rect, QColor(200, 0, 0));
+        }
+        {
+            QPainter p(&general);
+            p.setRenderHint(QPainter::Antialiasing, antialias);
+            p.scale(1.5, 1.5);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(200, 0, 0));
+            const QPointF corners[] = {rect.topLeft(), QPointF(rect.center().x(), rect.top()), rect.topRight(),
+                                       rect.bottomRight(), rect.bottomLeft()};
+            p.drawPolygon(corners, 5);
+        }
+        int worst = 0;
+        for (int y = 0; y < 30; ++y)
+            for (int x = 0; x < 40; ++x) {
+                const QRgb a = direct.pixel(x, y), b = general.pixel(x, y);
+                worst = std::max({worst, std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)),
+                                  std::abs(qBlue(a) - qBlue(b))});
+            }
+        CHECK(worst <= 1);
+        CHECK(direct.pixel(10, 8) == 0xffc80000u && direct.pixel(30, 25) == 0xffffffffu);
+    }
+
+    // setClipRect() under a scale clips to fractional pixels, with a mask made straight from the rectangle; it
+    // matches the same rectangle given as a path with a fifth corner, whose mask is filled the general way.
+    for (const bool antialias : {true, false}) {
+        QImage direct = newImage(40, 30), general = newImage(40, 30);
+        const QRectF rect(3.3, 2.6, 10.1, 7.7);
+        {
+            QPainter p(&direct);
+            p.setRenderHint(QPainter::Antialiasing, antialias);
+            p.scale(1.5, 1.5);
+            p.setClipRect(rect);
+            p.fillRect(QRect(0, 0, 40, 30), QColor(200, 0, 0));
+        }
+        {
+            QPainter p(&general);
+            p.setRenderHint(QPainter::Antialiasing, antialias);
+            p.scale(1.5, 1.5);
+            QPainterPath path;
+            path.moveTo(rect.topLeft());
+            path.lineTo(rect.center().x(), rect.top());
+            path.lineTo(rect.topRight());
+            path.lineTo(rect.bottomRight());
+            path.lineTo(rect.bottomLeft());
+            path.closeSubpath();
+            p.setClipPath(path);
+            p.fillRect(QRect(0, 0, 40, 30), QColor(200, 0, 0));
+        }
+        int worst = 0;
+        for (int y = 0; y < 30; ++y)
+            for (int x = 0; x < 40; ++x) {
+                const QRgb a = direct.pixel(x, y), b = general.pixel(x, y);
+                worst = std::max({worst, std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)),
+                                  std::abs(qBlue(a) - qBlue(b))});
+            }
+        CHECK(worst <= 1);
+        CHECK(direct.pixel(10, 8) == 0xffc80000u && direct.pixel(30, 25) == 0xffffffffu);
+    }
+
+    // A shape painted through a clip of separate rectangles (the parts of a window that changed) is the shape
+    // painted whole, inside them, and nothing outside them; so is the outline of a rectangle.
+    for (const bool outline : {false, true}) {
+        QImage whole = newImage(60, 40), parts = newImage(60, 40);
+        const QRect first(4, 3, 14, 12), second(35, 20, 20, 15);
+        const auto draw = [outline](QPainter &p) {
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(outline ? QPen(QColor(0, 0, 200), 1.5) : QPen(Qt::NoPen));
+            p.setBrush(outline ? QBrush(Qt::NoBrush) : QBrush(QColor(200, 0, 0)));
+            if (outline)
+                p.drawRect(QRectF(2.5, 2.5, 54.0, 34.0));
+            else
+                p.drawEllipse(QRectF(2.5, 1.5, 54.0, 36.0));
+        };
+        {
+            QPainter p(&whole);
+            draw(p);
+        }
+        {
+            QPainter p(&parts);
+            p.setClipRegion(QRegion(first) + second);
+            draw(p);
+        }
+        bool same = true, untouched = true;
+        for (int y = 0; y < 40; ++y)
+            for (int x = 0; x < 60; ++x) {
+                if (first.contains(x, y) || second.contains(x, y))
+                    same = same && parts.pixel(x, y) == whole.pixel(x, y);
+                else
+                    untouched = untouched && parts.pixel(x, y) == 0xffffffffu;
+            }
+        CHECK(same);
+        CHECK(untouched);
+        CHECK(whole.pixel(30, 20) == (outline ? 0xffffffffu : 0xffc80000u));
+    }
 
     // drawRect with a one pixel pen outlines w+1 by h+1 pixels; the brush fills the inside.
     img = newImage(20, 20);
@@ -1657,6 +1775,9 @@ static void testFontMetrics() {
     CHECK(fm.ascent() > 0 && fm.descent() >= 0 && fm.height() == fm.ascent() + fm.descent());
     CHECK(fm.leading() >= 0 && fm.lineSpacing() == fm.height() + fm.leading());
     CHECK(fm.xHeight() > 0 && fm.xHeight() < fm.ascent() && fm.averageCharWidth() > 0);
+    // Capitals stand taller than the x and no taller than the ascent; QFontMetricsF agrees.
+    CHECK(fm.capHeight() > fm.xHeight() && fm.capHeight() <= fm.ascent());
+    CHECK(QFontMetricsF(font).capHeight() == fm.capHeight());
     CHECK(fm.inFont(QChar('A')) && !fm.inFont(QChar(0xfdd0)));
     CHECK(fm.height() > 12 && fm.height() < 30); // 12 points are 16 pixels
 

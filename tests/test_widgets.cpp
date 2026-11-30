@@ -427,6 +427,12 @@ static void testRender() {
     CHECK(shown.size() == again.size());
     CHECK(differing == 0);
 
+    // Qt code passes render flags to the device overload; the picture is the same
+    QImage flagged(top.size(), QImage::Format_ARGB32_Premultiplied);
+    flagged.fill(0u);
+    top.render(&flagged, QPoint(), QRegion(), QWidget::DrawChildren);
+    CHECK(flagged == again);
+
     // A target offset, and a device with twice the pixels
     QImage bigger(160, 100, QImage::Format_ARGB32_Premultiplied);
     bigger.fill(0u);
@@ -1372,6 +1378,39 @@ static void testPainting() {
     Probe hidden;
     QPainter painter(&hidden);
     CHECK(!painter.isActive());
+}
+
+static void testOpaqueChildren() {
+    // A child that paints all of its pixels (WA_OpaquePaintEvent) hides what is under it: updating it does not
+    // repaint the parent, as in Qt, and the picture is the same.
+    Probe top;
+    top.fill = QColor(10, 20, 30);
+    top.resize(100, 80);
+    Probe opaque(&top);
+    opaque.fill = QColor(200, 0, 0);
+    opaque.setAttribute(Qt::WA_OpaquePaintEvent);
+    opaque.setGeometry(20, 20, 40, 30);
+    top.show();
+    settle(&top);
+    top.paints = opaque.paints = 0;
+    opaque.update();
+    settle(&top);
+    CHECK(opaque.paints == 1 && top.paints == 0);
+    QImage img = grab(&top);
+    CHECK(img.pixel(30, 30) == 0xffc80000u && img.pixel(5, 5) == 0xff0a141eu);
+    // The parent's own update still paints around the child, and the child over it
+    top.paints = opaque.paints = 0;
+    top.update();
+    settle(&top);
+    CHECK(top.paints == 1 && opaque.paints == 1);
+    img = grab(&top);
+    CHECK(img.pixel(30, 30) == 0xffc80000u && img.pixel(70, 70) == 0xff0a141eu);
+    // Without the attribute the parent is painted under the child again
+    opaque.setAttribute(Qt::WA_OpaquePaintEvent, false);
+    top.paints = 0;
+    opaque.update();
+    settle(&top);
+    CHECK(top.paints == 1);
 }
 
 static void testMouse() {
@@ -2565,10 +2604,16 @@ static void testAttributes() {
     child.setPalette(red);
     QImage image = grab(&top);
     CHECK(image.pixelColor(25, 25) == QColor(200, 0, 0));
+    // An opaque widget promises to paint every pixel itself: neither it nor its parent paints a background
+    // there (this one paints nothing, so what was there stays, as in Qt).
     child.setAttribute(Qt::WA_OpaquePaintEvent);
+    QPalette green = child.palette();
+    green.setColor(QPalette::Window, QColor(0, 200, 0));
+    child.setPalette(green);
     top.update();
     image = grab(&top);
-    CHECK(image.pixelColor(25, 25) != QColor(200, 0, 0));
+    CHECK(image.pixelColor(25, 25) != QColor(0, 200, 0));
+    child.setPalette(red);
     child.setAttribute(Qt::WA_OpaquePaintEvent, false);
     child.setAttribute(Qt::WA_NoSystemBackground);
     top.update();
@@ -3053,6 +3098,7 @@ int main(int argc, char **argv) {
     testVisibilityAndEnabled();
     testGeometryOfWindows();
     testPainting();
+    testOpaqueChildren();
     testMouse();
     testCursors();
     testAttributes();

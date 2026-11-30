@@ -27,6 +27,7 @@ public:
     int leading() const;
     int lineSpacing() const;
     int xHeight() const;
+    int capHeight() const;
     int averageCharWidth() const;
     bool inFont(QChar ch) const;
 
@@ -62,6 +63,7 @@ public:
     qreal leading() const;
     qreal lineSpacing() const;
     qreal xHeight() const;
+    qreal capHeight() const;
     qreal averageCharWidth() const;
     bool inFont(QChar ch) const;
 

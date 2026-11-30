@@ -118,16 +118,36 @@ void WidgetAccess::paintRecursive(QWidget *w, const QPoint &origin, const QRect 
         d.paintClip = QRegion();
         return;
     }
-    if (!region.isEmpty()) {
+    // A child that paints every one of its pixels hides what is under it, so the widget leaves that part out, as
+    // Qt does: a QOpenGLWidget redrawing 30 times a second then repaints only itself, and the viewport of a
+    // scroll area is not painted three times over (window, scroll area, viewport). Such a child either says so
+    // (WA_OpaquePaintEvent) or fills its background with an opaque color; one with a mask or an effect does not.
+    QRegion own = region;
+    for (QWidget *child : childWidgets(w)) {
+        if (own.isEmpty())
+            break;
+        const QWidget::Data &cd = data(child);
+        if (child->isWindow() || !shownSelf(child) || !cd.mask.isEmpty() ||
+            (cd.graphicsEffect && cd.graphicsEffect->isEnabled()))
+            continue;
+        const bool fills =
+            cd.autoFill && !cd.attributes.test(Qt::WA_NoSystemBackground) && !cd.updatesDisabled &&
+            child->palette()
+                    .color(child->isEnabled() ? QPalette::Active : QPalette::Disabled, child->backgroundRole())
+                    .alpha() == 255;
+        if (cd.attributes.test(Qt::WA_OpaquePaintEvent) || fills)
+            own -= QRegion(QRect(origin + child->pos(), child->size()));
+    }
+    if (!own.isEmpty()) {
         d.painting = true;
-        d.paintClip = region;
+        d.paintClip = own;
         if ((w->isWindow() || d.autoFill) && !d.attributes.test(Qt::WA_NoSystemBackground) &&
             !d.attributes.test(Qt::WA_OpaquePaintEvent)) {
             QPainter painter(w);
             painter.fillRect(w->rect(), w->palette().color(w->isEnabled() ? QPalette::Active : QPalette::Disabled,
                                                            w->backgroundRole()));
         }
-        QPaintEvent event(region.translated(-origin));
+        QPaintEvent event(own.translated(-origin));
         QCoreApplication::sendEvent(w, &event);
         d.painting = false;
         d.paintClip = QRegion();
@@ -864,11 +884,10 @@ QRect QWidget::contentsRect() const { return rect().marginsRemoved(m_d->contents
     Renders the widget, as render() does on a device, with \a painter: through its transformation, at
     \a targetOffset, the part \a sourceRegion of the widget or all of it if that is empty. The widget is
     painted into an image first, at the device pixel ratio of the painter's device, which the painter then draws.
-    The \a renderFlags are not used.
+    The \a renderFlags are passed on to render() on a device, which does not use them.
 */
 void QWidget::render(QPainter *painter, const QPoint &targetOffset, const QRegion &sourceRegion,
                      RenderFlags renderFlags) {
-    (void)renderFlags;
     if (!painter || !painter->isActive() || size().isEmpty())
         return;
     const QPaintDevice *device = painter->device();
@@ -878,7 +897,7 @@ void QWidget::render(QPainter *painter, const QPoint &targetOffset, const QRegio
         return;
     image.setDevicePixelRatio(ratio);
     image.fill(Qt::transparent);
-    render(&image, QPoint(), sourceRegion);
+    render(&image, QPoint(), sourceRegion, renderFlags);
     painter->drawImage(QPointF(targetOffset), image);
 }
 
@@ -897,9 +916,14 @@ void QWidget::render(QPainter *painter, const QPoint &targetOffset, const QRegio
     widget->render(&image);
     \endcode
 
+    The \a renderFlags are accepted for Qt code and not used: the background of a window and the visible
+    children are always painted.
+
     \sa QPainter, QImage::setDevicePixelRatio()
 */
-void QWidget::render(QPaintDevice *target, const QPoint &targetOffset, const QRegion &sourceRegion) {
+void QWidget::render(QPaintDevice *target, const QPoint &targetOffset, const QRegion &sourceRegion,
+                     RenderFlags renderFlags) {
+    (void)renderFlags;
     if (!target || target->paintingActive() || g_render.target)
         return;
     WidgetAccess::activateLayout(this);

@@ -517,6 +517,10 @@ void QFontEngine::measure() {
         m_xHeight = m_ascent / 2;
         if (x && FT_Load_Glyph(face, x, FT_LOAD_NO_BITMAP) == 0)
             m_xHeight = static_cast<int>(face->glyph->metrics.height >> 6);
+        const FT_UInt h = FT_Get_Char_Index(face, 'H');
+        m_capHeight = m_ascent;
+        if (h && FT_Load_Glyph(face, h, FT_LOAD_NO_BITMAP) == 0)
+            m_capHeight = static_cast<int>(face->glyph->metrics.height >> 6);
         const FT_UInt n = FT_Get_Char_Index(face, '0');
         m_averageCharWidth = static_cast<int>(m_pixelSize / 2);
         if (n && FT_Load_Glyph(face, n, FT_LOAD_NO_BITMAP) == 0)
@@ -528,6 +532,7 @@ void QFontEngine::measure() {
     m_descent = static_cast<int>(std::lround(m_pixelSize * 0.2));
     m_leading = 0;
     m_xHeight = static_cast<int>(std::lround(m_pixelSize * 0.5));
+    m_capHeight = static_cast<int>(std::lround(m_pixelSize * 0.7));
     m_averageCharWidth = static_cast<int>(std::lround(m_pixelSize * 0.5));
 }
 

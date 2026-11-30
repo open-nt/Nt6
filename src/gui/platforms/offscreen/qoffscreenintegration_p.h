@@ -12,14 +12,16 @@
 // by the tests and wherever there is no display.
 class QOffscreenScreen : public QPlatformScreen {
 public:
-    QOffscreenScreen();
+    // 800x600 at the origin, or the first screen of a Qt offscreen configfile (see QOffscreenIntegration).
+    explicit QOffscreenScreen(const QRect &geometry = QRect(0, 0, 800, 600));
 
-    QRect geometry() const override { return QRect(0, 0, 800, 600); }
+    QRect geometry() const override { return m_geometry; }
     QString name() const override { return QString::fromLatin1("offscreen"); }
     // 1, or QT_SCALE_FACTOR if that is set.
     qreal devicePixelRatio() const override { return m_ratio; }
 
 private:
+    QRect m_geometry;
     qreal m_ratio = 1.0;
 };
 
@@ -76,7 +78,13 @@ private:
 
 class QOffscreenIntegration : public QPlatformIntegration {
 public:
-    QOffscreenIntegration();
+    // `options` is what follows "offscreen:" in the platform name. As Qt's offscreen platform,
+    // "configfile=<file.json>" gives the screen: the first entry of its "screens" array, with "x", "y",
+    // "width" and "height" (QT_QPA_PLATFORM="offscreen:configfile=screens.json"). Without it, or when the
+    // file cannot be read, the screen is 800x600. Only the first screen is used.
+    explicit QOffscreenIntegration(const QString &options = QString());
+    // The screen geometry `options` asks for (above); 800x600 at the origin otherwise.
+    static QRect screenGeometryFromOptions(const QString &options);
     ~QOffscreenIntegration() override;
 
     void initialize() override;

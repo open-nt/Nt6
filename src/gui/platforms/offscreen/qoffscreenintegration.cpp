@@ -6,6 +6,10 @@
 #include "qpa/qwindowsysteminterface_p.h"
 #include "qwindow_p.h"
 
+#include <QtCore/qfile.h>
+#include <QtCore/qjsonarray.h>
+#include <QtCore/qjsondocument.h>
+#include <QtCore/qjsonobject.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qwindow.h>
 
@@ -19,7 +23,7 @@ quintptr QOffscreenWindow::nextId() {
     return counter.fetch_add(1);
 }
 
-QOffscreenScreen::QOffscreenScreen() {
+QOffscreenScreen::QOffscreenScreen(const QRect &geometry) : m_geometry(geometry) {
     if (const char *env = std::getenv("QT_SCALE_FACTOR")) {
         const double factor = std::atof(env);
         if (factor > 0.0)
@@ -113,7 +117,29 @@ void QOffscreenBackingStore::resize(const QSize &size, const QRegion &staticCont
     m_image = image;
 }
 
-QOffscreenIntegration::QOffscreenIntegration() : m_screen(new QOffscreenScreen) {}
+QRect QOffscreenIntegration::screenGeometryFromOptions(const QString &options) {
+    const QRect fallback(0, 0, 800, 600);
+    for (const QString &part : options.split(QChar(':'))) {
+        if (!part.startsWith(QLatin1String("configfile=")))
+            continue;
+        QFile file(part.mid(11));
+        if (!file.open(QIODevice::ReadOnly))
+            return fallback;
+        const QJsonArray screens = QJsonDocument::fromJson(file.readAll()).object().value(QLatin1String("screens")).toArray();
+        if (screens.isEmpty())
+            return fallback;
+        const QJsonObject screen = screens.at(0).toObject();
+        const int width = screen.value(QLatin1String("width")).toInt();
+        const int height = screen.value(QLatin1String("height")).toInt();
+        if (width <= 0 || height <= 0)
+            return fallback;
+        return QRect(screen.value(QLatin1String("x")).toInt(), screen.value(QLatin1String("y")).toInt(), width, height);
+    }
+    return fallback;
+}
+
+QOffscreenIntegration::QOffscreenIntegration(const QString &options)
+    : m_screen(new QOffscreenScreen(screenGeometryFromOptions(options))) {}
 
 QOffscreenIntegration::~QOffscreenIntegration() { delete m_screen; }
 

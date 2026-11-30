@@ -100,7 +100,7 @@ QPlatformIntegration *createPlatformIntegration(const QString &name, int &argc, 
     (void)options;
     const QString key = name.toLower();
     if (key == QString::fromLatin1("offscreen"))
-        return new QOffscreenIntegration;
+        return new QOffscreenIntegration(options);
 #ifdef NT_HAVE_SSD1322
     if (key == QString::fromLatin1("ssd1322"))
         return QSsd1322Integration::create(options);

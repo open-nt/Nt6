@@ -6,6 +6,7 @@
 #include <QtTest>
 
 #include <QtCore/qbuffer.h>
+#include <QtCore/qfile.h>
 #include <QtCore/qtemporarydir.h>
 #include <QtCore/qurl.h>
 #include <QtCore/qurlquery.h>
@@ -65,6 +66,7 @@ class TestGuiAdditions : public QObject {
     Q_OBJECT
 private slots:
     void windowFlagsScreenStacking();
+    void offscreenConfigFile();
     void letterAndWordSpacing();
     void rgba8888Images();
     void overloadOfAndLogging();
@@ -867,6 +869,33 @@ void TestGuiAdditions::windowFlagsScreenStacking() {
     window.setScreen(nullptr); // the primary screen, which it is on already
     QCOMPARE(screens.size(), 0);
     QCOMPARE(window.screen(), QGuiApplication::primaryScreen());
+}
+
+// "offscreen:configfile=<file>" sizes the offscreen screen from the first entry of the file's "screens", as Qt's
+// offscreen platform does; without it, or with a file it cannot use, the screen stays 800x600.
+void TestGuiAdditions::offscreenConfigFile() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("screens.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(R"({"screens":[{"name":"a","x":10,"y":20,"width":1920,"height":1080},{"width":640,"height":480}]})");
+    file.close();
+
+    QCOMPARE(QOffscreenIntegration::screenGeometryFromOptions(QStringLiteral("configfile=") + path),
+             QRect(10, 20, 1920, 1080));
+    QCOMPARE(QOffscreenIntegration::screenGeometryFromOptions(QString()), QRect(0, 0, 800, 600));
+    QCOMPARE(QOffscreenIntegration::screenGeometryFromOptions(QStringLiteral("configfile=") + dir.filePath(QStringLiteral("none.json"))),
+             QRect(0, 0, 800, 600));
+
+    QFile bad(dir.filePath(QStringLiteral("bad.json")));
+    QVERIFY(bad.open(QIODevice::WriteOnly));
+    bad.write(R"({"screens":[{"width":0,"height":1080}]})");
+    bad.close();
+    QCOMPARE(QOffscreenIntegration::screenGeometryFromOptions(QStringLiteral("configfile=") + bad.fileName()),
+             QRect(0, 0, 800, 600));
+
+    QCOMPARE(QOffscreenScreen(QRect(0, 0, 1920, 1080)).geometry(), QRect(0, 0, 1920, 1080));
 }
 
 QTEST_MAIN(TestGuiAdditions)

@@ -61,11 +61,22 @@ public:
     QPaintDevice *paintDevice() override { return &m_image; }
     void flush(QWindow *window, const QRegion &region, const QPoint &offset) override;
     void resize(const QSize &size, const QRegion &staticContents) override;
-    QImage toImage() const override { return m_image; }
+    QImage toImage() const override;
 
 private:
     QXcbConnection *m_connection;
     QImage m_image;
     xcb_gcontext_t m_gc = 0;
     xcb_window_t m_gcWindow = 0;
+    std::vector<uchar> m_flushBuffer; // rows gathered for PutImage; kept, so that it is not cleared each time
+
+    // The pixels in a System V shared memory segment that the X server has attached too (MIT-SHM), so that a
+    // flush tells the server which part to copy instead of sending the pixels through the socket. Without the
+    // extension, on a display of another machine or when attaching fails, the image has its own memory and
+    // flush() sends it with PutImage.
+    bool attachShm(const QSize &native);
+    void releaseShm();
+    uint32_t m_shmSeg = 0;      // the segment as the server knows it; 0 without shared memory
+    uchar *m_shmData = nullptr; // where the segment is mapped here
+    bool m_shmUnavailable = false;
 };

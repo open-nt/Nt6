@@ -10,6 +10,12 @@
 
 #include <unistd.h>
 
+#ifdef NT_HAVE_XCB_SHM
+#include <sys/ipc.h>
+#include <sys/shm.h>
+#include <xcb/shm.h>
+#endif
+
 #include <algorithm>
 #include <cstdlib>
 #include <vector>
@@ -247,9 +253,66 @@ QXcbBackingStore::QXcbBackingStore(QWindow *window, QXcbConnection *connection)
     : QPlatformBackingStore(window), m_connection(connection) {}
 
 QXcbBackingStore::~QXcbBackingStore() {
+    m_image = QImage(); // before the memory it may point into goes
+    releaseShm();
     if (m_gc)
         xcb_free_gc(m_connection->xcb(), m_gc);
 }
+
+bool QXcbBackingStore::attachShm(const QSize &native) {
+#ifdef NT_HAVE_XCB_SHM
+    if (m_shmUnavailable || native.isEmpty())
+        return false;
+    xcb_connection_t *c = m_connection->xcb();
+    const xcb_query_extension_reply_t *extension = xcb_get_extension_data(c, &xcb_shm_id);
+    if (!extension || !extension->present) {
+        m_shmUnavailable = true;
+        return false;
+    }
+    const size_t bytes = static_cast<size_t>(native.width()) * 4 * static_cast<size_t>(native.height());
+    const int id = shmget(IPC_PRIVATE, bytes, IPC_CREAT | 0600);
+    if (id < 0)
+        return false;
+    void *address = shmat(id, nullptr, 0);
+    if (address == reinterpret_cast<void *>(-1)) {
+        shmctl(id, IPC_RMID, nullptr);
+        return false;
+    }
+    const xcb_shm_seg_t segment = xcb_generate_id(c);
+    xcb_generic_error_t *error = xcb_request_check(c, xcb_shm_attach_checked(c, segment, static_cast<uint32_t>(id), 0));
+    // Marked for removal now: the segment lives until the server and this process have both let go of it, also
+    // when the process dies.
+    shmctl(id, IPC_RMID, nullptr);
+    if (error) {
+        // The server cannot reach the segment: it runs on another machine. Not tried again.
+        std::free(error);
+        shmdt(address);
+        m_shmUnavailable = true;
+        return false;
+    }
+    m_shmSeg = segment;
+    m_shmData = static_cast<uchar *>(address);
+    return true;
+#else
+    (void)native;
+    return false;
+#endif
+}
+
+void QXcbBackingStore::releaseShm() {
+#ifdef NT_HAVE_XCB_SHM
+    if (m_shmSeg)
+        xcb_shm_detach(m_connection->xcb(), m_shmSeg);
+    if (m_shmData)
+        shmdt(m_shmData);
+#endif
+    m_shmSeg = 0;
+    m_shmData = nullptr;
+}
+
+// A copy with memory of its own: a QImage that shared the segment would make the next QPainter on the backing
+// store move its pixels out of it.
+QImage QXcbBackingStore::toImage() const { return m_shmData ? m_image.copy() : m_image; }
 
 void QXcbBackingStore::resize(const QSize &size, const QRegion &staticContents) {
     (void)staticContents;
@@ -257,7 +320,11 @@ void QXcbBackingStore::resize(const QSize &size, const QRegion &staticContents) 
     const QSize native(m_connection->toNative(size.width()), m_connection->toNative(size.height()));
     if (m_image.size() == native && m_image.devicePixelRatio() == ratio)
         return;
-    QImage image(native, QImage::Format_RGB32);
+    m_image = QImage(); // before the memory it may point into goes
+    releaseShm();
+    QImage image = attachShm(native) ? QImage(m_shmData, native.width(), native.height(),
+                                              static_cast<qsizetype>(native.width()) * 4, QImage::Format_RGB32)
+                                     : QImage(native, QImage::Format_RGB32);
     image.setDevicePixelRatio(ratio);
     image.fill(Qt::white);
     m_image = image;
@@ -278,7 +345,7 @@ void QXcbBackingStore::flush(QWindow *window, const QRegion &region, const QPoin
     }
     // 24 bytes of the request are the header of PutImage.
     const size_t maxBytes = m_connection->maxRequestBytes() - 24;
-    std::vector<uchar> buffer;
+    bool shared = false; // a rectangle was left for the server to copy out of the shared segment
     // The region is in window coordinates; the image has the pixels of the screen.
     const QPoint nativeOffset(m_connection->toNative(offset.x()), m_connection->toNative(offset.y()));
     for (const QRect &logical : region.rects()) {
@@ -290,19 +357,49 @@ void QXcbBackingStore::flush(QWindow *window, const QRegion &region, const QPoin
         const QRect rect = rectIn.intersected(m_image.rect());
         if (rect.isEmpty())
             continue;
+#ifdef NT_HAVE_XCB_SHM
+        // The server copies the rectangle out of the shared segment. Only while the image still has its pixels
+        // there: a copy of it that was written to would have moved them.
+        if (m_shmSeg && m_image.constBits() == m_shmData) {
+            xcb_shm_put_image(c, target, m_gc, static_cast<uint16_t>(m_image.width()),
+                              static_cast<uint16_t>(m_image.height()), static_cast<uint16_t>(rect.left()),
+                              static_cast<uint16_t>(rect.top()), static_cast<uint16_t>(rect.width()),
+                              static_cast<uint16_t>(rect.height()),
+                              static_cast<int16_t>(rect.left() - nativeOffset.x()),
+                              static_cast<int16_t>(rect.top() - nativeOffset.y()), m_connection->depth(),
+                              XCB_IMAGE_FORMAT_Z_PIXMAP, 0, m_shmSeg, 0);
+            shared = true;
+            continue;
+        }
+#endif
         const size_t rowBytes = static_cast<size_t>(rect.width()) * 4;
         const int rowsPerRequest = static_cast<int>(std::max<size_t>(1, std::min<size_t>(maxBytes / rowBytes, 0xffff)));
         for (int y = rect.top(); y <= rect.bottom(); y += rowsPerRequest) {
             const int rows = std::min(rowsPerRequest, rect.bottom() - y + 1);
-            buffer.resize(rowBytes * static_cast<size_t>(rows));
-            for (int r = 0; r < rows; ++r)
-                std::memcpy(buffer.data() + rowBytes * static_cast<size_t>(r),
-                            m_image.constScanLine(y + r) + static_cast<size_t>(rect.left()) * 4, rowBytes);
+            const size_t bytes = rowBytes * static_cast<size_t>(rows);
+            // Rows as wide as the image follow one another in it and are sent as they are; narrower ones are
+            // gathered first.
+            const uchar *data = m_image.constScanLine(y);
+            if (rect.width() != m_image.width() || static_cast<size_t>(m_image.bytesPerLine()) != rowBytes) {
+                if (m_flushBuffer.size() < bytes)
+                    m_flushBuffer.resize(bytes);
+                for (int r = 0; r < rows; ++r)
+                    std::memcpy(m_flushBuffer.data() + rowBytes * static_cast<size_t>(r),
+                                m_image.constScanLine(y + r) + static_cast<size_t>(rect.left()) * 4, rowBytes);
+                data = m_flushBuffer.data();
+            }
             xcb_put_image(c, XCB_IMAGE_FORMAT_Z_PIXMAP, target, m_gc, static_cast<uint16_t>(rect.width()),
                           static_cast<uint16_t>(rows), static_cast<int16_t>(rect.left() - nativeOffset.x()),
                           static_cast<int16_t>(y - nativeOffset.y()), 0, m_connection->depth(),
-                          static_cast<uint32_t>(buffer.size()), buffer.data());
+                          static_cast<uint32_t>(bytes), data);
         }
+    }
+    // The server copies shared pixels when it gets to the request, not now. The next paint would change them
+    // under it (cleared for the next frame of a video, it showed as black flashes), so wait until the server has
+    // dealt with everything sent: a request with a reply, answered after the copies.
+    if (shared) {
+        std::free(xcb_get_input_focus_reply(c, xcb_get_input_focus(c), nullptr));
+        return;
     }
     m_connection->flush();
 }

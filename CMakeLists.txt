@@ -1040,6 +1040,15 @@ if(NT_HAVE_XCB)
     target_include_directories(NtGui SYSTEM PRIVATE ${NT_XCB_INCLUDE_DIRS})
     target_link_directories(NtGui PRIVATE ${NT_XCB_LIBRARY_DIRS})
     target_link_libraries(NtGui PRIVATE ${NT_XCB_LIBRARIES})
+    # MIT-SHM: the X server copies a window's pixels out of shared memory instead of receiving them through the
+    # socket. Optional; without xcb-shm the xcb platform sends them with PutImage.
+    pkg_check_modules(NT_XCB_SHM QUIET xcb-shm)
+    if(NT_XCB_SHM_FOUND)
+        target_compile_definitions(NtGui PRIVATE NT_HAVE_XCB_SHM)
+        target_include_directories(NtGui SYSTEM PRIVATE ${NT_XCB_SHM_INCLUDE_DIRS})
+        target_link_directories(NtGui PRIVATE ${NT_XCB_SHM_LIBRARY_DIRS})
+        target_link_libraries(NtGui PRIVATE ${NT_XCB_SHM_LIBRARIES})
+    endif()
 endif()
 nt_set_compile_options(NtGui)
 

@@ -348,6 +348,8 @@ enum Modifier {
     ALT = AltModifier,
     MODIFIER_MASK = -0x2000000
 };
+Q_DECLARE_FLAGS(Modifiers, Modifier)
+Q_DECLARE_OPERATORS_FOR_FLAGS(Modifiers)
 
 /*!
     \enum Qt::Key
@@ -2000,3 +2002,6 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(MatchFlags)
 using HANDLE = void *;
 
 } // namespace Qt
+
+// The key-combination operators (Qt::CTRL | Qt::Key_S) need Qt::Key and Qt::Modifiers, declared above.
+#include <QtCore/qkeycombination.h>

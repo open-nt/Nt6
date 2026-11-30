@@ -984,7 +984,10 @@ bool QGraphicsTextItem::contains(const QPointF &point) const { return boundingRe
 void QGraphicsTextItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget) {
     (void)widget;
     painter->setPen(m_defaultTextColor.isValid() ? m_defaultTextColor : QColor(Qt::black));
-    m_document->drawContents(painter, boundingRect());
+    // Not clipped to the bounding rectangle: that is measured without the view's scale, and under a
+    // scale the glyphs are hinted for their real size and the line can come out a little wider. A
+    // clip then cut the last letter ("stream" read "strean"). Qt does not clip the item either.
+    m_document->drawContents(painter);
     drawSelection(painter, option, boundingRect());
 }
 

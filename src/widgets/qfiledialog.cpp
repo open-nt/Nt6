@@ -1,6 +1,9 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qfiledialog.h>
 
+#include "gui/qpa/qplatformintegration_p.h"
+#include "gui/qwindow_p.h"
+
 #include <QtCore/qdatastream.h>
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qmimedatabase.h>
@@ -53,6 +56,14 @@ QStringList splitFilters(const QString &filter) {
 
 QString withSlash(const QString &dir) { return dir.endsWith(QLatin1Char('/')) ? dir : dir + QLatin1Char('/'); }
 
+// The URL of a chosen file: a file: URL for a path, the URI itself for a content: URI from the Android picker.
+QUrl urlOf(const QString &file) {
+    return file.startsWith(QLatin1String("content:")) ? QUrl(file) : QUrl::fromLocalFile(file);
+}
+
+// The name that getOpenFileUrl() and the like give back for a URL: a path, or a content: URI as it is.
+QString nameOf(const QUrl &url) { return url.isLocalFile() || url.isEmpty() ? url.toLocalFile() : url.toString(); }
+
 } // namespace
 
 /*!
@@ -77,11 +88,19 @@ QString withSlash(const QString &dir) { return dir.endsWith(QLatin1Char('/')) ? 
 
     \image widgets/qfiledialog.png QFileDialog in the light color scheme
 
+    exec() and the static functions show the file chooser of the platform when it has one, unless
+    DontUseNativeDialog is set: on Linux the chooser of the desktop (GNOME, KDE or another) through the XDG desktop
+    portal, and on Android the document picker of the system. The picker on Android answers with \c content: URIs,
+    which QFile opens; in Directory mode it answers with a \c content: tree URI, which QDir cannot list. Where the
+    platform has no chooser, as on a display without a desktop portal or with the offscreen platform, Nt shows its own
+    dialog.
+
     \differences
-    The dialog is always drawn by Nt, as a plain list of names: there is no detail view, no icons, no sidebar of places,
-    no history and no file system watching (the list is read when a directory is entered). The URL functions work with
-    \c file: URLs only. The \c filter(), the history, the sidebar URLs, the supported schemes, the icon provider, the
-    item delegate and the proxy model are kept but not used. There is no \c open() with a receiver, and no
+    The dialog of Nt is a plain list of names: there is no detail view, no icons, no sidebar of places, no history and
+    no file system watching (the list is read when a directory is entered). open() and show() always show it. The
+    URL functions work with \c file: URLs, and with the \c content: URIs of the picker on Android. The \c filter(),
+    the history, the sidebar URLs, the supported schemes, the icon provider, the item delegate and the proxy model are
+    kept but not used. There is no \c open() with a receiver, and no
     \c getOpenFileContent() or \c saveFileContent(). The texts are not translated.
     \enddifferences
 
@@ -137,7 +156,7 @@ QString withSlash(const QString &dir) { return dir.endsWith(QLatin1Char('/')) ? 
     \value ShowDirsOnly Show only directories, in Directory mode.
     \value DontResolveSymlinks Accepted for compatibility; links are shown as what they point to.
     \value DontConfirmOverwrite Do not ask before replacing a file in AcceptSave mode.
-    \value DontUseNativeDialog Accepted for compatibility; the dialog is never native.
+    \value DontUseNativeDialog Show the dialog of Nt instead of the file chooser of the platform.
     \value ReadOnly Accepted for compatibility; the dialog never changes the file system.
     \value HideNameFilterDetails Show the names of the filters without their patterns.
     \value DontUseCustomDirectoryIcons Accepted for compatibility; there are no icons.
@@ -271,7 +290,7 @@ void QFileDialog::selectUrl(const QUrl &url) {
 }
 
 /*!
-    Returns the selected files as \c file: URLs.
+    Returns the selected files as \c file: URLs, or as \c content: URIs where the picker of Android chose them.
 
     \sa selectedFiles()
 */
@@ -279,7 +298,7 @@ QList<QUrl> QFileDialog::selectedUrls() const {
     QList<QUrl> urls;
     const QStringList files = selectedFiles();
     for (const QString &file : files)
-        urls.append(QUrl::fromLocalFile(file));
+        urls.append(urlOf(file));
     return urls;
 }
 
@@ -769,6 +788,69 @@ void QFileDialog::accept() {
     QDialog::accept();
 }
 
+/*!
+    \reimp
+    Shows the file chooser of the platform, if it has one and DontUseNativeDialog is not set, and otherwise the dialog
+    of Nt, and waits for the user. With the file chooser of the platform the dialog itself is never shown, and it emits
+    the same signals as when the user accepts or rejects it.
+*/
+int QFileDialog::exec() {
+    int result = Rejected;
+    if (runPlatformDialog(&result))
+        return result;
+    return QDialog::exec();
+}
+
+// Shows the file chooser of the platform for the settings of the dialog; false if there is none to show.
+bool QFileDialog::runPlatformDialog(int *result) {
+    if (testOption(DontUseNativeDialog))
+        return false;
+    QPlatformIntegration *platform = QtPrivate::GuiAccess::integration();
+    if (!platform)
+        return false;
+    QPlatformFileDialogOptions options;
+    if (m_acceptMode == AcceptSave)
+        options.mode = QPlatformFileDialogOptions::SaveFile;
+    else if (m_fileMode == ExistingFiles)
+        options.mode = QPlatformFileDialogOptions::OpenFiles;
+    else if (m_fileMode == Directory)
+        options.mode = QPlatformFileDialogOptions::Directory;
+    options.title = windowTitle();
+    options.acceptLabel = m_acceptText;
+    options.nameFilters = m_nameFilters;
+    options.selectedNameFilter = selectedNameFilter();
+    options.directory = m_directory;
+    options.fileName = m_fileName->text();
+    if (QWidget *owner = parentWidget())
+        options.parent = owner->window()->windowHandle();
+    QPlatformFileDialogResult answer;
+    if (!platform->runFileDialog(options, &answer))
+        return false;
+    if (!answer.accepted || answer.files.isEmpty()) {
+        done(Rejected);
+        *result = Rejected;
+        return true;
+    }
+    if (!answer.selectedNameFilter.isEmpty())
+        selectNameFilter(answer.selectedNameFilter);
+    QStringList files = answer.files;
+    if (m_acceptMode == AcceptSave && !m_defaultSuffix.isEmpty() && !files.first().startsWith(QLatin1String("content:")) &&
+        QFileInfo(files.first()).suffix().isEmpty())
+        files.first() += QLatin1Char('.') + m_defaultSuffix;
+    if (m_fileMode != ExistingFiles)
+        files = files.mid(0, 1);
+    m_selected = files;
+    emit filesSelected(files);
+    emit urlsSelected(selectedUrls());
+    if (m_fileMode != ExistingFiles) {
+        emit fileSelected(files.first());
+        emit urlSelected(urlOf(files.first()));
+    }
+    done(Accepted);
+    *result = Accepted;
+    return true;
+}
+
 // Reads the directory and lists its directories, then the files that match the filter.
 void QFileDialog::refresh() {
     if (!m_list)
@@ -955,43 +1037,43 @@ QString QFileDialog::getExistingDirectory(QWidget *parent, const QString &captio
 
 /*!
     Shows a file dialog for opening a file with the given \a parent, window \a caption, starting directory \a dir,
-    name filters \a filter and \a options, and waits. Returns the \c file: URL of the chosen file, or an empty URL if
-    the user canceled. \a selectedFilter works as in getOpenFileName(). \a supportedSchemes is kept but only
-    \c file: URLs can be chosen.
+    name filters \a filter and \a options, and waits. Returns the URL of the chosen file (a \c file: URL, or a
+    \c content: URI on Android), or an empty URL if the user canceled. \a selectedFilter works as in
+    getOpenFileName(). \a supportedSchemes is kept but not used.
 */
 QUrl QFileDialog::getOpenFileUrl(QWidget *parent, const QString &caption, const QUrl &dir, const QString &filter,
                                  QString *selectedFilter, Options options, const QStringList &supportedSchemes) {
     (void)supportedSchemes;
-    const QString name = getOpenFileName(parent, caption, dir.toLocalFile(), filter, selectedFilter, options);
-    return name.isEmpty() ? QUrl() : QUrl::fromLocalFile(name);
+    const QString name = getOpenFileName(parent, caption, nameOf(dir), filter, selectedFilter, options);
+    return name.isEmpty() ? QUrl() : urlOf(name);
 }
 
 /*!
     Shows a file dialog for opening files with the given \a parent, window \a caption, starting directory \a dir, name
     filters \a filter and \a options, and waits. \a selectedFilter and \a supportedSchemes work as in getOpenFileUrl().
-    Returns the \c file: URLs of the chosen files.
+    Returns the URLs of the chosen files.
 */
 QList<QUrl> QFileDialog::getOpenFileUrls(QWidget *parent, const QString &caption, const QUrl &dir,
                                          const QString &filter, QString *selectedFilter, Options options,
                                          const QStringList &supportedSchemes) {
     (void)supportedSchemes;
-    const QStringList names = getOpenFileNames(parent, caption, dir.toLocalFile(), filter, selectedFilter, options);
+    const QStringList names = getOpenFileNames(parent, caption, nameOf(dir), filter, selectedFilter, options);
     QList<QUrl> urls;
     for (const QString &name : names)
-        urls.append(QUrl::fromLocalFile(name));
+        urls.append(urlOf(name));
     return urls;
 }
 
 /*!
     Shows a file dialog for saving a file with the given \a parent, window \a caption, starting directory \a dir, name
     filters \a filter and \a options, and waits. \a selectedFilter and \a supportedSchemes work as in getOpenFileUrl().
-    Returns the \c file: URL of the chosen file, or an empty URL.
+    Returns the URL of the chosen file, or an empty URL.
 */
 QUrl QFileDialog::getSaveFileUrl(QWidget *parent, const QString &caption, const QUrl &dir, const QString &filter,
                                  QString *selectedFilter, Options options, const QStringList &supportedSchemes) {
     (void)supportedSchemes;
-    const QString name = getSaveFileName(parent, caption, dir.toLocalFile(), filter, selectedFilter, options);
-    return name.isEmpty() ? QUrl() : QUrl::fromLocalFile(name);
+    const QString name = getSaveFileName(parent, caption, nameOf(dir), filter, selectedFilter, options);
+    return name.isEmpty() ? QUrl() : urlOf(name);
 }
 
 /*!
@@ -1002,8 +1084,8 @@ QUrl QFileDialog::getSaveFileUrl(QWidget *parent, const QString &caption, const 
 QUrl QFileDialog::getExistingDirectoryUrl(QWidget *parent, const QString &caption, const QUrl &dir, Options options,
                                           const QStringList &supportedSchemes) {
     (void)supportedSchemes;
-    const QString name = getExistingDirectory(parent, caption, dir.toLocalFile(), options);
-    return name.isEmpty() ? QUrl() : QUrl::fromLocalFile(name);
+    const QString name = getExistingDirectory(parent, caption, nameOf(dir), options);
+    return name.isEmpty() ? QUrl() : urlOf(name);
 }
 
 #include "moc_qfiledialog.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

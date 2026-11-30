@@ -137,6 +137,8 @@ public:
     const char *vulkanSurfaceExtension() const override { return "VK_KHR_android_surface"; }
     quint64 createVulkanSurface(QWindow *window, void *instance,
                                 QVulkanGetInstanceProcAddr getInstanceProcAddr) const override;
+    // The document picker of the system; see qandroidfiledialog.cpp.
+    bool runFileDialog(const QPlatformFileDialogOptions &options, QPlatformFileDialogResult *result) override;
 
 private:
     explicit QAndroidIntegration(ANativeWindow *window);

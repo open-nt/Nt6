@@ -26,6 +26,26 @@ class QWindow;
 using QVulkanVoidFunction = void (*)();
 using QVulkanGetInstanceProcAddr = QVulkanVoidFunction (*)(void *instance, const char *name);
 
+// What QFileDialog asks the file chooser of a platform for.
+struct QPlatformFileDialogOptions {
+    enum Mode { OpenFile, OpenFiles, SaveFile, Directory };
+    Mode mode = OpenFile;
+    QString title;
+    QString acceptLabel;        // empty for the platform's own
+    QStringList nameFilters;    // such as "Images (*.png *.jpg)"; never empty
+    QString selectedNameFilter; // one of nameFilters
+    QString directory;          // the absolute directory to start in
+    QString fileName;           // the name to suggest when saving
+    QWindow *parent = nullptr;  // the window that the chooser belongs to, or null
+};
+
+// What the user chose in the file chooser of a platform.
+struct QPlatformFileDialogResult {
+    bool accepted = false;
+    QStringList files;          // local paths, or content: URIs on Android
+    QString selectedNameFilter; // one of the options' nameFilters, or empty if the platform does not say
+};
+
 // Entry point of a platform plugin ("offscreen", "xcb"). QGuiApplication creates one and asks it
 // for the pieces of the window system.
 class QPlatformIntegration {
@@ -82,9 +102,23 @@ public:
     // integer (see QtPrivate::Vulkan::handleFromU64()), or 0 when the platform cannot make one.
     virtual quint64 createVulkanSurface(QWindow *window, void *instance,
                                         QVulkanGetInstanceProcAddr getInstanceProcAddr) const;
+    // Shows the file chooser of the platform for `options` and waits for the user, running the events of the
+    // application meanwhile. Returns false, having shown nothing, when the platform has no file chooser it can show
+    // now; QFileDialog then shows its own. The default has none.
+    virtual bool runFileDialog(const QPlatformFileDialogOptions &options, QPlatformFileDialogResult *result) {
+        (void)options;
+        (void)result;
+        return false;
+    }
 };
 
 namespace QtPrivate {
+
+// The patterns of a name filter such as "Images (*.png *.jpg)", or "*" for one without any.
+QStringList nameFilterPatterns(const QString &filter);
+// The MIME types of the patterns of a name filter, for a file chooser that filters by type: {"*/*"} when a pattern
+// matches any file or has no MIME type, so that no file the filter allows is hidden.
+QStringList nameFilterMimeTypes(const QString &filter);
 
 // Names of the platforms built into this library.
 QStringList availablePlatforms();

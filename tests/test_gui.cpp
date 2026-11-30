@@ -1009,6 +1009,40 @@ static void testStyleHints() {
     CHECK(QDesktopPortalSettings::schemeFromValue(7) == Qt::ColorScheme::Unknown);
 }
 
+static void testFileChooserHelpers() {
+    // The patterns of a name filter, and "*" for a filter without any
+    CHECK(QtPrivate::nameFilterPatterns("Images (*.png *.jpg)") == QStringList({"*.png", "*.jpg"}));
+    CHECK(QtPrivate::nameFilterPatterns("*.txt *.md") == QStringList({"*.txt", "*.md"})); // no name: all patterns
+    CHECK(QtPrivate::nameFilterPatterns("Empty ()") == QStringList({"*"}));
+
+    // MIME types for a picker that filters by type; anything it cannot type allows every file
+    CHECK(QtPrivate::nameFilterMimeTypes("JSON Files (*.json)") == QStringList({"application/json"}));
+    CHECK(QtPrivate::nameFilterMimeTypes("Images (*.png *.PNG)") == QStringList({"image/png"}));
+    CHECK(QtPrivate::nameFilterMimeTypes("All Files (*)") == QStringList({"*/*"}));
+    CHECK(QtPrivate::nameFilterMimeTypes("Logs (log-*.txt)") == QStringList({"*/*"}));
+    CHECK(QtPrivate::nameFilterMimeTypes("Odd (*.nt-no-such-type)") == QStringList({"*/*"}));
+
+    // The portal's filters keep the whole name filter as their name, so that the answer maps back
+    const QList<QtPrivate::PortalFilter> filters =
+        QDesktopPortalFileChooser::filtersFor({"JSON Files (*.json)", "All (*)"});
+    CHECK(filters.size() == 2 && filters.at(0).name == "JSON Files (*.json)" && filters.at(0).rules.size() == 1 &&
+          filters.at(0).rules.at(0).type == 0 && filters.at(0).rules.at(0).pattern == "*.json");
+    CHECK(filters.at(1).rules.size() == 1 && filters.at(1).rules.at(0).pattern == "*");
+
+    // The request object that the Response signal comes on, from the unique name and the token
+    CHECK(QDesktopPortalFileChooser::requestPath(":1.42", "nt7_1") ==
+          "/org/freedesktop/portal/desktop/request/1_42/nt7_1");
+
+    // Only file: URIs become files
+    CHECK(QDesktopPortalFileChooser::filesOf({"file:///home/u/a%20b.json", "https://example.com/x", "file:///tmp/c"}) ==
+          QStringList({"/home/u/a b.json", "/tmp/c"}));
+
+    // The offscreen platform has no file chooser: QFileDialog shows its own
+    QPlatformFileDialogResult result;
+    CHECK(!QtPrivate::GuiAccess::integration()->runFileDialog(QPlatformFileDialogOptions(), &result));
+    CHECK(!result.accepted && result.files.isEmpty());
+}
+
 static void testScreens() {
     CHECK(QGuiApplication::platformName() == QString("offscreen"));
     QScreen *screen = QGuiApplication::primaryScreen();
@@ -1956,6 +1990,7 @@ int main(int argc, char **argv) {
     testPainterImages();
     testEvents();
     testScreens();
+    testFileChooserHelpers();
     testStyleHints();
     testWindowLifecycle();
     testInput();

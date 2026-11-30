@@ -66,6 +66,15 @@ QPlatformClipboard *QXcbIntegration::clipboard() const {
     return m_clipboard.get();
 }
 
+// The file chooser of the desktop, through its portal; without one QFileDialog shows its own.
+bool QXcbIntegration::runFileDialog(const QPlatformFileDialogOptions &options, QPlatformFileDialogResult *result) {
+    QString parent;
+    if (options.parent && options.parent->handle())
+        parent = QStringLiteral("x11:") + QString::number(static_cast<qulonglong>(options.parent->winId()), 16);
+    QDesktopPortalFileChooser chooser;
+    return chooser.run(options, parent, result);
+}
+
 QEglNativePlatform QXcbIntegration::eglPlatform() const {
     QEglNativePlatform native;
     native.platform = 0x31DC; // EGL_PLATFORM_XCB_EXT

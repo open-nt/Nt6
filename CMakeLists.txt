@@ -235,7 +235,8 @@ else()
     target_link_libraries(NtCore PUBLIC Threads::Threads)
     # QJniObject, QJniEnvironment and QNativeInterface::QAndroidApplication.
     if(NT_ANDROID)
-        target_sources(NtCore PRIVATE src/android/qjni_android.cpp src/android/qpermissions_android.cpp)
+        target_sources(NtCore PRIVATE src/android/qcontent_android.cpp src/android/qjni_android.cpp
+                                     src/android/qpermissions_android.cpp)
         # log: Nt Core writes its messages to logcat, so programs without Nt GUI need it too.
         target_link_libraries(NtCore PRIVATE android log)
     endif()
@@ -904,6 +905,7 @@ if(NT_ANDROID)
     # The platform of Android: an activity (NativeActivity, so no Java), software rendering into its window, touch
     # as the mouse, and the keys. See doc/android.h.
     target_sources(NtGui PRIVATE
+        src/gui/platforms/android/qandroidfiledialog.cpp
         src/gui/platforms/android/qandroidglue.cpp
         src/gui/platforms/android/qandroidintegration.cpp)
     target_link_libraries(NtGui PRIVATE android log)

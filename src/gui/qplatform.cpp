@@ -18,6 +18,7 @@
 #endif
 
 #include <QtCore/qdebug.h>
+#include <QtCore/qmimedatabase.h>
 
 QPlatformScreen::~QPlatformScreen() = default;
 
@@ -43,6 +44,40 @@ quint64 QPlatformIntegration::createVulkanSurface(QWindow *window, void *instanc
 }
 
 namespace QtPrivate {
+
+QStringList nameFilterPatterns(const QString &filter) {
+    QString inner = filter;
+    const qsizetype open = filter.lastIndexOf(QLatin1Char('('));
+    const qsizetype close = filter.lastIndexOf(QLatin1Char(')'));
+    if (open >= 0 && close > open)
+        inner = filter.mid(open + 1, close - open - 1);
+    QStringList patterns;
+    for (const QString &part : inner.split(QLatin1Char(' ')))
+        if (!part.trimmed().isEmpty())
+            patterns.append(part.trimmed());
+    if (patterns.isEmpty())
+        patterns.append(QStringLiteral("*"));
+    return patterns;
+}
+
+QStringList nameFilterMimeTypes(const QString &filter) {
+    const QStringList any{QStringLiteral("*/*")};
+    const QMimeDatabase database;
+    QStringList types;
+    for (const QString &pattern : nameFilterPatterns(filter)) {
+        // "*.json" names the files "<anything>.json"; any other wildcard has no single type.
+        QString name = pattern.startsWith(QLatin1String("*.")) ? QStringLiteral("x") + pattern.mid(1) : pattern;
+        if (name.contains(QLatin1Char('*')) || name.contains(QLatin1Char('?')) || name.contains(QLatin1Char('[')))
+            return any;
+        const QList<QMimeType> found = database.mimeTypesForFileName(name);
+        if (found.isEmpty())
+            return any;
+        const QString type = found.constFirst().name();
+        if (!types.contains(type))
+            types.append(type);
+    }
+    return types;
+}
 
 QStringList availablePlatforms() {
     QStringList names;

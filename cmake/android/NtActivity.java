@@ -5,13 +5,18 @@
 // the keys that the keyboard produces go to the native code of Nt GUI.
 package org.nt;
 
+import android.app.Activity;
 import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Context;
+import android.content.Intent;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.Looper;
+import android.provider.DocumentsContract;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
@@ -49,6 +54,10 @@ public class NtActivity extends NativeActivity {
     // TextToSpeech when an engine is made.
     private static native void nativeTtsEvent(long engine, int kind, String utterance, int start, int end);
 
+    // The answer to openNtDocuments(): the content URIs that the user chose, or null if the picker was canceled or could
+    // not be shown; registered by Nt GUI the first time a file dialog is shown.
+    private static native void nativeDocumentsResult(int requestCode, String[] uris);
+
     private InputView inputView;
 
     @Override
@@ -83,6 +92,82 @@ public class NtActivity extends NativeActivity {
             nativePermissionResult(requestCode, permissions, grantResults);
         } catch (UnsatisfiedLinkError e) {
             // A request the application made itself, before Nt Core asked for anything: not Nt's to answer.
+        }
+    }
+
+    // Shows the document picker of the system (the Storage Access Framework) for QFileDialog; called from the
+    // application thread through JNI. mode 0 opens one document, 1 opens several and 2 creates one named fileName. An
+    // empty mimeTypes allows any type. mode 3 chooses a directory, as a tree URI to which the application keeps access.
+    // The answer comes to onActivityResult().
+    public void openNtDocuments(final int requestCode, final int mode, final String[] mimeTypes, final String fileName) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (mode == 3) {
+                    Intent tree = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    tree.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    try {
+                        startActivityForResult(tree, requestCode);
+                    } catch (ActivityNotFoundException e) {
+                        deliverNtDocuments(requestCode, null);
+                    }
+                    return;
+                }
+                Intent intent = new Intent(mode == 2 ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                if (mimeTypes == null || mimeTypes.length == 0) {
+                    intent.setType("*/*");
+                } else if (mimeTypes.length == 1) {
+                    intent.setType(mimeTypes[0]);
+                } else {
+                    intent.setType("*/*");
+                    intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
+                }
+                if (mode == 1)
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                if (mode == 2 && fileName != null && !fileName.isEmpty())
+                    intent.putExtra(Intent.EXTRA_TITLE, fileName);
+                try {
+                    startActivityForResult(intent, requestCode);
+                } catch (ActivityNotFoundException e) {
+                    deliverNtDocuments(requestCode, null);
+                }
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        String[] uris = null;
+        if (resultCode == Activity.RESULT_OK && data != null) {
+            ClipData clip = data.getClipData();
+            if (clip != null && clip.getItemCount() > 0) {
+                uris = new String[clip.getItemCount()];
+                for (int i = 0; i < uris.length; ++i)
+                    uris[i] = clip.getItemAt(i).getUri().toString();
+            } else if (data.getData() != null) {
+                uris = new String[] {data.getData().toString()};
+                if (DocumentsContract.isTreeUri(data.getData())) {
+                    // A directory: keep access to it after the application restarts, as a stored path would.
+                    try {
+                        getContentResolver().takePersistableUriPermission(data.getData(),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    } catch (SecurityException e) {
+                        // The provider grants no lasting access; the URI works until the application stops.
+                    }
+                }
+            }
+        }
+        deliverNtDocuments(requestCode, uris);
+    }
+
+    private static void deliverNtDocuments(int requestCode, String[] uris) {
+        try {
+            nativeDocumentsResult(requestCode, uris);
+        } catch (UnsatisfiedLinkError e) {
+            // A request the application made itself, before Nt GUI showed a file dialog: not Nt's to answer.
         }
     }
 

@@ -29,6 +29,7 @@ public:
                                 QVulkanGetInstanceProcAddr getInstanceProcAddr) const override;
     void checkQueuedEvents() override;
     QPlatformClipboard *clipboard() const override;
+    bool runFileDialog(const QPlatformFileDialogOptions &options, QPlatformFileDialogResult *result) override;
 
 private:
     explicit QXcbIntegration(std::unique_ptr<QXcbConnection> connection);

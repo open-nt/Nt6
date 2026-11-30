@@ -9,6 +9,9 @@
 
 #include "qdir_p.h"
 #include "qresource_p.h"
+#ifdef __ANDROID__
+#include "android/qcontent_android_p.h"
+#endif
 
 #include <algorithm>
 #include <climits>
@@ -153,6 +156,22 @@ bool QFileDevice::openPath(const QString &path, OpenMode mode, Permissions creat
         QIODevice::open(mode);
         return true;
     }
+#ifdef __ANDROID__
+    if (QtAndroidPrivate::isContentUri(resolved)) {
+        QString reason;
+        const int fd = QtAndroidPrivate::openContentUri(resolved, mode, &reason);
+        if (fd < 0) {
+            setFileError(OpenError, reason);
+            return false;
+        }
+        m_fd = fd;
+        m_closeHandle = true;
+        m_stdio = nullptr;
+        m_error = NoError;
+        QIODevice::open(mode);
+        return true;
+    }
+#endif
     int flags = mode.testFlag(ReadOnly) ? (mode.testFlag(WriteOnly) ? O_RDWR : O_RDONLY) : O_WRONLY;
     if (mode.testFlag(WriteOnly)) {
         if (!mode.testFlag(ExistingOnly))
@@ -843,6 +862,15 @@ bool QFile::exists(const QString &fileName) {
     const QString name = ntResolveSearchPath(fileName);
     if (NtResource::isResourcePath(name))
         return NtResource::find(name).exists;
+#ifdef __ANDROID__
+    if (QtAndroidPrivate::isContentUri(name)) {
+        QString reason;
+        const int fd = QtAndroidPrivate::openContentUri(name, ReadOnly, &reason);
+        if (fd >= 0)
+            ::close(fd);
+        return fd >= 0;
+    }
+#endif
     struct stat st;
     return ::stat(name.toUtf8().constData(), &st) == 0;
 }

@@ -61,7 +61,7 @@ QStringList nameFilterPatterns(const QString &filter) {
 }
 
 QStringList nameFilterMimeTypes(const QString &filter) {
-    const QStringList any{QStringLiteral("*/*")};
+    QStringList any{QStringLiteral("*/*")};
     const QMimeDatabase database;
     QStringList types;
     for (const QString &pattern : nameFilterPatterns(filter)) {

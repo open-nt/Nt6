@@ -305,6 +305,10 @@ application.
   and alternate rows are half way to a control. Rows and cells keep Fusion's heights, and hover is not shown.
   **Still Fusion's shapes,** in the new colours: dials, the title bars of MDI windows, the calendar, wizards. Check them
   and the leftovers of 4c before step 6 changes the default.
+- **Way back (part of step 6) is done:** `-style` and `QT_STYLE_OVERRIDE`, in that order of precedence, over a
+  `setStyle()` made before the application and under one made after it. Every default goes through
+  `QtPrivate::createDefaultStyle()` (the application, `setStyle(nullptr)`, `QProxyStyle`), where the GNOME default
+  belongs. The default is still Fusion everywhere; `style()->name()` of it is now "Fusion" rather than empty.
 - **Cost.** `QStyle::standardPalette()` is called for every `QWidget::palette()`, so it must be cheap. Working out the
   accent each time (about 20 ms) locked up applications on desktops whose accent needs shading; the colours are now
   cached. Test styles with such an accent (orange), not only the default blue.

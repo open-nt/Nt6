@@ -5,7 +5,6 @@
 #include "gui/qshortcut_p.h"
 #include <QtWidgets/qapplication.h>
 
-#include "qfusionstyle_p.h"
 #include "qwidget_p.h"
 
 #include <QtCore/qcoreapplication.h>
@@ -23,6 +22,28 @@ namespace {
 
 QApplication *g_app = nullptr;
 std::unique_ptr<QStyle> g_style;
+// The style that the user asked for, with -style or QT_STYLE_OVERRIDE; empty if neither names one that there is.
+QString g_userStyle;
+
+// What the user asks for on the command line ("-style name" or "-style=name", with one dash or two), or else with
+// the environment variable; empty without either.
+QString styleAskedFor(const QStringList &arguments) {
+    QString name;
+    for (qsizetype i = 1; i < arguments.size(); ++i) {
+        QString argument = arguments.at(i);
+        if (argument == QLatin1String("--"))
+            break;
+        if (argument.startsWith(QLatin1String("--")))
+            argument = argument.mid(1);
+        if (argument == QLatin1String("-style") && i + 1 < arguments.size())
+            name = arguments.at(++i);
+        else if (argument.startsWith(QLatin1String("-style=")))
+            name = argument.mid(7);
+    }
+    if (name.isEmpty())
+        name = QString::fromLocal8Bit(qgetenv("QT_STYLE_OVERRIDE"));
+    return name;
+}
 QPalette *g_palette = nullptr;
 std::vector<QWidget *> g_topLevels;
 std::vector<QWidget *> g_modals; // the modal windows that are shown, in the order they were shown
@@ -88,6 +109,14 @@ void restyle(QStyle *style) {
 } // namespace
 
 namespace QtPrivate {
+
+QStyle *createDefaultStyle() {
+    if (!g_userStyle.isEmpty()) {
+        if (QStyle *style = QStyleFactory::create(g_userStyle))
+            return style;
+    }
+    return QStyleFactory::create(QStringLiteral("Fusion"));
+}
 
 void WidgetAccess::restyleApplication() {
     if (g_style)
@@ -167,7 +196,14 @@ bool WidgetAccess::blockedByModal(const QWidget *top) {
 
     The application quits when the last window is closed, as QGuiApplication does.
 
+    The user chooses the style with the \c{-style} command line option (\c{-style Fusion} or
+    \c{-style=Fusion}) or the \c QT_STYLE_OVERRIDE environment variable; the option wins. Either replaces the default
+    style, and one that the program set before it made the application. A call of setStyle() after that wins over
+    both. QStyleFactory::keys() has the names; for any other name there is a warning, and the default stays.
+
     \differences
+    The \c{-style} option stays in arguments(), so a program that parses them with QCommandLineParser has to know it;
+    \c QT_STYLE_OVERRIDE needs nothing from the program. There is no \c{-stylesheet} option.
     Style sheets are a subset of Qt's (see QWidget::setStyleSheet()), the effects of
     setEffectEnabled() and the navigation mode are only kept, and beep() makes no sound. There are no
     \c setActiveWindow() and \c setFont() for classes.
@@ -226,6 +262,18 @@ QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv)
     g_app = this;
     QtPrivate::setShortcutContextMatcher(widgetShortcutMatcher);
     QtPrivate::setDesktopSettingsHandler(desktopSettingsChanged);
+    // The user's choice of style replaces one that the program set before it made the application.
+    const QString asked = styleAskedFor(arguments());
+    if (!asked.isEmpty()) {
+        if (std::unique_ptr<QStyle> there{QStyleFactory::create(asked)}) {
+            g_userStyle = asked;
+            if (g_style)
+                restyle(QtPrivate::createDefaultStyle());
+        } else {
+            qWarning("QApplication: there is no style \"%s\"; the styles are %s", qPrintable(asked),
+                     qPrintable(QStyleFactory::keys().join(QStringLiteral(", "))));
+        }
+    }
     // The default palette follows the color scheme, unless the application set its own.
     QObject::connect(styleHints(), &QStyleHints::colorSchemeChanged, this, [] {
         if (!g_palette)
@@ -241,6 +289,7 @@ QApplication::~QApplication() {
     QtPrivate::setDesktopSettingsHandler(nullptr);
     g_app = nullptr;
     g_style.reset();
+    g_userStyle.clear();
     delete g_palette;
     g_palette = nullptr;
 }
@@ -258,7 +307,7 @@ QApplication *QApplication::instance() { return g_app; }
 */
 QStyle *QApplication::style() {
     if (!g_style) {
-        g_style = std::make_unique<QFusionStyle>();
+        g_style.reset(QtPrivate::createDefaultStyle());
         g_style->polish(qobject_cast<QApplication *>(QCoreApplication::instance()));
     }
     return g_style.get();
@@ -273,7 +322,7 @@ QStyle *QApplication::style() {
 void QApplication::setStyle(QStyle *style) {
     if (style && style == g_style.get())
         return;
-    restyle(style ? style : new QFusionStyle);
+    restyle(style ? style : QtPrivate::createDefaultStyle());
 }
 
 /*!

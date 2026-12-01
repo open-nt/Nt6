@@ -178,6 +178,52 @@ static void click(QWidget *widget, const QPoint &at) {
     }
 }
 
+// What this program prints when it is run with "style-probe": the styles that a new application has.
+static void printStyles() {
+    const auto name = [](const QStyle *style) { return style ? style->name() : QString(); };
+    const QString first = name(QApplication::style());
+    QProxyStyle proxy;
+    const QString wrapped = name(proxy.baseStyle());
+    QApplication::setStyle("Material3"); // what the program says afterwards wins
+    const QString set = name(QApplication::style());
+    QApplication::setStyle(static_cast<QStyle *>(nullptr)); // and the default again
+    const QString again = name(QApplication::style());
+    std::printf("%s,%s,%s,%s\n", qPrintable(first), qPrintable(wrapped), qPrintable(set), qPrintable(again));
+}
+
+// -style and QT_STYLE_OVERRIDE, each in an application of its own.
+static void testUserStyle() {
+    const auto run = [](const QStringList &arguments, const char *variable, const char *before = nullptr) {
+        QProcess process;
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.remove("QT_STYLE_OVERRIDE");
+        if (variable)
+            environment.insert("QT_STYLE_OVERRIDE", variable);
+        environment.insert("QT_QPA_PLATFORM", "offscreen");
+        if (before)
+            environment.insert("NT_TEST_STYLE_BEFORE", before);
+        process.setProcessEnvironment(environment);
+        process.start(QCoreApplication::applicationFilePath(), QStringList{"style-probe"} + arguments);
+        process.waitForFinished(60000);
+        return QString::fromUtf8(process.readAllStandardOutput()).trimmed();
+    };
+    const QString fusion = "Fusion,Fusion,Material3,Fusion";
+    const QString adwaita = "NtAdwaita,NtAdwaita,Material3,NtAdwaita";
+    CHECK(run({}, nullptr) == fusion);
+    CHECK(run({"-style", "NtAdwaita"}, nullptr) == adwaita);
+    CHECK(run({"-style=ntadwaita"}, nullptr) == adwaita);
+    CHECK(run({"--style", "NtAdwaita"}, nullptr) == adwaita);
+    CHECK(run({}, "NtAdwaita") == adwaita);
+    CHECK(run({"-style", "Fusion"}, "NtAdwaita") == fusion); // the option wins
+    CHECK(run({"-style", "nothing"}, nullptr) == fusion);
+    CHECK(run({}, "nothing") == fusion);
+    CHECK(run({"--", "-style", "NtAdwaita"}, nullptr) == fusion); // arguments of the program after "--"
+    CHECK(run({"-style"}, nullptr) == fusion);                    // no name follows
+    // A style that the program set before it made the application gives way to the user's, and only to that.
+    CHECK(run({}, nullptr, "Material3").startsWith("Material3,"));
+    CHECK(run({"-style", "NtAdwaita"}, nullptr, "Material3") == adwaita);
+}
+
 static void testFactory() {
     CHECK(QStyleFactory::keys().contains("NtAdwaita"));
     std::unique_ptr<QStyle> style(QStyleFactory::create("ntadwaita"));
@@ -692,13 +738,21 @@ static void testMotion() {
 }
 
 int main(int argc, char *argv[]) {
+    const bool probe = argc > 1 && QByteArray(argv[1]) == "style-probe";
+    if (const QByteArray before = qgetenv("NT_TEST_STYLE_BEFORE"); probe && !before.isEmpty())
+        QApplication::setStyle(QString::fromUtf8(before));
     QApplication app(argc, argv);
+    if (probe) {
+        printStyles();
+        return 0;
+    }
     testContrast();
     testAccents();
     testColors();
     testPalette();
     testMetricsAndType();
     testFactory();
+    testUserStyle();
     testSizes();
     testDrawing();
     testFramelessField();

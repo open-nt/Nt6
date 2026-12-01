@@ -1,0 +1,1027 @@
+// MIT License - see LICENSE
+#include "qfluentstyle_p.h"
+
+#include "../gui/qpa/qplatformintegration_p.h"
+
+#include <QtCore/qvariant.h>
+#include <QtGui/qevent.h>
+#include <QtGui/qguiapplication.h>
+#include <QtGui/qpainter.h>
+#include <QtGui/qpainterpath.h>
+#include <QtGui/qstylehints.h>
+#include <QtWidgets/qabstractbutton.h>
+#include <QtWidgets/qabstractscrollarea.h>
+#include <QtWidgets/qabstractslider.h>
+#include <QtWidgets/qabstractspinbox.h>
+#include <QtWidgets/qapplication.h>
+#include <QtWidgets/qcheckbox.h>
+#include <QtWidgets/qcombobox.h>
+#include <QtWidgets/qdialogbuttonbox.h>
+#include <QtWidgets/qlineedit.h>
+#include <QtWidgets/qpushbutton.h>
+#include <QtWidgets/qstyleoption.h>
+#include <QtWidgets/qtabbar.h>
+#include <QtWidgets/qtoolbutton.h>
+
+#include <algorithm>
+#include <cmath>
+
+using QtPrivate::FluentColors;
+using QtPrivate::fluentOver;
+
+namespace {
+
+constexpr int buttonPadding = 11; // WinUI: 11 at the sides, 5 above and below
+constexpr int fieldPadding = 10;
+constexpr int chevronWidth = 32;
+constexpr int spinButtonWidth = 24;
+constexpr int spinMargin = 4;
+constexpr int sliderExtent = 20;
+constexpr int progressThickness = 4;
+constexpr int menuMargin = 4;
+constexpr int menuLeft = 32;  // before the text of a menu row: its check mark or icon
+constexpr int menuRight = 12; // after its shortcut
+
+bool isSwitch(const QWidget *widget) {
+    return qobject_cast<const QCheckBox *>(widget) && widget->property("materialSwitch").toBool();
+}
+
+bool isDestructive(const QWidget *widget) {
+    if (!widget)
+        return false;
+    if (widget->property("ntDestructive").toBool())
+        return true;
+    const auto *box = qobject_cast<const QDialogButtonBox *>(widget->parentWidget());
+    const auto *button = qobject_cast<const QAbstractButton *>(widget);
+    return box && button &&
+           box->buttonRole(const_cast<QAbstractButton *>(button)) == // NOLINT(cppcoreguidelines-pro-type-const-cast)
+               QDialogButtonBox::DestructiveRole;
+}
+
+QString buttonKind(const QWidget *widget) { return widget ? widget->property("materialButton").toString() : QString(); }
+
+QColor faded(QColor color, bool enabled) {
+    if (!enabled)
+        color.setAlpha(static_cast<int>(std::lround(color.alpha() * 0.5)));
+    return color;
+}
+
+void fillRounded(QPainter *painter, const QRectF &rect, double radius, const QBrush &brush) {
+    if (brush.style() == Qt::SolidPattern && brush.color().alpha() == 0)
+        return;
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(brush);
+    painter->drawRoundedRect(rect, radius, radius);
+}
+
+// An outline of `width` that lies inside `rect`.
+void strokeRounded(QPainter *painter, const QRectF &rect, double radius, const QBrush &brush, double width) {
+    if ((brush.style() == Qt::SolidPattern && brush.color().alpha() == 0) || width <= 0)
+        return;
+    const double half = width / 2;
+    painter->setPen(QPen(brush, width));
+    painter->setBrush(Qt::NoBrush);
+    painter->drawRoundedRect(rect.adjusted(half, half, -half, -half), std::max(0.0, radius - half),
+                             std::max(0.0, radius - half));
+}
+
+// The edge of a raised control: `top` along the top and the sides, and `bottom` in the last few pixels, as Fluent's
+// elevation border has it.
+QBrush elevation(const QRectF &rect, const QColor &top, const QColor &bottom) {
+    QLinearGradient gradient(rect.left(), rect.top(), rect.left(), rect.bottom());
+    const double h = std::max(1.0, rect.height());
+    gradient.setColorAt(0, top);
+    gradient.setColorAt(std::max(0.0, (h - 4) / h), top);
+    gradient.setColorAt(1, bottom);
+    return QBrush(gradient);
+}
+
+// Lines from point to point, with round ends.
+void strokeLines(QPainter *painter, const QPointF &a, const QPointF &b, const QPointF &c, const QColor &color,
+                 double width) {
+    QPainterPath path(a);
+    path.lineTo(b);
+    path.lineTo(c);
+    QPen pen(QBrush(color), width);
+    pen.setCapStyle(Qt::RoundCap);
+    pen.setJoinStyle(Qt::RoundJoin);
+    painter->setPen(pen);
+    painter->setBrush(Qt::NoBrush);
+    painter->drawPath(path);
+}
+
+void drawChevron(QPainter *painter, const QPointF &center, const QColor &color, bool up = false) {
+    const double sign = up ? -1.0 : 1.0;
+    strokeLines(painter, center + QPointF(-3.5, -1.75 * sign), center + QPointF(0, 1.75 * sign),
+                center + QPointF(3.5, -1.75 * sign), color, 1.2);
+}
+
+QString labelOf(const QString &text) {
+    const qsizetype at = text.indexOf(QLatin1Char('\t'));
+    return at < 0 ? text : text.left(at);
+}
+
+QString shortcutOf(const QString &text) {
+    const qsizetype at = text.indexOf(QLatin1Char('\t'));
+    return at < 0 ? QString() : text.mid(at + 1);
+}
+
+} // namespace
+
+QFluentStyle::QFluentStyle() = default;
+
+QFluentStyle::~QFluentStyle() = default;
+
+// The colors go by the palette of the widget, so that an application that sets its own, dark or with another
+// highlight, is followed.
+FluentColors QFluentStyle::colorsOf(const QStyleOption *option) const {
+    const QColor window = option->palette.color(QPalette::Active, QPalette::Window);
+    const QColor text = option->palette.color(QPalette::Active, QPalette::WindowText);
+    const bool dark = window.lightness() < text.lightness();
+    const QColor highlight = option->palette.color(QPalette::Active, QPalette::Highlight);
+    const FluentColors colors = QtPrivate::fluentColors(dark, QtPrivate::platformAccentColor());
+    // A highlight that is not the accent of the style is the application's own.
+    if (colors.accent.rgb() != highlight.rgb())
+        return QtPrivate::fluentColors(dark, highlight);
+    return colors;
+}
+
+bool QFluentStyle::showsFocus(const QStyleOption *option) const {
+    return (option->state & State_HasFocus) && (m_keyboard || (option->state & State_KeyboardFocusChange));
+}
+
+void QFluentStyle::polish(QWidget *widget) {
+    QFusionStyle::polish(widget);
+    if (qobject_cast<QAbstractButton *>(widget) || qobject_cast<QComboBox *>(widget) ||
+        qobject_cast<QAbstractSpinBox *>(widget) || qobject_cast<QAbstractSlider *>(widget) ||
+        qobject_cast<QTabBar *>(widget) || qobject_cast<QLineEdit *>(widget))
+        widget->setAttribute(Qt::WA_Hover);
+}
+
+void QFluentStyle::polish(QApplication *application) {
+    QFusionStyle::polish(application);
+    if (application)
+        application->installEventFilter(this);
+}
+
+void QFluentStyle::unpolish(QApplication *application) {
+    if (application)
+        application->removeEventFilter(this);
+    QFusionStyle::unpolish(application);
+}
+
+bool QFluentStyle::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() == QEvent::MouseButtonPress) {
+        m_keyboard = false;
+    } else if (event->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        if (key == Qt::Key_Tab || key == Qt::Key_Backtab || key == Qt::Key_Left || key == Qt::Key_Right ||
+            key == Qt::Key_Up || key == Qt::Key_Down)
+            m_keyboard = true;
+    }
+    return QFusionStyle::eventFilter(watched, event);
+}
+
+void QFluentStyle::drawFocus(const QStyleOption *option, QPainter *painter, const QRectF &rect, double radius) const {
+    const FluentColors c = colorsOf(option);
+    strokeRounded(painter, rect.adjusted(-2, -2, 2, 2), radius + 2, c.focusOuter, 2);
+    strokeRounded(painter, rect, radius, c.focusInner, 1);
+}
+
+void QFluentStyle::drawButtonPanel(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
+    const FluentColors c = colorsOf(option);
+    const auto *button = qstyleoption_cast<const QStyleOptionButton *>(option);
+    const bool enabled = option->state & State_Enabled;
+    const bool down = option->state & State_Sunken;
+    const bool on = option->state & State_On;
+    const bool hover = enabled && (option->state & State_MouseOver);
+    const QString kind = buttonKind(widget);
+    const bool accent =
+        !isDestructive(widget) && kind != QLatin1String("text") &&
+        (kind == QLatin1String("filled") || (button && (button->features & QStyleOptionButton::DefaultButton)));
+    const bool flat = kind == QLatin1String("text") || (button && (button->features & QStyleOptionButton::Flat));
+    const QRectF r(option->rect);
+    const double radius = QtPrivate::fluentMetrics().controlRadius;
+
+    if (accent) {
+        QColor fill = !enabled ? c.accentDisabled : (down || on) ? c.accentPressed : hover ? c.accentHover : c.accent;
+        fillRounded(painter, r, radius, fill);
+        if (enabled) {
+            // The lighter top and the darker bottom of an accent control.
+            const bool dark = c.onAccent.lightness() < 128;
+            strokeRounded(painter, r, radius,
+                          elevation(r, QColor(255, 255, 255, dark ? 24 : 20), QColor(0, 0, 0, dark ? 70 : 102)), 1);
+        }
+    } else {
+        QColor fill = c.control;
+        if (flat)
+            fill = c.subtle;
+        if (!enabled)
+            fill = flat ? c.subtle : c.controlDisabled;
+        else if (down || on)
+            fill = flat ? c.subtlePressed : c.controlPressed;
+        else if (hover)
+            fill = flat ? c.subtleHover : c.controlHover;
+        fillRounded(painter, r, radius, fill);
+        if (!flat)
+            strokeRounded(painter, r, radius,
+                          elevation(r, faded(c.controlStroke, enabled), faded(c.controlStrokeBottom, enabled)), 1);
+    }
+    if (showsFocus(option))
+        drawFocus(option, painter, r, radius);
+}
+
+void QFluentStyle::drawCheck(const QStyleOption *option, QPainter *painter, bool exclusive) const {
+    const FluentColors c = colorsOf(option);
+    const bool enabled = option->state & State_Enabled;
+    const bool partly = option->state & State_NoChange;
+    const bool set = (option->state & State_On) || partly;
+    const bool hover = enabled && (option->state & State_MouseOver);
+    const bool down = enabled && (option->state & State_Sunken);
+    const int size = std::min({QtPrivate::fluentMetrics().indicator, option->rect.width(), option->rect.height()});
+    const QRectF box(option->rect.left() + (option->rect.width() - size) / 2,
+                     option->rect.top() + (option->rect.height() - size) / 2, size, size);
+    const double radius = exclusive ? size / 2.0 : 4.0;
+    const double unit = size / 20.0;
+    if (set) {
+        const QColor fill = !enabled ? c.accentDisabled : down ? c.accentPressed : hover ? c.accentHover : c.accent;
+        fillRounded(painter, box, radius, fill);
+        const QColor mark = enabled ? c.onAccent : c.onAccentDisabled;
+        if (exclusive) {
+            // The dot grows under the pointer and shrinks while pressed.
+            const double dot = (down ? 4.0 : hover ? 6.0 : 5.0) * unit;
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(mark);
+            painter->drawEllipse(box.center(), dot, dot);
+        } else if (partly) {
+            fillRounded(painter, QRectF(box.center().x() - 4.5 * unit, box.center().y() - 0.75, 9 * unit, 1.5), 0.75,
+                        mark);
+        } else {
+            strokeLines(painter, box.topLeft() + QPointF(5, 10.5) * unit, box.topLeft() + QPointF(8.5, 14) * unit,
+                        box.topLeft() + QPointF(15, 6.5) * unit, mark, 1.6 * unit);
+        }
+    } else {
+        QColor fill = down ? c.subtleHover : hover ? c.subtlePressed : c.subtle;
+        if (fill.alpha() == 0)
+            fill = c.subtlePressed;
+        fillRounded(painter, box, radius, fill);
+        strokeRounded(painter, box, radius, faded(c.strongStroke, enabled), 1);
+    }
+    if (showsFocus(option))
+        drawFocus(option, painter, box, radius);
+}
+
+void QFluentStyle::drawSwitch(const QStyleOption *option, QPainter *painter) const {
+    const FluentColors c = colorsOf(option);
+    const QtPrivate::FluentMetrics m = QtPrivate::fluentMetrics();
+    const bool enabled = option->state & State_Enabled;
+    const bool on = option->state & State_On;
+    const bool hover = enabled && (option->state & State_MouseOver);
+    const bool down = enabled && (option->state & State_Sunken);
+    const QRectF track(option->rect.left(), option->rect.top() + (option->rect.height() - m.switchHeight) / 2.0,
+                       m.switchWidth, m.switchHeight);
+    if (on) {
+        fillRounded(painter, track, m.switchHeight / 2.0,
+                    !enabled ? c.accentDisabled : down ? c.accentPressed : hover ? c.accentHover : c.accent);
+    } else {
+        fillRounded(painter, track, m.switchHeight / 2.0, down ? c.subtleHover : hover ? c.subtlePressed : c.subtlePressed);
+        strokeRounded(painter, track, m.switchHeight / 2.0, faded(c.strongStroke, enabled), 1);
+    }
+    // The knob grows under the pointer, and stretches while pressed.
+    const double height = down ? 14 : hover ? 14 : 12;
+    const double width = down ? 17 : height;
+    const double margin = 4;
+    const double x = on ? track.right() - margin - width : track.left() + margin;
+    const QRectF knob(x, track.center().y() - height / 2, width, height);
+    const QColor color = on ? (enabled ? c.onAccent : c.onAccentDisabled) : faded(c.secondaryText, enabled);
+    fillRounded(painter, knob, height / 2.0, color);
+    if (showsFocus(option))
+        drawFocus(option, painter, track, m.switchHeight / 2.0);
+}
+
+void QFluentStyle::drawField(const QStyleOption *option, QPainter *painter, const QRect &rect, bool focused,
+                             bool error) const {
+    const FluentColors c = colorsOf(option);
+    const bool enabled = option->state & State_Enabled;
+    const bool hover = enabled && (option->state & State_MouseOver);
+    const double radius = QtPrivate::fluentMetrics().controlRadius;
+    const QRectF r(rect);
+    fillRounded(painter, r, radius, !enabled ? c.controlDisabled : focused ? c.fieldFocus : hover ? c.fieldHover : c.field);
+    // The sides are light and the bottom is strong; focus makes the bottom the accent, twice as thick.
+    strokeRounded(painter, r, radius, elevation(r, faded(c.controlStroke, enabled), faded(c.strongStroke, enabled)), 1);
+    if (focused || error) {
+        painter->save();
+        painter->setClipRect(QRectF(r.left(), r.bottom() - 2.5, r.width(), 3));
+        strokeRounded(painter, r, radius, error ? c.critical : c.accent, 2);
+        painter->restore();
+    }
+}
+
+void QFluentStyle::drawComboBox(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
+    const auto *combo = static_cast<const QStyleOptionComboBox *>(option);
+    const bool enabled = option->state & State_Enabled;
+    if (combo->editable) {
+        const QWidget *focus = QApplication::focusWidget();
+        drawField(option, painter, option->rect,
+                  (option->state & State_HasFocus) || (focus && widget && widget->isAncestorOf(focus)), false);
+    } else {
+        QStyleOption panel = *option;
+        if (option->state & State_On)
+            panel.state |= State_Sunken;
+        panel.state &= ~State(State_On);
+        drawButtonPanel(&panel, painter, widget);
+    }
+    const FluentColors c = colorsOf(option);
+    const QPalette::ColorGroup group = enabled ? QPalette::Active : QPalette::Disabled;
+    const QColor text = option->palette.color(group, QPalette::ButtonText);
+    drawChevron(painter, QPointF(option->rect.right() + 1 - 18, option->rect.center().y() + 0.5),
+                enabled ? c.secondaryText : faded(c.secondaryText, false));
+    painter->setClipRect(option->rect.adjusted(1, 1, -chevronWidth, -1));
+    int left = buttonPadding;
+    if (!combo->currentIcon.isNull()) {
+        const QSize size = combo->iconSize.isValid() ? combo->iconSize : QSize(16, 16);
+        combo->currentIcon.paint(
+            painter, QRect(option->rect.left() + left, option->rect.top(), size.width(), option->rect.height()),
+            Qt::AlignCenter, enabled ? QIcon::Normal : QIcon::Disabled);
+        left += size.width() + 6;
+    }
+    painter->setPen(text);
+    painter->drawText(option->rect.adjusted(left, 0, -chevronWidth, 0),
+                      Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, combo->currentText);
+}
+
+// A field with a button for less and one for more at its right end, which have no frame until the pointer comes.
+void QFluentStyle::drawSpinBox(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
+    const auto *spin = static_cast<const QStyleOptionSpinBox *>(option);
+    const FluentColors c = colorsOf(option);
+    const bool enabled = option->state & State_Enabled;
+    drawField(option, painter, option->rect, option->state & State_HasFocus, false);
+    if (spin->buttonSymbols == QAbstractSpinBox::NoButtons)
+        return;
+    const struct {
+        SubElement element;
+        SubControl control;
+        bool up, enabled, pressed;
+    } buttons[] = {{SE_SpinBoxUp, SC_SpinBoxUp, true, spin->upEnabled, spin->upPressed},
+                   {SE_SpinBoxDown, SC_SpinBoxDown, false, spin->downEnabled, spin->downPressed}};
+    for (const auto &b : buttons) {
+        const bool usable = enabled && b.enabled;
+        const QRectF r(proxy()->subElementRect(b.element, option, widget));
+        const bool hover = usable && (spin->activeSubControls & b.control) && (option->state & State_MouseOver);
+        if (b.pressed || hover)
+            fillRounded(painter, r, 3, b.pressed ? c.subtlePressed : c.subtleHover);
+        drawChevron(painter, r.center(), usable ? c.secondaryText : faded(c.secondaryText, false), b.up);
+    }
+}
+
+void QFluentStyle::drawSlider(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
+    const auto *slider = static_cast<const QStyleOptionSlider *>(option);
+    const FluentColors c = colorsOf(option);
+    const bool enabled = option->state & State_Enabled;
+    const bool horizontal = slider->orientation == Qt::Horizontal;
+    const QRectF groove(proxy()->subElementRect(SE_SliderGroove, option, widget));
+    const QRectF handle(proxy()->subElementRect(SE_SliderHandle, option, widget));
+    const bool hover = enabled && (option->state & State_MouseOver);
+    const bool down = enabled && (option->state & State_Sunken);
+    const double track = QtPrivate::fluentMetrics().track;
+
+    fillRounded(painter, groove, track / 2.0, faded(c.strongStroke, enabled));
+    QRectF filled = groove;
+    const QPointF middle = handle.center();
+    if (horizontal && !slider->upsideDown)
+        filled.setRight(middle.x());
+    else if (horizontal)
+        filled.setLeft(middle.x());
+    else if (!slider->upsideDown)
+        filled.setTop(middle.y());
+    else
+        filled.setBottom(middle.y());
+    fillRounded(painter, filled, track / 2.0, enabled ? c.accent : c.accentDisabled);
+
+    // A round thumb with a dot of the accent in it, which grows under the pointer and shrinks while pressed.
+    const bool dark = c.onAccent.lightness() < 128;
+    const double radius = sliderExtent / 2.0;
+    painter->setPen(QPen(QBrush(dark ? QColor(255, 255, 255, 28) : QColor(0, 0, 0, 24)), 1));
+    painter->setBrush(dark ? QColor(0x45, 0x45, 0x45) : QColor(255, 255, 255));
+    painter->drawEllipse(middle, radius - 0.5, radius - 0.5);
+    const double dot = down ? 5.0 : hover ? 7.0 : 6.0;
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(enabled ? c.accent : c.accentDisabled);
+    painter->drawEllipse(middle, dot, dot);
+    if (showsFocus(option)) {
+        painter->setPen(QPen(QBrush(c.focusOuter), 2));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawEllipse(middle, radius + 1, radius + 1);
+    }
+}
+
+// A thin track with the percentage beside it, as there is no room for text on it.
+void QFluentStyle::drawProgressBar(const QStyleOption *option, QPainter *painter) const {
+    const auto *bar = static_cast<const QStyleOptionProgressBar *>(option);
+    const FluentColors c = colorsOf(option);
+    const bool enabled = option->state & State_Enabled;
+    const QRect r = option->rect;
+    const bool vertical = !(option->state & State_Horizontal) && r.height() > r.width();
+    const bool busy = bar->minimum == bar->maximum;
+    const bool labelled = bar->textVisible && !bar->text.isEmpty() && !busy;
+
+    QRect room = r;
+    QRect label;
+    if (labelled) {
+        const QFontMetrics &fm = option->fontMetrics;
+        if (vertical) {
+            label = QRect(r.left(), r.bottom() + 1 - fm.height(), r.width(), fm.height());
+            room.setBottom(label.top() - 5);
+        } else {
+            const int width = std::max(fm.horizontalAdvance(bar->text), fm.horizontalAdvance(QLatin1String("100%")));
+            label = QRect(r.right() + 1 - width, r.top(), width, r.height());
+            room.setRight(label.left() - 9);
+        }
+    }
+    const int across = ((vertical ? room.width() : room.height()) - progressThickness) / 2;
+    const QRectF track = vertical ? QRect(room.left() + across, room.top(), progressThickness, room.height())
+                                  : QRect(room.left(), room.top() + across, room.width(), progressThickness);
+    fillRounded(painter, track, progressThickness / 2.0, faded(c.strongStroke, enabled));
+
+    const double length = vertical ? track.height() : track.width();
+    double from = 0, to = 0;
+    if (busy) {
+        // Nothing moves yet: dashes all along the track, since a single piece would read as progress.
+        const int dashes = static_cast<int>(std::ceil(length / 20));
+        for (int i = 0; i < dashes; ++i) {
+            const double at = 20.0 * i;
+            const double dash = std::min(10.0, length - at);
+            const QRectF piece = vertical ? QRectF(track.left(), track.top() + at, track.width(), dash)
+                                          : QRectF(track.left() + at, track.top(), dash, track.height());
+            fillRounded(painter, piece, progressThickness / 2.0, enabled ? c.accent : c.accentDisabled);
+        }
+    } else {
+        const qint64 span = static_cast<qint64>(bar->maximum) - bar->minimum;
+        const qint64 done =
+            std::clamp<qint64>(static_cast<qint64>(bar->progress) - bar->minimum, 0, std::max<qint64>(span, 0));
+        to = span > 0 ? length * static_cast<double>(done) / static_cast<double>(span) : 0.0;
+    }
+    if (to - from > 0.5) {
+        const bool backwards = vertical ? !bar->invertedAppearance : bar->invertedAppearance;
+        const double start = backwards ? length - to : from;
+        const QRectF part = vertical ? QRectF(track.left(), track.top() + start, track.width(), to - from)
+                                     : QRectF(track.left() + start, track.top(), to - from, track.height());
+        fillRounded(painter, part, progressThickness / 2.0, enabled ? c.accent : c.accentDisabled);
+    }
+    if (labelled) {
+        painter->setPen(option->palette.color(enabled ? QPalette::Active : QPalette::Disabled, QPalette::WindowText));
+        painter->drawText(label, static_cast<int>(Qt::AlignCenter) | Qt::TextSingleLine, bar->text);
+    }
+}
+
+// A thin handle without buttons, which widens under the pointer.
+void QFluentStyle::drawScrollBar(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
+    const auto *bar = static_cast<const QStyleOptionSlider *>(option);
+    if (bar->maximum <= bar->minimum)
+        return;
+    const FluentColors c = colorsOf(option);
+    const bool enabled = option->state & State_Enabled;
+    const bool horizontal = bar->orientation == Qt::Horizontal;
+    const bool near = enabled && (option->state & (State_MouseOver | State_Sunken));
+    const QRectF handle(proxy()->subElementRect(SE_ScrollBarSlider, option, widget));
+    const double thickness = near ? 6 : 2;
+    // It keeps to the outer edge.
+    const QRectF thumb =
+        horizontal ? QRectF(handle.left() + 2, option->rect.bottom() + 1 - 3 - thickness, handle.width() - 4, thickness)
+                   : QRectF(option->rect.right() + 1 - 3 - thickness, handle.top() + 2, thickness, handle.height() - 4);
+    fillRounded(painter, thumb, thickness / 2, faded(c.strongStroke, enabled));
+}
+
+void QFluentStyle::drawMenuItem(const QStyleOption *option, QPainter *painter) const {
+    const auto *item = static_cast<const QStyleOptionMenuItem *>(option);
+    const FluentColors c = colorsOf(option);
+    const QRect r = item->rect;
+    if (item->menuItemType == QStyleOptionMenuItem::Separator) {
+        painter->fillRect(QRect(r.left(), r.center().y(), r.width(), 1), fluentOver(c.divider, c.popover));
+        return;
+    }
+    const bool enabled = item->state & State_Enabled;
+    const bool selected = enabled && (item->state & State_Selected);
+    const QPalette::ColorGroup group = enabled ? QPalette::Active : QPalette::Disabled;
+    const QColor text = item->palette.color(group, QPalette::Text);
+    if (selected)
+        fillRounded(painter, QRectF(r).adjusted(0, 1, 0, -1), QtPrivate::fluentMetrics().controlRadius, c.subtleHover);
+    painter->setFont(item->font);
+    const QPointF mark(r.left() + menuLeft / 2.0 - 2, r.top() + r.height() / 2.0);
+    if (item->checked && item->checkType == QStyleOptionMenuItem::Exclusive) {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(text);
+        painter->drawEllipse(mark, 3, 3);
+    } else if (item->checked && item->checkType == QStyleOptionMenuItem::NonExclusive) {
+        strokeLines(painter, mark + QPointF(-4.5, 0.5), mark + QPointF(-1.5, 3.5), mark + QPointF(4.5, -3.25), text,
+                    1.5);
+    } else if (!item->icon.isNull()) {
+        item->icon.paint(painter, QRect(r.left() + (menuLeft - 16) / 2 - 2, r.top() + (r.height() - 16) / 2, 16, 16),
+                         Qt::AlignCenter, enabled ? QIcon::Normal : QIcon::Disabled);
+    }
+    const bool submenu = item->menuItemType == QStyleOptionMenuItem::SubMenu;
+    const QRect textRect = r.adjusted(menuLeft, 0, -(submenu ? menuRight + 12 : menuRight), 0);
+    painter->setPen(text);
+    QtPrivate::drawMnemonicText(painter, textRect, Qt::AlignLeft | Qt::AlignVCenter, labelOf(item->text), false);
+    if (const QString shortcut = shortcutOf(item->text); !shortcut.isEmpty()) {
+        painter->setPen(enabled ? c.secondaryText : text);
+        painter->drawText(textRect, Qt::AlignRight | Qt::AlignVCenter | Qt::TextSingleLine, shortcut);
+    }
+    if (submenu) {
+        const QPointF at(r.right() - menuRight - 2, r.top() + r.height() / 2.0);
+        strokeLines(painter, at + QPointF(-1.75, -3.5), at + QPointF(1.75, 0), at + QPointF(-1.75, 3.5), text, 1.2);
+    }
+}
+
+void QFluentStyle::drawMenuBarItem(const QStyleOption *option, QPainter *painter) const {
+    const auto *item = static_cast<const QStyleOptionMenuItem *>(option);
+    const FluentColors c = colorsOf(option);
+    const bool enabled = item->state & State_Enabled;
+    if (enabled && (item->state & State_Selected))
+        fillRounded(painter, QRectF(item->rect).adjusted(0, 2, 0, -2), QtPrivate::fluentMetrics().controlRadius,
+                    (item->state & State_Sunken) ? c.subtlePressed : c.subtleHover);
+    painter->setFont(item->font);
+    painter->setPen(item->palette.color(enabled ? QPalette::Active : QPalette::Disabled, QPalette::WindowText));
+    QtPrivate::drawMnemonicText(painter, item->rect, Qt::AlignCenter, item->text, false);
+}
+
+// A tab of a tab view: the selected one lies on the page as a card with rounded top corners.
+void QFluentStyle::drawTab(const QStyleOption *option, QPainter *painter) const {
+    const auto *tab = static_cast<const QStyleOptionTab *>(option);
+    const FluentColors c = colorsOf(option);
+    const bool enabled = option->state & State_Enabled;
+    const bool selected = option->state & State_Selected;
+    const double radius = QtPrivate::fluentMetrics().controlRadius + 4;
+    QRectF r(option->rect);
+    const bool top = tab->shape == QTabBar::RoundedNorth || tab->shape == QTabBar::TriangularNorth;
+    if (selected) {
+        // Drawn taller than the tab, so that its bottom corners are hidden by the page it joins.
+        const QRectF body = top ? r.adjusted(0, 3, 0, radius + 2) : r.adjusted(0, -radius - 2, 0, -3);
+        painter->save();
+        painter->setClipRect(r.adjusted(-1, -1, 1, 1));
+        fillRounded(painter, body, radius, fluentOver(c.card, c.window));
+        strokeRounded(painter, body, radius, fluentOver(c.controlStroke, c.window), 1);
+        painter->restore();
+    } else if (enabled && (option->state & State_MouseOver)) {
+        fillRounded(painter, r.adjusted(2, 5, -2, -3), QtPrivate::fluentMetrics().controlRadius, c.subtleHover);
+    }
+    if (!tab->text.isEmpty()) {
+        const QColor text = selected ? option->palette.color(QPalette::Active, QPalette::WindowText) : c.secondaryText;
+        painter->setPen(enabled ? text : option->palette.color(QPalette::Disabled, QPalette::WindowText));
+        QtPrivate::drawMnemonicText(painter, option->rect.adjusted(0, top ? 2 : -2, 0, 0), Qt::AlignCenter, tab->text,
+                                    false);
+    }
+    if (selected && showsFocus(option))
+        drawFocus(option, painter, r.adjusted(4, 6, -4, -4), 4);
+}
+
+// A flat header on the surface of its view, with a line under it and between its sections.
+void QFluentStyle::drawHeader(const QStyleOption *option, QPainter *painter) const {
+    const auto *header = qstyleoption_cast<const QStyleOptionHeader *>(option);
+    if (!header)
+        return;
+    const FluentColors c = colorsOf(option);
+    const QRect r = header->rect;
+    const bool enabled = header->state & State_Enabled;
+    const bool horizontal = header->orientation == Qt::Horizontal;
+    const QColor surface = fluentOver(c.card, c.window);
+    const QColor line = fluentOver(c.divider, surface);
+    painter->fillRect(r, surface);
+    if (enabled && (header->state & (State_Sunken | State_MouseOver)))
+        painter->fillRect(r, (header->state & State_Sunken) ? c.subtlePressed : c.subtleHover);
+    if (horizontal) {
+        painter->fillRect(QRect(r.left(), r.bottom(), r.width(), 1), line);
+        if (!header->lastSection)
+            painter->fillRect(QRect(r.right(), r.top() + 6, 1, std::max(0, r.height() - 13)), line);
+    } else {
+        painter->fillRect(QRect(r.right(), r.top(), 1, r.height()), line);
+        if (!header->lastSection)
+            painter->fillRect(QRect(r.left() + 6, r.bottom(), std::max(0, r.width() - 13), 1), line);
+    }
+    const int margin = proxy()->pixelMetric(PM_HeaderMargin, option, nullptr);
+    QRect text = r.adjusted(margin, 0, -margin, -1);
+    const QColor color = enabled ? c.secondaryText : header->palette.color(QPalette::Disabled, QPalette::ButtonText);
+    if (header->sortIndicator != QStyleOptionHeader::None && horizontal) {
+        const QPointF at(r.right() - margin - 4, r.center().y() + 0.5);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        drawChevron(painter, at, color, header->sortIndicator == QStyleOptionHeader::SortUp);
+        painter->restore();
+        text.setRight(static_cast<int>(at.x()) - 8);
+    }
+    painter->setPen(color);
+    painter->drawText(text, static_cast<int>(header->textAlignment) | Qt::AlignVCenter | Qt::TextSingleLine,
+                      header->fontMetrics.elidedText(header->text, Qt::ElideRight, text.width()));
+}
+
+// The title above a card that holds the children.
+void QFluentStyle::drawGroupBox(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
+    const auto *box = static_cast<const QStyleOptionGroupBox *>(option);
+    const FluentColors c = colorsOf(option);
+    const bool enabled = option->state & State_Enabled;
+    const QRect title = proxy()->subElementRect(SE_GroupBoxTitle, option, widget);
+    const QRect below(option->rect.left(), title.bottom() + 4, option->rect.width(),
+                      option->rect.bottom() - title.bottom() - 3);
+    const double radius = QtPrivate::fluentMetrics().overlayRadius;
+    if (box->features & QStyleOptionFrame::Flat) {
+        painter->fillRect(QRect(below.left(), below.top(), below.width(), 1), fluentOver(c.divider, c.window));
+    } else {
+        fillRounded(painter, QRectF(below), radius, c.card);
+        strokeRounded(painter, QRectF(below), radius, fluentOver(c.controlStroke, c.window), 1);
+    }
+    QRect text = title;
+    if (box->checkable) {
+        QStyleOption indicator = *option;
+        indicator.rect = proxy()->subElementRect(SE_GroupBoxIndicator, option, widget);
+        drawCheck(&indicator, painter, false);
+        text.setLeft(indicator.rect.right() + 8);
+    }
+    painter->setPen(option->palette.color(enabled ? QPalette::Active : QPalette::Disabled, QPalette::WindowText));
+    QtPrivate::drawMnemonicText(painter, text, Qt::AlignLeft | Qt::AlignVCenter, box->text, false);
+}
+
+void QFluentStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter,
+                                 const QWidget *widget) const {
+    switch (element) {
+    case PE_PanelButtonCommand:
+    case PE_IndicatorCheckBox:
+    case PE_IndicatorRadioButton:
+    case PE_PanelLineEdit:
+    case PE_FrameLineEdit:
+    case PE_PanelMenu:
+    case PE_FrameMenu:
+    case PE_PanelTipLabel:
+    case PE_FrameTabWidget:
+    case PE_Frame:
+    case PE_PanelStatusBar:
+    case PE_FrameStatusBarItem:
+    case PE_IndicatorArrowUp:
+    case PE_IndicatorArrowDown:
+    case PE_IndicatorArrowLeft:
+    case PE_IndicatorArrowRight:
+        break;
+    default:
+        QFusionStyle::drawPrimitive(element, option, painter, widget);
+        return;
+    }
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QtPrivate::FluentMetrics m = QtPrivate::fluentMetrics();
+    if (element == PE_PanelMenu) {
+        const FluentColors c = colorsOf(option);
+        fillRounded(painter, QRectF(option->rect), m.overlayRadius, c.popover);
+        strokeRounded(painter, QRectF(option->rect), m.overlayRadius, fluentOver(c.divider, c.popover), 1);
+    } else if (element == PE_PanelTipLabel) {
+        const FluentColors c = colorsOf(option);
+        fillRounded(painter, QRectF(option->rect), m.controlRadius, option->palette.color(QPalette::Active, QPalette::ToolTipBase));
+        strokeRounded(painter, QRectF(option->rect), m.controlRadius, fluentOver(c.divider, c.popover), 1);
+    } else if (element == PE_IndicatorArrowUp || element == PE_IndicatorArrowDown || element == PE_IndicatorArrowLeft ||
+               element == PE_IndicatorArrowRight) {
+        const bool enabled = option->state & State_Enabled;
+        const QColor color =
+            option->palette.color(enabled ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText);
+        const double scale = std::min({1.0, option->rect.width() / 10.0, option->rect.height() / 10.0});
+        const bool upright = element == PE_IndicatorArrowUp || element == PE_IndicatorArrowDown;
+        const double way = element == PE_IndicatorArrowDown || element == PE_IndicatorArrowRight ? 1.0 : -1.0;
+        const QPointF at = QRectF(option->rect).center();
+        const auto point = [&](double across, double along) {
+            return at + (upright ? QPointF(across, along * way) : QPointF(along * way, across)) * scale;
+        };
+        strokeLines(painter, point(-3.5, -1.75), point(0, 1.75), point(3.5, -1.75), color, 1.2);
+    } else if (element == PE_Frame) {
+        const FluentColors c = colorsOf(option);
+        // The viewport of a scroll area is square and would cover round corners.
+        const double radius = qobject_cast<const QAbstractScrollArea *>(widget) ? 0.0 : m.controlRadius;
+        strokeRounded(painter, QRectF(option->rect), radius,
+                      fluentOver(c.controlStroke, option->palette.color(QPalette::Active, QPalette::Window)), 1);
+    } else if (element == PE_PanelStatusBar) {
+        const FluentColors c = colorsOf(option);
+        painter->fillRect(option->rect, c.window);
+        painter->fillRect(QRect(option->rect.left(), option->rect.top(), option->rect.width(), 1),
+                          fluentOver(c.divider, c.window));
+    } else if (element == PE_FrameTabWidget) {
+        const FluentColors c = colorsOf(option);
+        fillRounded(painter, QRectF(option->rect), m.overlayRadius, c.card);
+        strokeRounded(painter, QRectF(option->rect), m.overlayRadius, fluentOver(c.controlStroke, c.window), 1);
+    } else if (element == PE_PanelButtonCommand) {
+        drawButtonPanel(option, painter, widget);
+    } else if (element == PE_IndicatorCheckBox || element == PE_IndicatorRadioButton) {
+        drawCheck(option, painter, element == PE_IndicatorRadioButton);
+    } else if (element == PE_PanelLineEdit) {
+        // The panel and the frame of a field are drawn as one; PE_FrameLineEdit has nothing to add.
+        const QWidget *parent = widget ? widget->parentWidget() : nullptr;
+        const bool partOfAnother =
+            qobject_cast<const QAbstractSpinBox *>(parent) || qobject_cast<const QComboBox *>(parent);
+        const auto *frame = qstyleoption_cast<const QStyleOptionFrame *>(option);
+        const bool framed = !frame || frame->lineWidth > 0;
+        if (framed && !partOfAnother)
+            drawField(option, painter, option->rect, option->state & State_HasFocus,
+                      widget && widget->property("materialError").toBool());
+        else if (!partOfAnother) // such as the editor of a cell, which must hide what is under it
+            painter->fillRect(option->rect, option->palette.brush(QPalette::Active, QPalette::Base));
+    }
+    painter->restore();
+}
+
+void QFluentStyle::drawControl(ControlElement element, const QStyleOption *option, QPainter *painter,
+                               const QWidget *widget) const {
+    switch (element) {
+    case CE_PushButtonLabel: {
+        // Fusion's label, in the colors of this style and without moving down when pressed.
+        QStyleOptionButton label = *static_cast<const QStyleOptionButton *>(option);
+        const FluentColors c = colorsOf(option);
+        const QString kind = buttonKind(widget);
+        const bool accent = kind != QLatin1String("text") &&
+                            (kind == QLatin1String("filled") || (label.features & QStyleOptionButton::DefaultButton));
+        if (option->state & State_Enabled) {
+            if (isDestructive(widget))
+                label.palette.setColor(QPalette::ButtonText, c.critical);
+            else if (accent)
+                label.palette.setColor(QPalette::ButtonText, c.onAccent);
+        } else if (accent) {
+            label.palette.setColor(QPalette::Disabled, QPalette::ButtonText, c.onAccentDisabled);
+        }
+        label.state &= ~State(State_Sunken);
+        QFusionStyle::drawControl(element, &label, painter, widget);
+        return;
+    }
+    case CE_CheckBox:
+        if (!isSwitch(widget))
+            break;
+        {
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing);
+            QStyleOption indicator = *option;
+            indicator.rect = proxy()->subElementRect(SE_CheckBoxIndicator, option, widget);
+            drawSwitch(&indicator, painter);
+            painter->restore();
+            QStyleOptionButton label = *static_cast<const QStyleOptionButton *>(option);
+            label.rect = proxy()->subElementRect(SE_CheckBoxContents, option, widget);
+            proxy()->drawControl(CE_CheckBoxLabel, &label, painter, widget);
+        }
+        return;
+    case CE_CheckBoxLabel:
+    case CE_RadioButtonLabel: {
+        // The indicator shows the focus, so the label has no line under it.
+        QStyleOptionButton label = *static_cast<const QStyleOptionButton *>(option);
+        label.state &= ~State(State_HasFocus);
+        QFusionStyle::drawControl(element, &label, painter, widget);
+        return;
+    }
+    case CE_Slider:
+    case CE_ProgressBar:
+    case CE_ScrollBar:
+    case CE_MenuItem:
+    case CE_MenuBarItem:
+    case CE_TabBarTab:
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        if (element == CE_Slider)
+            drawSlider(option, painter, widget);
+        else if (element == CE_ProgressBar)
+            drawProgressBar(option, painter);
+        else if (element == CE_ScrollBar)
+            drawScrollBar(option, painter, widget);
+        else if (element == CE_MenuItem)
+            drawMenuItem(option, painter);
+        else if (element == CE_MenuBarItem)
+            drawMenuBarItem(option, painter);
+        else
+            drawTab(option, painter);
+        painter->restore();
+        return;
+    case CE_Header:
+    case CE_HeaderSection:
+    case CE_HeaderEmptyArea:
+        painter->save();
+        drawHeader(option, painter);
+        painter->restore();
+        return;
+    case CE_GroupBox:
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        drawGroupBox(option, painter, widget);
+        painter->restore();
+        return;
+    case CE_MenuBarEmptyArea:
+        painter->fillRect(option->rect, option->palette.color(QPalette::Active, QPalette::Window));
+        return;
+    case CE_ComboBox:
+    case CE_SpinBox:
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        if (element == CE_ComboBox)
+            drawComboBox(option, painter, widget);
+        else
+            drawSpinBox(option, painter, widget);
+        painter->restore();
+        return;
+    default:
+        break;
+    }
+    QFusionStyle::drawControl(element, option, painter, widget);
+}
+
+QRect QFluentStyle::subElementRect(SubElement element, const QStyleOption *option, const QWidget *widget) const {
+    const QRect r = option ? option->rect : QRect();
+    const QtPrivate::FluentMetrics m = QtPrivate::fluentMetrics();
+    // The title of a group box, its check box included.
+    const auto groupTitle = [&]() -> QRect {
+        const auto *box = qstyleoption_cast<const QStyleOptionGroupBox *>(option);
+        if (!box)
+            return QRect();
+        const int mark = box->checkable ? m.indicator + 8 : 0;
+        const int width =
+            std::min(mark + box->fontMetrics.horizontalAdvance(QtPrivate::withoutMnemonics(box->text)) + 8,
+                     std::max(0, r.width()));
+        int left = r.left();
+        if (box->textAlignment & Qt::AlignRight)
+            left = r.right() + 1 - width;
+        else if (box->textAlignment & Qt::AlignHCenter)
+            left = r.left() + (r.width() - width) / 2;
+        return QRect(left, r.top(), width, std::max(box->fontMetrics.height(), box->checkable ? m.indicator : 0));
+    };
+    switch (element) {
+    case SE_GroupBoxTitle:
+        return groupTitle();
+    case SE_GroupBoxIndicator: {
+        const QRect title = groupTitle();
+        return QRect(title.left(), title.top() + (title.height() - m.indicator) / 2, m.indicator, m.indicator);
+    }
+    case SE_CheckBoxIndicator:
+        if (isSwitch(widget))
+            return QRect(r.left(), r.top() + (r.height() - m.switchHeight) / 2, m.switchWidth, m.switchHeight);
+        break;
+    case SE_CheckBoxContents:
+        if (isSwitch(widget)) {
+            const int offset = m.switchWidth + proxy()->pixelMetric(PM_CheckBoxLabelSpacing, option, widget);
+            return QRect(r.left() + offset, r.top(), std::max(0, r.width() - offset), r.height());
+        }
+        break;
+    case SE_LineEditContents: {
+        const auto *frame = qstyleoption_cast<const QStyleOptionFrame *>(option);
+        if (frame && frame->lineWidth > 0)
+            return r.adjusted(fieldPadding, 2, -fieldPadding, -2);
+        break;
+    }
+    case SE_SliderGroove: {
+        const auto *slider = qstyleoption_cast<const QStyleOptionSlider *>(option);
+        if (!slider)
+            break;
+        const int inset = (sliderExtent - m.track) / 2;
+        if (slider->orientation == Qt::Horizontal)
+            return QRect(r.left() + inset, r.center().y() - m.track / 2, r.width() - 2 * inset, m.track);
+        return QRect(r.center().x() - m.track / 2, r.top() + inset, m.track, r.height() - 2 * inset);
+    }
+    case SE_ComboBoxArrow:
+        return QRect(r.right() + 1 - chevronWidth, r.top(), chevronWidth, r.height());
+    case SE_SpinBoxEditField:
+    case SE_SpinBoxUp:
+    case SE_SpinBoxDown: {
+        const auto *spin = qstyleoption_cast<const QStyleOptionSpinBox *>(option);
+        if (spin && spin->buttonSymbols == QAbstractSpinBox::NoButtons) {
+            if (element == SE_SpinBoxEditField)
+                return r.adjusted(fieldPadding, 2, -fieldPadding, -2);
+            return QRect();
+        }
+        const int height = std::min(24, r.height() - 2 * spinMargin);
+        const int top = r.top() + (r.height() - height) / 2;
+        if (element == SE_SpinBoxDown)
+            return QRect(r.right() + 1 - spinMargin - spinButtonWidth, top, spinButtonWidth, height);
+        if (element == SE_SpinBoxUp)
+            return QRect(r.right() + 1 - spinMargin - 2 * spinButtonWidth, top, spinButtonWidth, height);
+        return QRect(r.left() + fieldPadding, r.top() + 2,
+                     std::max(0, r.width() - fieldPadding - 2 * spinButtonWidth - 2 * spinMargin), r.height() - 4);
+    }
+    default:
+        break;
+    }
+    return QFusionStyle::subElementRect(element, option, widget);
+}
+
+// A scroll bar has no buttons: its handle moves along the whole of it.
+QRect QFluentStyle::subControlRect(ComplexControl control, const QStyleOptionComplex *option, SubControl subControl,
+                                   const QWidget *widget) const {
+    if (control == CC_ScrollBar && option) {
+        if (subControl == SC_ScrollBarSubLine || subControl == SC_ScrollBarAddLine)
+            return QRect();
+        if (subControl == SC_ScrollBarGroove)
+            return option->rect;
+        const auto *bar = qstyleoption_cast<const QStyleOptionSlider *>(option);
+        if (bar && (subControl == SC_ScrollBarSubPage || subControl == SC_ScrollBarAddPage)) {
+            const QRect r = option->rect;
+            const QRect handle = proxy()->subElementRect(SE_ScrollBarSlider, option, widget);
+            const bool back = subControl == SC_ScrollBarSubPage;
+            if (bar->orientation == Qt::Horizontal)
+                return back ? QRect(r.left(), r.top(), handle.left() - r.left(), r.height())
+                            : QRect(handle.right() + 1, r.top(), r.right() - handle.right(), r.height());
+            return back ? QRect(r.left(), r.top(), r.width(), handle.top() - r.top())
+                        : QRect(r.left(), handle.bottom() + 1, r.width(), r.bottom() - handle.bottom());
+        }
+    }
+    return QFusionStyle::subControlRect(control, option, subControl, widget);
+}
+
+int QFluentStyle::pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const {
+    const QtPrivate::FluentMetrics m = QtPrivate::fluentMetrics();
+    switch (metric) {
+    case PM_IndicatorWidth:
+    case PM_IndicatorHeight:
+    case PM_ExclusiveIndicatorWidth:
+    case PM_ExclusiveIndicatorHeight:
+        return m.indicator;
+    case PM_CheckBoxLabelSpacing:
+    case PM_RadioButtonLabelSpacing:
+        return 8;
+    case PM_ComboBoxArrowWidth:
+        return chevronWidth;
+    case PM_SpinBoxButtonWidth:
+        return spinButtonWidth;
+    case PM_SliderLength:
+    case PM_SliderThickness:
+        return sliderExtent;
+    case PM_ScrollBarExtent:
+        return m.scrollExtent;
+    case PM_ScrollBarSliderMin:
+        return 26;
+    case PM_ToolTipLabelFrameWidth:
+        return 7; // WinUI: 9 by 6, around text that has a margin of its own
+    case PM_MenuPanelWidth:
+        return 1;
+    case PM_MenuHMargin:
+    case PM_MenuVMargin:
+        return menuMargin - 1;
+    default:
+        return QFusionStyle::pixelMetric(metric, option, widget);
+    }
+}
+
+QSize QFluentStyle::sizeFromContents(ContentsType type, const QStyleOption *option, const QSize &contentsSize,
+                                     const QWidget *widget) const {
+    const QtPrivate::FluentMetrics m = QtPrivate::fluentMetrics();
+    const auto tall = [&](int content) { return std::max(m.controlHeight, content + 10); };
+    switch (type) {
+    case CT_PushButton: {
+        const QSize fusion = QFusionStyle::sizeFromContents(type, option, contentsSize, widget);
+        const auto *button = qstyleoption_cast<const QStyleOptionButton *>(option);
+        int width = contentsSize.width() + 2 * buttonPadding;
+        if (button && !button->icon.isNull())
+            width += (button->iconSize.isValid() ? button->iconSize.width() : 16) + 6;
+        return QSize(std::max(width, fusion.width()), tall(contentsSize.height()));
+    }
+    case CT_ToolButton:
+        return QSize(std::max(contentsSize.width() + 18, m.controlHeight), tall(contentsSize.height()));
+    case CT_LineEdit:
+        return QSize(contentsSize.width() + 2 * fieldPadding, tall(contentsSize.height()));
+    case CT_ComboBox:
+        return QSize(contentsSize.width() + fieldPadding + chevronWidth, tall(contentsSize.height()));
+    case CT_SpinBox:
+        return QSize(contentsSize.width() + fieldPadding + 2 * spinButtonWidth + 2 * spinMargin,
+                     tall(contentsSize.height()));
+    case CT_MenuItem: {
+        const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
+        if (item && item->menuItemType == QStyleOptionMenuItem::Separator)
+            return QSize(120, 9);
+        int width = contentsSize.width() + menuLeft + menuRight;
+        if (item && item->text.contains(QLatin1Char('\t')))
+            width += item->reservedShortcutWidth;
+        if (item && item->menuItemType == QStyleOptionMenuItem::SubMenu)
+            width += 16;
+        return QSize(std::max(width, 160), std::max(m.menuRow, contentsSize.height() + 8));
+    }
+    case CT_MenuBarItem:
+        return QSize(contentsSize.width() + 20, contentsSize.height() + 10);
+    case CT_TabBarTab:
+        return QSize(contentsSize.width() + 28, tall(contentsSize.height()) + 2);
+    case CT_ProgressBar:
+        return QSize(contentsSize.width() + 8, std::max(contentsSize.height() + 4, progressThickness));
+    case CT_CheckBox:
+    case CT_RadioButton: {
+        const bool toggle = type == CT_CheckBox && isSwitch(widget);
+        const int mark = toggle ? m.switchWidth : m.indicator;
+        const int spacing = proxy()->pixelMetric(PM_CheckBoxLabelSpacing, option, widget);
+        const int height = std::max({toggle ? m.switchHeight : m.indicator, contentsSize.height() + 4}) + 4;
+        return QSize(mark + (contentsSize.width() > 0 ? 4 + spacing + contentsSize.width() : 0), height);
+    }
+    default:
+        return QFusionStyle::sizeFromContents(type, option, contentsSize, widget);
+    }
+}
+
+int QFluentStyle::styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+                            QStyleHintReturn *returnData) const {
+    if (hint == SH_Table_GridLineColor && option) {
+        const FluentColors c = colorsOf(option);
+        return static_cast<int>(fluentOver(c.divider, fluentOver(c.card, c.window)).rgb());
+    }
+    // The buttons of a dialog in the order of Windows: the one that accepts first.
+    if (hint == SH_DialogButtonLayout)
+        return QDialogButtonBox::WinLayout;
+    return QFusionStyle::styleHint(hint, option, widget, returnData);
+}
+
+QPalette QFluentStyle::standardPalette() const {
+    const QStyleHints *hints = QGuiApplication::styleHints();
+    const bool dark = hints && hints->colorScheme() == Qt::ColorScheme::Dark;
+    return QtPrivate::fluentPalette(QtPrivate::fluentColors(dark, QtPrivate::platformAccentColor()));
+}

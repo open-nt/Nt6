@@ -2,6 +2,7 @@
 #include <QtWidgets/qstylefactory.h>
 
 #include "qfusionstyle_p.h"
+#include "qfluentstyle_p.h"
 #include "qntadwaitastyle_p.h"
 
 #include <QtWidgets/qmaterialstyle.h>
@@ -22,8 +23,10 @@
     keys() lists the names that create() knows.
 
     \differences
-    Nt has three styles, \c Fusion, \c Material3 (QMaterialStyle) and \c NtAdwaita, the last two of which Qt Widgets
-    does not have, and no style plugins, so keys() has those names. \c NtAdwaita is Nt's style for GNOME, based on
+    Nt has four styles, \c Fusion, \c Material3 (QMaterialStyle), \c NtAdwaita and \c windows11, and no style plugins,
+    so keys() has those names. \c Material3 and \c NtAdwaita are not in Qt Widgets; \c windows11 is, with Qt's key,
+    and Nt's \l{Fluent (windows11)}{Fluent style} is a different implementation of the look of Windows 11, and the
+    default on Windows (\c Fluent is a second name for it). \c NtAdwaita is Nt's style for GNOME, based on
     Adwaita's design language; it is not an official Adwaita theme. It is being built: it draws buttons, check boxes,
     radio buttons, switches, text fields, combo boxes, spin boxes, sliders, progress bars, scroll bars, menus, tool
     tips, tabs, group boxes, frames, sidebars, dock titles, the status bar, headers, arrows and the selections of item
@@ -33,7 +36,7 @@
     them, as Qt does on a platform that lacks them.
     \enddifferences
 
-    \sa QStyle, QApplication::setStyle(), {Fusion}, {NtAdwaita}, {Material 3 Expressive}
+    \sa QStyle, QApplication::setStyle(), {Fusion}, {NtAdwaita}, {Fluent (windows11)}, {Material 3 Expressive}
 */
 
 /*!
@@ -42,7 +45,8 @@
     \sa create()
 */
 QStringList QStyleFactory::keys() {
-    return QStringList{QStringLiteral("Fusion"), QStringLiteral("Material3"), QStringLiteral("NtAdwaita")};
+    return QStringList{QStringLiteral("Fusion"), QStringLiteral("Material3"), QStringLiteral("NtAdwaita"),
+                       QStringLiteral("windows11")};
 }
 
 /*!
@@ -68,6 +72,13 @@ QStyle *QStyleFactory::create(const QString &key) {
     if (key.compare(QStringLiteral("NtAdwaita"), Qt::CaseInsensitive) == 0) {
         auto *style = new QNtAdwaitaStyle;
         style->m_name = QStringLiteral("NtAdwaita");
+        return style;
+    }
+    // The style for Windows 11, under the key that Qt has for it; "Fluent" is the same.
+    if (key.compare(QStringLiteral("windows11"), Qt::CaseInsensitive) == 0 ||
+        key.compare(QStringLiteral("Fluent"), Qt::CaseInsensitive) == 0) {
+        auto *style = new QFluentStyle;
+        style->m_name = QStringLiteral("windows11");
         return style;
     }
     return nullptr;

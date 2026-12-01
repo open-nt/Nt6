@@ -48,6 +48,11 @@
     program, which the file functions of Nt Core rely on, and asks for per-monitor DPI awareness and long paths.
     A program with a manifest of its own has to keep these settings.
 
+    \section1 The Style
+
+    The default style on Windows is \l{Fluent (windows11)}, the look of Windows 11: rounded controls, the accent that
+    the user chose, light and dark themes, and Segoe UI. \c{-style Fusion} gives the style of Linux.
+
     \section1 The GUI
 
     The platform has top-level and child windows, window flags and states, full screen, icons, mouse, wheel and
@@ -66,7 +71,7 @@
     \li the file dialog of Windows (QFileDialog shows its own)
     \li the icon in the notification area: QSystemTrayIcon::isSystemTrayAvailable() returns \c false
     \li accessibility
-    \li the Fluent style of Windows 11
+    \li Mica, Acrylic and motion in the Fluent style, and its item view selections (see \l{Fluent (windows11)})
     \endlist
 
     Several monitors and changes of DPI have been written from the documentation of Windows and not tried.

@@ -1,0 +1,285 @@
+// MIT License - see LICENSE
+//
+// Tests for the Fluent style ("windows11"): its tokens (colors and their contrast, the palette, sizes) and the
+// controls it draws, on the offscreen platform. The pictures are of controls without text, so that they do not
+// depend on fonts.
+#include <QtCore/QtCore>
+#include <QtGui/QtGui>
+#include <QtTest/QtTest>
+#include <QtWidgets/QtWidgets>
+
+#include "platforms/offscreen/qoffscreenintegration_p.h"
+#include "qfluentstyle_p.h"
+#include "qwindow_p.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <utility>
+
+static int g_failures = 0;
+#define CHECK(cond)                                                                                                    \
+    do {                                                                                                               \
+        if (!(cond)) {                                                                                                 \
+            std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);                                                \
+            ++g_failures;                                                                                              \
+        }                                                                                                              \
+    } while (0)
+
+using namespace QtPrivate;
+
+static void settle() {
+    for (int i = 0; i < 8; ++i)
+        QCoreApplication::processEvents();
+}
+
+// Whether two colors are the same to within what rounding the translucent ones over a surface can change.
+static bool near(const QColor &a, const QColor &b, int tolerance = 3) {
+    return std::abs(a.red() - b.red()) <= tolerance && std::abs(a.green() - b.green()) <= tolerance &&
+           std::abs(a.blue() - b.blue()) <= tolerance;
+}
+
+// Accents that Windows offers, from its palette of choices (blue, orange, red, pink, purple, teal, green, grey) and
+// the extremes that a user can still pick with a custom color.
+static const QRgb accents[] = {0x0078D4, 0xF7630C, 0xE81123, 0xE3008C, 0x881798, 0x00B7C3,
+                               0x10893E, 0x767676, 0xFFB900, 0x000000, 0xFFFFFF};
+
+static void testContrast() {
+    CHECK(std::abs(fluentContrast(Qt::black, Qt::white) - 21) < 0.01);
+    CHECK(std::abs(fluentContrast(Qt::white, Qt::white) - 1) < 0.01);
+    CHECK(fluentOver(QColor(0, 0, 0, 0), QColor(10, 20, 30)) == QColor(10, 20, 30));
+    CHECK(fluentOver(QColor(0, 0, 0, 255), QColor(10, 20, 30)) == QColor(0, 0, 0));
+    CHECK(fluentOver(QColor(255, 255, 255, 51), QColor(0, 0, 0)) == QColor(51, 51, 51));
+}
+
+// Text on the accent, the accent as text, and the text, for every accent in both themes.
+static void testAccents() {
+    for (const QRgb rgb : accents) {
+        for (const bool dark : {false, true}) {
+            const int before = g_failures;
+            const FluentColors c = fluentColors(dark, QColor::fromRgb(0xFF000000U | rgb));
+            const QColor surface = fluentOver(c.card, c.window);
+            CHECK(fluentContrast(c.onAccent, c.accent) >= 4.5);
+            CHECK(fluentContrast(c.accentText, surface) >= 4.5);
+            CHECK(fluentContrast(fluentOver(c.text, surface), surface) >= 4.5);
+            CHECK(fluentContrast(fluentOver(c.secondaryText, surface), surface) >= 4.5);
+            CHECK(fluentContrast(fluentOver(c.critical, surface), surface) >= 3.0);
+            if (g_failures != before)
+                std::printf("  (accent %06x, %s)\n", static_cast<unsigned>(rgb), dark ? "dark" : "light");
+        }
+    }
+}
+
+static void testColors() {
+    const FluentColors light = fluentColors(false, QColor());
+    const FluentColors dark = fluentColors(true, QColor());
+    // Without an accent, that of a new installation: its darker shade fills in the light theme, a lighter one in the
+    // dark theme.
+    CHECK(near(light.accent, QColor(0x00, 0x5F, 0xB8), 16));
+    CHECK(near(dark.accent, QColor(0x4C, 0xC2, 0xFF), 24));
+    CHECK(light.accent.lightness() < QColor(0x00, 0x78, 0xD4).lightness());
+    CHECK(dark.accent.lightness() > QColor(0x00, 0x78, 0xD4).lightness());
+    CHECK(light.window == QColor(0xF3, 0xF3, 0xF3));
+    CHECK(dark.window == QColor(0x20, 0x20, 0x20));
+    CHECK(light.onAccent == QColor(255, 255, 255));
+    CHECK(dark.onAccent == QColor(0, 0, 0));
+    // The pointer and a press fade the accent: 90% and 80%.
+    CHECK(std::abs(light.accentHover.alphaF() - 0.9) < 0.01);
+    CHECK(std::abs(light.accentPressed.alphaF() - 0.8) < 0.01);
+    CHECK(light.accentHover.rgb() == light.accent.rgb());
+    // The accent that the user chose gives its hue.
+    const FluentColors red = fluentColors(false, QColor(0xE8, 0x11, 0x23));
+    CHECK(red.accent.red() > red.accent.blue() + 60);
+}
+
+static void testPalette() {
+    const FluentColors c = fluentColors(false, QColor());
+    const QPalette palette = fluentPalette(c);
+    CHECK(palette.color(QPalette::Highlight) == c.accent);
+    CHECK(palette.color(QPalette::HighlightedText) == c.onAccent);
+    CHECK(palette.color(QPalette::Window) == c.window);
+    CHECK(palette.color(QPalette::Base) == QColor(255, 255, 255));
+    CHECK(palette.color(QPalette::Disabled, QPalette::Text) != palette.color(QPalette::Active, QPalette::Text));
+    const QPalette night = fluentPalette(fluentColors(true, QColor()));
+    CHECK(night.color(QPalette::Window).lightness() < 60);
+    CHECK(night.color(QPalette::WindowText).lightness() > 200);
+}
+
+static void testFactory() {
+    CHECK(QStyleFactory::keys().contains("windows11"));
+    QStyle *style = QStyleFactory::create("windows11");
+    CHECK(style && style->name() == "windows11");
+    delete style;
+    // The same style under another name, in any case.
+    style = QStyleFactory::create("Fluent");
+    CHECK(style && style->name() == "windows11");
+    delete style;
+    style = QStyleFactory::create("WINDOWS11");
+    CHECK(style != nullptr);
+    delete style;
+}
+
+static void testSizes() {
+    const FluentMetrics m = fluentMetrics();
+    CHECK(m.controlHeight == 32);
+    CHECK(m.controlRadius == 4 && m.overlayRadius == 8);
+    QPushButton button("OK");
+    QCheckBox box("Check");
+    QRadioButton radio("Radio");
+    QLineEdit field;
+    QComboBox combo;
+    combo.addItem("One");
+    QSpinBox spin;
+    CHECK(button.sizeHint().height() == 32);
+    CHECK(field.sizeHint().height() == 32);
+    CHECK(combo.sizeHint().height() == 32);
+    CHECK(spin.sizeHint().height() == 32);
+    CHECK(button.sizeHint().width() >= 2 * 11 + button.fontMetrics().horizontalAdvance("OK"));
+    QStyle *style = QApplication::style();
+    CHECK(style->pixelMetric(QStyle::PM_IndicatorWidth) == 20);
+    CHECK(style->pixelMetric(QStyle::PM_ExclusiveIndicatorHeight) == 20);
+    CHECK(style->pixelMetric(QStyle::PM_ScrollBarExtent) == 12);
+    CHECK(style->pixelMetric(QStyle::PM_SliderLength) == 20);
+    CHECK(style->styleHint(QStyle::SH_DialogButtonLayout) == QDialogButtonBox::WinLayout);
+    QCheckBox toggle;
+    toggle.setProperty("materialSwitch", true);
+    CHECK(toggle.sizeHint().width() >= 40 && toggle.sizeHint().height() >= 20);
+}
+
+static void testDrawing() {
+    const FluentColors c = fluentColors(false, QColor());
+    QWidget window;
+    window.resize(300, 300);
+    auto *accent = new QPushButton(&window);
+    accent->setDefault(true);
+    accent->setGeometry(10, 10, 100, 32);
+    auto *plain = new QPushButton(&window);
+    plain->setAutoDefault(false);
+    plain->setGeometry(120, 10, 100, 32);
+    auto *check = new QCheckBox(&window);
+    check->setChecked(true);
+    check->setGeometry(10, 60, 20, 20);
+    auto *empty = new QCheckBox(&window);
+    empty->setGeometry(40, 60, 20, 20);
+    auto *toggle = new QCheckBox(&window);
+    toggle->setProperty("materialSwitch", true);
+    toggle->setChecked(true);
+    toggle->setGeometry(70, 60, 40, 20);
+    auto *line = new QLineEdit(&window);
+    line->setGeometry(10, 100, 150, 32);
+    auto *wrong = new QLineEdit(&window);
+    wrong->setProperty("materialError", true);
+    wrong->setGeometry(10, 140, 150, 32);
+    auto *bar = new QProgressBar(&window);
+    bar->setTextVisible(false);
+    bar->setValue(50);
+    bar->setGeometry(10, 190, 200, 12);
+    window.show();
+    line->setFocus();
+    settle();
+    const QImage picture = window.grab().toImage();
+    // An accent button, a plain one, and the round corner of both.
+    CHECK(near(picture.pixelColor(20, 26), c.accent));
+    CHECK(near(picture.pixelColor(130, 26), fluentOver(c.control, c.window)));
+    CHECK(near(picture.pixelColor(10, 10), c.window));
+    // A checked box in the accent, above its mark; an empty one has the window's color inside and a stroke around.
+    CHECK(near(picture.pixelColor(12, 62), c.accent));
+    CHECK(!near(picture.pixelColor(40, 70), c.accent));
+    // A switch that is on: the track in the accent, the knob in white at the far end.
+    CHECK(near(picture.pixelColor(75, 70), c.accent));
+    CHECK(near(picture.pixelColor(100, 70), c.onAccent));
+    // A field has its own fill, and a thicker line of the accent at its bottom while it has the focus.
+    CHECK(near(picture.pixelColor(90, 116), fluentOver(c.fieldFocus, c.window)));
+    CHECK(near(picture.pixelColor(90, 131), c.accent));
+    CHECK(!near(picture.pixelColor(90, 116), c.accent));
+    // One in error has the line in the critical color.
+    CHECK(near(picture.pixelColor(90, 171), c.critical));
+    // A progress bar: the part that is done in the accent, the rest on the strong stroke, over the window.
+    CHECK(near(picture.pixelColor(50, 196), c.accent));
+    CHECK(near(picture.pixelColor(180, 196), fluentOver(c.strongStroke, c.window)));
+}
+
+// The controls follow the pointer and a press, and a disabled one fades.
+static void testStates() {
+    const FluentColors c = fluentColors(false, QColor());
+    QWidget window;
+    window.resize(260, 60);
+    auto *accent = new QPushButton(&window);
+    accent->setDefault(true);
+    accent->setGeometry(10, 10, 100, 32);
+    auto *off = new QPushButton(&window);
+    off->setDefault(true);
+    off->setEnabled(false);
+    off->setGeometry(130, 10, 100, 32);
+    window.show();
+    settle();
+    CHECK(near(window.grab().toImage().pixelColor(20, 26), c.accent));
+    // Disabled: the accent fill of a disabled control, not the accent.
+    CHECK(!near(window.grab().toImage().pixelColor(140, 26), c.accent));
+    CHECK(near(window.grab().toImage().pixelColor(140, 26), fluentOver(c.accentDisabled, c.window)));
+    // Pressed: the accent at 80% over the window.
+    QTest::mousePress(accent, Qt::LeftButton);
+    settle();
+    CHECK(near(window.grab().toImage().pixelColor(20, 26), fluentOver(c.accentPressed, c.window)));
+    QTest::mouseRelease(accent, Qt::LeftButton);
+}
+
+static void testDark() {
+    QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+    settle();
+    const FluentColors c = fluentColors(true, QColor());
+    CHECK(QApplication::palette().color(QPalette::Window) == c.window);
+    QWidget window;
+    window.resize(140, 60);
+    auto *accent = new QPushButton(&window);
+    accent->setDefault(true);
+    accent->setGeometry(10, 10, 100, 32);
+    window.show();
+    settle();
+    CHECK(near(window.grab().toImage().pixelColor(20, 26), c.accent));
+    QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
+    settle();
+}
+
+// An accent that the desktop reports is the accent of the style, and a program's own highlight overrides it.
+static void testDesktopAccent() {
+    auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
+    CHECK(platform != nullptr);
+    if (!platform)
+        return;
+    platform->desktop.accent = QColor(0xE8, 0x11, 0x23);
+    QApplication::setStyle("windows11"); // a new style reads it
+    settle();
+    const FluentColors c = fluentColors(false, QColor(0xE8, 0x11, 0x23));
+    QWidget window;
+    window.resize(140, 60);
+    auto *accent = new QPushButton(&window);
+    accent->setDefault(true);
+    accent->setGeometry(10, 10, 100, 32);
+    window.show();
+    settle();
+    CHECK(near(window.grab().toImage().pixelColor(20, 26), c.accent));
+    platform->desktop = {};
+    QApplication::setStyle("windows11");
+    settle();
+}
+
+int main(int argc, char *argv[]) {
+    QApplication app(argc, argv);
+    QApplication::setStyle("windows11");
+    testContrast();
+    testAccents();
+    testColors();
+    testPalette();
+    testFactory();
+    testSizes();
+    testDrawing();
+    testStates();
+    testDark();
+    testDesktopAccent();
+    if (g_failures) {
+        std::printf("%d failed\n", g_failures);
+        return 1;
+    }
+    std::printf("PASS\n");
+    return 0;
+}

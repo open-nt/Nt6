@@ -1,0 +1,67 @@
+// MIT License - see LICENSE
+#pragma once
+
+#include "qfluenttheme_p.h"
+#include "qfusionstyle_p.h"
+
+#include <QtCore/qobject.h>
+
+// The Fluent style ("windows11"), Nt's style for Windows 11. The plan is doc/internal/fluent-style-plan.md. It draws
+// buttons, check boxes, radio buttons, switches, text fields, combo boxes, spin boxes, sliders, progress bars, scroll
+// bars, menus, tool tips, tabs, group boxes and headers; what it does not draw yet looks as in Fusion, which it is
+// built on. Mica and Acrylic are their solid colors, and nothing moves yet.
+//
+// A QCheckBox with the property "materialSwitch" is a toggle switch. A push button with "materialButton" "filled" is
+// an accent button, as the default button of a dialog is, and "text" makes it a subtle one without a frame; "ntDestructive"
+// makes it critical. A line edit with "materialError" is in error.
+class QFluentStyle : public QFusionStyle {
+public:
+    QFluentStyle();
+    ~QFluentStyle() override;
+
+    void drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter,
+                       const QWidget *widget = nullptr) const override;
+    void drawControl(ControlElement element, const QStyleOption *option, QPainter *painter,
+                     const QWidget *widget = nullptr) const override;
+    QRect subElementRect(SubElement element, const QStyleOption *option,
+                         const QWidget *widget = nullptr) const override;
+    QRect subControlRect(ComplexControl control, const QStyleOptionComplex *option, SubControl subControl,
+                         const QWidget *widget = nullptr) const override;
+    int pixelMetric(PixelMetric metric, const QStyleOption *option = nullptr,
+                    const QWidget *widget = nullptr) const override;
+    QSize sizeFromContents(ContentsType type, const QStyleOption *option, const QSize &contentsSize,
+                           const QWidget *widget = nullptr) const override;
+    int styleHint(StyleHint hint, const QStyleOption *option = nullptr, const QWidget *widget = nullptr,
+                  QStyleHintReturn *returnData = nullptr) const override;
+    QPalette standardPalette() const override;
+
+    using QFusionStyle::polish;
+    using QFusionStyle::unpolish;
+    void polish(QWidget *widget) override;
+    void polish(QApplication *application) override;
+    void unpolish(QApplication *application) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+    QtPrivate::FluentColors colorsOf(const QStyleOption *option) const;
+    bool showsFocus(const QStyleOption *option) const;
+
+    void drawButtonPanel(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
+    void drawCheck(const QStyleOption *option, QPainter *painter, bool exclusive) const;
+    void drawSwitch(const QStyleOption *option, QPainter *painter) const;
+    void drawField(const QStyleOption *option, QPainter *painter, const QRect &rect, bool focused, bool error) const;
+    void drawComboBox(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
+    void drawSpinBox(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
+    void drawSlider(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
+    void drawProgressBar(const QStyleOption *option, QPainter *painter) const;
+    void drawScrollBar(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
+    void drawMenuItem(const QStyleOption *option, QPainter *painter) const;
+    void drawMenuBarItem(const QStyleOption *option, QPainter *painter) const;
+    void drawTab(const QStyleOption *option, QPainter *painter) const;
+    void drawGroupBox(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
+    void drawHeader(const QStyleOption *option, QPainter *painter) const;
+    // The two lines of the mark of keyboard focus around `rect`.
+    void drawFocus(const QStyleOption *option, QPainter *painter, const QRectF &rect, double radius) const;
+
+    bool m_keyboard = false; // the user is moving about with the keyboard, so the focus shows
+};

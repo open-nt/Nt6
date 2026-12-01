@@ -1,0 +1,179 @@
+// MIT License - see LICENSE
+#include "qfluenttheme_p.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace QtPrivate {
+
+namespace {
+
+double channel(int value) {
+    const double v = value / 255.0;
+    return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+}
+
+double luminance(const QColor &c) {
+    return 0.2126 * channel(c.red()) + 0.7152 * channel(c.green()) + 0.0722 * channel(c.blue());
+}
+
+// #AARRGGBB, as the theme resources of WinUI are written.
+QColor argb(unsigned value) {
+    return QColor::fromRgba(value);
+}
+
+// The color with the lightness `lightness`, of the same hue and saturation.
+QColor withLightness(const QColor &color, double lightness) {
+    float h = 0, s = 0, l = 0, a = 0;
+    color.getHslF(&h, &s, &l, &a);
+    return QColor::fromHslF(h, s, static_cast<float>(std::clamp(lightness, 0.0, 1.0)), a);
+}
+
+double lightnessOf(const QColor &color) {
+    float h = 0, s = 0, l = 0, a = 0;
+    color.getHslF(&h, &s, &l, &a);
+    return l;
+}
+
+// Moves `color` toward black or white, a step at a time, until `against` has the contrast `ratio` on it.
+QColor legible(QColor color, const QColor &against, double ratio, bool towardsDark) {
+    for (int i = 0; i < 40 && fluentContrast(color, against) < ratio; ++i)
+        color = withLightness(color, lightnessOf(color) + (towardsDark ? -0.02 : 0.02));
+    return color;
+}
+
+} // namespace
+
+QColor fluentDefaultAccent() { return QColor(0x00, 0x78, 0xD4); } // SystemAccentColor of a new installation
+
+double fluentContrast(const QColor &a, const QColor &b) {
+    const double la = luminance(a), lb = luminance(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+QColor fluentOver(const QColor &top, const QColor &bottom) {
+    const double a = top.alphaF();
+    const auto mix = [a](int t, int b) { return static_cast<int>(std::lround(t * a + b * (1 - a))); };
+    return QColor(mix(top.red(), bottom.red()), mix(top.green(), bottom.green()), mix(top.blue(), bottom.blue()));
+}
+
+FluentColors fluentColors(bool dark, const QColor &accentIn) {
+    const QColor base = accentIn.isValid() ? QColor(accentIn.rgb()) : fluentDefaultAccent();
+    FluentColors c;
+    if (!dark) {
+        c.window = argb(0xFFF3F3F3);          // SolidBackgroundFillColorBase
+        c.card = argb(0xB3FFFFFF);            // CardBackgroundFillColorDefault
+        c.popover = argb(0xFFFCFCFC);
+        c.text = argb(0xE4000000);            // TextFillColorPrimary
+        c.secondaryText = argb(0x9E000000);   // TextFillColorSecondary
+        c.tertiaryText = argb(0x72000000);    // TextFillColorTertiary
+        c.disabledText = argb(0x5C000000);    // TextFillColorDisabled
+        c.control = argb(0xB3FFFFFF);         // ControlFillColorDefault
+        c.controlHover = argb(0x80F9F9F9);    // ControlFillColorSecondary
+        c.controlPressed = argb(0x4DF9F9F9);  // ControlFillColorTertiary
+        c.controlDisabled = argb(0x4DF9F9F9); // ControlFillColorDisabled
+        c.controlStroke = argb(0x0F000000);   // ControlStrokeColorDefault
+        c.controlStrokeBottom = argb(0x29000000); // ControlStrokeColorSecondary
+        c.strongStroke = argb(0x72000000);    // ControlStrongStrokeColorDefault
+        c.field = argb(0xB3FFFFFF);           // ControlFillColorInputActive's resting form
+        c.fieldHover = argb(0x80F9F9F9);
+        c.fieldFocus = argb(0xFFFFFFFF);
+        c.subtle = argb(0x00000000);          // SubtleFillColorTransparent
+        c.subtleHover = argb(0x09000000);     // SubtleFillColorSecondary
+        c.subtlePressed = argb(0x06000000);   // SubtleFillColorTertiary
+        c.divider = argb(0x0F000000);         // DividerStrokeColorDefault
+        c.onAccent = argb(0xFFFFFFFF);
+        c.onAccentDisabled = argb(0xFFFFFFFF);
+        c.accentDisabled = argb(0x37000000);  // AccentFillColorDisabled
+        c.focusOuter = argb(0xE4000000);
+        c.focusInner = argb(0xFFFFFFFF);
+        c.critical = argb(0xFFC42B1C);
+        // AccentFillColorDefault is SystemAccentColorDark1.
+        c.accent = legible(withLightness(base, lightnessOf(base) * 0.86), c.onAccent, 4.5, true);
+        // AccentTextFillColorPrimary is SystemAccentColorDark2.
+        c.accentText = legible(withLightness(base, lightnessOf(base) * 0.68), fluentOver(c.card, c.window), 4.5, true);
+    } else {
+        c.window = argb(0xFF202020);
+        c.card = argb(0x0DFFFFFF);
+        c.popover = argb(0xFF2C2C2C);
+        c.text = argb(0xFFFFFFFF);
+        c.secondaryText = argb(0xC5FFFFFF);
+        c.tertiaryText = argb(0x87FFFFFF);
+        c.disabledText = argb(0x5DFFFFFF);
+        c.control = argb(0x0FFFFFFF);
+        c.controlHover = argb(0x15FFFFFF);
+        c.controlPressed = argb(0x08FFFFFF);
+        c.controlDisabled = argb(0x0BFFFFFF);
+        c.controlStroke = argb(0x12FFFFFF);
+        c.controlStrokeBottom = argb(0x18FFFFFF);
+        c.strongStroke = argb(0x8BFFFFFF);
+        c.field = argb(0x0FFFFFFF);
+        c.fieldHover = argb(0x15FFFFFF);
+        c.fieldFocus = argb(0xFF1F1F1F);
+        c.subtle = argb(0x00FFFFFF);
+        c.subtleHover = argb(0x0FFFFFFF);
+        c.subtlePressed = argb(0x0AFFFFFF);
+        c.divider = argb(0x15FFFFFF);
+        c.onAccent = argb(0xFF000000);
+        c.onAccentDisabled = argb(0x87FFFFFF);
+        c.accentDisabled = argb(0x28FFFFFF);
+        c.focusOuter = argb(0xFFFFFFFF);
+        c.focusInner = argb(0xB3000000);
+        c.critical = argb(0xFFFF99A4);
+        // SystemAccentColorLight2 for the fill and Light3 for text.
+        c.accent = legible(withLightness(base, lightnessOf(base) + (1 - lightnessOf(base)) * 0.41), c.onAccent, 4.5, false);
+        c.accentText =
+            legible(withLightness(base, lightnessOf(base) + (1 - lightnessOf(base)) * 0.66), fluentOver(c.card, c.window), 4.5, false);
+    }
+    // The pointer and a press change the accent fill by its opacity: 90% and 80%.
+    c.accentHover = c.accent;
+    c.accentHover.setAlphaF(0.9f);
+    c.accentPressed = c.accent;
+    c.accentPressed.setAlphaF(0.8f);
+    return c;
+}
+
+QPalette fluentPalette(const FluentColors &c) {
+    QPalette palette;
+    const QColor window = c.window;
+    const QColor card = fluentOver(c.card, window);
+    const QColor button = fluentOver(c.control, window);
+    const QColor edge = fluentOver(c.controlStroke, window);
+    const bool dark = luminance(c.window) < luminance(c.text);
+    // Every other row of a list: a hint of the hover fill.
+    const QColor stripe = fluentOver(c.subtleHover, card);
+    const std::initializer_list<std::pair<QPalette::ColorRole, QColor>> roles = {
+        {QPalette::Window, window},
+        {QPalette::WindowText, fluentOver(c.text, window)},
+        {QPalette::Base, dark ? card : QColor(0xFF, 0xFF, 0xFF)},
+        {QPalette::AlternateBase, stripe},
+        {QPalette::Text, fluentOver(c.text, card)},
+        {QPalette::Button, button},
+        {QPalette::ButtonText, fluentOver(c.text, window)},
+        {QPalette::BrightText, c.onAccent},
+        {QPalette::Highlight, c.accent},
+        {QPalette::HighlightedText, c.onAccent},
+        {QPalette::Link, c.accentText},
+        {QPalette::LinkVisited, c.accentText},
+        {QPalette::ToolTipBase, c.popover},
+        {QPalette::ToolTipText, fluentOver(c.text, c.popover)},
+        {QPalette::PlaceholderText, fluentOver(c.tertiaryText, card)},
+        {QPalette::Light, dark ? fluentOver(QColor(255, 255, 255, 30), window) : QColor(0xFF, 0xFF, 0xFF)},
+        {QPalette::Midlight, dark ? card : fluentOver(QColor(255, 255, 255, 200), window)},
+        {QPalette::Mid, fluentOver(c.strongStroke, window)},
+        {QPalette::Dark, edge},
+        {QPalette::Shadow, QColor(0, 0, 0)},
+    };
+    for (const auto &[role, color] : roles)
+        palette.setColor(role, color);
+    const QColor disabled = fluentOver(c.disabledText, window);
+    for (const QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+        palette.setColor(QPalette::Disabled, role, disabled);
+    palette.setColor(QPalette::Disabled, QPalette::Highlight, fluentOver(c.accentDisabled, window));
+    palette.setColor(QPalette::Disabled, QPalette::HighlightedText, c.onAccentDisabled);
+    return palette;
+}
+
+FluentMetrics fluentMetrics() { return FluentMetrics(); }
+
+} // namespace QtPrivate

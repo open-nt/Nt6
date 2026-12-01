@@ -18,6 +18,10 @@ public:
     QPlatformWindow *createPlatformWindow(QWindow *window) const override;
     QPlatformBackingStore *createPlatformBackingStore(QWindow *window) const override;
     Qt::ColorScheme colorScheme() const override;
+    QColor accentColor() const override;
+    QString interfaceFont() const override;
+    bool highContrast() const override;
+    bool animationsEnabled() const override;
     QPoint cursorPosition() const override;
     void setCursorPosition(const QPoint &pos) override;
     QPlatformClipboard *clipboard() const override;

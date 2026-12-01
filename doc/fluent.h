@@ -1,0 +1,192 @@
+// MIT License - see LICENSE
+//
+// Overview page about the Fluent style of Nt Widgets for the NDoc documentation. This file holds only a
+// documentation comment and is not part of the library.
+
+/*!
+    \page nt-fluent.html
+    \title Fluent (windows11)
+    \brief How the Fluent style draws the widgets of Nt Widgets, widget by widget: the look of Windows 11.
+
+    Fluent is Nt's style for Windows 11. It is the default on the \c windows platform, and it has the key
+    \c windows11, which is the one Qt 6.7 and later has for its own style of Windows 11, so a program that asks for
+    that name gets this one from Nt. \c Fluent is a second name for it. Its colors, shapes and sizes follow the Fluent
+    Design System: rounded controls of 32 pixels with a faint edge that is darker at the bottom, an accent for what
+    is primary or on, light and dark themes, and an underline of the accent for the text field that has the focus.
+
+    The style is at its first stage; the last section says what is missing. This page goes through the widgets one by
+    one, each with a picture in the light and in the dark scheme. It uses only the API that Nt shares with Qt, except
+    for three dynamic properties, so the same code builds against Qt 6. The \l{Fusion} page does the same for the style
+    of Linux, \l{NtAdwaita} for the one of GNOME and \l{Material 3 Expressive} for the one of Android.
+
+    \section1 Using the Style
+
+    On Windows a program needs no code for it. Anywhere else, and to ask for it by name:
+
+    \code
+    QApplication app(argc, argv);
+    QApplication::setStyle(QStringLiteral("windows11"));
+    \endcode
+
+    A user chooses it without a change to the program, with the \c{-style} option or the \c QT_STYLE_OVERRIDE
+    environment variable:
+
+    \badcode
+    myprogram -style windows11
+    QT_STYLE_OVERRIDE=windows11 myprogram
+    \endcode
+
+    The class of the style is private; the name is all that a program needs.
+
+    \section1 Colors, Font and Settings
+
+    The light and dark themes follow the color scheme of Windows, which Nt reads from the registry and tracks as it
+    changes; QStyleHints::setColorScheme() overrides it for a program. The accent is the color that the user chose in
+    Settings. It is not used as it is: the style takes the darker shade that WinUI uses for fills in the light theme
+    and a lighter one in the dark theme, and moves it as far as text on it has a contrast of 4.5 to 1, so that every
+    accent, a yellow or a white included, gives a button that can be read. With no accent chosen it is the blue of a
+    new installation. A program that sets its own highlight color in the palette gets that as the accent.
+
+    The font is the interface font that the platform reports, Segoe UI at 9 points on Windows. The colors have the
+    names that WinUI gives them (\c ControlFillColorDefault, \c TextFillColorSecondary and so on) in the source, and
+    only their numbers come from Microsoft's documentation.
+
+    \image windows11/window-light.png An application window in the light theme
+    \image windows11/window-dark.png The same window in the dark theme
+
+    \section1 Dynamic Properties
+
+    Three properties that the Material 3 and NtAdwaita styles read are read by this one too, so that one program can
+    have the look of each platform:
+
+    \list
+    \li A QCheckBox with \c materialSwitch set to \c true is a toggle switch.
+    \li A QPushButton with \c materialButton \c "filled", and the default button of a dialog, is an accent button;
+        \c "text" makes it a subtle button without a frame. \c ntDestructive, or the destructive role in a
+        QDialogButtonBox, makes its text the critical color.
+    \li A QLineEdit with \c materialError set to \c true has a critical line under it instead of the accent.
+    \endlist
+
+    The properties of cards, search fields and sidebars are ignored, so those widgets are ordinary ones.
+
+    \section1 Buttons
+
+    A QPushButton is a rounded rectangle of the control fill with a faint edge that is darker at the bottom, so that
+    it stands up a little. The pointer lightens it and a press darkens it. The default button, and one with
+    \c materialButton \c "filled", is the accent with text in white or, in the dark theme, black. A flat button has no
+    fill until the pointer comes. A QToolButton looks the same, with an arrow for its menu.
+
+    \image windows11/buttons-light.png Default, ordinary, flat, disabled, menu and destructive buttons, tool buttons and a dialog's buttons
+    \image windows11/buttons-dark.png The same buttons in the dark theme
+
+    \section1 Check Boxes, Radio Buttons and Switches
+
+    A check box is a square of 20 pixels with a corner radius of 4 and a strong edge; when it is on it is filled with
+    the accent and has a check mark. A radio button is a circle whose dot grows when the pointer is over it and
+    shrinks while it is pressed. A switch is a track of 40 by 20 with a round knob that grows under the pointer.
+
+    \image windows11/toggles-light.png Check boxes, radio buttons and switches, on, off, partly checked and disabled
+    \image windows11/toggles-dark.png The same in the dark theme
+
+    \section1 Text Fields, Combo Boxes and Spin Boxes
+
+    A QLineEdit is 32 pixels high with a light edge along its top and sides and a strong one at the bottom. While it
+    has the focus its fill is brighter and its bottom edge is the accent, twice as thick. A QComboBox is a button with
+    a chevron, and a QSpinBox is a field with a small button for less and one for more at its right end, which have
+    no frame until the pointer comes.
+
+    \image windows11/fields-light.png Text fields, combo boxes, a spin box and a date field
+    \image windows11/fields-dark.png The same in the dark theme
+
+    \section1 Sliders, Progress Bars and Scroll Bars
+
+    A QSlider is a thin track with a round thumb that has a dot of the accent in it, which grows under the pointer.
+    A QProgressBar is a thin track filled with the accent, with its percentage beside it; one that has no value has
+    dashes, as nothing moves yet. A QScrollBar has no buttons and is a thin handle of 2 pixels at the edge that
+    widens to 6 under the pointer.
+
+    \image windows11/ranges-light.png Sliders, progress bars, a scroll bar, a dial and a vertical progress bar
+    \image windows11/ranges-dark.png The same in the dark theme
+
+    \section1 Tabs
+
+    The tabs of a QTabWidget lie above a page that is a card with rounded corners. The selected tab is part of the
+    page, and the one under the pointer has a subtle fill.
+
+    \image windows11/tabs-light.png A tab widget with closable tabs
+    \image windows11/tabs-dark.png The same in the dark theme
+
+    \section1 Group Boxes and Frames
+
+    A QGroupBox is its title above a rounded card of 8 pixels with a faint edge, and a QFrame with a box or panel
+    shape has that edge too.
+
+    \image windows11/containers-light.png A group box, a checkable group box and a frame
+    \image windows11/containers-dark.png The same in the dark theme
+
+    \section1 Lists, Trees and Tables
+
+    The items of a view are on the base color and a selection is the accent with text in white; WinUI has a subtle
+    fill and a pill of the accent instead, which needs the views to ask the style, as they do for NtAdwaita, and is
+    still to do. A header is flat, with a hairline under it and short ones between its sections.
+
+    \image windows11/lists-light.png Two lists, one with a selected row
+    \image windows11/lists-dark.png The same in the dark theme
+    \image windows11/tables-light.png A tree and a table with their headers
+    \image windows11/tables-dark.png The same in the dark theme
+
+    \section1 Menus and Tool Tips
+
+    A QMenu is a popover of 8 pixels' radius with rows of 32 pixels; the row that the pointer or the keys are on has
+    a subtle fill with rounded corners. A QToolTip is a small box in the popover color with a faint edge.
+
+    \image windows11/menus-light.png A menu bar and an open menu
+    \image windows11/menus-dark.png The same in the dark theme
+    \image windows11/tooltips-light.png A tool tip under a button
+    \image windows11/tooltips-dark.png The same in the dark theme
+
+    \section1 Dialogs
+
+    The buttons of a dialog are in the order of Windows, with the one that accepts first, and the default one is the
+    accent button.
+
+    \image windows11/message-box-light.png A message box with Save, Discard and Cancel
+    \image windows11/message-box-dark.png The same in the dark theme
+    \image windows11/input-dialog-light.png An input dialog
+    \image windows11/progress-dialog-light.png A progress dialog
+    \image windows11/wizard-light.png A page of a wizard
+    \image windows11/wizard-dark.png The same in the dark theme
+
+    \section1 What Is Missing
+
+    \list
+    \li Mica and Acrylic: the window and the popovers have their solid colors, not the blur of the wallpaper that DWM
+        gives.
+    \li Motion: nothing is animated, neither the knob of a switch, the thumb of a slider nor a busy progress bar.
+    \li The selections of item views, as above, and the title bar in the style of the application (the title bar is the
+        one of Windows).
+    \li The font: Segoe UI Variable and the type ramp of WinUI; the program has Segoe UI at the size of the desktop.
+    \li High contrast themes: the colors of the palette are used and nothing is changed for them.
+    \li Navigation views, command bars, info bars, content dialogs and the calendar.
+    \li Windows 10, where the style looks the same.
+    \endlist
+
+    The style has been checked on Linux, on the offscreen platform, where the pictures on this page are drawn, and
+    through the Windows platform under Wine; it has not been run on Windows itself, and the pictures have been
+    compared with the Windows 11 controls by eye only.
+
+    \section1 The Pictures
+
+    The pictures on this page come from the real widgets. The \c render_styles program of the examples repository
+    (\c widgets/render_styles.cpp) builds each of them in the light and the dark scheme on the offscreen platform, with
+    the fonts that every machine of the project has, and paints it with QWidget::grab(). Run it again after changing
+    how the style draws, and commit the result:
+
+    \badcode
+    render_styles doc/images windows11
+    \endcode
+
+    The text in them is Noto Sans, not Segoe UI, which may not be shipped.
+
+    \sa Fusion, NtAdwaita, {Material 3 Expressive}, {Nt on Windows}, QStyleFactory, QApplication::setStyle()
+*/

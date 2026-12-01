@@ -1125,6 +1125,8 @@ add_library(NtWidgets
     src/widgets/qfusionstyle.cpp
     src/widgets/qmaterialcolor.cpp
     src/widgets/qmaterialstyle.cpp
+    src/widgets/qfluentstyle.cpp
+    src/widgets/qfluenttheme.cpp
     src/widgets/qntadwaitastyle.cpp
     src/widgets/qntadwaitatheme.cpp
     src/widgets/qgraphicsitem.cpp
@@ -2440,6 +2442,14 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_ntadwaita_tests COMMAND nt_ntadwaita_tests)
     set_tests_properties(nt_ntadwaita_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_ntadwaita_tests)
+
+    # The Fluent style (windows11): its colors and their contrast, the palette, sizes, and the controls it draws.
+    add_executable(nt_fluent_tests tests/test_fluent.cpp)
+    target_include_directories(nt_fluent_tests PRIVATE src/widgets src/gui)
+    target_link_libraries(nt_fluent_tests PRIVATE Nt::Widgets Nt::Test)
+    add_test(NAME nt_fluent_tests COMMAND nt_fluent_tests)
+    set_tests_properties(nt_fluent_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_fluent_tests)
 
     # QMaterialStyle: the HCT color space, the color roles, sizes and drawing.
     add_executable(nt_material_tests tests/test_material.cpp)

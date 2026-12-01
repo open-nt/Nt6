@@ -1,0 +1,70 @@
+// MIT License - see LICENSE
+#pragma once
+
+#include <QtGui/qcolor.h>
+#include <QtGui/qpalette.h>
+
+// The tokens of the Fluent style (the style "windows11"): colors and sizes of the Windows 11 look. The plan is
+// doc/internal/fluent-style-plan.md. The numbers are those that the public Fluent 2 and WinUI documentation gives
+// (the theme resources of WinUI 3 for light and dark, in 8-digit #AARRGGBB form, and its control sizes); only numbers
+// are used.
+namespace QtPrivate {
+
+// The colors of one appearance. Many are translucent and belong on top of the window or a surface, as in Fluent.
+struct FluentColors {
+    // Surfaces
+    QColor window;  // the solid fallback of Mica
+    QColor card;    // content on the window: tab pages, group boxes, list views
+    QColor popover; // menus, flyouts and tool tips (the solid fallback of Acrylic)
+    // Text
+    QColor text, secondaryText, tertiaryText, disabledText;
+    // Controls
+    QColor control, controlHover, controlPressed, controlDisabled;
+    QColor controlStroke;       // the edge of a control, and its top
+    QColor controlStrokeBottom; // the bottom edge, which is darker: the control stands up
+    QColor strongStroke;        // the edge of check boxes, radio buttons and switches
+    QColor field, fieldHover, fieldFocus;
+    QColor subtle, subtleHover, subtlePressed; // controls that have no fill until the pointer comes
+    QColor divider;
+    // The accent and what is drawn on it
+    QColor accent, accentHover, accentPressed, accentDisabled;
+    QColor onAccent, onAccentDisabled;
+    QColor accentText; // the accent as text, on the surfaces
+    // The mark that shows keyboard focus: an outer and an inner line
+    QColor focusOuter, focusInner;
+    QColor critical;
+};
+
+// The accent of a Windows installation that did not choose one.
+QColor fluentDefaultAccent();
+
+// The WCAG contrast ratio of two opaque colors, 1 to 21.
+double fluentContrast(const QColor &a, const QColor &b);
+
+// `top` painted over the opaque color `bottom`.
+QColor fluentOver(const QColor &top, const QColor &bottom);
+
+// The colors for a light or a dark theme with the accent `accent` (the default one if invalid). The accent is
+// lightened or darkened as far as text on it, and the accent as text, need to be legible (4.5:1).
+FluentColors fluentColors(bool dark, const QColor &accent);
+
+// The palette that widgets see. Its highlight is the accent.
+QPalette fluentPalette(const FluentColors &colors);
+
+// Sizes in logical pixels.
+struct FluentMetrics {
+    int controlHeight = 32;
+    int controlRadius = 4;
+    int overlayRadius = 8; // cards, menus, flyouts and dialogs
+    int indicator = 20;    // check boxes and radio buttons
+    int switchWidth = 40;
+    int switchHeight = 20;
+    int thumb = 20; // of a slider
+    int track = 4;
+    int scrollExtent = 12;
+    int menuRow = 32;
+};
+
+FluentMetrics fluentMetrics();
+
+} // namespace QtPrivate

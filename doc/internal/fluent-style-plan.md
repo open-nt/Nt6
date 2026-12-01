@@ -1,6 +1,9 @@
 # A Fluent style for Nt Widgets on Windows
 
-Status: plan (2026-11-27). Nothing built. Not part of 6.0.x. Companion to `glass-style-plan.md` and
+Status: first stage built (2026-12-02): tokens (`qfluenttheme*`), `QFluentStyle` (`qfluentstyle*`) under the keys
+`windows11` and `Fluent`, default on the `windows` platform, `tests/test_fluent.cpp`, `doc/fluent.h` with pictures, and
+the Windows platform of step 0 (see `doc/windows.h`; run under Wine only). Steps 3-5 (Mica/Acrylic, navigation, motion),
+the item view selections (they need hooks as NtAdwaita has) and high contrast are not done. Not part of 6.0.x. Companion to `glass-style-plan.md` and
 `material3-expressive-design.md`.
 
 ## Goal

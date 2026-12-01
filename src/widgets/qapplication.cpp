@@ -132,6 +132,11 @@ QStyle *createDefaultStyle() {
         if (QStyle *style = QStyleFactory::create(QStringLiteral("NtAdwaita")))
             return style;
     }
+    // On Windows, in a program that has windows of the desktop: the style for Windows 11.
+    if (QGuiApplication::platformName() == QLatin1String("windows")) {
+        if (QStyle *style = QStyleFactory::create(QStringLiteral("windows11")))
+            return style;
+    }
     return QStyleFactory::create(QStringLiteral("Fusion"));
 }
 
@@ -213,8 +218,8 @@ bool WidgetAccess::blockedByModal(const QWidget *top) {
 
     The application quits when the last window is closed, as QGuiApplication does.
 
-    The default style is Fusion, and NtAdwaita on GNOME (the platform is \c xcb and \c XDG_CURRENT_DESKTOP lists
-    \c GNOME). The user chooses another with the \c{-style} command line option (\c{-style Fusion} or
+    The default style is Fusion, NtAdwaita on GNOME (the platform is \c xcb and \c XDG_CURRENT_DESKTOP lists
+    \c GNOME) and the Fluent style, \c windows11, on Windows. The user chooses another with the \c{-style} command line option (\c{-style Fusion} or
     \c{-style=Fusion}) or the \c QT_STYLE_OVERRIDE environment variable; the option wins. Either replaces the default
     style, and one that the program set before it made the application. A call of setStyle() after that wins over
     both. QStyleFactory::keys() has the names; for any other name there is a warning, and the default stays.

@@ -232,6 +232,8 @@ LRESULT QWindowsContext::handleSystemMessage(HWND handle, UINT message, WPARAM w
             for (QWindowsWindow *window : m_windows)
                 window->applyDarkTitleBar(scheme == Qt::ColorScheme::Dark);
             QWindowSystemInterface::handleColorSchemeChange(scheme);
+            // The accent changes with the same message.
+            QWindowSystemInterface::handleDesktopSettingsChange();
         }
         break;
     default:
@@ -255,6 +257,33 @@ QPlatformBackingStore *QWindowsIntegration::createPlatformBackingStore(QWindow *
 }
 
 Qt::ColorScheme QWindowsIntegration::colorScheme() const { return QWindowsContext::systemColorScheme(); }
+
+// The accent that the user chose in Settings, which Windows keeps as ABGR in the registry; invalid if the user has not
+// chosen one, as on a new installation, or for a program that runs where there is no desktop.
+QColor QWindowsIntegration::accentColor() const {
+    DWORD value = 0;
+    DWORD size = sizeof value;
+    if (::RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor", RRF_RT_REG_DWORD,
+                       nullptr, &value, &size) != ERROR_SUCCESS)
+        return QColor();
+    return QColor(static_cast<int>(value & 0xFF), static_cast<int>((value >> 8) & 0xFF),
+                  static_cast<int>((value >> 16) & 0xFF));
+}
+
+// The font of Windows 11 for the interface, at the size that its desktop uses: 9 points, which is 12 pixels at 100%.
+QString QWindowsIntegration::interfaceFont() const { return QStringLiteral("Segoe UI 9"); }
+
+bool QWindowsIntegration::highContrast() const {
+    HIGHCONTRASTW contrast{};
+    contrast.cbSize = sizeof contrast;
+    return ::SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof contrast, &contrast, 0) &&
+           (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
+}
+
+bool QWindowsIntegration::animationsEnabled() const {
+    BOOL on = TRUE;
+    return !::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) || on;
+}
 
 QPoint QWindowsIntegration::cursorPosition() const {
     POINT at{};

@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtreeview.h>
 
+#include "qntadwaitastyle_p.h"
+
 #include <QtCore/qelapsedtimer.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qstylehints.h>
@@ -1006,7 +1008,9 @@ void QTreeView::drawBranches(QPainter *painter, const QRect &rect, const QModelI
     option.initFrom(this);
     // The slot of the arrow is the last indentation step before the item.
     option.rect = QRect(rect.right() + 1 - m_indentation, rect.top(), m_indentation, rect.height());
-    if (selectionModel() && selectionModel()->isSelected(index) && selectionBehavior() == SelectRows)
+    // NtAdwaita tints a selection, over which the arrow keeps the color it has elsewhere.
+    if (selectionModel() && selectionModel()->isSelected(index) && selectionBehavior() == SelectRows &&
+        !QtPrivate::ntAdwaitaStyle(style()))
         option.palette.setColor(QPalette::ButtonText, option.palette.color(QPalette::HighlightedText));
     else
         option.palette.setColor(QPalette::ButtonText, option.palette.color(QPalette::Text));
@@ -1061,7 +1065,10 @@ void QTreeView::drawRow(QPainter *painter, const QStyleOptionViewItem &options, 
             const int indent = std::min(indentOf(r.level), width);
             const QRect branch(x, rowRect.top(), indent, rowRect.height());
             // A selected row is highlighted from its left edge, under the arrow too.
-            if (rowSelected)
+            const auto *adwaita = rowSelected ? QtPrivate::ntAdwaitaStyle(style()) : nullptr;
+            if (adwaita)
+                adwaita->drawSelectedRow(painter, branch, options.palette, this);
+            else if (rowSelected)
                 painter->fillRect(branch, options.palette.color(group, QPalette::Highlight));
             painter->save();
             painter->setClipRect(option.rect);

@@ -81,9 +81,11 @@ bool parseSelector(const QString &text, Rule *rule) {
 }
 
 std::vector<Rule> parseSheet(QString sheet) {
-    for (qsizetype from = sheet.indexOf(QLatin1String("/*")); from >= 0; from = sheet.indexOf(QLatin1String("/*"))) {
+    qsizetype from = sheet.indexOf(QLatin1String("/*"));
+    while (from >= 0) {
         const qsizetype to = sheet.indexOf(QLatin1String("*/"), from + 2);
         sheet = sheet.left(from) + (to < 0 ? QString() : sheet.mid(to + 2));
+        from = sheet.indexOf(QLatin1String("/*"));
     }
     std::vector<Rule> rules;
     if (!sheet.contains(QChar('{'))) {
@@ -248,7 +250,7 @@ void applyBorder(const QString &value, StyleSheetRule *rule) {
         if (word.compare(QLatin1String("none"), Qt::CaseInsensitive) == 0)
             rule->borderWidth = 0;
         else if (const auto width = pixels(word))
-            rule->borderWidth = *width;
+            rule->borderWidth = width;
         else if (const auto color = colorOf(word))
             rule->borderColor = *color;
         else if (!rule->borderWidth)
@@ -272,10 +274,10 @@ void apply(const Declaration &d, StyleSheetRule *rule) {
             rule->borderColor = *c;
     } else if (p == QLatin1String("border-width")) {
         if (const auto n = pixels(d.value))
-            rule->borderWidth = *n;
+            rule->borderWidth = n;
     } else if (p == QLatin1String("border-radius")) {
         if (const auto n = pixels(d.value))
-            rule->borderRadius = *n;
+            rule->borderRadius = n;
     } else if (p == QLatin1String("padding")) {
         // One to four lengths: top, right, bottom, left, the missing ones copied from the opposite side.
         std::vector<int> n;
@@ -297,7 +299,7 @@ void apply(const Declaration &d, StyleSheetRule *rule) {
         for (int i = 0; i < 4; ++i) {
             if (p == QLatin1String(names[i])) {
                 if (const auto n = pixels(d.value))
-                    rule->padding[i] = *n;
+                    rule->padding[i] = n;
             }
         }
     } else if (p == QLatin1String("font-weight")) {
@@ -320,7 +322,7 @@ void apply(const Declaration &d, StyleSheetRule *rule) {
                 rule->pixelSize.reset();
             }
         } else if (const auto n = pixels(lower); n && *n > 0) {
-            rule->pixelSize = *n;
+            rule->pixelSize = n;
             rule->pointSize.reset();
         }
     } else if (p == QLatin1String("font-family")) {
@@ -343,8 +345,8 @@ bool drawsBox(const QWidget *widget) {
 
 QMargins StyleSheetRule::boxMargins() const {
     const int border = borderWidth.value_or(0);
-    return QMargins(border + padding[0].value_or(0), border + padding[1].value_or(0),
-                    border + padding[2].value_or(0), border + padding[3].value_or(0));
+    return QMargins(border + padding[0].value_or(0), border + padding[1].value_or(0), border + padding[2].value_or(0),
+                    border + padding[3].value_or(0));
 }
 
 bool styleSheetsInUse() { return g_inUse; }
@@ -403,8 +405,8 @@ void paintStyleSheetBox(QWidget *widget) {
         painter.drawRoundedRect(box, radius, radius);
     }
     if (border > 0) {
-        const QColor line = rule.borderColor.value_or(
-            rule.color.value_or(widget->palette().color(QPalette::WindowText)));
+        const QColor line =
+            rule.borderColor.value_or(rule.color.value_or(widget->palette().color(QPalette::WindowText)));
         const qreal half = border / 2.0;
         painter.setPen(QPen(line, border));
         painter.setBrush(Qt::NoBrush);

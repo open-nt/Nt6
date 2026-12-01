@@ -142,9 +142,9 @@ int weightFromFileName(const std::string &name) {
     static const struct {
         const char *token;
         int weight;
-    } tokens[] = {{"Thin", 100},     {"ExtraLight", 200}, {"Semilight", 350}, {"SemiLight", 350},
-                  {"Light", 300},    {"Medium", 500},     {"SemiBold", 600},  {"Semibold", 600},
-                  {"ExtraBold", 800}, {"Bold", 700},      {"Black", 900}};
+    } tokens[] = {{"Thin", 100},      {"ExtraLight", 200}, {"Semilight", 350}, {"SemiLight", 350},
+                  {"Light", 300},     {"Medium", 500},     {"SemiBold", 600},  {"Semibold", 600},
+                  {"ExtraBold", 800}, {"Bold", 700},       {"Black", 900}};
     for (const auto &t : tokens)
         if (name.find(t.token) != std::string::npos)
             return t.weight;
@@ -272,9 +272,9 @@ FT_Face openSystemFace(FT_Library lib, const QStringList &families, const QFont 
     int bestScore = 0;
     for (const SystemFont &f : systemFonts()) {
         const QString family = f.family.toLower();
-        const int kind = !family.contains(QString::fromLatin1("sans"))   ? 2
-                         : family.contains(QString::fromLatin1("mono"))  ? 1
-                                                                         : 0;
+        const int kind = !family.contains(QString::fromLatin1("sans"))  ? 2
+                         : family.contains(QString::fromLatin1("mono")) ? 1
+                                                                        : 0;
         const int score = kind * 10000 + std::abs(f.weight - static_cast<int>(font.weight())) +
                           (f.italic != font.italic() ? 1000 : 0);
         if (!best || score < bestScore) {
@@ -408,10 +408,10 @@ FaceFile searchFallback(char32_t codePoint, int weight, bool italic, QFont::Styl
     const auto rank = [&](const SystemFont &f) {
         const QString family = f.family.toLower();
 #ifdef _WIN32
-        const int first = family == QString::fromLatin1("segoe ui")                 ? 0
-                          : family.startsWith(QString::fromLatin1("segoe ui"))      ? 1
-                          : family.startsWith(QString::fromLatin1("microsoft"))     ? 2
-                                                                                    : 3;
+        const int first = family == QString::fromLatin1("segoe ui")             ? 0
+                          : family.startsWith(QString::fromLatin1("segoe ui"))  ? 1
+                          : family.startsWith(QString::fromLatin1("microsoft")) ? 2
+                                                                                : 3;
 #else
         const int first = family == QString::fromLatin1("roboto")                       ? 0
                           : family.startsWith(QString::fromLatin1("noto sans symbols")) ? 1

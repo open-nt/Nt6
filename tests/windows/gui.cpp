@@ -9,42 +9,77 @@
 #include <cstdio>
 #undef MessageBox
 static int bad = 0;
-#define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++bad; } } while (0)
+#define CHECK(x)                                                                                                       \
+    do {                                                                                                               \
+        if (!(x)) {                                                                                                    \
+            std::printf("FAIL line %d: %s\n", __LINE__, #x);                                                           \
+            ++bad;                                                                                                     \
+        }                                                                                                              \
+    } while (0)
 
 // Reads back what is on the window itself, as the user would see it.
 static QImage windowPixels(HWND h) {
-    RECT r; GetClientRect(h, &r);
+    RECT r;
+    GetClientRect(h, &r);
     HDC wdc = GetDC(h), mem = CreateCompatibleDC(wdc);
-    BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof bi.bmiHeader; bi.bmiHeader.biWidth = r.right; bi.bmiHeader.biHeight = -r.bottom;
-    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
-    void *bits = nullptr; HBITMAP bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    HGDIOBJ old = SelectObject(mem, bmp); BitBlt(mem, 0, 0, r.right, r.bottom, wdc, 0, 0, SRCCOPY); GdiFlush();
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = r.right;
+    bi.bmiHeader.biHeight = -r.bottom;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    void *bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ old = SelectObject(mem, bmp);
+    BitBlt(mem, 0, 0, r.right, r.bottom, wdc, 0, 0, SRCCOPY);
+    GdiFlush();
     QImage img = QImage(static_cast<uchar *>(bits), r.right, r.bottom, r.right * 4, QImage::Format_RGB32).copy();
-    SelectObject(mem, old); DeleteObject(bmp); DeleteDC(mem); ReleaseDC(h, wdc);
+    SelectObject(mem, old);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+    ReleaseDC(h, wdc);
     return img;
 }
-static void pump(int ms) { QEventLoop l; QTimer::singleShot(ms, &l, &QEventLoop::quit); l.exec(); }
+static void pump(int ms) {
+    QEventLoop l;
+    QTimer::singleShot(ms, &l, &QEventLoop::quit);
+    l.exec();
+}
 
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     CHECK(QGuiApplication::platformName() == "windows");
     QScreen *s = QGuiApplication::primaryScreen();
     CHECK(s && s->geometry().width() > 0);
-    QWidget w; w.setWindowTitle("Nt on Windows \xe2\x80\x94 \xc3\xa9");
+    QWidget w;
+    w.setWindowTitle("Nt on Windows \xe2\x80\x94 \xc3\xa9");
     auto *layout = new QVBoxLayout(&w);
     auto *label = new QLabel("Hello from Nt Widgets on Windows");
-    auto *edit = new QLineEdit; auto *check = new QCheckBox("Check box"); auto *button = new QPushButton("Press me");
-    auto *combo = new QComboBox; combo->addItems({"Segoe UI", "Consolas"});
-    auto *slider = new QSlider(Qt::Horizontal); slider->setValue(40);
-    auto *progress = new QProgressBar; progress->setValue(65);
-    for (QWidget *c : std::initializer_list<QWidget *>{label, edit, check, button, combo, slider, progress}) layout->addWidget(c);
-    int clicks = 0; QObject::connect(button, &QPushButton::clicked, [&] { ++clicks; });
-    w.resize(360, 300); w.show(); w.activateWindow(); pump(500);
+    auto *edit = new QLineEdit;
+    auto *check = new QCheckBox("Check box");
+    auto *button = new QPushButton("Press me");
+    auto *combo = new QComboBox;
+    combo->addItems({"Segoe UI", "Consolas"});
+    auto *slider = new QSlider(Qt::Horizontal);
+    slider->setValue(40);
+    auto *progress = new QProgressBar;
+    progress->setValue(65);
+    for (QWidget *c : std::initializer_list<QWidget *>{label, edit, check, button, combo, slider, progress})
+        layout->addWidget(c);
+    int clicks = 0;
+    QObject::connect(button, &QPushButton::clicked, [&] { ++clicks; });
+    w.resize(360, 300);
+    w.show();
+    w.activateWindow();
+    pump(500);
     HWND h = reinterpret_cast<HWND>(w.winId());
-    CHECK(IsWindow(h)); CHECK(IsWindowVisible(h));
-    wchar_t title[128]; GetWindowTextW(h, title, 128);
+    CHECK(IsWindow(h));
+    CHECK(IsWindowVisible(h));
+    wchar_t title[128];
+    GetWindowTextW(h, title, 128);
     CHECK(QString::fromUtf16(reinterpret_cast<char16_t *>(title)) == w.windowTitle());
-    RECT r; GetClientRect(h, &r);
+    RECT r;
+    GetClientRect(h, &r);
     const qreal dpr = w.devicePixelRatio();
     CHECK(r.right == qRound(w.width() * dpr) && r.bottom == qRound(w.height() * dpr));
     // mouse click through the Windows message queue
@@ -52,34 +87,55 @@ int main(int argc, char **argv) {
     PostMessageW(h, WM_MOUSEMOVE, 0, MAKELPARAM(at.x(), at.y()));
     PostMessageW(h, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(at.x(), at.y()));
     PostMessageW(h, WM_LBUTTONUP, 0, MAKELPARAM(at.x(), at.y()));
-    pump(200); CHECK(clicks == 1);
+    pump(200);
+    CHECK(clicks == 1);
     // typing: key messages become WM_CHAR through TranslateMessage()
     edit->setFocus();
-    for (int vk : {'H', 'I'}) { PostMessageW(h, WM_KEYDOWN, vk, 1); PostMessageW(h, WM_KEYUP, vk, 0xC0000001); }
+    for (int vk : {'H', 'I'}) {
+        PostMessageW(h, WM_KEYDOWN, vk, 1);
+        PostMessageW(h, WM_KEYUP, vk, 0xC0000001);
+    }
     pump(200);
     PostMessageW(h, WM_CHAR, 0x20AC, 1); // as an input method would send it
     pump(200);
     std::printf("typed: '%s'\n", qPrintable(edit->text()));
     CHECK(edit->text().size() == 3 && edit->text().toLower().startsWith("hi") && edit->text().endsWith(QChar(0x20AC)));
     // resize from Windows' side
-    SetWindowPos(h, nullptr, 0, 0, 500, 420, SWP_NOMOVE | SWP_NOZORDER); pump(200);
+    SetWindowPos(h, nullptr, 0, 0, 500, 420, SWP_NOMOVE | SWP_NOZORDER);
+    pump(200);
     GetClientRect(h, &r);
     CHECK(w.width() == qRound(r.right / dpr) && w.height() == qRound(r.bottom / dpr));
     // resize and move from the application's side; well inside the screen, as the window manager of a desktop that
     // Wine runs on keeps windows clear of its panels
-    w.setGeometry(600, 500, 380, 320); pump(200);
+    w.setGeometry(600, 500, 380, 320);
+    pump(200);
     CHECK(w.geometry() == QRect(600, 500, 380, 320));
-    POINT origin{0, 0}; ClientToScreen(h, &origin); CHECK(origin.x == qRound(600 * dpr) && origin.y == qRound(500 * dpr));
+    POINT origin{0, 0};
+    ClientToScreen(h, &origin);
+    CHECK(origin.x == qRound(600 * dpr) && origin.y == qRound(500 * dpr));
     // clipboard through Windows
     QGuiApplication::clipboard()->setText("one\ntwo \xe2\x82\xac");
     CHECK(QGuiApplication::clipboard()->text() == QString::fromUtf8("one\ntwo \xe2\x82\xac"));
     CHECK(IsClipboardFormatAvailable(CF_UNICODETEXT));
     // timers keep running inside the modal move/size loop
-    int ticks = 0; QTimer t; QObject::connect(&t, &QTimer::timeout, [&] { ++ticks; }); t.start(10);
+    int ticks = 0;
+    QTimer t;
+    QObject::connect(&t, &QTimer::timeout, [&] { ++ticks; });
+    t.start(10);
     SendMessageW(h, WM_ENTERSIZEMOVE, 0, 0);
-    { const DWORD end = GetTickCount() + 200; MSG m; while (GetTickCount() < end) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m); Sleep(2); } }
-    SendMessageW(h, WM_EXITSIZEMOVE, 0, 0); t.stop();
-    std::printf("ticks in modal loop: %d\n", ticks); CHECK(ticks >= 3);
+    {
+        const DWORD end = GetTickCount() + 200;
+        MSG m;
+        while (GetTickCount() < end) {
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE))
+                DispatchMessageW(&m);
+            Sleep(2);
+        }
+    }
+    SendMessageW(h, WM_EXITSIZEMOVE, 0, 0);
+    t.stop();
+    std::printf("ticks in modal loop: %d\n", ticks);
+    CHECK(ticks >= 3);
     const QPoint again = button->mapTo(&w, button->rect().center()) * dpr;
     // an event loop that is started from there, as the exec() of a dialog is, gets the messages of its windows
     bool nestedGotMessage = false;
@@ -93,18 +149,31 @@ int main(int argc, char **argv) {
         nestedGotMessage = clicks == before + 1;
     });
     SendMessageW(h, WM_ENTERSIZEMOVE, 0, 0);
-    { const DWORD end = GetTickCount() + 600; MSG m; while (GetTickCount() < end) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m); Sleep(2); } }
+    {
+        const DWORD end = GetTickCount() + 600;
+        MSG m;
+        while (GetTickCount() < end) {
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE))
+                DispatchMessageW(&m);
+            Sleep(2);
+        }
+    }
     SendMessageW(h, WM_EXITSIZEMOVE, 0, 0);
     CHECK(nestedGotMessage);
     pump(200);
     const QImage onScreen = windowPixels(h);
     onScreen.save("window.bmp");
     w.grab().save("grab.bmp");
-    std::printf("fonts: %lld families, screen %dx%d dpr %.2f, font %s\n", static_cast<long long>(QFontDatabase::families().size()),
-                s->geometry().width(), s->geometry().height(), double(dpr), qPrintable(QFontInfo(app.font()).family()));
+    std::printf("fonts: %lld families, screen %dx%d dpr %.2f, font %s\n",
+                static_cast<long long>(QFontDatabase::families().size()), s->geometry().width(), s->geometry().height(),
+                double(dpr), qPrintable(QFontInfo(app.font()).family()));
     // full screen and back
-    w.showFullScreen(); pump(300); CHECK(w.width() == s->geometry().width());
-    w.showNormal(); pump(300); CHECK(w.width() == 380);
+    w.showFullScreen();
+    pump(300);
+    CHECK(w.width() == s->geometry().width());
+    w.showNormal();
+    pump(300);
+    CHECK(w.width() == 380);
     // closing from Windows quits the application
     PostMessageW(h, WM_CLOSE, 0, 0);
     QTimer::singleShot(3000, [] { QCoreApplication::exit(3); });

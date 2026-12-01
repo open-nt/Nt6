@@ -103,6 +103,20 @@ public:
         QRect item;
     };
     InputPanel inputPanel;
+    // For tests of how the application follows the settings of a desktop: what this one says. A test changes them and
+    // calls QWindowSystemInterface::handleDesktopSettingsChange().
+    struct Desktop {
+        QColor accent;
+        QString font, iconTheme;
+        bool highContrast = false, reducedMotion = false, animations = true;
+    };
+    Desktop desktop;
+    QColor accentColor() const override { return desktop.accent; }
+    QString interfaceFont() const override { return desktop.font; }
+    QString iconThemeName() const override { return desktop.iconTheme; }
+    bool highContrast() const override { return desktop.highContrast; }
+    bool reducedMotion() const override { return desktop.reducedMotion; }
+    bool animationsEnabled() const override { return desktop.animations; }
     int dialogWidthLimit = 0; // for tests of a platform that narrows its dialogs
     bool dialogTitles = true; // and of one that does not show their titles
     bool showsDialogTitles() const override { return dialogTitles; }

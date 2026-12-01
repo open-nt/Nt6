@@ -21,6 +21,10 @@ struct SpringSpec {
     double stiffness;
 };
 
+// The spring that moves things in the calm motion scheme of NtAdwaita: it does not pass its mark, and is at rest to
+// within 1 % after about 220 ms.
+constexpr SpringSpec calmSpatialSpring{1.0, 900};
+
 // The springs of the expressive motion scheme of Material 3: spatial ones move things and may pass their mark, effects
 // ones change colours and the like and do not.
 constexpr SpringSpec fastSpatialSpring{0.6, 800};

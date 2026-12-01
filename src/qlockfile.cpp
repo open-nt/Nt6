@@ -47,9 +47,7 @@ QByteArray localHostName() {
 }
 
 #ifdef _WIN32
-QByteArray processPath(pid_t pid) {
-    return QtPrivate::processPath(static_cast<qint64>(pid)).toUtf8();
-}
+QByteArray processPath(pid_t pid) { return QtPrivate::processPath(static_cast<qint64>(pid)).toUtf8(); }
 #else
 QByteArray processPath(pid_t pid) {
     const QByteArray link = "/proc/" + QByteArray::number(static_cast<qint64>(pid)) + "/exe";
@@ -131,7 +129,8 @@ struct QLockFile::Private {
         bool ok = true;
         std::size_t done = 0;
         while (done < static_cast<std::size_t>(data.size())) {
-            const ssize_t n = ::write(fd, data.constData() + done, static_cast<IoSize>(static_cast<std::size_t>(data.size()) - done));
+            const ssize_t n =
+                ::write(fd, data.constData() + done, static_cast<IoSize>(static_cast<std::size_t>(data.size()) - done));
             if (n < 0 && errno == EINTR)
                 continue;
             if (n <= 0) {

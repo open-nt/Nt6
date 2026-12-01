@@ -4,6 +4,7 @@
 #include <QtGui/qicon.h>
 
 #include "qfont_p.h"
+#include "qicon_p.h"
 #include "qpa/qplatformintegration_p.h"
 #include "qpa/qplatformwindow_p.h"
 #include "qpa/qplatformscreen_p.h"
@@ -52,6 +53,8 @@ struct GuiState {
 };
 
 GuiState *g_state = nullptr;
+// What Nt Widgets does about changed desktop settings; it outlives g_state.
+QtPrivate::DesktopSettingsHandler g_desktopSettingsHandler = nullptr;
 QGuiApplication *g_app = nullptr;
 
 // "-platform name", "-platform=name" or "--platform name"; empty when absent.
@@ -155,9 +158,7 @@ QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc
     }
     g_state->integration->initialize();
     QtPrivate::GuiAccess::setPlatformColorScheme(g_state->integration->colorScheme());
-    QFont interfaceFont;
-    if (QtPrivate::fontFromDescription(g_state->integration->interfaceFont(), &interfaceFont))
-        QtPrivate::setPlatformFont(interfaceFont);
+    QtPrivate::GuiAccess::applyDesktopSettings();
 }
 
 /*!
@@ -586,9 +587,46 @@ void GuiAccess::setPlatformColorScheme(Qt::ColorScheme scheme) {
         g_state->styleHints->setPlatformColorScheme(scheme);
 }
 
+bool GuiAccess::applyDesktopSettings() {
+    if (!g_state || !g_state->integration)
+        return false;
+    const QFont before = applicationFont();
+    QFont interfaceFont;
+    if (fontFromDescription(g_state->integration->interfaceFont(), &interfaceFont))
+        setPlatformFont(interfaceFont);
+    else
+        resetPlatformFont();
+    setPlatformIconTheme(g_state->integration->iconThemeName());
+    return applicationFont() != before;
+}
+
+void GuiAccess::desktopSettingsChanged() {
+    const bool fontChanged = applyDesktopSettings();
+    if (g_desktopSettingsHandler)
+        g_desktopSettingsHandler(fontChanged);
+    if (QCoreApplication *app = QCoreApplication::instance()) {
+        QEvent change(QEvent::ThemeChange);
+        QCoreApplication::sendEvent(app, &change);
+    }
+    if (g_state) {
+        for (QWindow *window : g_state->windows)
+            window->requestUpdate();
+    }
+}
+
 QColor platformAccentColor() {
     return g_state && g_state->integration ? g_state->integration->accentColor() : QColor();
 }
+
+bool platformHighContrast() { return g_state && g_state->integration && g_state->integration->highContrast(); }
+
+bool platformReducedMotion() { return g_state && g_state->integration && g_state->integration->reducedMotion(); }
+
+bool platformAnimationsEnabled() {
+    return !g_state || !g_state->integration || g_state->integration->animationsEnabled();
+}
+
+void setDesktopSettingsHandler(DesktopSettingsHandler handler) { g_desktopSettingsHandler = handler; }
 
 QString withoutMnemonics(const QString &text) {
     QString plain;
@@ -631,6 +669,7 @@ void GuiAccess::shutdown() {
         removeScreen(s->m_platform);
     g_state->integration.reset();
     resetPlatformFont();
+    setPlatformIconTheme(QString());
     delete g_state->styleHints;
     delete g_state;
     g_state = nullptr;

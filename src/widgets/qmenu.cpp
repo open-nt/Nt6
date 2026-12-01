@@ -2,7 +2,7 @@
 #include <QtWidgets/qmenu.h>
 #include "qmaterialstyle_p.h"
 
-#include "qmaterialmotion_p.h"
+#include "qstylemotion_p.h"
 #include "qwidget_p.h"
 
 #include <QtCore/qeventloop.h>

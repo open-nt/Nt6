@@ -62,9 +62,16 @@ public:
     // QWindowSystemInterface::handleColorSchemeChange().
     virtual Qt::ColorScheme colorScheme() const { return Qt::ColorScheme::Unknown; }
     // The accent color the user chose for the desktop, which styles highlight with. Invalid if there is none.
+    // Changes to it and to the settings below go through QWindowSystemInterface::handleDesktopSettingsChange().
     virtual QColor accentColor() const { return QColor(); }
     // The font of the desktop's interface, as GTK describes one ("Ubuntu Sans 11"). Empty if there is none.
     virtual QString interfaceFont() const { return QString(); }
+    // The name of the desktop's icon theme. Empty if there is none.
+    virtual QString iconThemeName() const { return QString(); }
+    // Whether the user asks for more contrast or less motion, and whether the desktop animates.
+    virtual bool highContrast() const { return false; }
+    virtual bool reducedMotion() const { return false; }
+    virtual bool animationsEnabled() const { return true; }
     // Where the mouse cursor is on the desktop. The default is where the last mouse event or the last
     // setCursorPosition() put it.
     virtual QPoint cursorPosition() const;
@@ -121,6 +128,14 @@ namespace QtPrivate {
 
 // The accentColor() of the platform in use; invalid without an application.
 QColor platformAccentColor();
+// The same of highContrast(), reducedMotion() and animationsEnabled(), for the styles.
+bool platformHighContrast();
+bool platformReducedMotion();
+bool platformAnimationsEnabled();
+// Calls `handler` after the application took changed desktop settings, saying whether its font changed. Nt Widgets
+// installs one, which tells the widgets; null removes it.
+using DesktopSettingsHandler = void (*)(bool fontChanged);
+void setDesktopSettingsHandler(DesktopSettingsHandler handler);
 // `text` as it reads: without the '&' that marks a mnemonic, and with "&&" as one '&'.
 QString withoutMnemonics(const QString &text);
 

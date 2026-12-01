@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qframe.h>
 #include "qmaterialstyle_p.h"
+#include "qntadwaitastyle_p.h"
 
 #include <QtGui/qpainter.h>
 #include <QtWidgets/qmaterialstyle.h>
@@ -267,6 +268,9 @@ void QFrame::drawFrame(QPainter *painter) {
     // The Material style draws cards, which need no frame shape, and makes lines into its dividers.
     const auto *material = QtPrivate::materialStyle(style());
     if (material && material->drawMaterialFrame(painter, this))
+        return;
+    // And so does NtAdwaita.
+    if (const auto *adwaita = QtPrivate::ntAdwaitaStyle(style()); adwaita && adwaita->drawFrame(painter, this))
         return;
     if (shape == NoFrame)
         return;

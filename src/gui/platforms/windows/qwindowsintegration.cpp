@@ -20,8 +20,7 @@ QWindowsContext *g_context = nullptr;
 
 LRESULT CALLBACK windowProcedure(HWND handle, UINT message, WPARAM wParam, LPARAM lParam) {
     auto *window = reinterpret_cast<QWindowsWindow *>(::GetWindowLongPtrW(handle, GWLP_USERDATA));
-    return window ? window->handleMessage(message, wParam, lParam)
-                  : ::DefWindowProcW(handle, message, wParam, lParam);
+    return window ? window->handleMessage(message, wParam, lParam) : ::DefWindowProcW(handle, message, wParam, lParam);
 }
 
 LRESULT CALLBACK systemProcedure(HWND handle, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -71,8 +70,8 @@ QWindowsContext::QWindowsContext() : m_instance(::GetModuleHandleW(nullptr)) {
     ::RegisterClassExW(&system);
     // A top-level window that is never shown: a message-only window would not hear WM_DISPLAYCHANGE and
     // WM_SETTINGCHANGE, which are broadcast.
-    m_systemWindow = ::CreateWindowExW(WS_EX_TOOLWINDOW, kSystemClassName, L"", WS_POPUP, 0, 0, 0, 0, nullptr,
-                                       nullptr, m_instance, nullptr);
+    m_systemWindow = ::CreateWindowExW(WS_EX_TOOLWINDOW, kSystemClassName, L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr,
+                                       m_instance, nullptr);
     if (m_systemWindow)
         ::AddClipboardFormatListener(m_systemWindow);
 }
@@ -147,9 +146,7 @@ void QWindowsContext::updateScreens() {
             QWindowSystemInterface::handleScreenRemoved(gone.get());
 }
 
-QWindowsScreen *QWindowsContext::primaryScreen() const {
-    return m_screens.empty() ? nullptr : m_screens.front().get();
-}
+QWindowsScreen *QWindowsContext::primaryScreen() const { return m_screens.empty() ? nullptr : m_screens.front().get(); }
 
 QWindowsScreen *QWindowsContext::screenOf(HMONITOR monitor) const {
     for (const auto &screen : m_screens)

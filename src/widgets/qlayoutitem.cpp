@@ -33,7 +33,11 @@
 /*!
     Destroys the item.
 */
-QLayoutItem::~QLayoutItem() = default;
+QLayoutItem::~QLayoutItem() {
+    // What a layout pass remembers is kept by address, and the next item may be made where this one was, as the
+    // temporary items of QStatusBar are: it must not be given this one's sizes.
+    QtPrivate::LayoutMemo::forget();
+}
 
 /*!
     \fn QSize QLayoutItem::sizeHint() const

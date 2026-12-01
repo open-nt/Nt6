@@ -38,7 +38,8 @@ QMimeData *QWindowsClipboard::mimeData(QClipboard::Mode mode) {
     if (const HANDLE data = ::GetClipboardData(CF_UNICODETEXT)) {
         if (const auto *text = static_cast<const char16_t *>(::GlobalLock(data))) {
             // Lines end with CR LF on the clipboard of Windows, and with LF in the application.
-            m_foreign->setText(QString::fromUtf16(text).replace(QString::fromLatin1("\r\n"), QString::fromLatin1("\n")));
+            m_foreign->setText(
+                QString::fromUtf16(text).replace(QString::fromLatin1("\r\n"), QString::fromLatin1("\n")));
             ::GlobalUnlock(data);
         }
     }

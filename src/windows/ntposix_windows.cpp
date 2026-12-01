@@ -152,8 +152,8 @@ int statHandle(HANDLE h, struct stat *st) {
     st->st_mode = mode;
     st->st_dev = info.dwVolumeSerialNumber;
     st->st_ino = (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
-    st->st_size = static_cast<long long>((static_cast<unsigned long long>(info.nFileSizeHigh) << 32) |
-                                         info.nFileSizeLow);
+    st->st_size =
+        static_cast<long long>((static_cast<unsigned long long>(info.nFileSizeHigh) << 32) | info.nFileSizeLow);
     st->st_atim = toTimespec(info.ftLastAccessTime);
     st->st_mtim = toTimespec(info.ftLastWriteTime);
     st->st_ctim = st->st_mtim;
@@ -178,8 +178,7 @@ std::wstring finalPath(HANDLE h) {
 
 // Replaces the XXXXXX before the last `suffixLength` characters with random ones and calls `create` until it makes a
 // name that is free.
-template <typename Create>
-int createUnique(char *pattern, int suffixLength, Create create) {
+template <typename Create> int createUnique(char *pattern, int suffixLength, Create create) {
     const std::size_t length = std::strlen(pattern);
     const auto suffix = static_cast<std::size_t>(suffixLength < 0 ? 0 : suffixLength);
     if (length < suffix + 6 || std::memcmp(pattern + length - suffix - 6, "XXXXXX", 6) != 0) {

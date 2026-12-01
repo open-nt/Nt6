@@ -3,6 +3,13 @@
 
 #include <QtWidgets/qstyle.h>
 
+namespace QtPrivate {
+
+// Draws `text` with the character after the first '&' underlined; `flags` are the alignment flags.
+void drawMnemonicText(QPainter *painter, const QRect &rect, int flags, const QString &text, bool underline = true);
+
+} // namespace QtPrivate
+
 // The default style: flat, light, with squared-off corners that are cut by a pixel.
 class QFusionStyle : public QStyle {
 public:

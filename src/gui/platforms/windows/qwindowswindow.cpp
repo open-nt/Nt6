@@ -30,25 +30,39 @@ const wchar_t *wide(const QString &text) { return reinterpret_cast<const wchar_t
 LPCWSTR cursorResource(Qt::CursorShape shape) {
     const auto id = [](int n) { return MAKEINTRESOURCEW(n); };
     switch (shape) {
-    case Qt::UpArrowCursor: return id(32516);                                  // IDC_UPARROW
-    case Qt::CrossCursor: return id(32515);                                    // IDC_CROSS
-    case Qt::WaitCursor: return id(32514);                                     // IDC_WAIT
-    case Qt::IBeamCursor: return id(32513);                                    // IDC_IBEAM
+    case Qt::UpArrowCursor:
+        return id(32516); // IDC_UPARROW
+    case Qt::CrossCursor:
+        return id(32515); // IDC_CROSS
+    case Qt::WaitCursor:
+        return id(32514); // IDC_WAIT
+    case Qt::IBeamCursor:
+        return id(32513); // IDC_IBEAM
     case Qt::SizeVerCursor:
-    case Qt::SplitVCursor: return id(32645);                                   // IDC_SIZENS
+    case Qt::SplitVCursor:
+        return id(32645); // IDC_SIZENS
     case Qt::SizeHorCursor:
-    case Qt::SplitHCursor: return id(32644);                                   // IDC_SIZEWE
-    case Qt::SizeBDiagCursor: return id(32643);                                // IDC_SIZENESW
-    case Qt::SizeFDiagCursor: return id(32642);                                // IDC_SIZENWSE
+    case Qt::SplitHCursor:
+        return id(32644); // IDC_SIZEWE
+    case Qt::SizeBDiagCursor:
+        return id(32643); // IDC_SIZENESW
+    case Qt::SizeFDiagCursor:
+        return id(32642); // IDC_SIZENWSE
     case Qt::SizeAllCursor:
     case Qt::OpenHandCursor:
     case Qt::ClosedHandCursor:
-    case Qt::DragMoveCursor: return id(32646);                                 // IDC_SIZEALL
-    case Qt::PointingHandCursor: return id(32649);                             // IDC_HAND
-    case Qt::ForbiddenCursor: return id(32648);                                // IDC_NO
-    case Qt::WhatsThisCursor: return id(32651);                                // IDC_HELP
-    case Qt::BusyCursor: return id(32650);                                     // IDC_APPSTARTING
-    default: return id(32512);                                                 // IDC_ARROW
+    case Qt::DragMoveCursor:
+        return id(32646); // IDC_SIZEALL
+    case Qt::PointingHandCursor:
+        return id(32649); // IDC_HAND
+    case Qt::ForbiddenCursor:
+        return id(32648); // IDC_NO
+    case Qt::WhatsThisCursor:
+        return id(32651); // IDC_HELP
+    case Qt::BusyCursor:
+        return id(32650); // IDC_APPSTARTING
+    default:
+        return id(32512); // IDC_ARROW
     }
 }
 
@@ -90,41 +104,75 @@ int translateKey(WPARAM key, bool extended, Qt::KeyboardModifiers modifiers) {
     if (key >= VK_F1 && key <= VK_F24)
         return Qt::Key_F1 + static_cast<int>(key - VK_F1);
     switch (key) {
-    case VK_ESCAPE: return Qt::Key_Escape;
-    case VK_TAB: return modifiers.testFlag(Qt::ShiftModifier) ? Qt::Key_Backtab : Qt::Key_Tab;
-    case VK_BACK: return Qt::Key_Backspace;
-    case VK_RETURN: return extended ? Qt::Key_Enter : Qt::Key_Return;
-    case VK_INSERT: return Qt::Key_Insert;
-    case VK_DELETE: return Qt::Key_Delete;
-    case VK_PAUSE: return Qt::Key_Pause;
-    case VK_SNAPSHOT: return Qt::Key_Print;
-    case VK_CLEAR: return Qt::Key_Clear;
-    case VK_HOME: return Qt::Key_Home;
-    case VK_END: return Qt::Key_End;
-    case VK_LEFT: return Qt::Key_Left;
-    case VK_UP: return Qt::Key_Up;
-    case VK_RIGHT: return Qt::Key_Right;
-    case VK_DOWN: return Qt::Key_Down;
-    case VK_PRIOR: return Qt::Key_PageUp;
-    case VK_NEXT: return Qt::Key_PageDown;
-    case VK_SHIFT: return Qt::Key_Shift;
-    case VK_CONTROL: return Qt::Key_Control;
-    case VK_MENU: return Qt::Key_Alt;
+    case VK_ESCAPE:
+        return Qt::Key_Escape;
+    case VK_TAB:
+        return modifiers.testFlag(Qt::ShiftModifier) ? Qt::Key_Backtab : Qt::Key_Tab;
+    case VK_BACK:
+        return Qt::Key_Backspace;
+    case VK_RETURN:
+        return extended ? Qt::Key_Enter : Qt::Key_Return;
+    case VK_INSERT:
+        return Qt::Key_Insert;
+    case VK_DELETE:
+        return Qt::Key_Delete;
+    case VK_PAUSE:
+        return Qt::Key_Pause;
+    case VK_SNAPSHOT:
+        return Qt::Key_Print;
+    case VK_CLEAR:
+        return Qt::Key_Clear;
+    case VK_HOME:
+        return Qt::Key_Home;
+    case VK_END:
+        return Qt::Key_End;
+    case VK_LEFT:
+        return Qt::Key_Left;
+    case VK_UP:
+        return Qt::Key_Up;
+    case VK_RIGHT:
+        return Qt::Key_Right;
+    case VK_DOWN:
+        return Qt::Key_Down;
+    case VK_PRIOR:
+        return Qt::Key_PageUp;
+    case VK_NEXT:
+        return Qt::Key_PageDown;
+    case VK_SHIFT:
+        return Qt::Key_Shift;
+    case VK_CONTROL:
+        return Qt::Key_Control;
+    case VK_MENU:
+        return Qt::Key_Alt;
     case VK_LWIN:
-    case VK_RWIN: return Qt::Key_Meta;
-    case VK_CAPITAL: return Qt::Key_CapsLock;
-    case VK_NUMLOCK: return Qt::Key_NumLock;
-    case VK_SCROLL: return Qt::Key_ScrollLock;
-    case VK_APPS: return Qt::Key_Menu;
-    case VK_HELP: return Qt::Key_Help;
-    case VK_SPACE: return Qt::Key_Space;
-    case VK_MULTIPLY: return Qt::Key_Asterisk;
-    case VK_ADD: return Qt::Key_Plus;
-    case VK_SUBTRACT: return Qt::Key_Minus;
-    case VK_DIVIDE: return Qt::Key_Slash;
-    case VK_DECIMAL: return Qt::Key_Period;
-    case VK_BROWSER_BACK: return Qt::Key_Back;
-    default: break;
+    case VK_RWIN:
+        return Qt::Key_Meta;
+    case VK_CAPITAL:
+        return Qt::Key_CapsLock;
+    case VK_NUMLOCK:
+        return Qt::Key_NumLock;
+    case VK_SCROLL:
+        return Qt::Key_ScrollLock;
+    case VK_APPS:
+        return Qt::Key_Menu;
+    case VK_HELP:
+        return Qt::Key_Help;
+    case VK_SPACE:
+        return Qt::Key_Space;
+    case VK_MULTIPLY:
+        return Qt::Key_Asterisk;
+    case VK_ADD:
+        return Qt::Key_Plus;
+    case VK_SUBTRACT:
+        return Qt::Key_Minus;
+    case VK_DIVIDE:
+        return Qt::Key_Slash;
+    case VK_DECIMAL:
+        return Qt::Key_Period;
+    case VK_BROWSER_BACK:
+        return Qt::Key_Back;
+    default:
+        break;
     }
     // Punctuation depends on the layout: the character of the key without modifiers is its Qt::Key.
     const UINT character = ::MapVirtualKeyW(static_cast<UINT>(key), MAPVK_VK_TO_CHAR) & 0xFFFFu;
@@ -151,12 +199,13 @@ HICON createIcon(const QImage &image) {
     header.bV5BlueMask = 0x000000FF;
     header.bV5AlphaMask = 0xFF000000;
     void *bits = nullptr;
-    const HBITMAP color = ::CreateDIBSection(nullptr, reinterpret_cast<const BITMAPINFO *>(&header), DIB_RGB_COLORS,
-                                             &bits, nullptr, 0);
+    const HBITMAP color =
+        ::CreateDIBSection(nullptr, reinterpret_cast<const BITMAPINFO *>(&header), DIB_RGB_COLORS, &bits, nullptr, 0);
     if (!color)
         return nullptr;
     for (int y = 0; y < argb.height(); ++y)
-        std::memcpy(static_cast<uchar *>(bits) + static_cast<std::size_t>(y) * static_cast<std::size_t>(argb.width()) * 4,
+        std::memcpy(static_cast<uchar *>(bits) +
+                        static_cast<std::size_t>(y) * static_cast<std::size_t>(argb.width()) * 4,
                     argb.constScanLine(y), static_cast<std::size_t>(argb.width()) * 4);
     const HBITMAP mask = ::CreateBitmap(argb.width(), argb.height(), 1, 1, nullptr);
     ICONINFO info{};
@@ -232,8 +281,8 @@ RECT QWindowsWindow::frameRect(const QRect &rect) const {
     const qreal scale = ratio();
     POINT origin;
     if (m_child) {
-        origin = POINT{static_cast<LONG>(std::lround(rect.x() * scale)),
-                       static_cast<LONG>(std::lround(rect.y() * scale))};
+        origin =
+            POINT{static_cast<LONG>(std::lround(rect.x() * scale)), static_cast<LONG>(std::lround(rect.y() * scale))};
     } else {
         origin = m_context->toPixels(QPointF(rect.topLeft()));
     }
@@ -454,19 +503,56 @@ void QWindowsWindow::handleMouse(UINT message, WPARAM wParam, LPARAM lParam) {
     QEvent::Type type = QEvent::MouseMove;
     const auto extra = [wParam] { return GET_XBUTTON_WPARAM(wParam) == XBUTTON1 ? Qt::BackButton : Qt::ForwardButton; };
     switch (message) {
-    case WM_LBUTTONDOWN: button = Qt::LeftButton; type = QEvent::MouseButtonPress; break;
-    case WM_LBUTTONDBLCLK: button = Qt::LeftButton; type = QEvent::MouseButtonDblClick; break;
-    case WM_LBUTTONUP: button = Qt::LeftButton; type = QEvent::MouseButtonRelease; break;
-    case WM_RBUTTONDOWN: button = Qt::RightButton; type = QEvent::MouseButtonPress; break;
-    case WM_RBUTTONDBLCLK: button = Qt::RightButton; type = QEvent::MouseButtonDblClick; break;
-    case WM_RBUTTONUP: button = Qt::RightButton; type = QEvent::MouseButtonRelease; break;
-    case WM_MBUTTONDOWN: button = Qt::MiddleButton; type = QEvent::MouseButtonPress; break;
-    case WM_MBUTTONDBLCLK: button = Qt::MiddleButton; type = QEvent::MouseButtonDblClick; break;
-    case WM_MBUTTONUP: button = Qt::MiddleButton; type = QEvent::MouseButtonRelease; break;
-    case WM_XBUTTONDOWN: button = extra(); type = QEvent::MouseButtonPress; break;
-    case WM_XBUTTONDBLCLK: button = extra(); type = QEvent::MouseButtonDblClick; break;
-    case WM_XBUTTONUP: button = extra(); type = QEvent::MouseButtonRelease; break;
-    default: break;
+    case WM_LBUTTONDOWN:
+        button = Qt::LeftButton;
+        type = QEvent::MouseButtonPress;
+        break;
+    case WM_LBUTTONDBLCLK:
+        button = Qt::LeftButton;
+        type = QEvent::MouseButtonDblClick;
+        break;
+    case WM_LBUTTONUP:
+        button = Qt::LeftButton;
+        type = QEvent::MouseButtonRelease;
+        break;
+    case WM_RBUTTONDOWN:
+        button = Qt::RightButton;
+        type = QEvent::MouseButtonPress;
+        break;
+    case WM_RBUTTONDBLCLK:
+        button = Qt::RightButton;
+        type = QEvent::MouseButtonDblClick;
+        break;
+    case WM_RBUTTONUP:
+        button = Qt::RightButton;
+        type = QEvent::MouseButtonRelease;
+        break;
+    case WM_MBUTTONDOWN:
+        button = Qt::MiddleButton;
+        type = QEvent::MouseButtonPress;
+        break;
+    case WM_MBUTTONDBLCLK:
+        button = Qt::MiddleButton;
+        type = QEvent::MouseButtonDblClick;
+        break;
+    case WM_MBUTTONUP:
+        button = Qt::MiddleButton;
+        type = QEvent::MouseButtonRelease;
+        break;
+    case WM_XBUTTONDOWN:
+        button = extra();
+        type = QEvent::MouseButtonPress;
+        break;
+    case WM_XBUTTONDBLCLK:
+        button = extra();
+        type = QEvent::MouseButtonDblClick;
+        break;
+    case WM_XBUTTONUP:
+        button = extra();
+        type = QEvent::MouseButtonRelease;
+        break;
+    default:
+        break;
     }
     const Qt::MouseButtons buttons = mouseButtons(GET_KEYSTATE_WPARAM(wParam));
     // The window keeps the mouse while a button is down, so that a drag that leaves it still ends in it.
@@ -517,9 +603,9 @@ bool QWindowsWindow::handleKey(UINT message, WPARAM wParam, LPARAM lParam) {
             modifiers &= ~Qt::KeyboardModifiers(Qt::ControlModifier | Qt::AltModifier);
     }
     const auto scanCode = static_cast<quint32>((lParam >> 16) & 0x1FF);
-    return QWindowSystemInterface::handleExtendedKeyEvent(
-        window(), press ? QEvent::KeyPress : QEvent::KeyRelease, key, modifiers, scanCode,
-        static_cast<quint32>(wParam), 0, text, repeat);
+    return QWindowSystemInterface::handleExtendedKeyEvent(window(), press ? QEvent::KeyPress : QEvent::KeyRelease, key,
+                                                          modifiers, scanCode, static_cast<quint32>(wParam), 0, text,
+                                                          repeat);
 }
 
 // A character that no key press brought: what an input method composed, or one that another program sent.
@@ -568,8 +654,7 @@ LRESULT QWindowsWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam
     case WM_DPICHANGED: {
         const RECT *suggested = reinterpret_cast<const RECT *>(lParam);
         // The monitor, and with it the ratio, has to be the new one before the window takes its new size.
-        if (const QWindowsScreen *screen =
-                m_context->screenOf(::MonitorFromRect(suggested, MONITOR_DEFAULTTONEAREST)))
+        if (const QWindowsScreen *screen = m_context->screenOf(::MonitorFromRect(suggested, MONITOR_DEFAULTTONEAREST)))
             if (screen->screen())
                 window()->setScreen(screen->screen());
         ::SetWindowPos(handle, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,

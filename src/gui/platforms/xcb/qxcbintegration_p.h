@@ -23,6 +23,10 @@ public:
     Qt::ColorScheme colorScheme() const override;
     QColor accentColor() const override;
     QString interfaceFont() const override;
+    QString iconThemeName() const override;
+    bool highContrast() const override;
+    bool reducedMotion() const override;
+    bool animationsEnabled() const override;
     QPoint cursorPosition() const override;
     void setCursorPosition(const QPoint &pos) override;
     QEglNativePlatform eglPlatform() const override;

@@ -9,7 +9,9 @@
 #include <QtWidgets/QtWidgets>
 #include <QtDBus/QtDBus>
 
+#include "platforms/offscreen/qoffscreenintegration_p.h"
 #include "qpa/qwindowsysteminterface_p.h"
+#include "qwindow_p.h"
 
 #include <cstdio>
 
@@ -2591,8 +2593,86 @@ static void testLineEditActions() {
     CHECK(edit->cursorRect().left() == after);
 }
 
+// Counts the changes of font and palette that a widget is told of.
+class ChangeCounter : public QWidget {
+public:
+    using QWidget::QWidget;
+    int fonts = 0;
+    int palettes = 0;
+
+protected:
+    void changeEvent(QEvent *event) override {
+        fonts += event->type() == QEvent::FontChange ? 1 : 0;
+        palettes += event->type() == QEvent::PaletteChange ? 1 : 0;
+        QWidget::changeEvent(event);
+    }
+};
+
+// The widgets follow the settings of the desktop while the application runs, and leave alone what it chose itself.
+static void testDesktopSettings() {
+    auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
+    CHECK(platform != nullptr);
+    if (!platform)
+        return;
+    const QFont startFont = QApplication::font();
+    const QString startTheme = QIcon::themeName();
+    const QStringList startPaths = QIcon::themeSearchPaths();
+
+    QTemporaryDir themes;
+    QDir(themes.path()).mkdir("desk");
+    write(themes.path() + "/desk/index.theme", "[Icon Theme]\nName=desk\n");
+    QIcon::setThemeSearchPaths({themes.path()});
+
+    ChangeCounter plain;
+    ChangeCounter chosen;
+    QFont own = startFont;
+    own.setPointSizeF(21);
+    chosen.setFont(own);
+    ChangeCounter child(&chosen);
+    chosen.fonts = child.fonts = plain.fonts = plain.palettes = 0;
+
+    platform->desktop.font = "Sans Serif 15";
+    platform->desktop.accent = QColor(10, 20, 200);
+    platform->desktop.iconTheme = "desk";
+    platform->desktop.highContrast = true;
+    platform->desktop.reducedMotion = true;
+    platform->desktop.animations = false;
+    QWindowSystemInterface::handleDesktopSettingsChange();
+    CHECK(QApplication::font().pointSizeF() == 15 && plain.font().pointSizeF() == 15 && plain.fonts == 1);
+    CHECK(chosen.font().pointSizeF() == 21 && chosen.fonts == 0 && child.fonts == 0);
+    CHECK(plain.palettes == 1 && plain.palette().color(QPalette::Highlight) == QColor(10, 20, 200));
+    CHECK(QIcon::themeName() == "desk");
+    CHECK(QtPrivate::platformHighContrast() && QtPrivate::platformReducedMotion() &&
+          !QtPrivate::platformAnimationsEnabled());
+
+    // A theme that is not installed is not taken, and a font that did not change is not told of again.
+    platform->desktop.iconTheme = "missing";
+    QWindowSystemInterface::handleDesktopSettingsChange();
+    CHECK(QIcon::themeName() != "missing" && plain.fonts == 1);
+
+    // A palette that the application set stays.
+    QPalette fixed = QApplication::palette();
+    fixed.setColor(QPalette::Highlight, QColor(1, 2, 3));
+    QApplication::setPalette(fixed);
+    plain.palettes = 0;
+    platform->desktop.accent = QColor(200, 20, 10);
+    QWindowSystemInterface::handleDesktopSettingsChange();
+    CHECK(plain.palettes == 0 && plain.palette().color(QPalette::Highlight) == QColor(1, 2, 3));
+    QApplication::setPalette(QPalette());
+    CHECK(plain.palette().color(QPalette::Highlight) == QColor(200, 20, 10));
+
+    // Without a desktop font the default one comes back.
+    platform->desktop = {};
+    QWindowSystemInterface::handleDesktopSettingsChange();
+    CHECK(QApplication::font() == startFont && plain.fonts == 2);
+
+    QIcon::setThemeSearchPaths(startPaths);
+    CHECK(QIcon::themeName() == startTheme);
+}
+
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
+    testDesktopSettings();
     testFileSystemModel();
     testGraphicsLayoutsAndTransforms();
     testSmallerClasses();

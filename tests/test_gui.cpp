@@ -1139,6 +1139,48 @@ static void testStyleHints() {
     CHECK(QtPrivate::withoutMnemonics(QStringLiteral("&File && more &")) == QStringLiteral("File & more &"));
 }
 
+// The settings that the portal gives besides the color scheme.
+static void testPortalSettings() {
+    QDesktopPortalSettings portal; // reads the portal of the desktop, where there is one, so each value is set twice
+    int changes = 0;
+    QObject::connect(&portal, &QDesktopPortalSettings::settingsChanged, [&] { ++changes; });
+    const QString appearance = QStringLiteral("org.freedesktop.appearance");
+    const QString gnome = QStringLiteral("org.gnome.desktop.interface");
+    // Sets `key` to `first` and then to `second`, which must be told of once.
+    const auto change = [&](const QString &nameSpace, const char *key, const QVariant &first, const QVariant &second) {
+        portal.apply(nameSpace, QString::fromLatin1(key), first);
+        const int before = changes;
+        portal.apply(nameSpace, QString::fromLatin1(key), second);
+        const bool once = changes == before + 1;
+        portal.apply(nameSpace, QString::fromLatin1(key), second); // the same again: nothing changed
+        return once && changes == before + 1;
+    };
+
+    CHECK(change(appearance, "accent-color", QVariantList{0.0, 0.0, 1.0}, QVariantList{1.0, 0.0, 0.0}));
+    CHECK(portal.accentColor() == QColor(255, 0, 0));
+    portal.apply(appearance, QStringLiteral("accent-color"), QVariantList{-1.0, -1.0, -1.0}); // none is set
+    CHECK(!portal.accentColor().isValid());
+    CHECK(change(appearance, "contrast", 0U, 1U) && portal.highContrast());
+    CHECK(change(appearance, "reduced-motion", 0U, 1U) && portal.reducedMotion());
+    CHECK(change(gnome, "enable-animations", true, false) && !portal.animationsEnabled());
+    CHECK(change(gnome, "font-name", QStringLiteral("Sans 9"), QStringLiteral("Sans 12")));
+    CHECK(portal.interfaceFont() == QStringLiteral("Sans 12"));
+    CHECK(change(gnome, "icon-theme", QStringLiteral("one"), QStringLiteral("two")));
+    CHECK(portal.iconThemeName() == QStringLiteral("two"));
+
+    const int before = changes;
+    portal.apply(gnome, QStringLiteral("cursor-theme"), QStringLiteral("x"));
+    portal.apply(QStringLiteral("org.example"), QStringLiteral("font-name"), QStringLiteral("Sans 20"));
+    CHECK(changes == before && portal.interfaceFont() == QStringLiteral("Sans 12"));
+
+    // The color scheme has a signal of its own.
+    portal.apply(appearance, QStringLiteral("color-scheme"), 2U);
+    int schemes = 0;
+    QObject::connect(&portal, &QDesktopPortalSettings::colorSchemeChanged, [&](Qt::ColorScheme) { ++schemes; });
+    portal.apply(appearance, QStringLiteral("color-scheme"), 1U);
+    CHECK(schemes == 1 && changes == before && portal.colorScheme() == Qt::ColorScheme::Dark);
+}
+
 static void testFileChooserHelpers() {
     // The patterns of a name filter, and "*" for a filter without any
     CHECK(QtPrivate::nameFilterPatterns("Images (*.png *.jpg)") == QStringList({"*.png", "*.jpg"}));
@@ -2124,6 +2166,7 @@ int main(int argc, char **argv) {
     testEvents();
     testScreens();
     testFileChooserHelpers();
+    testPortalSettings();
     testStyleHints();
     testWindowLifecycle();
     testInput();

@@ -34,10 +34,13 @@ C++/CMake constructs over Linux-only APIs where it costs little).
 
 ## Look and feel
 
-**On Linux, Nt Widgets must follow the Linux Fusion style of Qt 6.** A Qt application built against Nt should look
-like the same application built against Qt on the same desktop: metrics, spacing and control drawing, the light and
+**On Linux, Nt's Fusion style must follow the Linux Fusion style of Qt 6.** A Qt application built against Nt and
+drawn with Fusion should look like the same
+application built against Qt on the same desktop: metrics, spacing and control drawing, the light and
 dark palettes, the desktop's interface font and accent colour, mnemonics and style sheets. A visible difference is a
-bug. Do not give Fusion on Linux a look of its own.
+bug. Do not give Fusion on Linux a look of its own. Fusion is the default style on Linux, with one decided exception
+(2026-12-01): on GNOME the NtAdwaita style (`doc/internal/gnome-style-plan.md`) becomes the default, in a 6.x release, once
+it covers whole applications. Until then Fusion is the default on GNOME too.
 
 - Compare with real Qt: build one small program against both, render both on the same platform plugin
   (`QT_QPA_PLATFORM=xcb`, so that the scale is the same) with `QWidget::grab()`, and compare the pictures. Check a
@@ -45,7 +48,7 @@ bug. Do not give Fusion on Linux a look of its own.
 - Nt stays clean-room: take colours and sizes from what Qt draws and from its public documentation, never from Qt's
   source.
 - This is about Fusion on Linux. Other styles (`QMaterialStyle`, and those planned in `doc/internal/`) have their
-  own specifications.
+  own specifications. Compare with Qt with Fusion selected in both.
 
 ## Windows
 

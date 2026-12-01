@@ -173,11 +173,13 @@ add_library(NtCore
     src/threaddata.cpp
 )
 # Zephyr has no processes, shared libraries, named shared memory, file change notification or statvfs().
+if(NOT NT_ZEPHYR)
+    # On Windows QLibrary does not load anything yet.
+    target_sources(NtCore PRIVATE src/qlibrary.cpp src/qpluginloader.cpp)
+endif()
 if(NOT NT_ZEPHYR AND NOT WIN32)
     target_sources(NtCore PRIVATE
         src/qfilesystemwatcher.cpp
-        src/qlibrary.cpp
-        src/qpluginloader.cpp
         src/qprocess.cpp
         src/qstorageinfo.cpp
         src/qsystemsemaphore.cpp)
@@ -236,8 +238,6 @@ elseif(WIN32)
     # The first stage of the port: no processes, file change notification, named shared memory, semaphores or volume
     # information yet. See doc/windows.h.
     target_sources(NtCore PRIVATE
-        src/qlibrary.cpp
-        src/qpluginloader.cpp
         src/windows/ntposix_windows.cpp
         src/windows/qwindowspaths.cpp
         src/windows/qwindowswait.cpp)
@@ -1125,6 +1125,8 @@ add_library(NtWidgets
     src/widgets/qfusionstyle.cpp
     src/widgets/qmaterialcolor.cpp
     src/widgets/qmaterialstyle.cpp
+    src/widgets/qntadwaitastyle.cpp
+    src/widgets/qntadwaitatheme.cpp
     src/widgets/qgraphicsitem.cpp
     src/widgets/qgraphicsitems.cpp
     src/widgets/qgraphicsscene.cpp
@@ -2430,6 +2432,14 @@ if(NT_BUILD_TESTS)
     set_tests_properties(nt_widgets_more_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_widgets_more_tests)
     nt_enable_automoc(nt_widgets_more_tests)
+
+    # The NtAdwaita style: its colors and their contrast, the palette, densities and type.
+    add_executable(nt_ntadwaita_tests tests/test_ntadwaita.cpp)
+    target_include_directories(nt_ntadwaita_tests PRIVATE src/widgets src/gui)
+    target_link_libraries(nt_ntadwaita_tests PRIVATE Nt::Widgets)
+    add_test(NAME nt_ntadwaita_tests COMMAND nt_ntadwaita_tests)
+    set_tests_properties(nt_ntadwaita_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_ntadwaita_tests)
 
     # QMaterialStyle: the HCT color space, the color roles, sizes and drawing.
     add_executable(nt_material_tests tests/test_material.cpp)

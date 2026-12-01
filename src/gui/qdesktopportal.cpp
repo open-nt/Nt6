@@ -53,6 +53,7 @@ const char *const kPath = "/org/freedesktop/portal/desktop";
 const char *const kInterface = "org.freedesktop.portal.Settings";
 const char *const kAppearance = "org.freedesktop.appearance";
 const char *const kColorScheme = "color-scheme";
+const char *const kGnomeInterface = "org.gnome.desktop.interface";
 
 // The portal wraps the value of Read() in a variant of its own; peel off every layer.
 QVariant unwrap(QVariant value) {
@@ -84,15 +85,19 @@ QByteArray portalPath(const QString &path) {
 
 // The accent color is (ddd), red, green and blue from 0 to 1; anything else means that none is set.
 QColor accentFrom(const QVariant &value) {
-    if (!value.canConvert<QDBusArgument>())
-        return QColor();
-    const QDBusArgument argument = value.value<QDBusArgument>();
-    if (argument.currentSignature() != QLatin1String("(ddd)"))
-        return QColor();
     double red = -1, green = -1, blue = -1;
-    argument.beginStructure();
-    argument >> red >> green >> blue;
-    argument.endStructure();
+    if (value.canConvert<QDBusArgument>()) {
+        const QDBusArgument argument = value.value<QDBusArgument>();
+        if (argument.currentSignature() != QLatin1String("(ddd)"))
+            return QColor();
+        argument.beginStructure();
+        argument >> red >> green >> blue;
+        argument.endStructure();
+    } else if (const QVariantList parts = value.toList(); parts.size() == 3) {
+        red = parts.at(0).toDouble();
+        green = parts.at(1).toDouble();
+        blue = parts.at(2).toDouble();
+    }
     for (const double part : {red, green, blue}) {
         if (!(part >= 0 && part <= 1))
             return QColor();
@@ -113,22 +118,27 @@ QDesktopPortalSettings::QDesktopPortalSettings(QObject *parent) : QObject(parent
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
         return;
-    // Reads one setting; invalid if the portal has no answer.
-    const auto read = [&bus](const char *nameSpace, const char *key) {
+    const std::pair<const char *, const char *> settings[] = {
+        {kAppearance, kColorScheme},     {kAppearance, "accent-color"},  {kAppearance, "contrast"},
+        {kAppearance, "reduced-motion"}, {kGnomeInterface, "font-name"}, {kGnomeInterface, "enable-animations"},
+        {kGnomeInterface, "icon-theme"},
+    };
+    for (const auto &[nameSpace, key] : settings) {
         QDBusMessage call =
             QDBusMessage::createMethodCall(QString::fromLatin1(kService), QString::fromLatin1(kPath),
                                            QString::fromLatin1(kInterface), QString::fromLatin1("Read"));
         call << QString::fromLatin1(nameSpace) << QString::fromLatin1(key);
         const QDBusMessage reply = bus.call(call, QDBus::Block, 500);
-        if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
-            return QVariant();
-        return unwrap(reply.arguments().at(0));
-    };
-    const QVariant scheme = read(kAppearance, kColorScheme);
-    if (scheme.canConvert<unsigned>())
-        m_scheme = schemeFromValue(scheme.toUInt());
-    m_accent = accentFrom(read(kAppearance, "accent-color"));
-    m_font = read("org.gnome.desktop.interface", "font-name").toString();
+        if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
+            apply(QString::fromLatin1(nameSpace), QString::fromLatin1(key), reply.arguments().at(0));
+            continue;
+        }
+        // A portal that is not there or does not answer would hold up the start once for every setting.
+        const QString error = reply.errorName();
+        if (error == QLatin1String("org.freedesktop.DBus.Error.ServiceUnknown") ||
+            error == QLatin1String("org.freedesktop.DBus.Error.NoReply"))
+            break;
+    }
     bus.connect(QString::fromLatin1(kService), QString::fromLatin1(kPath), QString::fromLatin1(kInterface),
                 QString::fromLatin1("SettingChanged"), this, SLOT(settingChanged(QString, QString, QDBusVariant)));
 }
@@ -145,16 +155,40 @@ Qt::ColorScheme QDesktopPortalSettings::schemeFromValue(unsigned value) {
 }
 
 void QDesktopPortalSettings::settingChanged(const QString &nameSpace, const QString &key, const QDBusVariant &value) {
-    if (nameSpace != QString::fromLatin1(kAppearance) || key != QString::fromLatin1(kColorScheme))
-        return;
-    const QVariant inner = unwrap(value.variant());
-    if (!inner.canConvert<unsigned>())
-        return;
-    const Qt::ColorScheme scheme = schemeFromValue(inner.toUInt());
-    if (scheme == m_scheme)
-        return;
-    m_scheme = scheme;
-    colorSchemeChanged(scheme);
+    apply(nameSpace, key, value.variant());
+}
+
+void QDesktopPortalSettings::apply(const QString &nameSpace, const QString &key, const QVariant &value) {
+    const QVariant inner = unwrap(value);
+    // Stores `next` in `member` and tells whether that changed it.
+    const auto take = [](auto &member, const auto &next) {
+        if (member == next)
+            return false;
+        member = next;
+        return true;
+    };
+    bool changed = false;
+    if (nameSpace == QLatin1String(kAppearance)) {
+        if (key == QLatin1String(kColorScheme)) {
+            if (inner.canConvert<unsigned>() && take(m_scheme, schemeFromValue(inner.toUInt())))
+                colorSchemeChanged(m_scheme);
+        } else if (key == QLatin1String("accent-color")) {
+            changed = take(m_accent, accentFrom(inner));
+        } else if (key == QLatin1String("contrast")) {
+            changed = take(m_highContrast, inner.toUInt() == 1); // 1 asks for more contrast
+        } else if (key == QLatin1String("reduced-motion")) {
+            changed = take(m_reducedMotion, inner.toUInt() == 1); // 1 asks for less motion
+        }
+    } else if (nameSpace == QLatin1String(kGnomeInterface)) {
+        if (key == QLatin1String("font-name"))
+            changed = take(m_font, inner.toString());
+        else if (key == QLatin1String("enable-animations"))
+            changed = take(m_animations, inner.toBool());
+        else if (key == QLatin1String("icon-theme"))
+            changed = take(m_iconTheme, inner.toString());
+    }
+    if (changed)
+        settingsChanged();
 }
 
 QDesktopPortalFileChooser::QDesktopPortalFileChooser(QObject *parent) : QObject(parent) {}

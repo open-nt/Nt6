@@ -9,7 +9,7 @@
 #include <QtWidgets/qstyleoption.h>
 #include <QtWidgets/qtabbar.h>
 
-#include "qmaterialmotion_p.h"
+#include "qstylemotion_p.h"
 #include "qwidgetutil_p.h"
 
 #include <algorithm>

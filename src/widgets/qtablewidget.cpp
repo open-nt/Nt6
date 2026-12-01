@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtablewidget.h>
 
+#include "qntadwaitastyle_p.h"
+
 #include <QtCore/qdatastream.h>
 #include <QtCore/qmimedata.h>
 #include <QtGui/qevent.h>
@@ -1427,8 +1429,15 @@ void QTableWidget::paintEvent(QPaintEvent *event) {
     const QColor base = pal.color(group, QPalette::Base);
     painter.fillRect(all, base);
     const int firstRow = std::max(0, rowAt(0)), firstColumn = std::max(0, columnAt(0));
-    const QColor lines = gridColor(base);
     const QColor highlight = pal.color(group, QPalette::Highlight);
+    const auto *adwaita = QtPrivate::ntAdwaitaStyle(style());
+    // NtAdwaita says what color the grid has, as Qt asks any style.
+    QStyleOption table;
+    table.initFrom(this);
+    const QColor lines =
+        adwaita ? QColor::fromRgb(static_cast<QRgb>(style()->styleHint(QStyle::SH_Table_GridLineColor, &table, this)))
+                : gridColor(base);
+    QColor selectedText = pal.color(group, QPalette::HighlightedText);
     for (int r = firstRow; r < m_rows; ++r) {
         const QRect rowRect = cellRect(r, firstColumn);
         if (rowRect.top() >= all.bottom() + 1)
@@ -1440,7 +1449,9 @@ void QTableWidget::paintEvent(QPaintEvent *event) {
             const QTableWidgetItem *it = item(r, c);
             const bool isCurrent = r == m_currentRow && c == m_currentColumn;
             const bool current = isCurrent && selectionMode() != NoSelection;
-            if (current)
+            if (current && adwaita)
+                selectedText = adwaita->drawSelectedRow(&painter, cell, pal, this);
+            else if (current)
                 painter.fillRect(cell, highlight);
             else if (it && it->background().style() != Qt::NoBrush)
                 painter.fillRect(cell, it->background().color());
@@ -1475,7 +1486,7 @@ void QTableWidget::paintEvent(QPaintEvent *event) {
                 const bool enabled = isEnabled() && (it->flags() & Qt::ItemIsEnabled);
                 QColor color = pal.color(enabled ? QPalette::Active : QPalette::Disabled, QPalette::Text);
                 if (current)
-                    color = pal.color(group, QPalette::HighlightedText);
+                    color = selectedText;
                 else if (it->foreground().style() != Qt::NoBrush && enabled)
                     color = it->foreground().color();
                 const int grid = m_showGrid ? 1 : 0;
@@ -1493,7 +1504,7 @@ void QTableWidget::paintEvent(QPaintEvent *event) {
                 painter.setClipping(false);
             }
             if (isCurrent && hasFocus()) {
-                painter.setPen(pal.color(group, QPalette::Base).lighter(110));
+                painter.setPen(adwaita ? highlight : pal.color(group, QPalette::Base).lighter(110));
                 painter.setBrush(Qt::NoBrush);
                 painter.drawRect(cell.adjusted(1, 1, -2, -2));
             }

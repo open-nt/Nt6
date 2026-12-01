@@ -46,6 +46,7 @@ struct Themes {
     std::mutex mutex;
     QString theme;
     bool themeSet = false;
+    QString platformTheme; // the desktop's, empty if it has none that is installed
     QString fallbackTheme = QStringLiteral("hicolor");
     QStringList searchPaths;
     bool searchPathsSet = false;
@@ -80,6 +81,13 @@ QString defaultTheme(Themes &t) {
             if (QFileInfo::exists(dir + QLatin1Char('/') + QLatin1String(name) + QStringLiteral("/index.theme")))
                 return QString::fromLatin1(name);
     return QStringLiteral("hicolor");
+}
+
+// The theme in use: the program's, else the desktop's, else a guess.
+QString currentTheme(Themes &t) {
+    if (t.themeSet)
+        return t.theme;
+    return t.platformTheme.isEmpty() ? defaultTheme(t) : t.platformTheme;
 }
 
 // The size that a directory of a theme holds, from its name ("16x16", "32", "scalable"); -1 if it says nothing.
@@ -136,7 +144,7 @@ QList<std::pair<int, QString>> findThemeIcon(const QString &name) {
     Themes &t = themes();
     std::lock_guard<std::mutex> lock(t.mutex);
     QStringList order;
-    QStringList pending{t.themeSet ? t.theme : defaultTheme(t)};
+    QStringList pending{currentTheme(t)};
     while (!pending.isEmpty() && order.size() < 16) {
         const QString theme = pending.takeFirst().trimmed();
         if (theme.isEmpty() || order.contains(theme))
@@ -171,6 +179,20 @@ QList<std::pair<int, QString>> findThemeIcon(const QString &name) {
 }
 
 } // namespace
+
+void QtPrivate::setPlatformIconTheme(const QString &name) {
+    Themes &t = themes();
+    std::lock_guard<std::mutex> lock(t.mutex);
+    t.platformTheme.clear();
+    if (name.isEmpty())
+        return;
+    for (const QString &dir : searchPathsLocked(t)) {
+        if (QFileInfo::exists(dir + QLatin1Char('/') + name + QStringLiteral("/index.theme"))) {
+            t.platformTheme = name;
+            return;
+        }
+    }
+}
 
 void QtPrivate::setScalableIconRenderer(ScalableIconRenderer renderer) { g_renderer.store(renderer); }
 
@@ -553,14 +575,16 @@ QIcon QIcon::fromTheme(const QString &name, const QIcon &fallback) {
 bool QIcon::hasThemeIcon(const QString &name) { return !findThemeIcon(name).isEmpty(); }
 
 /*!
-    Returns the name of the icon theme that fromTheme() looks in.
+    Returns the name of the icon theme that fromTheme() looks in: the one that setThemeName() set, or else the
+    desktop's, or else one of the common themes that is installed. On the \c xcb platform the desktop's theme comes
+    from the desktop portal and is followed as it changes; an icon that was made before keeps its picture.
 
     \sa setThemeName()
 */
 QString QIcon::themeName() {
     Themes &t = themes();
     std::lock_guard<std::mutex> lock(t.mutex);
-    return t.themeSet ? t.theme : defaultTheme(t);
+    return currentTheme(t);
 }
 
 /*!

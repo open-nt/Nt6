@@ -3,7 +3,7 @@
 #include "qmaterialstyle_p.h"
 
 #include "qmaterialcolor_p.h"
-#include "qmaterialmotion_p.h"
+#include "qstylemotion_p.h"
 #include "qmenu_p.h"
 #include "gui/qpa/qplatformintegration_p.h"
 #include "gui/qwindow_p.h"

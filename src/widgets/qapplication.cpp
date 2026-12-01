@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qstylefactory.h>
 
+#include "gui/qpa/qplatformintegration_p.h"
 #include "gui/qshortcut_p.h"
 #include <QtWidgets/qapplication.h>
 
@@ -34,6 +35,26 @@ void sendPaletteChange() {
             QCoreApplication::sendEvent(w, &change);
         }
     }
+}
+
+// The desktop's settings changed while the application runs. The widgets take a new interface font, unless they or an
+// ancestor have their own, and the palette of the style again (the accent color is part of it).
+void desktopSettingsChanged(bool fontChanged) {
+    if (fontChanged) {
+        for (QWidget *w : QApplication::allWidgets()) {
+            const QWidget *owner = w;
+            while (owner && !QtPrivate::WidgetAccess::data(owner).fontSet)
+                owner = owner->parentWidget();
+            if (!owner) {
+                QEvent change(QEvent::FontChange);
+                QCoreApplication::sendEvent(w, &change);
+            }
+        }
+    }
+    if (!g_palette)
+        sendPaletteChange();
+    for (QWidget *w : QApplication::allWidgets())
+        w->update();
 }
 
 // The widgets that the old style polished are unpolished by it, and polished by `style`, which becomes the style
@@ -204,6 +225,7 @@ bool widgetShortcutMatcher(QObject *parent, Qt::ShortcutContext context, QWindow
 QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv) {
     g_app = this;
     QtPrivate::setShortcutContextMatcher(widgetShortcutMatcher);
+    QtPrivate::setDesktopSettingsHandler(desktopSettingsChanged);
     // The default palette follows the color scheme, unless the application set its own.
     QObject::connect(styleHints(), &QStyleHints::colorSchemeChanged, this, [] {
         if (!g_palette)
@@ -216,6 +238,7 @@ QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv)
 */
 QApplication::~QApplication() {
     QtPrivate::setShortcutContextMatcher(nullptr);
+    QtPrivate::setDesktopSettingsHandler(nullptr);
     g_app = nullptr;
     g_style.reset();
     delete g_palette;

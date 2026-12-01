@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qstyleditemdelegate.h>
 #include "qmaterialstyle_p.h"
+#include "qntadwaitastyle_p.h"
 
 #include <QtCore/qdatetime.h>
 #include <QtCore/qmetaobject.h>
@@ -102,7 +103,17 @@ bool isMaterialRow(const QStyleOptionViewItem &option) {
             option.decorationPosition == QStyleOptionViewItem::Right);
 }
 
-int marginOf(const QStyleOptionViewItem &option) { return isMaterialRow(option) ? kMaterialListMargin : kMargin; }
+// The NtAdwaita style of the list that an item is in, or null.
+const QNtAdwaitaStyle *adwaitaOf(const QStyleOptionViewItem &option) {
+    return option.widget ? QtPrivate::ntAdwaitaStyle(option.widget->style()) : nullptr;
+}
+
+int marginOf(const QStyleOptionViewItem &option) {
+    if (isMaterialRow(option))
+        return kMaterialListMargin;
+    const QNtAdwaitaStyle *adwaita = adwaitaOf(option);
+    return adwaita ? std::max<int>(kMargin, adwaita->sidebarPadding(option.widget)) : kMargin;
+}
 
 int spacingOf(const QStyleOptionViewItem &option) { return isMaterialRow(option) ? kMaterialListSpacing : kSpacing; }
 
@@ -320,11 +331,16 @@ void QStyledItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &o
     const bool selected = opt.state & QStyle::State_Selected;
     painter->save();
     painter->setClipRect(opt.rect);
+    // NtAdwaita draws the selections of item views itself, and says what color their text has.
+    const QNtAdwaitaStyle *adwaita = adwaitaOf(opt);
+    QColor selectedText = opt.palette.color(group, QPalette::HighlightedText);
     const auto *material = isMaterialRow(opt) ? static_cast<const QMaterialStyle *>(opt.widget->style()) : nullptr;
     if (material)
         material->drawListRow(painter, opt.rect, selected, opt.state & QStyle::State_Enabled, opt.backgroundBrush,
                               opt.widget, index.row() == 0,
                               index.model() && index.row() == index.model()->rowCount(index.parent()) - 1, index.row());
+    else if (selected && adwaita)
+        selectedText = adwaita->drawSelectedRow(painter, opt.rect, opt.palette, opt.widget);
     else if (selected)
         painter->fillRect(opt.rect, opt.palette.color(group, QPalette::Highlight));
     else if (opt.backgroundBrush.style() != Qt::NoBrush)
@@ -373,7 +389,7 @@ void QStyledItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &o
                                   opt.displayAlignment, selected, opt.state & QStyle::State_Enabled, opt.widget);
     } else if (opt.features & QStyleOptionViewItem::HasDisplay) {
         painter->setFont(opt.font);
-        painter->setPen(opt.palette.color(group, selected ? QPalette::HighlightedText : QPalette::Text));
+        painter->setPen(selected ? selectedText : opt.palette.color(group, QPalette::Text));
         const QString text = opt.textElideMode == Qt::ElideNone
                                  ? opt.text
                                  : opt.fontMetrics.elidedText(opt.text, opt.textElideMode, parts.text.width());
@@ -425,7 +441,8 @@ QSize QStyledItemDelegate::sizeHint(const QStyleOptionViewItem &option, const QM
                               std::max(kMaterialListHeight, height + 2 * kMargin)));
     if (isMaterial(opt) && qobject_cast<const QTreeView *>(opt.widget))
         return QSize(width, std::max(kMaterialTreeHeight, height + 2 * kMargin));
-    return QSize(width, height + 2 * kMargin);
+    const QNtAdwaitaStyle *adwaita = adwaitaOf(opt);
+    return QSize(width, std::max(height + 2 * kMargin, adwaita ? adwaita->sidebarRowHeight(opt.widget) : 0));
 }
 
 /*!

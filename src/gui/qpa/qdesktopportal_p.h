@@ -26,12 +26,25 @@ public:
     // Converts the value of org.freedesktop.appearance color-scheme: 1 is dark and 2 is light.
     static Qt::ColorScheme schemeFromValue(unsigned value);
 
-    // The accent color and the interface font when the application started; invalid and empty without them.
+    // The accent color, the interface font and the icon theme; invalid and empty without them.
     QColor accentColor() const { return m_accent; }
     QString interfaceFont() const { return m_font; }
+    QString iconThemeName() const { return m_iconTheme; }
+    // Whether the user asks for more contrast or less motion, and whether the desktop animates (it does unless it
+    // says not to).
+    bool highContrast() const { return m_highContrast; }
+    bool reducedMotion() const { return m_reducedMotion; }
+    bool animationsEnabled() const { return m_animations; }
+
+    // Takes the value of the setting `key` of `nameSpace`, as read or as the portal says it changed to, and emits the
+    // signal for it if that changed anything. Settings that are not known are ignored. A test calls this in the place
+    // of the portal, and may give the accent color as a list of three numbers.
+    void apply(const QString &nameSpace, const QString &key, const QVariant &value);
 
 signals:
     void colorSchemeChanged(Qt::ColorScheme scheme) { emitSignal(&QDesktopPortalSettings::colorSchemeChanged, scheme); }
+    // One of the other settings changed.
+    void settingsChanged() { emitSignal(&QDesktopPortalSettings::settingsChanged); }
 
 private slots:
     void settingChanged(const QString &nameSpace, const QString &key, const QDBusVariant &value);
@@ -40,6 +53,10 @@ private:
     Qt::ColorScheme m_scheme = Qt::ColorScheme::Unknown;
     QColor m_accent;
     QString m_font;
+    QString m_iconTheme;
+    bool m_highContrast = false;
+    bool m_reducedMotion = false;
+    bool m_animations = true;
 };
 
 namespace QtPrivate {

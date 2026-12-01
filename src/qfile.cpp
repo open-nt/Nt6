@@ -1228,7 +1228,8 @@ bool QFile::moveToTrash(const QString &fileName, QString *pathInTrash) {
                 continue;
             return false;
         }
-        const bool written = ::write(fd, info.data(), ioSize(static_cast<qint64>(info.size()))) == static_cast<ssize_t>(info.size());
+        const bool written =
+            ::write(fd, info.data(), ioSize(static_cast<qint64>(info.size()))) == static_cast<ssize_t>(info.size());
         ::close(fd);
         std::string target = trash;
         target.append("/files/").append(name);

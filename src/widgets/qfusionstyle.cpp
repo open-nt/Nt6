@@ -12,7 +12,41 @@
 #include <algorithm>
 #include <cmath>
 
+namespace QtPrivate {
+
+// Draws `text` with the character after the first '&' underlined; `flags` are the alignment flags.
+void drawMnemonicText(QPainter *p, const QRect &rect, int flags, const QString &text, bool underline) {
+    QString plain;
+    qsizetype mnemonic = -1;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        if (text.at(i) == '&' && i + 1 < text.size()) {
+            ++i;
+            if (text.at(i) != '&' && mnemonic < 0)
+                mnemonic = plain.size();
+        }
+        plain += text.at(i);
+    }
+    p->drawText(rect, flags | Qt::TextSingleLine, plain);
+    if (mnemonic < 0 || !underline)
+        return;
+    const QFontMetrics fm(p->font());
+    const int total = fm.horizontalAdvance(plain);
+    int x = rect.left();
+    if (flags & Qt::AlignRight)
+        x = rect.right() + 1 - total;
+    else if (flags & Qt::AlignHCenter)
+        x = rect.left() + (rect.width() - total) / 2;
+    const int before = fm.horizontalAdvance(plain.left(mnemonic));
+    const int width = fm.horizontalAdvance(plain.at(mnemonic));
+    const int baseline = rect.top() + (rect.height() - fm.height()) / 2 + fm.ascent();
+    p->drawLine(x + before, baseline + 2, x + before + width - 1, baseline + 2);
+}
+
+} // namespace QtPrivate
+
 namespace {
+
+using QtPrivate::drawMnemonicText;
 
 QPalette::ColorGroup groupOf(const QStyleOption *option) {
     return (option->state & QStyle::State_Enabled) ? QPalette::Active : QPalette::Disabled;
@@ -64,34 +98,6 @@ QColor menuFrameOf(const QStyleOption *option) {
 QColor mix(const QColor &a, const QColor &b, int percentOfA) {
     auto m = [percentOfA](int x, int y) { return (x * percentOfA + y * (100 - percentOfA)) / 100; };
     return QColor(m(a.red(), b.red()), m(a.green(), b.green()), m(a.blue(), b.blue()));
-}
-
-// Draws `text` with the character after the first '&' underlined; `flags` are the alignment flags.
-void drawMnemonicText(QPainter *p, const QRect &rect, int flags, const QString &text, bool underline = true) {
-    QString plain;
-    qsizetype mnemonic = -1;
-    for (qsizetype i = 0; i < text.size(); ++i) {
-        if (text.at(i) == '&' && i + 1 < text.size()) {
-            ++i;
-            if (text.at(i) != '&' && mnemonic < 0)
-                mnemonic = plain.size();
-        }
-        plain += text.at(i);
-    }
-    p->drawText(rect, flags | Qt::TextSingleLine, plain);
-    if (mnemonic < 0 || !underline)
-        return;
-    const QFontMetrics fm(p->font());
-    const int total = fm.horizontalAdvance(plain);
-    int x = rect.left();
-    if (flags & Qt::AlignRight)
-        x = rect.right() + 1 - total;
-    else if (flags & Qt::AlignHCenter)
-        x = rect.left() + (rect.width() - total) / 2;
-    const int before = fm.horizontalAdvance(plain.left(mnemonic));
-    const int width = fm.horizontalAdvance(plain.at(mnemonic));
-    const int baseline = rect.top() + (rect.height() - fm.height()) / 2 + fm.ascent();
-    p->drawLine(x + before, baseline + 2, x + before + width - 1, baseline + 2);
 }
 
 // A box with a one pixel border whose corners are cut, which looks rounded without antialiasing.

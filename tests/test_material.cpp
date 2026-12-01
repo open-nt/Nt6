@@ -9,7 +9,7 @@
 #include <QtWidgets/QtWidgets>
 
 #include "qmaterialcolor_p.h"
-#include "qmaterialmotion_p.h"
+#include "qstylemotion_p.h"
 #include "qmaterialstyle_p.h"
 #include "platforms/android/qandroidtouchroute_p.h"
 #include "platforms/offscreen/qoffscreenintegration_p.h"

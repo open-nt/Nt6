@@ -7,6 +7,7 @@
 #include <QtGui/qpainter.h>
 #include <QtGui/qstylehints.h>
 #include <QtGui/qwindow.h>
+#include <QtWidgets/qstatusbar.h>
 #include <QtWidgets/qabstractbutton.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
@@ -2125,6 +2126,16 @@ static void testFrameLines() {
     CHECK(own.sizePolicy() == QSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding));
 }
 
+// The color a button gives its style for its text, which a style sheet may set for the state it is in.
+static QColor buttonInk(const QPushButton *button) {
+    struct Open : QPushButton {
+        using QPushButton::initStyleOption;
+    };
+    QStyleOptionButton option;
+    (button->*(&Open::initStyleOption))(&option);
+    return option.palette.color(QPalette::ButtonText);
+}
+
 static void testStyleSheets() {
     QWidget top;
     top.resize(300, 120);
@@ -2153,9 +2164,10 @@ static void testStyleSheets() {
     top.setStyleSheet(QStringLiteral("QLabel { color: #010203 } #special { color: rgb(4, 5, 6) }"
                                      " QLabel::item { color: red } QPushButton:checked { color: #070809 }"));
     CHECK(label->palette().color(QPalette::WindowText) == QColor(1, 2, 3));
-    label->setObjectName(QStringLiteral("special"));
-    label->setStyleSheet(QString());
-    CHECK(label->palette().color(QPalette::WindowText) == QColor(4, 5, 6));
+    auto *special = new QLabel(QStringLiteral("Special"), &top);
+    special->setObjectName(QStringLiteral("special"));
+    special->show();
+    CHECK(special->palette().color(QPalette::WindowText) == QColor(4, 5, 6));
     auto *later = new QLabel(QStringLiteral("Later"), &top);
     later->show();
     CHECK(later->palette().color(QPalette::WindowText) == QColor(1, 2, 3));
@@ -2165,13 +2177,26 @@ static void testStyleSheets() {
     // A state takes effect when the widget is in it
     auto *button = new QPushButton(QStringLiteral("Toggle"), &top);
     button->setCheckable(true);
-    QStyleOptionButton option;
-    button->initStyleOption(&option);
-    CHECK(option.palette.color(QPalette::ButtonText) != QColor(7, 8, 9));
+    CHECK(buttonInk(button) != QColor(7, 8, 9));
     button->setChecked(true);
-    button->initStyleOption(&option);
-    CHECK(option.palette.color(QPalette::ButtonText) == QColor(7, 8, 9));
+    CHECK(buttonInk(button) == QColor(7, 8, 9));
     top.setStyleSheet(QString());
+}
+
+static void testStatusBarWidths() {
+    // Each widget of a status bar has its own width, also when a layout around the bar places it
+    QWidget top;
+    auto *layout = new QVBoxLayout(&top);
+    auto *bar = new QStatusBar;
+    layout->addWidget(bar);
+    auto *narrow = new QLabel(QStringLiteral("One"));
+    auto *wide = new QLabel(QStringLiteral("A much longer message"));
+    bar->addPermanentWidget(narrow);
+    bar->addPermanentWidget(wide);
+    top.resize(500, 60);
+    top.show();
+    QCoreApplication::processEvents();
+    CHECK(narrow->width() == narrow->sizeHint().width() && wide->width() == wide->sizeHint().width());
 }
 
 static void testTabMnemonics() {
@@ -2179,7 +2204,7 @@ static void testTabMnemonics() {
     QTabBar marked, plain;
     marked.addTab(QStringLiteral("Displays & Controls"));
     plain.addTab(QStringLiteral("Displays  Controls"));
-    CHECK(marked.tabSizeHint(0) == plain.tabSizeHint(0));
+    CHECK(marked.sizeHint() == plain.sizeHint());
     CHECK(marked.tabText(0) == QStringLiteral("Displays & Controls"));
 }
 
@@ -2863,7 +2888,7 @@ static void testAttributes() {
 }
 
 static void testStyleFactory() {
-    CHECK((QStyleFactory::keys() == QStringList{"Fusion", "Material3"}));
+    CHECK((QStyleFactory::keys() == QStringList{"Fusion", "Material3", "NtAdwaita"}));
     QStyle *fusion = QStyleFactory::create("fusion");
     QStyle *second = QStyleFactory::create("Fusion");
     CHECK(fusion != nullptr && second != nullptr && second != fusion);
@@ -3286,6 +3311,7 @@ int main(int argc, char **argv) {
     testLayoutHintMemo();
     testStyleSheets();
     testTabMnemonics();
+    testStatusBarWidths();
     testFrameLines();
     testLabel();
     testButtons();

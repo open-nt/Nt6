@@ -2888,7 +2888,7 @@ static void testAttributes() {
 }
 
 static void testStyleFactory() {
-    CHECK((QStyleFactory::keys() == QStringList{"Fusion", "Material3", "NtAdwaita"}));
+    CHECK((QStyleFactory::keys() == QStringList{"Fusion", "Material3", "NtAdwaita", "windows11"}));
     QStyle *fusion = QStyleFactory::create("fusion");
     QStyle *second = QStyleFactory::create("Fusion");
     CHECK(fusion != nullptr && second != nullptr && second != fusion);

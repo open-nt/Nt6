@@ -736,6 +736,47 @@ static void testBevelsAndScrollBarSize() {
     CHECK(bar.minimumSizeHint().height() <= 54);
 }
 
+// A search field has a magnifier in front of its text.
+static void testSearchField() {
+    const NtAdwaitaColors c = ntAdwaitaColors(false, false, QColor());
+    QWidget window;
+    window.resize(200, 100);
+    // The first widget to take the focus shows a text cursor: a button does, so that the fields do not.
+    auto *first = new QPushButton(&window);
+    first->setGeometry(190, 0, 10, 10);
+    auto *plain = new QLineEdit(&window);
+    plain->setGeometry(10, 10, 170, 34);
+    auto *search = new QLineEdit(&window);
+    search->setProperty("materialTextField", "search");
+    search->setGeometry(10, 54, 170, 34);
+    window.show();
+    settle();
+    CHECK(search->sizeHint().width() == plain->sizeHint().width() + 22);
+    const QImage picture = window.grab().toImage();
+    // The magnifier is dark on the field, in the part in front of the text, and only in the search field.
+    const QColor field = ntAdwaitaOver(c.field, c.window);
+    const auto inked = [&](const QRect &area) {
+        for (int y = area.top(); y <= area.bottom(); ++y)
+            for (int x = area.left(); x <= area.right(); ++x)
+                if (ntAdwaitaContrast(picture.pixelColor(x, y), field) > 1.8)
+                    return true;
+        return false;
+    };
+    CHECK(inked(QRect(20, 54 + 6, 18, 22)));
+    CHECK(!inked(QRect(20, 10 + 6, 18, 22)));
+
+    // The text starts after it: a click just inside the start of the text puts the cursor before the first letter.
+    search->setText("abc");
+    plain->setText("abc");
+    settle();
+    CHECK(search->textMargins().left() == 0);
+    click(search, QPoint(10 + 22 + 2, 17));
+    CHECK(search->cursorPosition() == 0);
+    // And the same click in a field without a magnifier is among the letters.
+    click(plain, QPoint(10 + 22 + 2, 17));
+    CHECK(plain->cursorPosition() >= 1);
+}
+
 // With animations off, the bar of a busy task is dashes from end to end, which do not read as progress.
 static void testRestingBusyBar() {
     auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
@@ -827,6 +868,7 @@ int main(int argc, char *argv[]) {
     testDrawingCost();
     testContainers();
     testSidebar();
+    testSearchField();
     testItemViews();
     testBevelsAndScrollBarSize();
     testRestingBusyBar();

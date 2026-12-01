@@ -297,7 +297,7 @@ application.
   settles the question above. Sidebars
   (2026-12-01) have their own surface, no box, rows as high as a control (the touch density included) and their text
   12 in from the tinted row. In Nt a `QListWidget` is not a `QListView`, so both are asked for. **Left of 4c:**
-  hovered rows, the search field, separators between the rows of a card,
+  hovered rows, separators between the rows of a card,
   heavier group titles, tags (`materialChip`, `ntStatus`), the app bar. Dialogs and tool bars needed nothing yet.
 - **4d, item views, is done:** selections in lists, trees, tables and `QTableWidget` are a tint of the accent with the
   ordinary text (the delegate, `QTreeView`'s branches and `QTableWidget` ask the style), headers are flat, every arrow
@@ -320,6 +320,9 @@ application.
   boxes are wider (the - and + buttons: the color dialog grows from 490 to 624), and fixed sizes chosen for Fusion's
   smaller controls clip. Which release carries it is for the maintainer to say: 6.1.0 is tagged, and a new default is
   a visible change, so 6.2.0 is proposed.
+- **Search field (2026-12-02):** a `QLineEdit` with `materialTextField` "search" has a magnifier in front of its text
+  (the style only: `SE_LineEditContents` and `CT_LineEdit` make room for it). The clear button and the text margins
+  work as before.
 - **Cost.** `QStyle::standardPalette()` is called for every `QWidget::palette()`, so it must be cheap. Working out the
   accent each time (about 20 ms) locked up applications on desktops whose accent needs shading; the colours are now
   cached. Test styles with such an accent (orange), not only the default blue.

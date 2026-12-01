@@ -18,6 +18,7 @@
 #include <QtWidgets/qcombobox.h>
 #include <QtWidgets/qdialogbuttonbox.h>
 #include <QtWidgets/qframe.h>
+#include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qlistview.h>
 #include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qpushbutton.h>
@@ -57,6 +58,14 @@ constexpr int menuRight = 12; // after its shortcut
 bool isSwitch(const QWidget *widget) {
     return qobject_cast<const QCheckBox *>(widget) && widget->property("materialSwitch").toBool();
 }
+
+// A line edit marked as a search field ("materialTextField" "search"), with a magnifier at its start.
+bool isSearchField(const QWidget *widget) {
+    return qobject_cast<const QLineEdit *>(widget) &&
+           widget->property("materialTextField").toString() == QLatin1String("search");
+}
+
+constexpr int searchRoom = 22; // for the magnifier, in front of the text
 
 // A list marked as a sidebar. In Nt a QListWidget is not a QListView, as it is in Qt, so both are asked for.
 bool isSidebar(const QWidget *widget) {
@@ -882,10 +891,20 @@ void QNtAdwaitaStyle::drawPrimitive(PrimitiveElement element, const QStyleOption
             qobject_cast<const QAbstractSpinBox *>(parent) || qobject_cast<const QComboBox *>(parent);
         const auto *frame = qstyleoption_cast<const QStyleOptionFrame *>(option);
         const bool framed = !frame || frame->lineWidth > 0;
-        if (framed && !partOfAnother)
+        if (framed && !partOfAnother) {
             drawField(option, painter, option->rect, option->state & State_HasFocus,
                       widget && widget->property("materialError").toBool());
-        else if (!partOfAnother) // such as the editor of a cell, which must hide what is under it
+            if (isSearchField(widget)) {
+                const NtAdwaitaColors c = colorsOf(option);
+                const QPointF glass(option->rect.left() + padding + 6, option->rect.center().y() + 0.5 - 1);
+                QPen pen(QBrush(faded(c.secondaryText, option->state & State_Enabled)), 1.6);
+                pen.setCapStyle(Qt::RoundCap);
+                painter->setPen(pen);
+                painter->setBrush(Qt::NoBrush);
+                painter->drawEllipse(glass, 4.6, 4.6);
+                painter->drawLine(glass + QPointF(3.4, 3.4), glass + QPointF(7, 7));
+            }
+        } else if (!partOfAnother) // such as the editor of a cell, which must hide what is under it
             painter->fillRect(option->rect, option->palette.brush(QPalette::Active, QPalette::Base));
     }
     painter->restore();
@@ -1035,7 +1054,7 @@ QRect QNtAdwaitaStyle::subElementRect(SubElement element, const QStyleOption *op
     case SE_LineEditContents: {
         const auto *frame = qstyleoption_cast<const QStyleOptionFrame *>(option);
         if (frame && frame->lineWidth > 0)
-            return r.adjusted(padding, 2, -padding, -2);
+            return r.adjusted(padding + (isSearchField(widget) ? searchRoom : 0), 2, -padding, -2);
         break;
     }
     case SE_SliderGroove: {
@@ -1143,7 +1162,8 @@ QSize QNtAdwaitaStyle::sizeFromContents(ContentsType type, const QStyleOption *o
     case CT_ToolButton:
         return QSize(std::max(contentsSize.width() + 20, m.controlHeight), tall(contentsSize.height()));
     case CT_LineEdit:
-        return QSize(contentsSize.width() + 2 * padding, tall(contentsSize.height()));
+        return QSize(contentsSize.width() + 2 * padding + (isSearchField(widget) ? searchRoom : 0),
+                     tall(contentsSize.height()));
     case CT_ComboBox:
         return QSize(contentsSize.width() + 2 * padding + chevronWidth, tall(contentsSize.height()));
     case CT_SpinBox:

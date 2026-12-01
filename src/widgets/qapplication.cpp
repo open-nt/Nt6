@@ -110,9 +110,26 @@ void restyle(QStyle *style) {
 
 namespace QtPrivate {
 
+bool desktopIsGnome(const QString &desktop) {
+    // XDG_CURRENT_DESKTOP is a list ("ubuntu:GNOME"), of which GNOME's own session names the desktop.
+    const QStringList names = desktop.split(QLatin1Char(':'), Qt::SkipEmptyParts);
+    for (const QString &name : names) {
+        if (name.compare(QLatin1String("GNOME"), Qt::CaseInsensitive) == 0)
+            return true;
+    }
+    return false;
+}
+
 QStyle *createDefaultStyle() {
     if (!g_userStyle.isEmpty()) {
         if (QStyle *style = QStyleFactory::create(g_userStyle))
+            return style;
+    }
+    // On GNOME, in a program that shows windows of the desktop (not the offscreen platform, which has no desktop),
+    // the default is NtAdwaita: Fusion on every other desktop.
+    if (QGuiApplication::platformName() == QLatin1String("xcb") &&
+        desktopIsGnome(QString::fromLocal8Bit(qgetenv("XDG_CURRENT_DESKTOP")))) {
+        if (QStyle *style = QStyleFactory::create(QStringLiteral("NtAdwaita")))
             return style;
     }
     return QStyleFactory::create(QStringLiteral("Fusion"));
@@ -196,7 +213,8 @@ bool WidgetAccess::blockedByModal(const QWidget *top) {
 
     The application quits when the last window is closed, as QGuiApplication does.
 
-    The user chooses the style with the \c{-style} command line option (\c{-style Fusion} or
+    The default style is Fusion, and NtAdwaita on GNOME (the platform is \c xcb and \c XDG_CURRENT_DESKTOP lists
+    \c GNOME). The user chooses another with the \c{-style} command line option (\c{-style Fusion} or
     \c{-style=Fusion}) or the \c QT_STYLE_OVERRIDE environment variable; the option wins. Either replaces the default
     style, and one that the program set before it made the application. A call of setStyle() after that wins over
     both. QStyleFactory::keys() has the names; for any other name there is a warning, and the default stays.

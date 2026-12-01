@@ -87,7 +87,9 @@ int main(int argc, char **argv) {
         return owner.exec();
     }
     QApplication app(argc, argv);
-    // The tests look for the colors of the light palette, whatever the desktop uses.
+    // The tests look for the colors of the light palette of Fusion, whatever the desktop uses: on GNOME the default
+    // style is another.
+    QApplication::setStyle("Fusion");
     app.styleHints()->setColorScheme(Qt::ColorScheme::Light);
     xcb_connection_t *c = xcb_connect(nullptr, nullptr);
     if (xcb_connection_has_error(c)) {

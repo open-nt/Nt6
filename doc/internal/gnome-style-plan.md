@@ -313,6 +313,13 @@ application.
   charts dashboard fit; `hello_widgets` clips a tab widget that it fixes at 70 pixels, which the taller controls do
   not fit. Fixed from the trial: scroll bars asked for room for buttons that they do not have, and the edges of raised
   and sunken frames could not be seen on a light desktop (now one hairline all round).
+- **Default on GNOME (step 6) is done (2026-12-02):** `QtPrivate::createDefaultStyle()` gives NtAdwaita when the
+  platform is `xcb` and `XDG_CURRENT_DESKTOP` lists `GNOME` (`desktopIsGnome()`), after `-style` and
+  `QT_STYLE_OVERRIDE`. Not on the offscreen platform, and Fusion everywhere else. `tests/test_widgets_xcb.cpp` sets
+  Fusion itself: it looks for its colors, and ran with NtAdwaita on a GNOME machine. Costs seen in the trials: spin
+  boxes are wider (the - and + buttons: the color dialog grows from 490 to 624), and fixed sizes chosen for Fusion's
+  smaller controls clip. Which release carries it is for the maintainer to say: 6.1.0 is tagged, and a new default is
+  a visible change, so 6.2.0 is proposed.
 - **Cost.** `QStyle::standardPalette()` is called for every `QWidget::palette()`, so it must be cheap. Working out the
   accent each time (about 20 ms) locked up applications on desktops whose accent needs shading; the colours are now
   cached. Test styles with such an accent (orange), not only the default blue.
@@ -349,7 +356,7 @@ can come before or after it.
 
 ## Open points
 
-- Which 6.x release changes the default.
+- The release number for the default on GNOME (6.2.0 proposed; 6.1.0 is already out).
 - The accent rule above changes the look for most GNOME accents: suggested buttons are darker than the desktop's
   accent.
 - Off GNOME (KDE and others) the portal gives scheme, accent and contrast only; the rest takes defaults.

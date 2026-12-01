@@ -112,8 +112,10 @@ struct QWidget::Data {
 namespace QtPrivate {
 
 // A new style of the kind that an application has unless it sets one: the one that the user asked for with -style or
-// QT_STYLE_OVERRIDE, else Fusion.
+// QT_STYLE_OVERRIDE, else NtAdwaita on GNOME, else Fusion.
 QStyle *createDefaultStyle();
+// Whether the list of desktops that XDG_CURRENT_DESKTOP holds ("ubuntu:GNOME") has GNOME in it.
+bool desktopIsGnome(const QString &desktop);
 
 // Reaches the private parts of QWidget for the window, the layouts and the application.
 struct WidgetAccess {

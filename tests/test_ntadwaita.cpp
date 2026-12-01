@@ -8,6 +8,7 @@
 
 #include "platforms/offscreen/qoffscreenintegration_p.h"
 #include "qntadwaitastyle_p.h"
+#include "qwidget_p.h"
 #include "qwindow_p.h"
 
 #include <cstdio>
@@ -193,13 +194,17 @@ static void printStyles() {
 
 // -style and QT_STYLE_OVERRIDE, each in an application of its own.
 static void testUserStyle() {
-    const auto run = [](const QStringList &arguments, const char *variable, const char *before = nullptr) {
+    const auto run = [](const QStringList &arguments, const char *variable, const char *before = nullptr,
+                        const char *platform = "offscreen", const char *desktop = nullptr) {
         QProcess process;
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
         environment.remove("QT_STYLE_OVERRIDE");
+        environment.remove("XDG_CURRENT_DESKTOP");
         if (variable)
             environment.insert("QT_STYLE_OVERRIDE", variable);
-        environment.insert("QT_QPA_PLATFORM", "offscreen");
+        if (desktop)
+            environment.insert("XDG_CURRENT_DESKTOP", desktop);
+        environment.insert("QT_QPA_PLATFORM", platform);
         if (before)
             environment.insert("NT_TEST_STYLE_BEFORE", before);
         process.setProcessEnvironment(environment);
@@ -222,6 +227,29 @@ static void testUserStyle() {
     // A style that the program set before it made the application gives way to the user's, and only to that.
     CHECK(run({}, nullptr, "Material3").startsWith("Material3,"));
     CHECK(run({"-style", "NtAdwaita"}, nullptr, "Material3") == adwaita);
+
+    // The default on GNOME is NtAdwaita, where the platform shows the windows of a desktop. The offscreen platform has
+    // none, so it never has it.
+    CHECK(run({}, nullptr, nullptr, "offscreen", "ubuntu:GNOME") == fusion);
+    if (qEnvironmentVariableIsSet("DISPLAY")) {
+        CHECK(run({}, nullptr, nullptr, "xcb", "GNOME") == adwaita);
+        CHECK(run({}, nullptr, nullptr, "xcb", "ubuntu:GNOME") == adwaita);
+        CHECK(run({}, nullptr, nullptr, "xcb", "X-Cinnamon:GNOME-Flashback") == fusion);
+        CHECK(run({}, nullptr, nullptr, "xcb", "KDE") == fusion);
+        CHECK(run({}, nullptr, nullptr, "xcb", nullptr) == fusion);
+        CHECK(run({"-style", "Fusion"}, nullptr, nullptr, "xcb", "GNOME") == fusion);
+        CHECK(run({}, "Fusion", nullptr, "xcb", "GNOME") == fusion);
+        CHECK(run({}, "Material3", nullptr, "xcb", "GNOME") == "Material3,Material3,Material3,Material3");
+        // What the program sets itself wins over the default, and the default is back after setStyle(nullptr).
+        CHECK(run({}, nullptr, "Material3", "xcb", "GNOME").startsWith("Material3,"));
+    }
+}
+
+static void testDesktopNames() {
+    CHECK(desktopIsGnome("GNOME") && desktopIsGnome("ubuntu:GNOME") && desktopIsGnome("gnome") &&
+          desktopIsGnome("GNOME-Classic:GNOME"));
+    CHECK(!desktopIsGnome("") && !desktopIsGnome("KDE") && !desktopIsGnome("X-Cinnamon") &&
+          !desktopIsGnome("GNOME-Flashback") && !desktopIsGnome("XFCE:GNOMEISH"));
 }
 
 static void testFactory() {
@@ -785,6 +813,7 @@ int main(int argc, char *argv[]) {
     testPalette();
     testMetricsAndType();
     testFactory();
+    testDesktopNames();
     testUserStyle();
     testSizes();
     testDrawing();

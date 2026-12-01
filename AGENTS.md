@@ -39,8 +39,9 @@ drawn with Fusion should look like the same
 application built against Qt on the same desktop: metrics, spacing and control drawing, the light and
 dark palettes, the desktop's interface font and accent colour, mnemonics and style sheets. A visible difference is a
 bug. Do not give Fusion on Linux a look of its own. Fusion is the default style on Linux, with one decided exception
-(2026-12-01): on GNOME the NtAdwaita style (`doc/internal/gnome-style-plan.md`) becomes the default, in a 6.x release, once
-it covers whole applications. Until then Fusion is the default on GNOME too.
+(2026-12-01): on GNOME (the `xcb` platform, `XDG_CURRENT_DESKTOP` listing `GNOME`) the NtAdwaita style
+(`doc/internal/gnome-style-plan.md`) is the default, since 2026-12-02, in the release after 6.1.0. Users go back with
+`-style Fusion` or `QT_STYLE_OVERRIDE=Fusion`. Tests that look for Fusion's colors set it themselves.
 
 - Compare with real Qt: build one small program against both, render both on the same platform plugin
   (`QT_QPA_PLATFORM=xcb`, so that the scale is the same) with `QWidget::grab()`, and compare the pictures. Check a

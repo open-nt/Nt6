@@ -431,9 +431,15 @@ QPixmap QIcon::pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) c
 */
 QPixmap QIcon::pixmap(const QSize &size, qreal devicePixelRatio, QIcon::Mode mode, QIcon::State state) const {
     const qreal ratio = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
-    QPixmap p = pixmap(QSize(qRound(size.width() * ratio), qRound(size.height() * ratio)), mode, state);
+    const QSize physical(qRound(size.width() * ratio), qRound(size.height() * ratio));
+    QPixmap p = pixmap(physical, mode, state);
     if (!p.isNull() && ratio != 1.0) {
-        p = p.copy();
+        // A pixmap smaller than the size asked for (a fixed-size icon on a screen of a higher ratio) is scaled up to
+        // it, so that it is drawn as large as on a screen of ratio 1 and not shrunk by the ratio.
+        if (ratio > 1.0 && p.width() < physical.width() && p.height() < physical.height())
+            p = p.scaled(physical, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        else
+            p = p.copy();
         p.setDevicePixelRatio(ratio);
     }
     return p;

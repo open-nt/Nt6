@@ -15,7 +15,8 @@
     still build and run with Qt, in Qt's default style.
 
     This page goes through the widgets one by one, each with a picture in the light and in the dark scheme, and the
-    code that makes it. The \l{Fusion} page does the same for the style that every other desktop has.
+    code that makes it. The \l{Fusion} page does the same for the style that every other desktop has, and the \l{Fluent (windows11)} page
+    for the one of Windows 11.
 
     \section1 Using the Style
 
@@ -296,5 +297,5 @@
     render_styles doc/images NtAdwaita
     \endcode
 
-    \sa Fusion, {Material 3 Expressive}, {Using Nt Widgets}, QStyleFactory, QApplication::setStyle()
+    \sa Fusion, {Fluent (windows11)}, {Material 3 Expressive}, {Using Nt Widgets}, QStyleFactory, QApplication::setStyle()
 */

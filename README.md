@@ -28,7 +28,7 @@
 - **Built module by module.** `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test` so far; [Status](#status) lists what each one has and what is missing.
 - **Checked on every commit.** Tests run under AddressSanitizer, UBSan and ThreadSanitizer, and release packages carry SLSA level 3 provenance.
 
-Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android) and, headless, [Zephyr](#zephyr-embedded-headless) are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
+Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android), [Windows](#windows) and, headless, [Zephyr](#zephyr-embedded-headless) are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
 
 **[Documentation](https://open-nt.github.io/Nt6/)** · **[Install](https://open-nt.github.io/Nt6/install.html)** · **[Examples](examples)** · **[Contributing](CONTRIBUTING.md)** · **[Discussions](https://github.com/open-nt/Nt6/discussions)**
 
@@ -42,6 +42,7 @@ Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linu
 | x86-64 and arm64 PCs and boards | Linux | All modules; audio through ALSA (and PipeWire or PulseAudio), cameras through Video4Linux2. |
 | x86-64 Android emulator (Android 15) | Android (NDK r25 or r30, API 26 or newer) | Qt 6 Widgets, OpenGL ES, Vulkan (in software) and multi-touch apps run. See [Android](#android). |
 | Motorola moto g04s (`arm64-v8a`, Mali-G57) | Android 14 (NDK r30) | Qt 6 Widgets, OpenGL ES and Vulkan apps run and survive the background; touch, the on-screen keyboard, the clipboard and the `QJniObject` tests work. Multi-touch and rotation have not been tried on it. |
+| x86-64 Linux with Wine 10 | Windows 64-bit (MinGW-w64 cross build) | The Core and platform tests, and Widgets programs with the Fluent style, run. **Not yet run on Windows itself.** See [Windows](#windows). |
 
 ## Quick start
 
@@ -277,7 +278,7 @@ Header names match Qt: `#include <QObject>`, `#include <QtCore/QTimer>`, `#inclu
 
 ### Nt GUI: implemented
 
-Nt GUI is layered like Qt GUI: a `QGuiApplication` loads a platform integration (QPA), which creates the windows and delivers input. The platforms are `xcb` (X11, including XWayland), `android` (see [Android](#android)) and `offscreen` (no display, for tests); pick one with `-platform` or `QT_QPA_PLATFORM`.
+Nt GUI is layered like Qt GUI: a `QGuiApplication` loads a platform integration (QPA), which creates the windows and delivers input. The platforms are `xcb` (X11, including XWayland), `android` (see [Android](#android)), `windows` (see [Windows](#windows)) and `offscreen` (no display, for tests); pick one with `-platform` or `QT_QPA_PLATFORM`.
 
 | Class | Notes |
 |---|---|
@@ -405,6 +406,7 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::MaterialSymbols)
 ### Platforms and tools
 
 - **Zephyr.** Nt Core, Nt Network, Nt HTTP Server, Nt Mqtt, Nt GPIO, Nt Serial Port, Nt Sensors, Nt SerialBus (CAN), the audio part of Nt Multimedia and Nt FM build as a Zephyr module for microcontrollers, headless; see [Zephyr](#zephyr-embedded-headless).
+- **Windows.** Nt Core, GUI, Widgets, Svg, Xml, Concurrent and Test cross build with MinGW-w64, with a `windows` platform for Nt GUI and the Fluent style (`windows11`), the look of Windows 11, which is the default there; run under Wine only so far; see [Windows](#windows).
 - **Android.** Projects written for Qt 6 build with the NDK into APKs with their `CMakeLists.txt` unchanged (`find_package(Qt6)`, `qt_add_executable()`); see [Android](#android).
 - **Headset microphones.** `QAudioHeadset` matches the codec's input to a headset microphone by its impedance, and reports the microphone and the headset's button; see [Nt Multimedia](#nt-multimedia-audio-and-cameras).
 - **MIT tools.** `ntmoc`, `ntrcc`, `ntprotobufgen` and `ndoc` replace moc, rcc, qtprotobufgen and qdoc; `ntprotobufgen` parses `.proto` files itself, so it needs no `protoc`. Their command lines and CMake functions match Qt's, but the `.rcc` format is Nt's own; see [ntmoc](#ntmoc-mit-moc-replacement), [ntrcc](#ntrcc-mit-rcc-replacement) and [NDoc](#ndoc-mit-documentation-generator). `ntgltfview FILE` shows a glTF 2.0 scene with hardware ray tracing in a `QVulkanWindow`: the metallic-roughness materials with their textures, normal maps and alpha cut-outs, under a camera that orbits, walks inside (`--view`) and is moved with the mouse, keyboard and a gamepad via Nt Gamepad, with ray traced shadows, reflections and glass (`--raytrace on|off`, `--environment FILE.hdr` for the background and what the glass and metal reflect) and optional NVIDIA DLSS Super Resolution (`--dlss`, a build with `-DNT_DLSS_SDK_DIR=<a checkout of NVIDIA/DLSS>`) (`--grab FILE.png` saves a frame, `--devices` lists the GPUs); it is built when Vulkan is found. The driving simulation (`ntsim`) is part of ntmapgen.
@@ -825,6 +827,18 @@ adb install build/<target>.apk
 - **Different from Qt:** a top-level window fills the screen (a dialog is a card over the dimmed window below), there are no title bars, and OpenGL and Vulkan windows draw behind the system bars. `QSharedMemory` is not built and `QThread::terminate()` only warns.
 
 The guide [Nt on Android](https://open-nt.github.io/Nt6/nt-android.html) has the details. CI (`android.yml`) builds Nt and an application for `arm64-v8a` and `x86_64`.
+
+### Windows
+
+Nt Core, GUI, Widgets, Svg, Svg Widgets, Xml, Concurrent and Test cross build for 64-bit Windows with MinGW-w64, and Nt GUI has a `windows` platform (Win32 windows, per-monitor DPI, mouse, keyboard, clipboard, dark mode) with the Fluent style, `windows11`, as its default style. The port is at its first stage: it has only been run under Wine, there is no MSVC build, installation or CI for it yet, and Mica, motion, OpenGL/Vulkan, sockets and `QProcess` are not there. The pages [Nt on Windows](https://open-nt.github.io/Nt6/nt-windows.html) and [Fluent (windows11)](https://open-nt.github.io/Nt6/nt-fluent.html) say what works and show the widgets.
+
+```sh
+sudo apt install g++-mingw-w64-x86-64-posix
+cmake -S Nt -B build-windows -DCMAKE_TOOLCHAIN_FILE=$PWD/Nt/cmake/nt-mingw-w64.toolchain.cmake
+cmake --build build-windows
+```
+
+`tests/windows` has the test programs to run on Windows or under Wine.
 
 ### Zephyr (embedded, headless)
 

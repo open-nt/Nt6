@@ -802,6 +802,19 @@ static void testLineEditExtras() {
     CHECK(keys.inputMethodQuery(Qt::ImCursorPosition).toInt() == 1 && !keys.inputMethodQuery(Qt::ImEnabled).toBool());
 }
 
+static void testIconAtHigherRatio() {
+    // A small fixed-size icon is drawn as large on a screen of ratio 2 as on one of ratio 1, not half as large.
+    QPixmap glyph(18, 18);
+    glyph.fill(Qt::red);
+    const QIcon icon(glyph);
+    const QPixmap one = icon.pixmap(QSize(16, 16), 1.0);
+    CHECK(one.width() == 16 && one.devicePixelRatio() == 1.0);
+    const QPixmap two = icon.pixmap(QSize(16, 16), 2.0);
+    CHECK(two.width() == 32 && two.height() == 32 && two.devicePixelRatio() == 2.0);
+    // A pixmap that is smaller than the size still is not blown up at ratio 1.
+    CHECK(QIcon(QPixmap(8, 8)).pixmap(QSize(16, 16), 1.0).width() == 8);
+}
+
 static void testTabsAndMainWindow() {
     // Tab bar: icons, shapes, visibility, colors
     QTabBar bar;
@@ -2682,6 +2695,7 @@ int main(int argc, char *argv[]) {
     testWidgetExtras();
     testFocusExtras();
     testLineEditExtras();
+    testIconAtHigherRatio();
     testTabsAndMainWindow();
     testMenuBarCornersAndTreeAnimation();
     testTextEditExtras();

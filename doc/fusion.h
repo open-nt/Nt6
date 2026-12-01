@@ -15,7 +15,8 @@
 
     This page goes through the widgets one by one, each with a picture in the light and in the dark scheme. It uses
     only the API that Nt shares with Qt, so the same code builds against Qt 6. The \l{NtAdwaita} page does the same
-    for the style of GNOME, and \l{Material 3 Expressive} for the one of Android.
+    for the style of GNOME, \l{Fluent (windows11)} for the one of Windows 11 and \l{Material 3 Expressive} for the one of
+    Android.
 
     \section1 Using the Style
 
@@ -53,7 +54,7 @@
     \image fusion/window-light.png An application window in the light scheme
     \image fusion/window-dark.png The same window in the dark scheme
 
-    Fusion has no dynamic properties: the properties that the \l{NtAdwaita} and \l{Material 3 Expressive} styles read
+    Fusion has no dynamic properties: the properties that the \l{NtAdwaita}, \l{Fluent (windows11)} and \l{Material 3 Expressive} styles read
     are ignored, so a check box with \c materialSwitch is an ordinary check box.
 
     \section1 Buttons
@@ -155,5 +156,5 @@
     render_styles doc/images Fusion
     \endcode
 
-    \sa NtAdwaita, {Material 3 Expressive}, {Using Nt Widgets}, QStyleFactory, QApplication::setStyle()
+    \sa NtAdwaita, {Fluent (windows11)}, {Material 3 Expressive}, {Using Nt Widgets}, QStyleFactory, QApplication::setStyle()
 */

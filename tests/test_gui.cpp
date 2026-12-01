@@ -25,6 +25,7 @@
 #include <QtGui/qwindow.h>
 
 #include "image_fixtures.h"
+#include "qfont_p.h"
 #include "qpa/qdesktopportal_p.h"
 #include "qpa/qplatformintegration_p.h"
 #include "qpa/qwindowsysteminterface_p.h"
@@ -1125,6 +1126,17 @@ static void testStyleHints() {
     CHECK(QDesktopPortalSettings::schemeFromValue(2) == Qt::ColorScheme::Light);
     CHECK(QDesktopPortalSettings::schemeFromValue(0) == Qt::ColorScheme::Unknown);
     CHECK(QDesktopPortalSettings::schemeFromValue(7) == Qt::ColorScheme::Unknown);
+
+    // The desktop's interface font, as GTK describes it
+    QFont described;
+    CHECK(QtPrivate::fontFromDescription(QStringLiteral("Ubuntu Sans 11"), &described));
+    CHECK(described.family() == QStringLiteral("Ubuntu Sans") && described.pointSizeF() == 11 && !described.bold());
+    CHECK(QtPrivate::fontFromDescription(QStringLiteral("Cantarell Bold Italic 10.5"), &described));
+    CHECK(described.family() == QStringLiteral("Cantarell") && described.pointSizeF() == 10.5 && described.bold() &&
+          described.italic());
+    for (const char *bad : {"", "Sans", "11", "Sans zero", "Sans -3"})
+        CHECK(!QtPrivate::fontFromDescription(QString::fromLatin1(bad), &described));
+    CHECK(QtPrivate::withoutMnemonics(QStringLiteral("&File && more &")) == QStringLiteral("File & more &"));
 }
 
 static void testFileChooserHelpers() {

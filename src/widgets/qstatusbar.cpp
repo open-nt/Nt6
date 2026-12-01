@@ -195,13 +195,13 @@ void QStatusBar::removeWidget(QWidget *widget) {
 /*!
     \fn bool QStatusBar::isSizeGripEnabled() const
 
-    Returns the size grip property, \c false by default. It has no effect.
+    Returns whether the status bar has a QSizeGrip at its end, \c true by default.
 */
 
 /*!
     \fn void QStatusBar::setSizeGripEnabled(bool enabled)
 
-    Sets the size grip property to \a enabled. It has no effect.
+    Puts a QSizeGrip at the end of the status bar if \a enabled is \c true, and takes it away otherwise.
 */
 
 /*!

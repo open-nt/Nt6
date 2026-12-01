@@ -10,6 +10,7 @@
 #include <QtGui/qpainter.h>
 #include <QtGui/qstylehints.h>
 #include <QtGui/qwindow.h>
+#include <QtWidgets/qsizegrip.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qcheckbox.h>
@@ -1935,13 +1936,15 @@ static void testStatusBar() {
     top.show();
     settle(&top);
     const int lh = bar.fontMetrics().height();
-    CHECK(bar.currentMessage().isEmpty() && !bar.isSizeGripEnabled() &&
+    CHECK(bar.currentMessage().isEmpty() && bar.isSizeGripEnabled() &&
           bar.sizePolicy().verticalPolicy() == QSizePolicy::Fixed);
     CHECK(bar.sizeHint().height() == lh + 5 && bar.height() == lh + 5 && bar.width() == 300 &&
           bar.minimumSizeHint().height() == lh + 5);
-    bar.setSizeGripEnabled(true);
-    CHECK(bar.isSizeGripEnabled());
+    // The size grip is in the bottom right corner, until it is turned off
+    auto *grip = bar.findChild<QSizeGrip *>();
+    CHECK(grip && !grip->isHidden() && grip->geometry().bottomRight() == bar.rect().bottomRight());
     bar.setSizeGripEnabled(false);
+    CHECK(!bar.isSizeGripEnabled() && grip && grip->isHidden());
 
     // The widgets on the left, and on the right
     QLabel left("Left", &top), second("Second", &top), perm("Right", &top), perm2("Far", &top);
@@ -2026,9 +2029,9 @@ static void testStatusBar() {
     delete doomed;
     CHECK(bar.sizeHint().width() < hintWidth);
 
-    // The look: a line at the top
+    // The look: the window's color to the top, with no line
     image = grab(&top);
-    CHECK(image.pixel(origin + QPoint(150, 0)) != window && image.pixel(origin + QPoint(150, 1)) == window);
+    CHECK(image.pixel(origin + QPoint(150, 0)) == window && image.pixel(origin + QPoint(150, 1)) == window);
     bar.setEnabled(false);
     bar.showMessage("Disabled");
     image = grab(&top);

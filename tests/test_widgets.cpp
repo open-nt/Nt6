@@ -2125,6 +2125,64 @@ static void testFrameLines() {
     CHECK(own.sizePolicy() == QSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding));
 }
 
+static void testStyleSheets() {
+    QWidget top;
+    top.resize(300, 120);
+    auto *label = new QLabel(QStringLiteral("Warnings: 0"), &top);
+    const QSize plain = label->sizeHint();
+    const QColor ink = label->palette().color(QPalette::WindowText);
+    label->setStyleSheet(QStringLiteral("QLabel { color: white; background-color: #DC3545; /* red */"
+                                        " padding: 3px 8px; border-radius: 3px; font-weight: bold; }"));
+    CHECK(label->palette().color(QPalette::WindowText) == QColor(Qt::white) && label->font().bold());
+    CHECK(label->contentsMargins() == QMargins(8, 3, 8, 3));
+    CHECK(label->sizeHint().height() == plain.height() + 6 && label->sizeHint().width() >= plain.width() + 16);
+    label->setGeometry(10, 10, 150, 30);
+    top.show();
+    QCoreApplication::processEvents();
+    const QImage drawn = top.grab().toImage();
+    CHECK(drawn.pixelColor(14, 25) == QColor(0xDC, 0x35, 0x45));
+    CHECK(drawn.pixelColor(10, 10) != QColor(0xDC, 0x35, 0x45)); // the corner is round
+
+    // An empty sheet puts everything back
+    label->setStyleSheet(QString());
+    CHECK(label->palette().color(QPalette::WindowText) == ink && !label->font().bold());
+    CHECK(label->contentsMargins() == QMargins() && label->sizeHint() == plain);
+
+    // A parent's declarations reach its children, also ones made later; the child's own sheet and a more specific
+    // rule win, and what Nt does not know is left alone
+    top.setStyleSheet(QStringLiteral("QLabel { color: #010203 } #special { color: rgb(4, 5, 6) }"
+                                     " QLabel::item { color: red } QPushButton:checked { color: #070809 }"));
+    CHECK(label->palette().color(QPalette::WindowText) == QColor(1, 2, 3));
+    label->setObjectName(QStringLiteral("special"));
+    label->setStyleSheet(QString());
+    CHECK(label->palette().color(QPalette::WindowText) == QColor(4, 5, 6));
+    auto *later = new QLabel(QStringLiteral("Later"), &top);
+    later->show();
+    CHECK(later->palette().color(QPalette::WindowText) == QColor(1, 2, 3));
+    later->setStyleSheet(QStringLiteral("color: #0a0b0c"));
+    CHECK(later->palette().color(QPalette::WindowText) == QColor(10, 11, 12));
+
+    // A state takes effect when the widget is in it
+    auto *button = new QPushButton(QStringLiteral("Toggle"), &top);
+    button->setCheckable(true);
+    QStyleOptionButton option;
+    button->initStyleOption(&option);
+    CHECK(option.palette.color(QPalette::ButtonText) != QColor(7, 8, 9));
+    button->setChecked(true);
+    button->initStyleOption(&option);
+    CHECK(option.palette.color(QPalette::ButtonText) == QColor(7, 8, 9));
+    top.setStyleSheet(QString());
+}
+
+static void testTabMnemonics() {
+    // As in Qt, an '&' in a tab's text marks the mnemonic and is not shown
+    QTabBar marked, plain;
+    marked.addTab(QStringLiteral("Displays & Controls"));
+    plain.addTab(QStringLiteral("Displays  Controls"));
+    CHECK(marked.tabSizeHint(0) == plain.tabSizeHint(0));
+    CHECK(marked.tabText(0) == QStringLiteral("Displays & Controls"));
+}
+
 static void testLabel() {
     QLabel empty;
     CHECK(empty.text().isEmpty() && empty.alignment() == (Qt::AlignLeft | Qt::AlignVCenter) && !empty.wordWrap() &&
@@ -3226,6 +3284,8 @@ int main(int argc, char **argv) {
     testStackedLayout();
     testStackedWidget();
     testLayoutHintMemo();
+    testStyleSheets();
+    testTabMnemonics();
     testFrameLines();
     testLabel();
     testButtons();

@@ -17,6 +17,7 @@
 #endif
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <vector>
 #include <cstring>
@@ -274,7 +275,8 @@ bool QXcbBackingStore::attachShm(const QSize &native) {
     if (id < 0)
         return false;
     void *address = shmat(id, nullptr, 0);
-    if (address == reinterpret_cast<void *>(-1)) {
+    // shmat() says that it failed with the address -1.
+    if (reinterpret_cast<std::intptr_t>(address) == -1) {
         shmctl(id, IPC_RMID, nullptr);
         return false;
     }

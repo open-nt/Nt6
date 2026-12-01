@@ -774,16 +774,17 @@ static void testHeaderView() {
     CHECK(clicked.size() == 1);
     h->setSectionsClickable(true);
 
-    // A header is drawn: the pressed section is darker than the others
+    // A header is drawn: the pressed section is darker than the others. The pixels are read near the edge of the second
+    // section: with some fonts, such as DejaVu Sans, the label in its middle reaches as high as they are.
     image = grab(&top);
     const QPoint base = inWindow(h);
-    const QRgb plain = image.pixel(base + QPoint(150, 3));
+    const QRgb plain = image.pixel(base + QPoint(110, 3));
     press(h, QPoint(150, 3));
     image = grab(&top);
-    CHECK(image.pixel(base + QPoint(150, 3)) != plain);
+    CHECK(image.pixel(base + QPoint(110, 3)) != plain);
     release(h, QPoint(150, 3));
     image = grab(&top);
-    CHECK(image.pixel(base + QPoint(150, 3)) == plain);
+    CHECK(image.pixel(base + QPoint(110, 3)) == plain);
     // The stretched end has a header look too, after the last section
     table.setColumnCount(1);
     settle(&top);

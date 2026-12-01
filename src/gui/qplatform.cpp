@@ -64,17 +64,17 @@ QStringList nameFilterPatterns(const QString &filter) {
 }
 
 QStringList nameFilterMimeTypes(const QString &filter) {
-    const QStringList any{QStringLiteral("*/*")};
+    const auto anyType = [] { return QStringList{QStringLiteral("*/*")}; };
     const QMimeDatabase database;
     QStringList types;
     for (const QString &pattern : nameFilterPatterns(filter)) {
         // "*.json" names the files "<anything>.json"; any other wildcard has no single type.
         QString name = pattern.startsWith(QLatin1String("*.")) ? QStringLiteral("x") + pattern.mid(1) : pattern;
         if (name.contains(QLatin1Char('*')) || name.contains(QLatin1Char('?')) || name.contains(QLatin1Char('[')))
-            return any;
+            return anyType();
         const QList<QMimeType> found = database.mimeTypesForFileName(name);
         if (found.isEmpty())
-            return any;
+            return anyType();
         const QString type = found.constFirst().name();
         if (!types.contains(type))
             types.append(type);

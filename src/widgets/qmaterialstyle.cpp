@@ -8226,6 +8226,7 @@ QRect QMaterialStyle::subControlRect(ComplexControl control, const QStyleOptionC
                                      const QWidget *widget) const {
     // Material's scroll bars have no arrow buttons, which the look it builds on has.
     if (control == CC_ScrollBar)
+        // NOLINTNEXTLINE(bugprone-parent-virtual-call): QCommonStyle is skipped on purpose, for its arrows.
         return QStyle::subControlRect(control, option, subControl, widget);
     return QCommonStyle::subControlRect(control, option, subControl, widget);
 }

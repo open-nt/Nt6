@@ -368,7 +368,8 @@ can come before or after it.
 
 ## Open points
 
-- The release number for the default on GNOME (6.2.0 proposed; 6.1.0 is already out).
+- ~~The release number for the default on GNOME~~: 6.2.0, accepted by the maintainer on 2026-12-02 (VERSION is 6.2.0; the
+  tag is not made yet).
 - The accent rule above changes the look for most GNOME accents: suggested buttons are darker than the desktop's
   accent.
 - Off GNOME (KDE and others) the portal gives scheme, accent and contrast only; the rest takes defaults.

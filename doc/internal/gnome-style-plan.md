@@ -309,6 +309,10 @@ application.
   `setStyle()` made before the application and under one made after it. Every default goes through
   `QtPrivate::createDefaultStyle()` (the application, `setStyle(nullptr)`, `QProxyStyle`), where the GNOME default
   belongs. The default is still Fusion everywhere; `style()->name()` of it is now "Fusion" rather than empty.
+- **Trial on example applications** (2026-12-01, `QT_STYLE_OVERRIDE=NtAdwaita`): `gallery`, `svg_viewer` and the
+  charts dashboard fit; `hello_widgets` clips a tab widget that it fixes at 70 pixels, which the taller controls do
+  not fit. Fixed from the trial: scroll bars asked for room for buttons that they do not have, and the edges of raised
+  and sunken frames could not be seen on a light desktop (now one hairline all round).
 - **Cost.** `QStyle::standardPalette()` is called for every `QWidget::palette()`, so it must be cheap. Working out the
   accent each time (about 20 ms) locked up applications on desktops whose accent needs shading; the colours are now
   cached. Test styles with such an accent (orange), not only the default blue.

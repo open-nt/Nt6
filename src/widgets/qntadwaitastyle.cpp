@@ -670,7 +670,9 @@ bool QNtAdwaitaStyle::drawFrame(QPainter *painter, const QFrame *frame) const {
         card == QLatin1String("filled") || card == QLatin1String("elevated") || card == QLatin1String("outlined");
     const QFrame::Shape shape = frame->frameShape();
     const bool sidebar = isSidebar(frame) && shape != QFrame::NoFrame;
-    if (!isCard && !sidebar && shape != QFrame::HLine && shape != QFrame::VLine)
+    // The light and dark edges of a raised or sunken frame would be lost on these surfaces; the design is flat.
+    const bool bevelled = (shape == QFrame::Box || shape == QFrame::Panel) && frame->frameShadow() != QFrame::Plain;
+    if (!isCard && !sidebar && !bevelled && shape != QFrame::HLine && shape != QFrame::VLine)
         return false;
     QStyleOption option;
     option.initFrom(frame);
@@ -687,6 +689,11 @@ bool QNtAdwaitaStyle::drawFrame(QPainter *painter, const QFrame *frame) const {
         const double radius = metrics().cardRadius;
         fillRounded(painter, QRectF(option.rect), radius, c.card);
         strokeRounded(painter, QRectF(option.rect), radius, line, std::max(1, c.borderWidth));
+    } else if (bevelled) {
+        painter->setRenderHint(QPainter::Antialiasing);
+        // The viewport of a scroll area is square and would cover round corners.
+        const double radius = qobject_cast<const QAbstractScrollArea *>(frame) ? 0.0 : metrics().controlRadius;
+        strokeRounded(painter, QRectF(frame->frameRect()), radius, line, std::max(1, c.borderWidth));
     } else if (shape == QFrame::HLine) {
         painter->fillRect(QRect(option.rect.left(), option.rect.center().y(), option.rect.width(), 1), line);
     } else {
@@ -1108,7 +1115,9 @@ int QNtAdwaitaStyle::pixelMetric(PixelMetric metric, const QStyleOption *option,
     case PM_ScrollBarExtent:
         return scrollExtent;
     case PM_ScrollBarSliderMin:
-        return 40;
+        // QScrollBar asks for room for this and two buttons of its extent, which this style has none of: kept short,
+        // so that a bar does not ask for more than it does in Fusion.
+        return 26;
     case PM_MenuPanelWidth:
     case PM_MenuHMargin:
     case PM_MenuVMargin:

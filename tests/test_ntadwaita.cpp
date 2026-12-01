@@ -675,6 +675,39 @@ static void testItemViews() {
     CHECK(clicked == 1);
 }
 
+// A raised or sunken frame has one hairline all round, where the two shades of a bevel would leave edges that cannot be
+// seen; a plain one keeps its own. A scroll bar, which has no buttons, asks for no room for long ones.
+static void testBevelsAndScrollBarSize() {
+    const NtAdwaitaColors c = ntAdwaitaColors(false, false, QColor());
+    const QColor line = ntAdwaitaOver(c.hairline, c.window);
+    for (const auto shape : {QFrame::Panel, QFrame::Box}) {
+        for (const auto shadow : {QFrame::Raised, QFrame::Sunken}) {
+            QWidget window;
+            window.resize(120, 80);
+            auto *frame = new QFrame(&window);
+            frame->setFrameShape(shape);
+            frame->setFrameShadow(shadow);
+            frame->setGeometry(10, 10, 100, 60);
+            window.show();
+            settle();
+            const QImage picture = window.grab().toImage();
+            for (const QPoint &edge : {QPoint(60, 10), QPoint(60, 69), QPoint(10, 40), QPoint(109, 40)})
+                CHECK(near(picture.pixelColor(edge), line));
+            CHECK(near(picture.pixelColor(60, 40), c.window));
+        }
+    }
+    QFrame plain;
+    plain.setFrameStyle(static_cast<int>(QFrame::Box) | static_cast<int>(QFrame::Plain));
+    plain.resize(60, 40);
+    plain.show();
+    settle();
+    CHECK(near(plain.grab().toImage().pixelColor(30, 0), c.text));
+
+    QScrollBar bar(Qt::Vertical);
+    CHECK(bar.sizeHint() == QSize(14, 2 * 14 + 26));
+    CHECK(bar.minimumSizeHint().height() <= 54);
+}
+
 // With animations off, the bar of a busy task is dashes from end to end, which do not read as progress.
 static void testRestingBusyBar() {
     auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
@@ -766,6 +799,7 @@ int main(int argc, char *argv[]) {
     testContainers();
     testSidebar();
     testItemViews();
+    testBevelsAndScrollBarSize();
     testRestingBusyBar();
     testMotion();
     std::printf(g_failures ? "FAILED\n" : "all NtAdwaita tests passed\n");

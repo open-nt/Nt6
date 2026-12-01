@@ -49,8 +49,8 @@ public:
     void unpolish(QApplication *application) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
-    // Draws a frame that the style has a look of its own for, a card ("materialCard") or a line, and tells whether it
-    // did. QFrame asks.
+    // Draws a frame that the style has a look of its own for (a card with "materialCard", a line, a sidebar, a raised
+    // or sunken box or panel), and tells whether it did. QFrame asks.
     bool drawFrame(QPainter *painter, const QFrame *frame) const;
     // Draws the background of a selected row or cell of the item view `view`, and returns the color of its text. The
     // views and the delegate ask, as they draw selections themselves.

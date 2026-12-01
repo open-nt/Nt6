@@ -1,7 +1,11 @@
 // MIT License - see LICENSE
+#ifdef _WIN32
+#include "windows/qwindowswait_p.h"
+#else
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
+#endif
 #if defined(__linux__) || defined(__ZEPHYR__)
 #include <sys/eventfd.h>
 #endif
@@ -33,6 +37,8 @@ namespace {
 
 std::atomic<int> g_nextTimerId{1};
 std::atomic<int> g_nextNotifierId{1};
+
+#ifndef _WIN32
 
 // How much one poll() can wait for. Zephyr fixes it when the system is configured: CONFIG_ZVFS_POLL_MAX, only 3 by
 // default, counts the events the kernel waits for, and makes poll() fail with more. A descriptor takes one event
@@ -123,11 +129,14 @@ int pollMany(std::vector<pollfd> &fds, int timeoutMs) {
         next = (next + 1) % groups.size();
     }
 }
+#endif
 
 } // namespace
 
 Dispatcher::Dispatcher() {
-#if defined(__linux__) || defined(__ZEPHYR__)
+#ifdef _WIN32
+    wakeEvent_ = createWakeEvent();
+#elif defined(__linux__) || defined(__ZEPHYR__)
     wakeRead_ = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     wakeWrite_ = wakeRead_;
 #else
@@ -146,10 +155,14 @@ Dispatcher::Dispatcher() {
 Dispatcher::~Dispatcher() {
     for (const Posted &p : queue_)
         delete p.event;
+#ifdef _WIN32
+    closeWakeEvent(wakeEvent_);
+#else
     if (wakeRead_ >= 0)
         ::close(wakeRead_);
     if (wakeWrite_ >= 0 && wakeWrite_ != wakeRead_)
         ::close(wakeWrite_);
+#endif
 }
 
 void Dispatcher::wakeUp() {
@@ -178,6 +191,9 @@ void Dispatcher::setCustom(QAbstractEventDispatcher *custom) {
 }
 
 void Dispatcher::wakeBuiltin() {
+#ifdef _WIN32
+    signalWakeEvent(wakeEvent_);
+#else
 #if defined(__linux__) || defined(__ZEPHYR__)
     const std::uint64_t one = 1;
     const void *buf = &one;
@@ -191,6 +207,7 @@ void Dispatcher::wakeBuiltin() {
     do {
         r = ::write(wakeWrite_, buf, len);
     } while (r < 0 && errno == EINTR);
+#endif
 }
 
 bool Dispatcher::post(QObject *receiver, QEvent *event, const void *owner) {
@@ -321,6 +338,9 @@ void Dispatcher::deliver(const Posted &p) {
 bool Dispatcher::process(bool wait, const std::atomic<bool> *stop, Clock::time_point until) {
     std::unique_lock<std::mutex> lk(m_);
     std::vector<int> ready; // notifier ids with fd activity
+#ifdef _WIN32
+    bool dispatchedMessages = false;
+#endif
 
     for (;;) {
         if (wait && stop && stop->load())
@@ -355,6 +375,27 @@ bool Dispatcher::process(bool wait, const std::atomic<bool> *stop, Clock::time_p
             }
         }
 
+#ifdef _WIN32
+        // The wait is for the wake event and for the messages of the thread, which are dispatched here: this is what
+        // brings input to the windows of Nt GUI.
+        if (!notifiers_.empty()) {
+            static std::atomic<bool> reported{false};
+            if (!reported.exchange(true))
+                qWarning("QSocketNotifier is not supported on Windows yet");
+        }
+        lk.unlock();
+        QAbstractEventDispatcher *observer = timeout != 0 ? observer_.load() : nullptr;
+        if (observer)
+            observer->aboutToBlock();
+        const bool dispatched = waitAndDispatchMessages(wakeEvent_, timeout, [] { QCoreApplication::quit(); });
+        if (observer)
+            observer->awake();
+        lk.lock();
+        dispatchedMessages = dispatchedMessages || dispatched;
+        // A window procedure may have quit the loop or posted events, so the caller gets to look.
+        if (dispatched)
+            break;
+#else
         // One entry per descriptor, however many notifiers watch it: a socket usually has a notifier for reading
         // and another for writing, and poll() may take few entries (see kPollLimit).
         struct Watch {
@@ -420,6 +461,7 @@ bool Dispatcher::process(bool wait, const std::atomic<bool> *stop, Clock::time_p
                     ready.push_back(w.id);
             }
         }
+#endif
         if (!wait)
             break;
         if (!ready.empty() || !queue_.empty())
@@ -433,7 +475,11 @@ bool Dispatcher::process(bool wait, const std::atomic<bool> *stop, Clock::time_p
         }
     }
 
+#ifdef _WIN32
+    bool did = dispatchedMessages;
+#else
     bool did = false;
+#endif
     const std::uint64_t maxSeq = seq_;
 
     for (int id : ready) {

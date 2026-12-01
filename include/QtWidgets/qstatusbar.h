@@ -20,7 +20,7 @@ public:
     void removeWidget(QWidget *widget);
     QString currentMessage() const { return m_message; }
     bool isSizeGripEnabled() const { return m_sizeGrip; }
-    void setSizeGripEnabled(bool enabled) { m_sizeGrip = enabled; }
+    void setSizeGripEnabled(bool enabled);
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -59,6 +59,7 @@ private:
     std::vector<Entry> m_entries;
     QString m_message;
     int m_timer = 0;
-    bool m_sizeGrip = false;
+    bool m_sizeGrip = true;
+    class QSizeGrip *m_grip = nullptr;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

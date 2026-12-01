@@ -8,8 +8,10 @@
 #include "qdir_p.h"
 #include "qresource_p.h"
 
+#ifndef _WIN32
 #include <grp.h>
 #include <pwd.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -17,6 +19,9 @@
 #include <climits>
 #include <cstdlib>
 #include <vector>
+#ifdef _WIN32
+#include "windows/ntposix_windows_p.h"
+#endif
 
 /*
     Differences from Qt:
@@ -401,6 +406,9 @@ QString QFileInfo::readSymLink() const {
     \sa ownerId(), group()
 */
 QString QFileInfo::owner() const {
+#ifdef _WIN32
+    return QString(); // Nt does not look up the accounts of Windows
+#else
     const Stat &s = info();
     if (!s.exists || s.resource)
         return QString();
@@ -410,6 +418,7 @@ QString QFileInfo::owner() const {
     while (::getpwuid_r(s.uid, &pw, buf.data(), buf.size(), &res) == ERANGE && buf.size() < (1u << 20))
         buf.resize(buf.size() * 2);
     return res ? QString::fromUtf8(res->pw_name) : QString();
+#endif
 }
 
 /*!
@@ -419,6 +428,9 @@ QString QFileInfo::owner() const {
     \sa groupId(), owner()
 */
 QString QFileInfo::group() const {
+#ifdef _WIN32
+    return QString(); // Nt does not look up the accounts of Windows
+#else
     const Stat &s = info();
     if (!s.exists || s.resource)
         return QString();
@@ -428,6 +440,7 @@ QString QFileInfo::group() const {
     while (::getgrgid_r(s.gid, &gr, buf.data(), buf.size(), &res) == ERANGE && buf.size() < (1u << 20))
         buf.resize(buf.size() * 2);
     return res ? QString::fromUtf8(res->gr_name) : QString();
+#endif
 }
 
 /*!
@@ -551,6 +564,11 @@ bool QFileInfo::isOther() const {
     return s.exists && !S_ISREG(s.mode) && !S_ISDIR(s.mode);
 }
 
+// The compatibility header renames stat for the POSIX structure and function, which this member is neither of.
+#ifdef _WIN32
+#undef stat
+#endif
+
 /*!
     \since 6.0
     Reads all the information about the file from the file system now, so that the next queries do not have to,
@@ -562,6 +580,9 @@ void QFileInfo::stat() {
     m_cached = false;
     (void)info();
 }
+#ifdef _WIN32
+#define stat nt_stat
+#endif
 
 /*!
     Returns \c true if the path is a symbolic link, even a dangling one;

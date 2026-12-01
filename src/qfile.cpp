@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include <fcntl.h>
+#ifndef _WIN32
 #include <sys/mman.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -23,6 +25,9 @@
 #include <memory>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include "windows/ntposix_windows_p.h"
+#endif
 
 // The contents of a resource opened by a file device. Resources are read from memory.
 struct QFileDevice::ResourceData {
@@ -33,6 +38,17 @@ struct QFileDevice::ResourceData {
 namespace {
 
 mode_t toMode(QFileDevice::Permissions p);
+
+// How much one call of read() or write() is asked for. The C runtime of Windows counts in an unsigned int.
+#ifdef _WIN32
+using IoSize = unsigned int;
+#else
+using IoSize = std::size_t;
+#endif
+IoSize ioSize(qint64 wanted) {
+    constexpr qint64 kMost = 1 << 30;
+    return static_cast<IoSize>(wanted < kMost ? wanted : kMost);
+}
 
 QString resourceError(const char *text) { return QString::fromUtf8(text); }
 
@@ -521,7 +537,7 @@ QFileDevice::Permissions QFileDevice::permissions() const {
     if (NtResource::isResourcePath(name))
         return NtResource::find(name).exists ? fromMode(kResourceMode) : Permissions();
     struct stat st;
-    return statFile(m_fd, name, &st) ? fromMode(st.st_mode) : Permissions();
+    return statFile(m_fd, name, &st) ? fromMode(static_cast<mode_t>(st.st_mode)) : Permissions();
 }
 
 /*!
@@ -635,7 +651,7 @@ qint64 QFileDevice::readData(char *data, qint64 maxSize) {
         return -1;
     ssize_t n;
     do {
-        n = ::read(m_fd, data, static_cast<std::size_t>(maxSize));
+        n = ::read(m_fd, data, ioSize(maxSize));
     } while (n < 0 && errno == EINTR);
     if (n < 0) {
         setFileError(ReadError, QString::fromUtf8(std::strerror(errno)));
@@ -657,7 +673,7 @@ qint64 QFileDevice::writeData(const char *data, qint64 maxSize) {
         return -1;
     qint64 done = 0;
     while (done < maxSize) {
-        const ssize_t n = ::write(m_fd, data + done, static_cast<std::size_t>(maxSize - done));
+        const ssize_t n = ::write(m_fd, data + done, ioSize(maxSize - done));
         if (n < 0) {
             if (errno == EINTR)
                 continue;
@@ -935,7 +951,7 @@ QFile::Permissions QFile::permissions(const QString &fileName) {
     if (NtResource::isResourcePath(name))
         return NtResource::find(name).exists ? fromMode(kResourceMode) : Permissions();
     struct stat st;
-    return statFile(-1, name, &st) ? fromMode(st.st_mode) : Permissions();
+    return statFile(-1, name, &st) ? fromMode(static_cast<mode_t>(st.st_mode)) : Permissions();
 }
 
 /*!
@@ -1020,7 +1036,11 @@ bool QFile::rename(const QString &oldName, const QString &newName) {
         errno = EROFS;
         return false;
     }
+#ifdef _WIN32
+    return ::nt_replace(from.toUtf8().constData(), to.toUtf8().constData()) == 0;
+#else
     return ::rename(from.toUtf8().constData(), to.toUtf8().constData()) == 0;
+#endif
 }
 
 /*!
@@ -1093,6 +1113,14 @@ namespace {
 // it: the home trash if the file is on the same file system as it, or $topdir/.Trash-$uid on the
 // top directory of the file's mount. Returns false if neither can be created.
 bool trashFor(const std::string &path, std::string &trash, bool &relativePaths) {
+#ifdef _WIN32
+    // The freedesktop.org trash is not the Recycle Bin of Windows, which Nt does not use yet.
+    Q_UNUSED(path)
+    Q_UNUSED(trash)
+    Q_UNUSED(relativePaths)
+    errno = ENOSYS;
+    return false;
+#else
     auto ensureDir = [](const std::string &dir) {
         if (::mkdir(dir.c_str(), 0700) == 0)
             return true;
@@ -1135,6 +1163,7 @@ bool trashFor(const std::string &path, std::string &trash, bool &relativePaths) 
     trash = (top.empty() ? std::string() : top) + "/.Trash-" + std::to_string(::getuid());
     relativePaths = true;
     return ensureDir(trash) && ensureDir(trash + "/files") && ensureDir(trash + "/info");
+#endif
 }
 
 } // namespace
@@ -1199,7 +1228,7 @@ bool QFile::moveToTrash(const QString &fileName, QString *pathInTrash) {
                 continue;
             return false;
         }
-        const bool written = ::write(fd, info.data(), info.size()) == static_cast<ssize_t>(info.size());
+        const bool written = ::write(fd, info.data(), ioSize(static_cast<qint64>(info.size()))) == static_cast<ssize_t>(info.size());
         ::close(fd);
         std::string target = trash;
         target.append("/files/").append(name);

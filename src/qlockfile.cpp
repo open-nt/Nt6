@@ -2,6 +2,7 @@
 #include <QtCore/qlockfile.h>
 
 #include <QtCore/qdebug.h>
+#include <QtCore/qfileinfo.h>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -18,6 +19,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <thread>
+#include <utility>
+#ifdef _WIN32
+#include "windows/qwindowspaths_p.h"
+#include "windows/ntposix_windows_p.h"
+#endif
 
 namespace {
 
@@ -26,6 +32,13 @@ constexpr int kMaxSleepMs = 500;
 
 std::atomic<unsigned> g_tempCounter{0};
 
+// The type that write() counts in.
+#ifdef _WIN32
+using IoSize = unsigned int;
+#else
+using IoSize = std::size_t;
+#endif
+
 QByteArray localHostName() {
     char name[HOST_NAME_MAX + 1] = {};
     if (::gethostname(name, sizeof name - 1) != 0)
@@ -33,12 +46,18 @@ QByteArray localHostName() {
     return QByteArray(name);
 }
 
+#ifdef _WIN32
+QByteArray processPath(pid_t pid) {
+    return QtPrivate::processPath(static_cast<qint64>(pid)).toUtf8();
+}
+#else
 QByteArray processPath(pid_t pid) {
     const QByteArray link = "/proc/" + QByteArray::number(static_cast<qint64>(pid)) + "/exe";
     char buf[PATH_MAX];
     const ssize_t n = ::readlink(link.constData(), buf, sizeof buf);
     return n > 0 ? QByteArray(buf, static_cast<qsizetype>(n)) : QByteArray();
 }
+#endif
 
 QByteArray baseName(const QByteArray &path) {
     const qsizetype slash = path.lastIndexOf('/');
@@ -48,10 +67,15 @@ QByteArray baseName(const QByteArray &path) {
 bool isProcessRunning(qint64 pid, const QByteArray &appname) {
     if (pid <= 0)
         return false;
+#ifdef _WIN32
+    if (!QtPrivate::processExists(pid))
+        return false;
+#else
     if (::kill(static_cast<pid_t>(pid), 0) == -1 && errno == ESRCH)
         return false;
+#endif
     // The pid may have been reused by another program; this can only be told if the application path was recorded.
-    if (appname.startsWith('/')) {
+    if (appname.startsWith('/') || QtPrivate::hasDrivePrefix(QString::fromUtf8(appname))) {
         const QByteArray running = baseName(processPath(static_cast<pid_t>(pid)));
         if (!running.isEmpty() && running != baseName(appname)) {
             char resolved[PATH_MAX];
@@ -72,8 +96,9 @@ struct QLockFile::Private {
     int staleTime = 30000;
     bool locked = false;
     LockError error = NoError;
-    dev_t dev = 0;
-    ino_t ino = 0;
+    // The types of the stat structure, which on Windows is wider than dev_t and ino_t.
+    decltype(std::declval<struct stat>().st_dev) dev = 0;
+    decltype(std::declval<struct stat>().st_ino) ino = 0;
 
     QByteArray contents() const {
         QByteArray appname = processPath(::getpid());
@@ -106,7 +131,7 @@ struct QLockFile::Private {
         bool ok = true;
         std::size_t done = 0;
         while (done < static_cast<std::size_t>(data.size())) {
-            const ssize_t n = ::write(fd, data.constData() + done, static_cast<std::size_t>(data.size()) - done);
+            const ssize_t n = ::write(fd, data.constData() + done, static_cast<IoSize>(static_cast<std::size_t>(data.size()) - done));
             if (n < 0 && errno == EINTR)
                 continue;
             if (n <= 0) {
@@ -135,7 +160,7 @@ struct QLockFile::Private {
                 if (lockFd < 0) {
                     result = errorFor(errno);
                 } else {
-                    const ssize_t n = ::write(lockFd, data.constData(), static_cast<std::size_t>(data.size()));
+                    const ssize_t n = ::write(lockFd, data.constData(), static_cast<IoSize>(data.size()));
                     struct stat lst;
                     if (n == data.size() && ::fstat(lockFd, &lst) == 0) {
                         st = lst;

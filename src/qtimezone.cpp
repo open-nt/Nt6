@@ -16,6 +16,9 @@
 #include <mutex>
 #include <set>
 #include <unistd.h>
+#ifdef _WIN32
+#include "windows/ntposix_windows_p.h"
+#endif
 
 namespace {
 

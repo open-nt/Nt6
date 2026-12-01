@@ -3,6 +3,7 @@
 
 #include "gui/qpa/qplatformintegration_p.h"
 #include "gui/qwindow_p.h"
+#include "qlayoutmemo_p.h"
 #include "qwidget_p.h"
 #include "qwidgetutil_p.h"
 
@@ -147,6 +148,7 @@ void WidgetAccess::paintRecursive(QWidget *w, const QPoint &origin, const QRect 
             painter.fillRect(w->rect(), w->palette().color(w->isEnabled() ? QPalette::Active : QPalette::Disabled,
                                                            w->backgroundRole()));
         }
+        QtPrivate::paintStyleSheetBox(w);
         QPaintEvent event(own.translated(-origin));
         QCoreApplication::sendEvent(w, &event);
         d.painting = false;
@@ -171,6 +173,7 @@ void WidgetAccess::renderRecursive(QWidget *w, const QPoint &origin, const QRect
             painter.fillRect(w->rect(), w->palette().color(w->isEnabled() ? QPalette::Active : QPalette::Disabled,
                                                            w->backgroundRole()));
         }
+        QtPrivate::paintStyleSheetBox(w);
         QPaintEvent event(region.translated(-origin));
         QCoreApplication::sendEvent(w, &event);
         d.painting = false;
@@ -479,7 +482,7 @@ void ensureWindow(QWidget *w) {
     \differences
     The widget has no window flags (\c Qt::Window, \c Qt::Dialog, \c Qt::Tool and so on), no widget
     attributes (\c setAttribute()), no \c windowIcon(), cursor, tool tip, context menu, actions,
-    style sheets (setStyleSheet() only keeps the text), shortcuts, \c grab(), \c setFocusProxy(), \c toolTipDuration(), \c statusTip(), \c whatsThis(), \c setTabOrder(), \c stackUnder(),
+    all of Qt's style sheets (see setStyleSheet()), shortcuts, \c grab(), \c setFocusProxy(), \c toolTipDuration(), \c statusTip(), \c whatsThis(), \c setTabOrder(), \c stackUnder(),
     \c setWindowOpacity() or transparent windows. Only top-level widgets, and the windows that
     createWindowContainer() puts in a widget, are native windows, and
     a widget that is a window has its geometry set on the QWindow without a window frame, so
@@ -1295,6 +1298,7 @@ void QWidget::adjustSize() {
     changed, so that the layout does its work again.
 */
 void QWidget::updateGeometry() {
+    QtPrivate::LayoutMemo::forget(); // a layout pass under way asked for hints that this changes
     if (QWidget *p = WidgetAccess::up(this)) {
         if (p->m_d->layout)
             p->m_d->layout->invalidate();
@@ -1439,6 +1443,8 @@ void QWidget::setParent(QWidget *parent, Qt::WindowFlags f) {
         update();
     if (!isWindow() && parent->m_d->layout)
         parent->m_d->layout->invalidate();
+    if (QtPrivate::styleSheetsInUse() && m_d->polished)
+        WidgetAccess::polishStyleSheetTree(this);
     QEvent change(QEvent::ParentChange);
     QCoreApplication::sendEvent(this, &change);
 }
@@ -1519,9 +1525,21 @@ void QWidget::setWindowFlags(Qt::WindowFlags type) {
 QString QWidget::styleSheet() const { return m_d->styleSheet; }
 
 /*!
-    Sets the style sheet of the widget to \a styleSheet. Nt has no style sheets: the text is kept and returned by
-    styleSheet(), and a StyleChange event is sent, but the widget does not change how it looks. Set the palette, the
-    font or the properties of the widget instead.
+    Sets the style sheet of the widget to \a styleSheet and sends a StyleChange event. Declarations without a
+    selector apply to the widget and everything in it; rules choose by class, \c{#objectName}, ancestor and the
+    states \c :hover, \c :pressed, \c :checked, \c :disabled, \c :enabled and \c :focus.
+
+    \code
+    label->setStyleSheet("QLabel { color: white; background-color: #DC3545;"
+                         " padding: 3px 8px; border-radius: 3px; font-weight: bold; }");
+    \endcode
+
+    Nt understands \c color, \c background and \c background-color (a color), \c border, \c border-color,
+    \c border-width, \c border-radius, \c padding, \c font-family, \c font-size, \c font-style and
+    \c font-weight, and ignores other properties, sub-controls (\c ::item) and attribute selectors. Backgrounds and
+    borders are drawn for plain widgets, frames and labels, push buttons, dialogs, main windows, status bars and
+    widgets with Qt::WA_StyledBackground. Colors, fonts and margins are given to a widget when its sheet or parent
+    changes, or when it is first shown, so a later change of its object name does not count.
 
     \sa styleSheet()
 */
@@ -1529,6 +1547,9 @@ void QWidget::setStyleSheet(const QString &styleSheet) {
     if (m_d->styleSheet == styleSheet)
         return;
     m_d->styleSheet = styleSheet;
+    QtPrivate::noteStyleSheet(styleSheet);
+    if (QtPrivate::styleSheetsInUse())
+        WidgetAccess::polishStyleSheetTree(this);
     QEvent event(QEvent::StyleChange);
     QCoreApplication::sendEvent(this, &event);
 }
@@ -1852,6 +1873,8 @@ void QWidget::ensurePolished() const {
     if (!m_d->polished) {
         m_d->polished = true;
         style()->polish(self);
+        if (QtPrivate::styleSheetsInUse())
+            WidgetAccess::polishStyleSheet(self);
         QEvent polish(QEvent::Polish);
         QCoreApplication::sendEvent(self, &polish);
     }

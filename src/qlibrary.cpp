@@ -65,6 +65,7 @@
 
 namespace {
 
+#ifndef _WIN32
 struct Loaded {
     void *handle = nullptr;
     int references = 0;
@@ -79,6 +80,7 @@ std::map<QString, Loaded> &registry() {
     static std::map<QString, Loaded> libraries;
     return libraries;
 }
+#endif
 
 // "so" at the end, or before a version that is numbers and dots: libz.so, libz.so.1, libz.so.1.3.1.
 bool hasLibrarySuffix(const QString &fileName) {
@@ -94,6 +96,7 @@ bool hasLibrarySuffix(const QString &fileName) {
     return false;
 }
 
+#ifndef _WIN32
 // The file names to try: as given, then with what the platform puts before and after the name of a library.
 QStringList candidates(const QString &fileName, const QString &version) {
     const qsizetype slash = fileName.lastIndexOf(QChar(u'/'));
@@ -115,6 +118,7 @@ QStringList candidates(const QString &fileName, const QString &version) {
     }
     return out;
 }
+#endif
 
 } // namespace
 

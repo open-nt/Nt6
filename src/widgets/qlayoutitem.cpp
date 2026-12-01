@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qlayoutitem.h>
 
+#include "qlayoutmemo_p.h"
 #include "qwidgetutil_p.h"
 
 #include <QtWidgets/qlayout.h>
@@ -217,81 +218,106 @@ namespace {
 
 QSize validSize(const QSize &s) { return QSize(std::max(0, s.width()), std::max(0, s.height())); }
 
+// The hints of a widget as the layout items use them. A widget measures its text with its font each time it is asked,
+// and one that has a layout asks the items of the layout: ask once while a layout pass lasts.
+QSize widgetSizeHint(const QWidget *w) {
+    return QtPrivate::LayoutMemo::size(w, QtPrivate::HintKind::WidgetSizeHint, 0,
+                                       [w] { return validSize(w->sizeHint()); });
+}
+
+QSize widgetMinimumSizeHint(const QWidget *w) {
+    return QtPrivate::LayoutMemo::size(w, QtPrivate::HintKind::WidgetMinimumSizeHint, 0,
+                                       [w] { return validSize(w->minimumSizeHint()); });
+}
+
 } // namespace
 
 /*!
     \reimp
 */
 QSize QWidgetItem::sizeHint() const {
-    QSize s = validSize(m_widget->sizeHint());
-    s = QtPrivate::expandedTo(s, validSize(m_widget->minimumSizeHint()));
-    s = QtPrivate::boundedTo(s, m_widget->maximumSize());
-    s = QtPrivate::expandedTo(s, m_widget->minimumSize());
-    const QSizePolicy p = m_widget->sizePolicy();
-    if (p.horizontalPolicy() == QSizePolicy::Ignored)
-        s.setWidth(0);
-    if (p.verticalPolicy() == QSizePolicy::Ignored)
-        s.setHeight(0);
-    return s;
+    const QtPrivate::LayoutMemo::Scope pass;
+    return QtPrivate::LayoutMemo::size(this, QtPrivate::HintKind::ItemSizeHint, 0, [this] {
+        QSize s = widgetSizeHint(m_widget);
+        s = QtPrivate::expandedTo(s, widgetMinimumSizeHint(m_widget));
+        s = QtPrivate::boundedTo(s, m_widget->maximumSize());
+        s = QtPrivate::expandedTo(s, m_widget->minimumSize());
+        const QSizePolicy p = m_widget->sizePolicy();
+        if (p.horizontalPolicy() == QSizePolicy::Ignored)
+            s.setWidth(0);
+        if (p.verticalPolicy() == QSizePolicy::Ignored)
+            s.setHeight(0);
+        return s;
+    });
 }
 
 /*!
     \reimp
 */
 QSize QWidgetItem::minimumSize() const {
-    const QSizePolicy p = m_widget->sizePolicy();
-    const QSize hint = validSize(m_widget->sizeHint());
-    const QSize minimumHint = validSize(m_widget->minimumSizeHint());
-    const QSize set = m_widget->minimumSize();
-    QSize s(0, 0);
-    if (set.width() > 0)
-        s.setWidth(set.width());
-    else if (p.horizontalPolicy() != QSizePolicy::Ignored)
-        s.setWidth((static_cast<int>(p.horizontalPolicy()) & QSizePolicy::ShrinkFlag)
-                       ? minimumHint.width()
-                       : std::max(hint.width(), minimumHint.width()));
-    if (set.height() > 0)
-        s.setHeight(set.height());
-    else if (p.verticalPolicy() != QSizePolicy::Ignored)
-        s.setHeight((static_cast<int>(p.verticalPolicy()) & QSizePolicy::ShrinkFlag)
-                        ? minimumHint.height()
-                        : std::max(hint.height(), minimumHint.height()));
-    return QtPrivate::boundedTo(s, m_widget->maximumSize());
+    const QtPrivate::LayoutMemo::Scope pass;
+    return QtPrivate::LayoutMemo::size(this, QtPrivate::HintKind::ItemMinimumSize, 0, [this] {
+        const QSizePolicy p = m_widget->sizePolicy();
+        const QSize hint = widgetSizeHint(m_widget);
+        const QSize minimumHint = widgetMinimumSizeHint(m_widget);
+        const QSize set = m_widget->minimumSize();
+        QSize s(0, 0);
+        if (set.width() > 0)
+            s.setWidth(set.width());
+        else if (p.horizontalPolicy() != QSizePolicy::Ignored)
+            s.setWidth((static_cast<int>(p.horizontalPolicy()) & QSizePolicy::ShrinkFlag)
+                           ? minimumHint.width()
+                           : std::max(hint.width(), minimumHint.width()));
+        if (set.height() > 0)
+            s.setHeight(set.height());
+        else if (p.verticalPolicy() != QSizePolicy::Ignored)
+            s.setHeight((static_cast<int>(p.verticalPolicy()) & QSizePolicy::ShrinkFlag)
+                            ? minimumHint.height()
+                            : std::max(hint.height(), minimumHint.height()));
+        return QtPrivate::boundedTo(s, m_widget->maximumSize());
+    });
 }
 
 /*!
     \reimp
 */
 QSize QWidgetItem::maximumSize() const {
-    // Each direction on its own: a maximum that was set, or else what the policy allows.
-    const QSize limit = m_widget->maximumSize();
-    const QSize lowest = m_widget->minimumSize();
-    const QSizePolicy p = m_widget->sizePolicy();
-    const QSize hint = validSize(m_widget->sizeHint());
-    const int width = limit.width() < QLAYOUTSIZE_MAX ? std::max(limit.width(), lowest.width())
-                      : (static_cast<int>(p.horizontalPolicy()) & QSizePolicy::GrowFlag) ? QLAYOUTSIZE_MAX
-                                                                                         : hint.width();
-    const int height = limit.height() < QLAYOUTSIZE_MAX ? std::max(limit.height(), lowest.height())
-                       : (static_cast<int>(p.verticalPolicy()) & QSizePolicy::GrowFlag) ? QLAYOUTSIZE_MAX
-                                                                                        : hint.height();
-    return QSize(width, height);
+    const QtPrivate::LayoutMemo::Scope pass;
+    return QtPrivate::LayoutMemo::size(this, QtPrivate::HintKind::ItemMaximumSize, 0, [this] {
+        // Each direction on its own: a maximum that was set, or else what the policy allows.
+        const QSize limit = m_widget->maximumSize();
+        const QSize lowest = m_widget->minimumSize();
+        const QSizePolicy p = m_widget->sizePolicy();
+        const QSize hint = widgetSizeHint(m_widget);
+        const int width = limit.width() < QLAYOUTSIZE_MAX ? std::max(limit.width(), lowest.width())
+                          : (static_cast<int>(p.horizontalPolicy()) & QSizePolicy::GrowFlag) ? QLAYOUTSIZE_MAX
+                                                                                             : hint.width();
+        const int height = limit.height() < QLAYOUTSIZE_MAX ? std::max(limit.height(), lowest.height())
+                           : (static_cast<int>(p.verticalPolicy()) & QSizePolicy::GrowFlag) ? QLAYOUTSIZE_MAX
+                                                                                            : hint.height();
+        return QSize(width, height);
+    });
 }
 
 /*!
     \reimp
 */
 Qt::Orientations QWidgetItem::expandingDirections() const {
-    const QSizePolicy policy = m_widget->sizePolicy();
-    Qt::Orientations directions = policy.expandingDirections();
-    // As in Qt, a widget with a layout that wants room also expands where its policy lets it grow.
-    if (const QLayout *layout = m_widget->layout()) {
-        const Qt::Orientations inside = layout->expandingDirections();
-        if ((static_cast<int>(policy.horizontalPolicy()) & QSizePolicy::GrowFlag) && (inside & Qt::Horizontal))
-            directions |= Qt::Horizontal;
-        if ((static_cast<int>(policy.verticalPolicy()) & QSizePolicy::GrowFlag) && (inside & Qt::Vertical))
-            directions |= Qt::Vertical;
-    }
-    return directions;
+    const QtPrivate::LayoutMemo::Scope pass;
+    return Qt::Orientations::fromInt(
+        QtPrivate::LayoutMemo::number(this, QtPrivate::HintKind::ItemExpandingDirections, 0, [this] {
+            const QSizePolicy policy = m_widget->sizePolicy();
+            Qt::Orientations directions = policy.expandingDirections();
+            // As in Qt, a widget with a layout that wants room also expands where its policy lets it grow.
+            if (const QLayout *layout = m_widget->layout()) {
+                const Qt::Orientations inside = layout->expandingDirections();
+                if ((static_cast<int>(policy.horizontalPolicy()) & QSizePolicy::GrowFlag) && (inside & Qt::Horizontal))
+                    directions |= Qt::Horizontal;
+                if ((static_cast<int>(policy.verticalPolicy()) & QSizePolicy::GrowFlag) && (inside & Qt::Vertical))
+                    directions |= Qt::Vertical;
+            }
+            return static_cast<int>(directions.toInt());
+        }));
 }
 
 /*!
@@ -349,13 +375,20 @@ int QLayoutItem::heightForWidth(int w) const {
 /*!
     \reimp
 */
-bool QWidgetItem::hasHeightForWidth() const { return m_widget && m_widget->hasHeightForWidth(); }
+bool QWidgetItem::hasHeightForWidth() const {
+    const QtPrivate::LayoutMemo::Scope pass;
+    return QtPrivate::LayoutMemo::number(this, QtPrivate::HintKind::ItemHasHeightForWidth, 0,
+                                         [this] { return m_widget && m_widget->hasHeightForWidth() ? 1 : 0; }) != 0;
+}
 
 /*!
     \reimp
 */
 int QWidgetItem::heightForWidth(int w) const {
-    return m_widget && m_widget->hasHeightForWidth() ? m_widget->heightForWidth(w) : -1;
+    const QtPrivate::LayoutMemo::Scope pass;
+    return QtPrivate::LayoutMemo::number(this, QtPrivate::HintKind::ItemHeightForWidth, w, [this, w] {
+        return m_widget && m_widget->hasHeightForWidth() ? m_widget->heightForWidth(w) : -1;
+    });
 }
 
 /*!
@@ -365,8 +398,11 @@ int QWidgetItem::heightForWidth(int w) const {
     least that the layout needs, and otherwise heightForWidth().
 */
 int QWidgetItem::minimumHeightForWidth(int w) const {
-    const QLayout *inner = m_widget ? m_widget->layout() : nullptr;
-    return inner && inner->hasHeightForWidth() ? inner->totalMinimumHeightForWidth(w) : heightForWidth(w);
+    const QtPrivate::LayoutMemo::Scope pass;
+    return QtPrivate::LayoutMemo::number(this, QtPrivate::HintKind::ItemMinimumHeightForWidth, w, [this, w] {
+        const QLayout *inner = m_widget ? m_widget->layout() : nullptr;
+        return inner && inner->hasHeightForWidth() ? inner->totalMinimumHeightForWidth(w) : heightForWidth(w);
+    });
 }
 
 /*!

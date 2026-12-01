@@ -75,6 +75,8 @@ QString chooseDefaultPlatform() {
     const QStringList names = QtPrivate::availablePlatforms();
     if (names.contains(QString::fromLatin1("android")))
         return QString::fromLatin1("android");
+    if (names.contains(QString::fromLatin1("windows")))
+        return QString::fromLatin1("windows");
     const bool haveDisplay = envSet("DISPLAY");
     if (haveDisplay && names.contains(QString::fromLatin1("xcb")))
         return QString::fromLatin1("xcb");
@@ -153,6 +155,9 @@ QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc
     }
     g_state->integration->initialize();
     QtPrivate::GuiAccess::setPlatformColorScheme(g_state->integration->colorScheme());
+    QFont interfaceFont;
+    if (QtPrivate::fontFromDescription(g_state->integration->interfaceFont(), &interfaceFont))
+        QtPrivate::setPlatformFont(interfaceFont);
 }
 
 /*!
@@ -581,6 +586,21 @@ void GuiAccess::setPlatformColorScheme(Qt::ColorScheme scheme) {
         g_state->styleHints->setPlatformColorScheme(scheme);
 }
 
+QColor platformAccentColor() {
+    return g_state && g_state->integration ? g_state->integration->accentColor() : QColor();
+}
+
+QString withoutMnemonics(const QString &text) {
+    QString plain;
+    plain.reserve(text.size());
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        if (text.at(i) == QChar('&') && i + 1 < text.size())
+            ++i;
+        plain += text.at(i);
+    }
+    return plain;
+}
+
 void GuiAccess::setFocusWindow(QWindow *window) { g_state->focus = window; }
 
 void GuiAccess::setInput(Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers) {
@@ -610,6 +630,7 @@ void GuiAccess::shutdown() {
     for (QScreen *s : screens)
         removeScreen(s->m_platform);
     g_state->integration.reset();
+    resetPlatformFont();
     delete g_state->styleHints;
     delete g_state;
     g_state = nullptr;

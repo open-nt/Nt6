@@ -31,6 +31,23 @@ inline QString fromFilesystemPath(const std::filesystem::path &path) {
 class QDir;
 class QFile;
 
+namespace QtPrivate {
+
+// Whether the path begins with a drive and a separator ("C:/"), which makes it absolute on Windows only.
+inline bool hasDrivePrefix(const QString &path) {
+#ifdef _WIN32
+    if (path.size() < 3 || path.at(1) != QChar(u':') || (path.at(2) != QChar(u'/') && path.at(2) != QChar(u'\\')))
+        return false;
+    const char16_t letter = static_cast<char16_t>(path.at(0).unicode() | 0x20);
+    return letter >= u'a' && letter <= u'z';
+#else
+    (void)path;
+    return false;
+#endif
+}
+
+} // namespace QtPrivate
+
 class QFileInfo {
 public:
     /*!
@@ -209,7 +226,9 @@ public:
 
         \sa isRelative()
     */
-    bool isAbsolute() const { return m_file.startsWith(QChar(u'/')) || m_file.startsWith(QChar(u':')); }
+    bool isAbsolute() const {
+        return m_file.startsWith(QChar(u'/')) || m_file.startsWith(QChar(u':')) || QtPrivate::hasDrivePrefix(m_file);
+    }
     bool isFile() const;
     bool isDir() const;
     bool isOther() const;

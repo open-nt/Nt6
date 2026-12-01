@@ -13,6 +13,8 @@
 namespace {
 
 std::mutex g_defaultMutex;
+bool g_fontChosen = false;   // by QGuiApplication::setFont()
+bool g_fontPlatform = false; // the default is the desktop's
 
 QFont &storedDefault() {
     static QFont *font = [] {
@@ -586,6 +588,70 @@ QFont applicationFont() {
 void setApplicationFont(const QFont &font) {
     std::lock_guard<std::mutex> lock(g_defaultMutex);
     storedDefault() = font;
+    g_fontChosen = true;
+    g_fontPlatform = false;
+}
+
+bool fontFromDescription(const QString &description, QFont *font) {
+    QStringList words = description.simplified().split(QChar(' '), Qt::SkipEmptyParts);
+    if (words.size() < 2)
+        return false;
+    bool ok = false;
+    const double size = words.takeLast().toDouble(&ok);
+    if (!ok || !(size > 0 && size < 1000))
+        return false;
+    // The style words between the family and the size.
+    static const struct {
+        const char *word;
+        int weight;
+    } weights[] = {{"thin", QFont::Thin},         {"ultra-light", QFont::ExtraLight}, {"light", QFont::Light},
+                   {"regular", QFont::Normal},    {"medium", QFont::Medium},          {"semi-bold", QFont::DemiBold},
+                   {"bold", QFont::Bold},         {"ultra-bold", QFont::ExtraBold},   {"heavy", QFont::Black}};
+    int weight = QFont::Normal;
+    bool italic = false;
+    while (words.size() > 1) {
+        const QString last = words.last().toLower();
+        bool known = false;
+        for (const auto &w : weights) {
+            if (last == QString::fromLatin1(w.word)) {
+                weight = w.weight;
+                known = true;
+            }
+        }
+        if (last == QLatin1String("italic") || last == QLatin1String("oblique")) {
+            italic = true;
+            known = true;
+        }
+        if (!known)
+            break;
+        words.removeLast();
+    }
+    QString family = words.join(QChar(' '));
+    if (family.endsWith(QChar(',')))
+        family.chop(1);
+    if (family.isEmpty())
+        return false;
+    QFont result(family);
+    result.setPointSizeF(size);
+    result.setWeight(static_cast<QFont::Weight>(weight));
+    result.setItalic(italic);
+    *font = result;
+    return true;
+}
+
+void setPlatformFont(const QFont &font) {
+    std::lock_guard<std::mutex> lock(g_defaultMutex);
+    if (g_fontChosen)
+        return;
+    storedDefault() = font;
+    g_fontPlatform = true;
+}
+
+void resetPlatformFont() {
+    std::lock_guard<std::mutex> lock(g_defaultMutex);
+    if (g_fontPlatform)
+        storedDefault() = QFont(QString::fromLatin1("Sans Serif"), 10);
+    g_fontPlatform = false;
 }
 
 } // namespace QtPrivate

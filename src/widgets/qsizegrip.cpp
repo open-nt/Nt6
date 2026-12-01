@@ -52,11 +52,14 @@ void QSizeGrip::paintEvent(QPaintEvent *event) {
     (void)event;
     QPainter painter(this);
     const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
-    // Three diagonal lines in the bottom right corner.
-    painter.setPen(palette().color(group, QPalette::Mid));
-    const int w = width(), h = height();
-    for (int offset = 3; offset <= 11; offset += 4)
-        painter.drawLine(w - 1, h - offset, w - offset, h - 1);
+    // Small dots that fill the bottom right corner like stairs.
+    const QColor window = palette().color(group, QPalette::Window);
+    const bool dark = window.red() + window.green() + window.blue() < 3 * 128;
+    const QColor dot = dark ? QColor(255, 255, 255, 80) : QColor(0, 0, 0, 90);
+    for (int row = 0; row < 4; ++row) {
+        for (int column = 0; column <= row; ++column)
+            painter.fillRect(width() - 3 - column * 3, height() - 3 - (3 - row) * 3, 2, 2, dot);
+    }
 }
 
 /*!

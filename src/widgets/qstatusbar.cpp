@@ -7,6 +7,7 @@
 #include <QtGui/qpainter.h>
 #include <QtWidgets/qabstractbutton.h>
 #include <QtWidgets/qlayoutitem.h>
+#include <QtWidgets/qsizegrip.h>
 #include <QtWidgets/qstyle.h>
 #include <QtWidgets/qstyleoption.h>
 
@@ -71,7 +72,7 @@ protected:
 
     \differences
     There is no \c QMainWindow to have a status bar, so put it at the bottom of a layout. The size grip is not drawn:
-    \c setSizeGripEnabled() is only a property. There is no \c reformat() and no \c hideOrShow(), and a message cannot be
+    The size grip, which is on unless setSizeGripEnabled() turns it off, is not shown by the Material style. There is no \c reformat() and no \c hideOrShow(), and a message cannot be
     set by a \c QWidget::statusTip.
     \enddifferences
 
@@ -281,6 +282,15 @@ void QStatusBar::timerEvent(QTimerEvent *event) {
         QWidget::timerEvent(event);
 }
 
+void QStatusBar::setSizeGripEnabled(bool enabled) {
+    if (m_sizeGrip == enabled)
+        return;
+    m_sizeGrip = enabled;
+    if (m_grip && !enabled)
+        m_grip->hide();
+    layoutEntries();
+}
+
 /*!
     \reimp
 */
@@ -326,7 +336,17 @@ void QStatusBar::layoutEntries() {
     const int top = snackbar ? std::max(0, (this->height() - 2 - 40) / 2) : kTopMargin;
     const int height =
         snackbar ? std::min(40, this->height()) : std::max(0, this->height() - kTopMargin - kBottomMargin);
+    // Material's windows are not resized by a grip, so its status bars have none.
+    if (m_sizeGrip && !m_grip && !QtPrivate::materialStyle(style()))
+        m_grip = new QSizeGrip(this);
     int right = width() - kSideMargin;
+    if (m_grip) {
+        m_grip->setVisible(m_sizeGrip && !QtPrivate::materialStyle(style()));
+        const QSize size = m_grip->sizeHint();
+        m_grip->setGeometry(width() - size.width(), this->height() - size.height(), size.width(), size.height());
+        if (!m_grip->isHidden())
+            right = width() - size.width() - kSpacing;
+    }
     // A snackbar's close button is at its very end, and its actions before it.
     if (QWidget *close = closeButton(); close && !close->isHidden()) {
         close->setGeometry(width() - kCloseSize, std::max(0, (this->height() - 2 - kCloseSize) / 2), kCloseSize,

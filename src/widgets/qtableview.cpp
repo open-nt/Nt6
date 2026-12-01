@@ -98,11 +98,13 @@ private:
     bool m_down = false;
 };
 
-// The color of the lines between the cells: a little darker than the cells, or lighter if they are dark, as
-// in QTableWidget.
+// The color of the lines between the cells, as in QTableWidget.
 QColor gridColor(const QColor &base) {
     const bool dark = base.red() + base.green() + base.blue() < 3 * 128;
-    return dark ? base.lighter(170) : base.darker(125);
+    if (!dark)
+        return base.darker(125);
+    // As in Qt, darker than the cells of a dark gray table; on cells close to black only a lighter line shows.
+    return base.red() + base.green() + base.blue() < 3 * 32 ? base.lighter(170) : base.darker(120);
 }
 
 // The section of `header` at `position` along its contents, from the start of the first section: -1 if none.

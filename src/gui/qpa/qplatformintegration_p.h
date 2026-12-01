@@ -6,6 +6,7 @@
 #include <QtCore/qrect.h>
 #include <QtCore/qstring.h>
 #include <QtCore/qstringlist.h>
+#include <QtGui/qcolor.h>
 
 class QPlatformBackingStore;
 
@@ -60,6 +61,10 @@ public:
     // The color scheme of the desktop when the application starts. Later changes go through
     // QWindowSystemInterface::handleColorSchemeChange().
     virtual Qt::ColorScheme colorScheme() const { return Qt::ColorScheme::Unknown; }
+    // The accent color the user chose for the desktop, which styles highlight with. Invalid if there is none.
+    virtual QColor accentColor() const { return QColor(); }
+    // The font of the desktop's interface, as GTK describes one ("Ubuntu Sans 11"). Empty if there is none.
+    virtual QString interfaceFont() const { return QString(); }
     // Where the mouse cursor is on the desktop. The default is where the last mouse event or the last
     // setCursorPosition() put it.
     virtual QPoint cursorPosition() const;
@@ -113,6 +118,11 @@ public:
 };
 
 namespace QtPrivate {
+
+// The accentColor() of the platform in use; invalid without an application.
+QColor platformAccentColor();
+// `text` as it reads: without the '&' that marks a mnemonic, and with "&&" as one '&'.
+QString withoutMnemonics(const QString &text);
 
 // The patterns of a name filter such as "Images (*.png *.jpg)", or "*" for one without any.
 QStringList nameFilterPatterns(const QString &filter);

@@ -36,10 +36,13 @@ protected:
     }
 };
 
-// The color of the lines between the cells: a little darker than the cells, or lighter if they are dark.
+// The color of the lines between the cells: a little darker than the cells, or lighter if they are nearly black.
 QColor gridColor(const QColor &base) {
     const bool dark = base.red() + base.green() + base.blue() < 3 * 128;
-    return dark ? base.lighter(170) : base.darker(125);
+    if (!dark)
+        return base.darker(125);
+    // As in Qt, darker than the cells of a dark gray table; on cells close to black only a lighter line shows.
+    return base.red() + base.green() + base.blue() < 3 * 32 ? base.lighter(170) : base.darker(120);
 }
 
 constexpr int textMargin = 3;

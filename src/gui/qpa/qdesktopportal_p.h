@@ -6,6 +6,7 @@
 #include <QtCore/qobject.h>
 #include <QtCore/qstring.h>
 #include <QtCore/qvariant.h>
+#include <QtGui/qcolor.h>
 
 class QDBusVariant;
 class QEventLoop;
@@ -25,6 +26,10 @@ public:
     // Converts the value of org.freedesktop.appearance color-scheme: 1 is dark and 2 is light.
     static Qt::ColorScheme schemeFromValue(unsigned value);
 
+    // The accent color and the interface font when the application started; invalid and empty without them.
+    QColor accentColor() const { return m_accent; }
+    QString interfaceFont() const { return m_font; }
+
 signals:
     void colorSchemeChanged(Qt::ColorScheme scheme) { emitSignal(&QDesktopPortalSettings::colorSchemeChanged, scheme); }
 
@@ -33,6 +38,8 @@ private slots:
 
 private:
     Qt::ColorScheme m_scheme = Qt::ColorScheme::Unknown;
+    QColor m_accent;
+    QString m_font;
 };
 
 namespace QtPrivate {

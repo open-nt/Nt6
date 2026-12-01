@@ -48,6 +48,10 @@ Qt::ColorScheme QXcbIntegration::colorScheme() const {
     return m_portal ? m_portal->colorScheme() : Qt::ColorScheme::Unknown;
 }
 
+QColor QXcbIntegration::accentColor() const { return m_portal ? m_portal->accentColor() : QColor(); }
+
+QString QXcbIntegration::interfaceFont() const { return m_portal ? m_portal->interfaceFont() : QString(); }
+
 QPoint QXcbIntegration::cursorPosition() const { return m_connection->pointerPosition(); }
 
 void QXcbIntegration::setCursorPosition(const QPoint &pos) { m_connection->warpPointer(pos); }

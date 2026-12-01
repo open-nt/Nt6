@@ -1,20 +1,39 @@
 // MIT License - see LICENSE
+#ifndef _WIN32
 #include <sys/utsname.h>
+#endif
 #include <unistd.h>
 
 #include <QtCore/qfile.h>
 #include <QtCore/qoperatingsystemversion.h>
 #include <QtCore/qsysinfo.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
+#ifdef _WIN32
+#include "windows/ntposix_windows_p.h"
+#endif
 
 namespace {
 
 // KEY=value lines of os-release(5); values may be quoted.
 std::map<std::string, std::string> readOsRelease() {
     std::map<std::string, std::string> values;
+#ifdef _WIN32
+    // Windows has no os-release; the same keys are made from the version that runs. Windows 11 still reports
+    // version 10.0, and is told apart by its build number, 22000 or later.
+    utsname u;
+    if (uname(&u) != 0)
+        return values;
+    const std::string product = std::strtol(u.version, nullptr, 10) >= 22000 ? "11" : "10";
+    values["ID"] = "windows";
+    values["NAME"] = "Windows";
+    values["VERSION_ID"] = product;
+    values["PRETTY_NAME"] = "Windows " + product;
+    return values;
+#else
     for (const char *path : {"/etc/os-release", "/usr/lib/os-release"}) {
         QFile file{QString::fromUtf8(path)};
         if (!file.open(QIODevice::ReadOnly))
@@ -33,6 +52,7 @@ std::map<std::string, std::string> readOsRelease() {
         break;
     }
     return values;
+#endif
 }
 
 QString osReleaseValue(const char *key) {
@@ -268,6 +288,13 @@ QByteArray QSysInfo::bootUniqueId() { return firstLineOf("/proc/sys/kernel/rando
     \sa currentType()
 */
 QOperatingSystemVersion QOperatingSystemVersion::current() {
+#ifdef _WIN32
+    // As in Qt, the numbers are those of the kernel: 10.0 and the build number.
+    const QStringList kernel = unameField("release").split(QLatin1Char('.'));
+    QOperatingSystemVersion windows(Windows, kernel.value(0).toInt(), kernel.value(1).toInt(), kernel.value(2).toInt());
+    windows.m_name = QStringLiteral("Windows");
+    return windows;
+#else
     int parts[3] = {-1, -1, -1};
     const QStringList numbers = osReleaseValue("VERSION_ID").split(QLatin1Char('.'));
     for (qsizetype i = 0; i < 3 && i < numbers.size(); ++i) {
@@ -282,6 +309,7 @@ QOperatingSystemVersion QOperatingSystemVersion::current() {
     if (v.m_name.isEmpty())
         v.m_name = QStringLiteral("Linux");
     return v;
+#endif
 }
 
 /*!

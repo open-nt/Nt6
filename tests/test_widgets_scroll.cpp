@@ -292,19 +292,20 @@ static void testScrollBar() {
     };
     QRect h = handle(vbar);
     const int minLength = vbar.style()->pixelMetric(QStyle::PM_ScrollBarSliderMin, nullptr, &vbar);
-    CHECK(h.top() == 0 && h.height() == std::max(minLength, 10) && h.width() < extent);
+    // An arrow button, as long as the bar is wide, is at each end
+    CHECK(h.top() == extent && h.height() == std::max(minLength, 10) && h.width() < extent);
     vbar.setValue(90);
     h = handle(vbar);
-    CHECK(h.bottom() == 99);
+    CHECK(h.bottom() == 99 - extent);
     vbar.setPageStep(50);
     vbar.setRange(0, 50);
     vbar.setValue(0);
-    CHECK(handle(vbar).height() == 50); // 50 of 100
+    CHECK(handle(vbar).height() == (100 - 2 * extent) / 2); // 50 of 100
     vbar.setValue(25);
-    CHECK(handle(vbar).top() == 25);
+    CHECK(handle(vbar).top() == extent + (100 - 2 * extent) / 4);
     // Without a range there is nothing to scroll, and clicking does nothing
     hbar.setRange(0, 0);
-    CHECK(handle(hbar).width() == hbar.width());
+    CHECK(handle(hbar).width() == hbar.width() - 2 * extent);
 
     top.show();
     settle(&top);
@@ -313,13 +314,16 @@ static void testScrollBar() {
     vbar.setPageStep(10);
     vbar.setValue(0);
     values = 0;
-    click(&vbar, QPoint(7, 90));
+    click(&vbar, QPoint(7, 98 - extent));
     CHECK(vbar.value() == 10 && values == 1);
-    click(&vbar, QPoint(7, 2));
-    CHECK(vbar.value() == 10 || vbar.value() == 0); // the handle is now at the top, 10 of 100: it is under the point
     vbar.setValue(60);
-    click(&vbar, QPoint(7, 2));
+    click(&vbar, QPoint(7, extent + 2));
     CHECK(vbar.value() == 50);
+    // The arrow buttons: a single step
+    click(&vbar, QPoint(7, 2));
+    CHECK(vbar.value() == 49);
+    click(&vbar, QPoint(7, 97));
+    CHECK(vbar.value() == 50 && !vbar.isSliderDown());
     CHECK(pressed == 0);
 
     // Dragging the handle
@@ -328,7 +332,7 @@ static void testScrollBar() {
     values = 0;
     press(&vbar, grab0.center());
     CHECK(vbar.isSliderDown() && pressed == 1);
-    drag(&vbar, grab0.center() + QPoint(0, 45));
+    drag(&vbar, grab0.center() + QPoint(0, (100 - 2 * extent - grab0.height()) / 2));
     CHECK(vbar.value() > 40 && vbar.value() < 60 && moved >= 1);
     drag(&vbar, grab0.center() + QPoint(3, 500));
     CHECK(vbar.value() == 90 && vbar.sliderPosition() == 90);
@@ -356,7 +360,7 @@ static void testScrollBar() {
     hbar.setRange(0, 90);
     hbar.setPageStep(30);
     hbar.setValue(0);
-    CHECK(handle(hbar).left() == 0 && handle(hbar).width() > 30);
+    CHECK(handle(hbar).left() == extent && handle(hbar).width() > 30);
     hbar.setOrientation(Qt::Vertical);
     CHECK(hbar.orientation() == Qt::Vertical && hbar.sizePolicy().verticalPolicy() == QSizePolicy::Expanding);
 
@@ -495,9 +499,9 @@ static void testScrollArea() {
     // Drag the handle of the scroll bar of the area
     area.verticalScrollBar()->setValue(0);
     QScrollBar *bar = area.verticalScrollBar();
-    press(bar, QPoint(bar->width() / 2, 10));
-    drag(bar, QPoint(bar->width() / 2, 60));
-    release(bar, QPoint(bar->width() / 2, 60));
+    press(bar, QPoint(bar->width() / 2, bar->width() + 6));
+    drag(bar, QPoint(bar->width() / 2, bar->width() + 56));
+    release(bar, QPoint(bar->width() / 2, bar->width() + 56));
     CHECK(bar->value() > 100);
 
     // The size hint adds the frame and the margins to the viewport's

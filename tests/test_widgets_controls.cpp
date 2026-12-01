@@ -1885,8 +1885,12 @@ static void testSplitter() {
     QImage image = grab(&top);
     const QPoint grip = inWindow(&split, QPoint(102, 50));
     const QRgb window = split.palette().color(QPalette::Window).rgb();
-    CHECK(image.pixel(inWindow(&split, QPoint(100, 48))) != window &&
-          image.pixel(inWindow(&split, QPoint(101, 49))) != window);
+    int marked = 0;
+    for (int y = 40; y < 60; ++y) {
+        for (int x = 100; x < 104; ++x)
+            marked += image.pixel(inWindow(&split, QPoint(x, y))) != window;
+    }
+    CHECK(marked == 6 * 2 * 2); // six dots of two pixels by two
     CHECK(image.pixel(inWindow(&split, QPoint(100, 5))) == window);
     (void)grip;
 

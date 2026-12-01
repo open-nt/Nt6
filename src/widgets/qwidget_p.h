@@ -3,6 +3,7 @@
 
 #include <QtGui/qicon.h>
 
+#include "qstylesheet_p.h"
 #include "qwidgetwindow_p.h"
 
 #include <QtCore/qlocale.h>
@@ -44,6 +45,7 @@ struct QWidget::Data {
     Qt::WindowFlags windowFlags;
     QScreen *screen = nullptr; // set with setScreen(); the window's screen otherwise
     QString styleSheet;
+    std::unique_ptr<QtPrivate::StyleSheetSaved> styleSheetSaved;
     // Set while a QGraphicsProxyWidget shows this window in a scene: the window counts as shown without a native
     // window, and its updates go to the proxy.
     std::function<void(const QRegion &)> proxyUpdate;
@@ -158,6 +160,9 @@ struct WidgetAccess {
     // again.
     static void tappedInput(const QWidget *target);
     static std::vector<QWidget *> tabChain(QWidget *top);
+    // Gives `widget`, or it and all below it, the colors, fonts and margins that its style sheets ask for.
+    static void polishStyleSheet(QWidget *widget);
+    static void polishStyleSheetTree(QWidget *widget);
     static void setFocusWidget(QWidget *top, QWidget *w);
     static void clearReferences(QWidget *w);
     static void registerTopLevel(QWidget *w);

@@ -8222,6 +8222,17 @@ void QMaterialStyle::drawControl(ControlElement element, const QStyleOption *opt
 /*!
     \reimp
 */
+QRect QMaterialStyle::subControlRect(ComplexControl control, const QStyleOptionComplex *option, SubControl subControl,
+                                     const QWidget *widget) const {
+    // Material's scroll bars have no arrow buttons, which the look it builds on has.
+    if (control == CC_ScrollBar)
+        return QStyle::subControlRect(control, option, subControl, widget);
+    return QCommonStyle::subControlRect(control, option, subControl, widget);
+}
+
+/*!
+    \reimp
+*/
 QRect QMaterialStyle::subElementRect(SubElement element, const QStyleOption *option, const QWidget *widget) const {
     const QRect r = option->rect;
     // The line edit of a time input has the keys, and nothing to show; there are no buttons that step.

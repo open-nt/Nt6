@@ -12,6 +12,9 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include "windows/ntposix_windows_p.h"
+#endif
 
 /*!
     \class QSaveFile
@@ -151,7 +154,7 @@ bool QSaveFile::open(OpenMode mode) {
     if (exists) {
         perms = st.st_mode & 07777;
     } else {
-        const mode_t mask = ::umask(0);
+        const auto mask = static_cast<mode_t>(::umask(0));
         ::umask(mask);
         perms = 0666 & ~mask;
     }
@@ -204,17 +207,25 @@ bool QSaveFile::commit() {
     }
     QFileDevice::close();
     const QByteArray temp = m_temp.toUtf8();
-    if (ok && ::rename(temp.constData(), m_target.toUtf8().constData()) != 0) {
+#ifdef _WIN32
+    const auto replace = &::nt_replace;
+#else
+    const auto replace = &::rename;
+#endif
+    if (ok && replace(temp.constData(), m_target.toUtf8().constData()) != 0) {
         setFileError(RenameError, QString::fromUtf8(std::strerror(errno)));
         ok = false;
     }
     if (ok) {
+#ifndef _WIN32
+        // The new name of the file is durable once its directory is written out; Windows cannot open a directory so.
         const QString dir = QFileInfo(m_target).absolutePath();
         const int dfd = ::open(dir.toUtf8().constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (dfd >= 0) {
             ::fsync(dfd);
             ::close(dfd);
         }
+#endif
     } else {
         ::unlink(temp.constData());
     }

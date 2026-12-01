@@ -1,0 +1,97 @@
+// MIT License - see LICENSE
+//
+// Page about the Windows port for the NDoc documentation. This file holds only a
+// documentation comment and is not part of the library.
+
+/*!
+    \page nt-windows.html
+    \title Nt on Windows
+    \brief Building Qt 6 Widgets applications for Windows 11.
+
+    Nt GUI has a \c windows platform: Win32 windows that the raster paint engine draws into, aware of the DPI of
+    each monitor.
+
+    The port is at its first stage. It is cross built with MinGW-w64 from Linux and has been run under Wine 10
+    only, \b not yet on Windows itself. There is no MSVC build, no installation or package, and no continuous
+    integration for it.
+
+    \section1 What is built
+
+    Nt Core, GUI, Widgets, Svg, Svg Widgets, Xml, Concurrent and Test. The other libraries are left out of the
+    default build. Of these eight, Core and Widgets are covered by the tests in \c tests/windows; the other test
+    suites of Nt have not been run on Windows.
+
+    \section1 Building
+
+    On Ubuntu or Debian, install \c g++-mingw-w64-x86-64-posix (the variant with POSIX threads), then:
+
+    \code
+    cmake -S Nt -B build-windows -DCMAKE_TOOLCHAIN_FILE=$PWD/Nt/cmake/nt-mingw-w64.toolchain.cmake
+    cmake --build build-windows
+    \endcode
+
+    The toolchain file takes \c NT_MINGW_ROOT for a toolchain that is not under \c /usr. Programs are linked
+    statically, so they need no DLLs beside them. FreeType, which draws the text, is built from source: CMake
+    downloads it, or takes the directory that \c NT_FREETYPE_SOURCE_DIR names.
+
+    An application adds Nt with \c add_subdirectory() and links \c Qt6::Widgets:
+
+    \code
+    add_subdirectory(Nt nt)
+    add_executable(app WIN32 main.cpp)
+    target_link_libraries(app PRIVATE Qt6::Widgets)
+    \endcode
+
+    \section1 The application manifest
+
+    Every program that links Nt Core gets \c cmake/windows/nt.manifest. It makes UTF-8 the code page of the
+    program, which the file functions of Nt Core rely on, and asks for per-monitor DPI awareness and long paths.
+    A program with a manifest of its own has to keep these settings.
+
+    \section1 The GUI
+
+    The platform has top-level and child windows, window flags and states, full screen, icons, mouse, wheel and
+    keyboard input, cursor shapes, several monitors with their own scale factors, the light or dark color scheme
+    with a matching title bar, and a clipboard for text. Timers keep running while a window is moved or resized.
+    Fonts are the files in \c{C:\Windows\Fonts} and in the user's own font folder; \c{sans-serif} is Segoe UI.
+
+    Not there yet:
+
+    \list
+    \li OpenGL and Vulkan windows
+    \li pen and touch input of their own (Windows sends touch as the mouse)
+    \li an input method interface: text that an input method commits arrives, but there is no pre-edit text and
+        the candidate window is not placed at the cursor
+    \li images and other formats than text on the clipboard of Windows, and drag and drop with other programs
+    \li the file dialog of Windows (QFileDialog shows its own)
+    \li the icon in the notification area: QSystemTrayIcon::isSystemTrayAvailable() returns \c false
+    \li accessibility
+    \li the Fluent style of Windows 11
+    \endlist
+
+    Several monitors and changes of DPI have been written from the documentation of Windows and not tried.
+
+    \section1 Differences in Nt Core
+
+    \list
+    \li QProcess, QFileSystemWatcher, QSharedMemory, QSystemSemaphore and QStorageInfo are left out, and
+        \c QT_NO_PROCESS and the matching macros are defined.
+    \li QSocketNotifier does not work.
+    \li QLibrary does not load libraries.
+    \li QThread::terminate() is not supported.
+    \li Named time zones are not read, as Windows has no zoneinfo database. Local time works from 1970.
+    \li QFile::moveToTrash() fails.
+    \li QFile::setPermissions() can only change the read-only attribute. QFileInfo::owner() and
+        QFileInfo::group() are empty.
+    \li QFile::link() needs developer mode or the right to make symbolic links, and QFile::readLink() returns
+        the resolved target, not the one that was stored.
+    \li QSettings writes INI files, not the registry.
+    \li The directories of QStandardPaths are under \c{%LOCALAPPDATA%} or are the XDG ones below the home
+        directory; they are not yet all the known folders of Windows.
+    \endlist
+
+    \section1 Testing
+
+    \c tests/windows is a project of its own, with a test of Nt Core and one of the platform, which clicks,
+    types, resizes and uses the clipboard through the message queue of Windows. \c check.sh does not run it.
+*/

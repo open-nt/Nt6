@@ -32,6 +32,30 @@ add other-platform support prematurely, but avoid design choices that make it
 hard later (e.g. keep platform-specific code isolated and prefer portable
 C++/CMake constructs over Linux-only APIs where it costs little).
 
+## Look and feel
+
+**On Linux, Nt Widgets must follow the Linux Fusion style of Qt 6.** A Qt application built against Nt should look
+like the same application built against Qt on the same desktop: metrics, spacing and control drawing, the light and
+dark palettes, the desktop's interface font and accent colour, mnemonics and style sheets. A visible difference is a
+bug. Do not give Fusion on Linux a look of its own.
+
+- Compare with real Qt: build one small program against both, render both on the same platform plugin
+  (`QT_QPA_PLATFORM=xcb`, so that the scale is the same) with `QWidget::grab()`, and compare the pictures. Check a
+  dark and a light desktop.
+- Nt stays clean-room: take colours and sizes from what Qt draws and from its public documentation, never from Qt's
+  source.
+- This is about Fusion on Linux. Other styles (`QMaterialStyle`, and those planned in `doc/internal/`) have their
+  own specifications.
+
+## Windows
+
+The Windows port (Core, GUI, Widgets and a few more; see `doc/windows.h`) is cross built with
+`cmake/nt-mingw-w64.toolchain.cmake`. Windows-only code lives in `src/windows/` and
+`src/gui/platforms/windows/`; keep `<windows.h>` out of everything else. Core sources that need POSIX calls
+include `src/windows/ntposix_windows_p.h` after all other headers (it renames `stat`). `./check.sh` does not
+build for Windows: after touching Core, the platform layer or that code, build and run `tests/windows`
+(see its `CMakeLists.txt`).
+
 ## Zephyr
 
 `zephyr/` makes the repository a Zephyr module; `CONFIG_NT` builds with `NT_ZEPHYR=ON`, which

@@ -147,7 +147,7 @@ bool WidgetAccess::blockedByModal(const QWidget *top) {
     The application quits when the last window is closed, as QGuiApplication does.
 
     \differences
-    The style sheet of setStyleSheet() is kept but does not change how widgets look, the effects of
+    Style sheets are a subset of Qt's (see QWidget::setStyleSheet()), the effects of
     setEffectEnabled() and the navigation mode are only kept, and beep() makes no sound. There are no
     \c setActiveWindow() and \c setFont() for classes.
     \enddifferences
@@ -572,14 +572,17 @@ void QApplication::aboutQt() { QMessageBox::aboutQt(activeWindow()); }
 /*!
     \since 6.0
 
-    Sets the style sheet of the application to \a sheet. Nt keeps it, as QWidget::setStyleSheet() does, and sends
-    a QEvent::StyleChange to the windows; widgets do not change how they look.
+    Sets the style sheet of the application to \a sheet, which applies to every widget as described for
+    QWidget::setStyleSheet(); a widget's own sheet wins over it. A QEvent::StyleChange goes to the windows.
 */
 void QApplication::setStyleSheet(const QString &sheet) {
     if (m_styleSheet == sheet)
         return;
     m_styleSheet = sheet;
+    QtPrivate::noteStyleSheet(sheet);
     for (QWidget *top : topLevelWidgets()) {
+        if (QtPrivate::styleSheetsInUse())
+            QtPrivate::WidgetAccess::polishStyleSheetTree(top);
         QEvent change(QEvent::StyleChange);
         QCoreApplication::sendEvent(top, &change);
     }

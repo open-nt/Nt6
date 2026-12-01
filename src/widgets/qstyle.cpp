@@ -386,7 +386,7 @@ constexpr Qt::Alignment kVertical = Qt::AlignTop | Qt::AlignBottom | Qt::AlignVC
     \value SH_GroupBox_TextLabelVerticalAlignment How the title of a group box lines up with its frame: Qt::AlignVCenter by default.
     \value SH_GroupBox_TextLabelColor The color of the title of a group box, as a QRgb: the window text color of the option's palette.
     \value SH_Menu_SloppySubMenus Whether a submenu stays open while the mouse crosses to it over other entries. The default is \c true.
-    \value SH_Table_GridLineColor The color of the grid of a table, as a QRgb: a little darker than the base color of the option's palette, or lighter if it is dark.
+    \value SH_Table_GridLineColor The color of the grid of a table, as a QRgb: a little darker than the base color of the option's palette, or lighter if it is nearly black.
     \value SH_LineEdit_PasswordCharacter The character that a password line edit shows for each character: U+25CF, a black circle.
     \value SH_DialogButtons_DefaultButton The role of the default button of a dialog: QDialogButtonBox::AcceptRole.
     \value SH_ToolBox_SelectedPageTitleBold Whether the title of the open page of a tool box is bold. The default is \c true.
@@ -920,11 +920,13 @@ int QStyle::sliderValueFromPosition(int min, int max, int position, int span, bo
 
 namespace {
 
-// The color of the grid of a table: a little darker than the base, or lighter if the base is dark.
+// The color of the grid of a table: a little darker than the base, or lighter if the base is nearly black.
 int gridColor(const QStyleOption *option) {
     const QColor base = option ? option->palette.color(QPalette::Base) : QColor(255, 255, 255);
     const bool dark = base.red() + base.green() + base.blue() < 3 * 128;
-    return static_cast<int>((dark ? base.lighter(170) : base.darker(125)).rgba());
+    const bool black = base.red() + base.green() + base.blue() < 3 * 32;
+    const QColor line = !dark ? base.darker(125) : black ? base.lighter(170) : base.darker(120);
+    return static_cast<int>(line.rgba());
 }
 
 // The sub-controls of each complex control, in the order a hit test tries them: the small parts first.
@@ -1094,22 +1096,22 @@ QRect QStyle::subControlRect(ComplexControl control, const QStyleOptionComplex *
             return QRect();
         }
     case CC_ScrollBar: {
-        const QRect slider = proxy()->subElementRect(SE_ScrollBarSlider, option, widget);
+        const auto slider = [&] { return proxy()->subElementRect(SE_ScrollBarSlider, option, widget); };
         const auto *bar = qstyleoption_cast<const QStyleOptionSlider *>(option);
         const bool horizontal = !bar || bar->orientation == Qt::Horizontal;
         switch (subControl) {
         case SC_ScrollBarSlider:
-            return slider;
+            return slider();
         case SC_ScrollBarGroove:
             return r;
         case SC_ScrollBarSubPage:
-            return horizontal ? QRect(r.left(), r.top(), slider.left() - r.left(), r.height())
-                              : QRect(r.left(), r.top(), r.width(), slider.top() - r.top());
+            return horizontal ? QRect(r.left(), r.top(), slider().left() - r.left(), r.height())
+                              : QRect(r.left(), r.top(), r.width(), slider().top() - r.top());
         case SC_ScrollBarAddPage:
-            return horizontal ? QRect(slider.right() + 1, r.top(), r.right() - slider.right(), r.height())
-                              : QRect(r.left(), slider.bottom() + 1, r.width(), r.bottom() - slider.bottom());
+            return horizontal ? QRect(slider().right() + 1, r.top(), r.right() - slider().right(), r.height())
+                              : QRect(r.left(), slider().bottom() + 1, r.width(), r.bottom() - slider().bottom());
         default:
-            return QRect(); // Nt's scroll bars have no buttons
+            return QRect(); // buttons are the business of a style that has them
         }
     }
     case CC_ComboBox:

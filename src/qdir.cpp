@@ -9,7 +9,9 @@
 #include "qresource_p.h"
 
 #include <dirent.h>
+#ifndef _WIN32
 #include <pwd.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -24,6 +26,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+#ifdef _WIN32
+#include "windows/ntposix_windows_p.h"
+#endif
 
 /*
     Differences from Qt:
@@ -708,7 +713,8 @@ bool QDir::mkpath(const QString &dirPath) const {
         return false;
     if (NtResource::isResourcePath(full))
         return isDirPath(full);
-    QString cur = isAbsolutePath(full) ? QString::fromUtf8("/") : QString();
+    // A path with a drive starts with the drive itself.
+    QString cur = full.startsWith(QChar(u'/')) ? QString::fromUtf8("/") : QString();
     for (const QString &part : full.split(QChar(u'/'), Qt::SkipEmptyParts)) {
         if (!cur.isEmpty() && !cur.endsWith(QChar(u'/')))
             cur.append(QChar(u'/'));
@@ -891,10 +897,25 @@ QString QDir::cleanPath(const QString &path) {
     // A resource path is always taken from the root of the resources.
     if (NtResource::isResourcePath(path))
         return QChar(u':') + cleanPath(QChar(u'/') + path.mid(1));
-    const bool absolute = path.startsWith(QChar(u'/'));
+#ifdef _WIN32
+    // Backslashes separate too. A drive ("C:/") or the two slashes of a share ("//server") stay in front, and the
+    // rest is cleaned as an absolute path.
+    const QString slashed = fromNativeSeparators(path);
+    const bool share = slashed.startsWith(QString::fromUtf8("//"));
+    if (QtPrivate::hasDrivePrefix(slashed)) {
+        const QString rest = cleanPath(slashed.mid(2));
+        return slashed.left(2) + rest;
+    }
+    if (share)
+        return QChar(u'/') + cleanPath(slashed.mid(1));
+    const QString &input = slashed;
+#else
+    const QString &input = path;
+#endif
+    const bool absolute = input.startsWith(QChar(u'/'));
     QStringList stack;
     const QString dotdot = QString::fromUtf8("..");
-    for (const QString &comp : path.split(QChar(u'/'), Qt::SkipEmptyParts)) {
+    for (const QString &comp : input.split(QChar(u'/'), Qt::SkipEmptyParts)) {
         if (comp == QString::fromUtf8("."))
             continue;
         if (comp == dotdot) {
@@ -930,7 +951,12 @@ bool QDir::setCurrent(const QString &path) { return ::chdir(path.toUtf8().constD
 */
 QString QDir::currentPath() {
     std::vector<char> buf(PATH_MAX);
+#ifdef _WIN32
+    const bool got = ::_getcwd(buf.data(), static_cast<int>(buf.size())) != nullptr;
+    return got ? fromNativeSeparators(QString::fromUtf8(buf.data())) : QString();
+#else
     return ::getcwd(buf.data(), buf.size()) ? QString::fromUtf8(buf.data()) : QString();
+#endif
 }
 
 /*!
@@ -944,6 +970,10 @@ QString QDir::homePath() {
         return cleanPath(QString::fromUtf8(home));
 #ifdef __ZEPHYR__
     return cleanPath(QString::fromUtf8(CONFIG_NT_HOME_PATH));
+#elif defined(_WIN32)
+    if (const char *profile = std::getenv("USERPROFILE"); profile && *profile)
+        return cleanPath(QString::fromUtf8(profile));
+    return rootPath();
 #else
     if (const passwd *pw = ::getpwuid(::getuid()); pw && pw->pw_dir && *pw->pw_dir)
         return cleanPath(QString::fromUtf8(pw->pw_dir));
@@ -962,6 +992,11 @@ QString QDir::tempPath() {
         return cleanPath(QString::fromUtf8(tmp));
 #ifdef __ZEPHYR__
     return homePath() + QString::fromUtf8("/tmp");
+#elif defined(_WIN32)
+    for (const char *name : {"TMP", "TEMP"})
+        if (const char *value = std::getenv(name); value && *value)
+            return cleanPath(QString::fromUtf8(value));
+    return homePath() + QString::fromUtf8("/AppData/Local/Temp");
 #else
     return QString::fromUtf8("/tmp");
 #endif

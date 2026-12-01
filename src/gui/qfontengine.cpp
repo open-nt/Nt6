@@ -2,7 +2,7 @@
 #include "qfontengine_p.h"
 
 #ifdef NT_HAVE_FREETYPE
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(_WIN32)
 #define NT_HAVE_FONTCONFIG 1
 #include <fontconfig/fontconfig.h>
 #endif
@@ -128,7 +128,7 @@ const AppFont *findAppFont(const QStringList &families, const QFont &font) {
 }
 
 #ifndef NT_HAVE_FONTCONFIG
-// Without fontconfig (Android), the fonts of the system are the files in its font directories.
+// Without fontconfig (Android and Windows), the fonts of the system are the files in its font directories.
 struct SystemFont {
     QString family;
     std::string path;
@@ -137,12 +137,14 @@ struct SystemFont {
     bool italic;
 };
 
+// The weight that the name of a font file, or of a style, tells.
 int weightFromFileName(const std::string &name) {
     static const struct {
         const char *token;
         int weight;
-    } tokens[] = {{"Thin", 100},     {"ExtraLight", 200}, {"Light", 300}, {"Medium", 500},
-                  {"SemiBold", 600}, {"ExtraBold", 800},  {"Bold", 700},  {"Black", 900}};
+    } tokens[] = {{"Thin", 100},     {"ExtraLight", 200}, {"Semilight", 350}, {"SemiLight", 350},
+                  {"Light", 300},    {"Medium", 500},     {"SemiBold", 600},  {"Semibold", 600},
+                  {"ExtraBold", 800}, {"Bold", 700},      {"Black", 900}};
     for (const auto &t : tokens)
         if (name.find(t.token) != std::string::npos)
             return t.weight;
@@ -155,8 +157,19 @@ const std::vector<SystemFont> &systemFonts() {
         FT_Library lib = nullptr;
         if (FT_Init_FreeType(&lib) != 0)
             return list;
-        for (const char *dir : {"/system/fonts", "/system/product/fonts", "/product/fonts", "/data/fonts/files"}) {
-            DIR *d = ::opendir(dir);
+#ifdef _WIN32
+        // The fonts of the system, and those that the user installed for themselves.
+        std::vector<std::string> dirs;
+        const char *windows = std::getenv("WINDIR");
+        dirs.push_back(std::string(windows && *windows ? windows : "C:/Windows") + "/Fonts");
+        if (const char *local = std::getenv("LOCALAPPDATA"); local && *local)
+            dirs.push_back(std::string(local) + "/Microsoft/Windows/Fonts");
+#else
+        const std::vector<std::string> dirs = {"/system/fonts", "/system/product/fonts", "/product/fonts",
+                                               "/data/fonts/files"};
+#endif
+        for (const std::string &dir : dirs) {
+            DIR *d = ::opendir(dir.c_str());
             if (!d)
                 continue;
             while (const dirent *entry = ::readdir(d)) {
@@ -164,10 +177,12 @@ const std::vector<SystemFont> &systemFonts() {
                 const auto dot = file.rfind('.');
                 if (dot == std::string::npos)
                     continue;
-                const std::string ext = file.substr(dot);
+                std::string ext = file.substr(dot);
+                for (char &c : ext)
+                    c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
                 if (ext != ".ttf" && ext != ".otf" && ext != ".ttc")
                     continue;
-                const std::string path = std::string(dir) + "/" + file;
+                const std::string path = dir + "/" + file;
                 FT_Face face = nullptr;
                 if (FT_New_Face(lib, path.c_str(), 0, &face) != 0 || !face)
                     continue;
@@ -176,9 +191,15 @@ const std::vector<SystemFont> &systemFonts() {
                     FT_Face f = face;
                     if (i > 0 && FT_New_Face(lib, path.c_str(), i, &f) != 0)
                         continue;
+#ifdef _WIN32
+                    // The files of Windows have short names ("segoeuib.ttf"): the style inside says the weight.
+                    const std::string weightName = f->style_name ? f->style_name : "";
+#else
+                    const std::string &weightName = file;
+#endif
                     if (f->family_name)
                         list.push_back({QString::fromUtf8(f->family_name), path, static_cast<int>(i),
-                                        weightFromFileName(file), (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0});
+                                        weightFromFileName(weightName), (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0});
                     if (f != face)
                         FT_Done_Face(f);
                 }
@@ -192,25 +213,42 @@ const std::vector<SystemFont> &systemFonts() {
     return fonts;
 }
 
+// The families that stand for the generic ones, the first one installed winning.
+#ifdef _WIN32
+constexpr const char *kSansFamilies[] = {"segoe ui", "arial", "tahoma"};
+constexpr const char *kSerifFamilies[] = {"times new roman", "cambria", "georgia"};
+constexpr const char *kMonoFamilies[] = {"consolas", "cascadia mono", "courier new"};
+#else
+constexpr const char *kSansFamilies[] = {"roboto", "noto sans"};
+constexpr const char *kSerifFamilies[] = {"noto serif"};
+constexpr const char *kMonoFamilies[] = {"droid sans mono", "cutive mono"};
+#endif
+
+template <std::size_t N> void addFamilies(QStringList &list, const char *const (&names)[N]) {
+    for (const char *name : names)
+        list << QString::fromLatin1(name);
+}
+
 // The system font that comes closest to one of `families`, or to the generic family of the font's style hint.
 FT_Face openSystemFace(FT_Library lib, const QStringList &families, const QFont &font) {
     QStringList wanted;
     for (const QString &f : families) {
         const QString lower = f.toLower();
         if (lower == QString::fromLatin1("sans serif") || lower == QString::fromLatin1("sans-serif"))
-            wanted << QString::fromLatin1("roboto");
+            addFamilies(wanted, kSansFamilies);
         else if (lower == QString::fromLatin1("serif"))
-            wanted << QString::fromLatin1("noto serif");
+            addFamilies(wanted, kSerifFamilies);
         else if (lower == QString::fromLatin1("monospace"))
-            wanted << QString::fromLatin1("droid sans mono") << QString::fromLatin1("cutive mono");
+            addFamilies(wanted, kMonoFamilies);
         else
             wanted << lower;
     }
     const std::string generic = genericFamily(font.styleHint());
-    wanted << QString::fromLatin1(generic == "serif"       ? "noto serif"
-                                  : generic == "monospace" ? "droid sans mono"
-                                                           : "roboto");
-    wanted << QString::fromLatin1("roboto") << QString::fromLatin1("noto sans");
+    if (generic == "serif")
+        addFamilies(wanted, kSerifFamilies);
+    else if (generic == "monospace")
+        addFamilies(wanted, kMonoFamilies);
+    addFamilies(wanted, kSansFamilies);
     for (const QString &name : wanted) {
         const SystemFont *best = nullptr;
         int bestScore = 0;
@@ -228,6 +266,25 @@ FT_Face openSystemFace(FT_Library lib, const QStringList &families, const QFont 
         if (best && FT_New_Face(lib, best->path.c_str(), best->index, &face) == 0)
             return face;
     }
+    // None of those is installed: any font, a plain sans serif one for preference, rather than text that does not
+    // show.
+    const SystemFont *best = nullptr;
+    int bestScore = 0;
+    for (const SystemFont &f : systemFonts()) {
+        const QString family = f.family.toLower();
+        const int kind = !family.contains(QString::fromLatin1("sans"))   ? 2
+                         : family.contains(QString::fromLatin1("mono"))  ? 1
+                                                                         : 0;
+        const int score = kind * 10000 + std::abs(f.weight - static_cast<int>(font.weight())) +
+                          (f.italic != font.italic() ? 1000 : 0);
+        if (!best || score < bestScore) {
+            best = &f;
+            bestScore = score;
+        }
+    }
+    FT_Face face = nullptr;
+    if (best && FT_New_Face(lib, best->path.c_str(), best->index, &face) == 0)
+        return face;
     return nullptr;
 }
 #endif
@@ -350,10 +407,17 @@ FaceFile searchFallback(char32_t codePoint, int weight, bool italic, QFont::Styl
 FaceFile searchFallback(char32_t codePoint, int weight, bool italic, QFont::StyleHint) {
     const auto rank = [&](const SystemFont &f) {
         const QString family = f.family.toLower();
+#ifdef _WIN32
+        const int first = family == QString::fromLatin1("segoe ui")                 ? 0
+                          : family.startsWith(QString::fromLatin1("segoe ui"))      ? 1
+                          : family.startsWith(QString::fromLatin1("microsoft"))     ? 2
+                                                                                    : 3;
+#else
         const int first = family == QString::fromLatin1("roboto")                       ? 0
                           : family.startsWith(QString::fromLatin1("noto sans symbols")) ? 1
                           : family.startsWith(QString::fromLatin1("noto sans"))         ? 2
                                                                                         : 3;
+#endif
         return first * 10000 + std::abs(f.weight - weight) + (f.italic != italic ? 1000 : 0);
     };
     std::vector<const SystemFont *> order;

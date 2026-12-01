@@ -82,6 +82,24 @@ QByteArray portalPath(const QString &path) {
     return bytes;
 }
 
+// The accent color is (ddd), red, green and blue from 0 to 1; anything else means that none is set.
+QColor accentFrom(const QVariant &value) {
+    if (!value.canConvert<QDBusArgument>())
+        return QColor();
+    const QDBusArgument argument = value.value<QDBusArgument>();
+    if (argument.currentSignature() != QLatin1String("(ddd)"))
+        return QColor();
+    double red = -1, green = -1, blue = -1;
+    argument.beginStructure();
+    argument >> red >> green >> blue;
+    argument.endStructure();
+    for (const double part : {red, green, blue}) {
+        if (!(part >= 0 && part <= 1))
+            return QColor();
+    }
+    return QColor::fromRgbF(red, green, blue);
+}
+
 QStringList stringsOf(const QVariant &value) {
     const QVariant inner = unwrap(value);
     if (inner.canConvert<QDBusArgument>())
@@ -95,15 +113,22 @@ QDesktopPortalSettings::QDesktopPortalSettings(QObject *parent) : QObject(parent
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
         return;
-    QDBusMessage call = QDBusMessage::createMethodCall(QString::fromLatin1(kService), QString::fromLatin1(kPath),
-                                                       QString::fromLatin1(kInterface), QString::fromLatin1("Read"));
-    call << QString::fromLatin1(kAppearance) << QString::fromLatin1(kColorScheme);
-    const QDBusMessage reply = bus.call(call, QDBus::Block, 500);
-    if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
-        const QVariant value = unwrap(reply.arguments().at(0));
-        if (value.canConvert<unsigned>())
-            m_scheme = schemeFromValue(value.toUInt());
-    }
+    // Reads one setting; invalid if the portal has no answer.
+    const auto read = [&bus](const char *nameSpace, const char *key) {
+        QDBusMessage call =
+            QDBusMessage::createMethodCall(QString::fromLatin1(kService), QString::fromLatin1(kPath),
+                                           QString::fromLatin1(kInterface), QString::fromLatin1("Read"));
+        call << QString::fromLatin1(nameSpace) << QString::fromLatin1(key);
+        const QDBusMessage reply = bus.call(call, QDBus::Block, 500);
+        if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+            return QVariant();
+        return unwrap(reply.arguments().at(0));
+    };
+    const QVariant scheme = read(kAppearance, kColorScheme);
+    if (scheme.canConvert<unsigned>())
+        m_scheme = schemeFromValue(scheme.toUInt());
+    m_accent = accentFrom(read(kAppearance, "accent-color"));
+    m_font = read("org.gnome.desktop.interface", "font-name").toString();
     bus.connect(QString::fromLatin1(kService), QString::fromLatin1(kPath), QString::fromLatin1(kInterface),
                 QString::fromLatin1("SettingChanged"), this, SLOT(settingChanged(QString, QString, QDBusVariant)));
 }

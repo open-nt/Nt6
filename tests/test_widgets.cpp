@@ -20,6 +20,7 @@
 #include <QtWidgets/qspinbox.h>
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlayout.h>
+#include <QtWidgets/qlayoutitem.h>
 #include <QtWidgets/qproxystyle.h>
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qsizepolicy.h>
@@ -36,6 +37,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 static int g_failures = 0;
 #define CHECK(cond)                                                                                                    \
@@ -2007,6 +2009,87 @@ static void testLayouts() {
     loose.invalidate();
 }
 
+// A layout asks its items for several hints, and an item that holds a widget with a layout asks that layout's items in turn.
+// Nested forms must still be laid out in time that grows with their size, not with the number of paths through them, and
+// the answers must not outlive the pass that asked for them.
+static void testLayoutHintMemo() {
+    struct Counted : QWidget {
+        explicit Counted(QWidget *parent) : QWidget(parent) {}
+        mutable int sizeHints = 0;
+        mutable int minimumHints = 0;
+        QSize hint{40, 20};
+        QSize sizeHint() const override {
+            ++sizeHints;
+            return hint;
+        }
+        QSize minimumSizeHint() const override {
+            ++minimumHints;
+            return QSize(10, 10);
+        }
+    };
+    const int depth = 12;
+    QWidget top;
+    std::vector<Counted *> leaves;
+    QWidget *level = &top;
+    for (int i = 0; i < depth; ++i) {
+        auto *grid = new QGridLayout(level);
+        auto *a = new Counted(level);
+        auto *b = new Counted(level);
+        leaves.push_back(a);
+        leaves.push_back(b);
+        grid->addWidget(a, 0, 0);
+        grid->addWidget(b, 0, 1);
+        if (i + 1 < depth) {
+            auto *next = new QWidget(level);
+            grid->addWidget(next, 1, 0, 1, 2);
+            level = next;
+        }
+    }
+    const auto reset = [&] {
+        for (Counted *leaf : leaves)
+            leaf->sizeHints = leaf->minimumHints = 0;
+    };
+    const auto mostHints = [&] {
+        int most = 0;
+        for (const Counted *leaf : leaves)
+            most = std::max({most, leaf->sizeHints, leaf->minimumHints});
+        return most;
+    };
+
+    // One query of the whole form asks each widget once, however deeply it is nested.
+    reset();
+    const QSize hint = top.sizeHint();
+    CHECK(hint.isValid() && hint.width() >= 40 + 40);
+    CHECK(mostHints() == 1);
+    reset();
+    const QSize least = top.minimumSizeHint();
+    CHECK(least.isValid() && least.width() >= 10 + 10);
+    CHECK(mostHints() == 1);
+
+    // Laying it out is one pass too, give or take the passes that sizing a window and the layout request make.
+    reset();
+    top.resize(400, 600);
+    top.show();
+    settle(&top);
+    CHECK(top.layout()->geometry().isValid());
+    CHECK(mostHints() <= 4);
+
+    // Nothing is kept between passes: a hint that changes, with or without updateGeometry(), is seen by the next one.
+    const QSize before = top.sizeHint();
+    leaves[0]->hint = QSize(300, 20);
+    CHECK(top.sizeHint().width() > before.width());
+    leaves[0]->hint = QSize(40, 20);
+    leaves[0]->updateGeometry();
+    CHECK(top.sizeHint() == before);
+
+    // An item asked outside a layout pass asks the widget each time.
+    QWidgetItem item(leaves[1]);
+    reset();
+    item.sizeHint();
+    item.sizeHint();
+    CHECK(leaves[1]->sizeHints == 2);
+}
+
 static void testFrameLines() {
     QWidget window;
     auto *layout = new QVBoxLayout(&window);
@@ -2125,6 +2208,33 @@ static void testLabel() {
         for (int x = 0; x < img.width(); ++x)
             darkest = std::min(darkest, qRed(img.pixel(x, y)));
     CHECK(darkest >= 170); // the disabled color
+    // A pixmap with a device pixel ratio is shown at its device-independent size, and the alignment places it by that
+    // size: 200 x 100 pixels at a ratio of 2 are 100 x 50, centred in a 300 x 100 label at x 100 to 199.
+    {
+        QWidget host;
+        host.resize(300, 100);
+        QPalette hostPalette;
+        hostPalette.setColor(QPalette::Window, Qt::white);
+        host.setPalette(hostPalette);
+        QPixmap sharp(200, 100);
+        sharp.fill(Qt::red);
+        sharp.setDevicePixelRatio(2.0);
+        QLabel logo(&host);
+        logo.setGeometry(0, 0, 300, 100);
+        logo.setAlignment(Qt::AlignCenter);
+        logo.setPixmap(sharp);
+        CHECK(logo.sizeHint() == QSize(100, 50) && logo.minimumSizeHint() == QSize(100, 50));
+        logo.setMargin(3);
+        CHECK(logo.sizeHint() == QSize(106, 56));
+        logo.setMargin(0);
+        host.show();
+        const QImage shown = grab(&host);
+        const QRgb red = qRgb(255, 0, 0);
+        CHECK(shown.pixel(99, 50) != red && shown.pixel(100, 50) == red && shown.pixel(199, 50) == red &&
+              shown.pixel(200, 50) != red);
+        CHECK(shown.pixel(150, 24) != red && shown.pixel(150, 25) == red && shown.pixel(150, 74) == red &&
+              shown.pixel(150, 75) != red);
+    }
     text.setEnabled(true);
     top.resize(200, 140);
     text.setWordWrap(true);
@@ -2933,8 +3043,10 @@ static void testStyleHintsAndComplexControls() {
     const QRect above = style->subControlRect(QStyle::CC_ScrollBar, &bar, QStyle::SC_ScrollBarSubPage);
     const QRect below = style->subControlRect(QStyle::CC_ScrollBar, &bar, QStyle::SC_ScrollBarAddPage);
     CHECK(thumb.isValid() && above.bottom() + 1 == thumb.top() && below.top() == thumb.bottom() + 1 &&
-          above.top() == 0);
-    CHECK(style->hitTestComplexControl(QStyle::CC_ScrollBar, &bar, QPoint(8, 2)) == QStyle::SC_ScrollBarSubPage);
+          above.top() == 16);
+    CHECK(style->hitTestComplexControl(QStyle::CC_ScrollBar, &bar, QPoint(8, 2)) == QStyle::SC_ScrollBarSubLine);
+    CHECK(style->hitTestComplexControl(QStyle::CC_ScrollBar, &bar, QPoint(8, 197)) == QStyle::SC_ScrollBarAddLine);
+    CHECK(style->hitTestComplexControl(QStyle::CC_ScrollBar, &bar, QPoint(8, 20)) == QStyle::SC_ScrollBarSubPage);
     QStyleOptionSpinBox spin;
     spin.rect = QRect(0, 0, 100, 26);
     const QRect up = style->subControlRect(QStyle::CC_SpinBox, &spin, QStyle::SC_SpinBoxUp);
@@ -3113,6 +3225,7 @@ int main(int argc, char **argv) {
     testFormLayout();
     testStackedLayout();
     testStackedWidget();
+    testLayoutHintMemo();
     testFrameLines();
     testLabel();
     testButtons();

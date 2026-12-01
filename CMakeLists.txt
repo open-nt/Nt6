@@ -173,7 +173,7 @@ add_library(NtCore
     src/threaddata.cpp
 )
 # Zephyr has no processes, shared libraries, named shared memory, file change notification or statvfs().
-if(NOT NT_ZEPHYR)
+if(NOT NT_ZEPHYR AND NOT WIN32)
     target_sources(NtCore PRIVATE
         src/qfilesystemwatcher.cpp
         src/qlibrary.cpp
@@ -231,6 +231,31 @@ if(NT_ZEPHYR)
         # Nothing calls the function that SYS_INIT runs, so the linker is told to keep it.
         target_link_options(NtCore INTERFACE -Wl,--undefined=nt_storage_mount)
     endif()
+elseif(WIN32)
+    target_link_libraries(NtCore PUBLIC Threads::Threads)
+    # The first stage of the port: no processes, file change notification, named shared memory, semaphores or volume
+    # information yet. See doc/windows.h.
+    target_sources(NtCore PRIVATE
+        src/qlibrary.cpp
+        src/qpluginloader.cpp
+        src/windows/ntposix_windows.cpp
+        src/windows/qwindowspaths.cpp
+        src/windows/qwindowswait.cpp)
+    target_compile_definitions(NtCore
+        PUBLIC QT_NO_FILESYSTEMWATCHER QT_NO_PROCESS QT_NO_SHAREDMEMORY QT_NO_STORAGEINFO QT_NO_SYSTEMSEMAPHORE
+        # <windows.h> must not take the names min and max.
+        PUBLIC NOMINMAX
+        PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 _FILE_OFFSET_BITS=64)
+    target_link_libraries(NtCore PRIVATE bcrypt user32)
+    if(MINGW)
+        # printf() as C has it ("%zu"), not as the old C runtime of Windows has it.
+        target_compile_definitions(NtCore PUBLIC __USE_MINGW_ANSI_STDIO=1)
+    endif()
+    # Every program gets the application manifest: UTF-8 as the code page of the C runtime, which the file functions
+    # of Nt Core rely on, and per-monitor DPI awareness.
+    enable_language(RC)
+    target_sources(NtCore INTERFACE
+        "$<BUILD_INTERFACE:$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:${CMAKE_CURRENT_SOURCE_DIR}/cmake/windows/nt.rc>>")
 else()
     target_link_libraries(NtCore PUBLIC Threads::Threads)
     # QJniObject, QJniEnvironment and QNativeInterface::QAndroidApplication.
@@ -370,7 +395,7 @@ nt_set_compile_options(NtNetwork)
 
 # Nt GPIO: GPIO lines, PWM, ADC, DAC, I2C and SPI. On Linux through the GPIO character device, sysfs
 # and /dev/i2c-N and /dev/spidevB.C; on Zephyr, when CONFIG_NT_GPIO is set, through its drivers.
-if(NOT NT_ZEPHYR OR CONFIG_NT_GPIO)
+if(NOT WIN32 AND (NOT NT_ZEPHYR OR CONFIG_NT_GPIO))
 add_library(NtGpio
     src/gpio/qgpioline.cpp
     src/gpio/qperipheral.cpp
@@ -418,7 +443,7 @@ else()
     target_compile_definitions(NtGpio PRIVATE NT_HAVE_HW_EMULATOR)
 endif()
 nt_set_compile_options(NtGpio)
-endif() # NOT NT_ZEPHYR OR CONFIG_NT_GPIO
+endif() # NOT WIN32 AND (NOT NT_ZEPHYR OR CONFIG_NT_GPIO)
 
 # Nt SerialPort: POSIX terminals on Linux, and the UART drivers of Zephyr when CONFIG_NT_SERIALPORT asks.
 if(NOT NT_ANDROID AND (NOT NT_ZEPHYR OR CONFIG_NT_SERIALPORT))
@@ -826,7 +851,6 @@ add_library(NtGui
     src/gui/qbrush.cpp
     src/gui/qcolor.cpp
     src/gui/qcursor.cpp
-    src/gui/qdesktopportal.cpp
     src/gui/qegl.cpp
     src/gui/qevent.cpp
     src/gui/qfont.cpp
@@ -912,6 +936,16 @@ if(NT_ANDROID)
     # ANativeActivity_onCreate lives in a static library, which the linker would not otherwise pull in.
     target_link_options(NtGui INTERFACE "LINKER:--undefined=ANativeActivity_onCreate")
 endif()
+if(WIN32)
+    # The platform of Windows: Win32 windows and software rendering into them. See doc/windows.h.
+    target_sources(NtGui PRIVATE
+        src/gui/platforms/windows/qwindowsbackingstore.cpp
+        src/gui/platforms/windows/qwindowsclipboard.cpp
+        src/gui/platforms/windows/qwindowsintegration.cpp
+        src/gui/platforms/windows/qwindowswindow.cpp)
+    target_compile_definitions(NtGui PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+    target_link_libraries(NtGui PRIVATE user32 gdi32 dwmapi shcore advapi32)
+endif()
 add_library(Nt::Gui ALIAS NtGui)
 add_library(Qt6::Gui ALIAS NtGui)
 target_include_directories(NtGui
@@ -923,7 +957,12 @@ target_include_directories(NtGui
         ${CMAKE_CURRENT_SOURCE_DIR}/src/gui/rhi
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
-target_link_libraries(NtGui PUBLIC NtCore PRIVATE NtDBus)
+target_link_libraries(NtGui PUBLIC NtCore)
+if(NOT WIN32)
+    # The XDG desktop portal, which is reached over D-Bus.
+    target_sources(NtGui PRIVATE src/gui/qdesktopportal.cpp)
+    target_link_libraries(NtGui PRIVATE NtDBus)
+endif()
 # As Qt does, so that <QtTest> brings in the GUI test functions for a target that links Nt GUI.
 target_compile_definitions(NtGui PUBLIC QT_GUI_LIB)
 if(NT_HAVE_VULKAN AND NOT NT_ANDROID)
@@ -936,11 +975,12 @@ endif()
 # library still builds, but fonts have fixed metrics and draw nothing.
 option(NT_USE_FREETYPE "Build text support of Nt GUI with FreeType and fontconfig" ON)
 set(NT_HAVE_FREETYPE OFF)
-if(NT_USE_FREETYPE AND NT_ANDROID)
+if(NT_USE_FREETYPE AND (NT_ANDROID OR WIN32))
+    # Windows has no FreeType or fontconfig of its own either; the fonts are the files in its font folders.
     # Android has no FreeType for NDK code, and no fontconfig: FreeType is built from source, and the fonts are the
     # files in /system/fonts. NT_FREETYPE_SOURCE_DIR names a checkout or an unpacked release; without it the
     # release is downloaded.
-    set(NT_FREETYPE_SOURCE_DIR "" CACHE PATH "FreeType source to build for Android; downloaded when empty")
+    set(NT_FREETYPE_SOURCE_DIR "" CACHE PATH "FreeType source to build for Android and Windows; downloaded when empty")
     include(FetchContent)
     set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
     set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
@@ -1095,7 +1135,6 @@ add_library(NtWidgets
     src/widgets/qgraphicswidget.cpp
     src/widgets/qgraphicsitemanimation.cpp
     src/widgets/qdrawutil.cpp
-    src/widgets/qsystemtrayicon.cpp
     src/widgets/qcolumnview.cpp
     src/widgets/qitemeditorfactory.cpp
     src/widgets/qwhatsthis.cpp
@@ -1145,6 +1184,7 @@ add_library(NtWidgets
     src/widgets/qstackedwidget.cpp
     src/widgets/qstatusbar.cpp
     src/widgets/qstyle.cpp
+    src/widgets/qstylesheet.cpp
     src/widgets/qstyleditemdelegate.cpp
     src/widgets/qcolormap.cpp
     src/widgets/qstylefactory.cpp
@@ -1182,7 +1222,13 @@ target_include_directories(NtWidgets
         ${CMAKE_CURRENT_SOURCE_DIR}/src/widgets
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
-target_link_libraries(NtWidgets PUBLIC NtGui PRIVATE NtDBus)
+target_link_libraries(NtWidgets PUBLIC NtGui)
+if(WIN32)
+    target_sources(NtWidgets PRIVATE src/windows/qsystemtrayicon_windows.cpp)
+else()
+    target_sources(NtWidgets PRIVATE src/widgets/qsystemtrayicon.cpp)
+    target_link_libraries(NtWidgets PRIVATE NtDBus)
+endif()
 target_compile_definitions(NtWidgets PUBLIC QT_WIDGETS_LIB)
 nt_set_compile_options(NtWidgets)
 
@@ -1724,7 +1770,9 @@ endif()
 nt_moc_library(NtNetwork include/QtNetwork)
 set(NT_MOC_DEFINES)
 if(NOT NT_ZEPHYR OR CONFIG_NT_GPIO)
+if(TARGET NtGpio)
 nt_moc_library(NtGpio include/QtGpio)
+endif()
 endif()
 if(NOT NT_ANDROID AND (NOT NT_ZEPHYR OR CONFIG_NT_SERIALPORT))
 nt_moc_library(NtSerialPort include/QtSerialPort)
@@ -1769,7 +1817,11 @@ set(NT_MOC_DEFINES)
 nt_moc_library(NtHttpServer include/QtHttpServer)
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_HTTPSERVER
 if(NOT NT_ZEPHYR)
-nt_moc_library(NtGui include/QtGui src/gui/qpa)
+if(WIN32)
+    nt_moc_library(NtGui include/QtGui) # src/gui/qpa only declares the desktop portal as a QObject
+else()
+    nt_moc_library(NtGui include/QtGui src/gui/qpa)
+endif()
 nt_moc_library(NtWidgets include/QtWidgets)
 nt_moc_library(NtSvg include/QtSvg)
 nt_moc_library(NtSvgWidgets include/QtSvgWidgets)
@@ -1894,6 +1946,20 @@ if(NOT NT_ZEPHYR AND NOT CMAKE_CROSSCOMPILING)
     add_executable(ntsb tools/ntsb/main.cpp)
     target_link_libraries(ntsb PRIVATE Nt::Gui)
     nt_set_compile_options(ntsb)
+endif()
+
+# The Windows port is at its first stage: only these libraries are ported. The others stay out of the default build,
+# so that building everything works. See doc/windows.h.
+if(WIN32)
+    set(_nt_windows_targets NtCore NtGui NtWidgets NtConcurrent NtXml NtSvg NtSvgWidgets NtTest)
+    get_property(_nt_all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_nt_target IN LISTS _nt_all_targets)
+        get_target_property(_nt_type ${_nt_target} TYPE)
+        if(_nt_type MATCHES "LIBRARY$|^EXECUTABLE$" AND NOT _nt_type STREQUAL "INTERFACE_LIBRARY"
+           AND NOT _nt_target IN_LIST _nt_windows_targets)
+            set_target_properties(${_nt_target} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+        endif()
+    endforeach()
 endif()
 
 # The rest is the documentation, the packages and the tests, none of which is cross built. A cross build for Android

@@ -239,8 +239,10 @@ void QFluentStyle::drawCheck(const QStyleOption *option, QPainter *painter, bool
     const bool hover = enabled && (option->state & State_MouseOver);
     const bool down = enabled && (option->state & State_Sunken);
     const int size = std::min({QtPrivate::fluentMetrics().indicator, option->rect.width(), option->rect.height()});
-    const QRectF box(option->rect.left() + (option->rect.width() - size) / 2,
-                     option->rect.top() + (option->rect.height() - size) / 2, size, size);
+    // On whole pixels, so that the edges are sharp.
+    const int boxLeft = option->rect.left() + (option->rect.width() - size) / 2;
+    const int boxTop = option->rect.top() + (option->rect.height() - size) / 2;
+    const QRectF box(boxLeft, boxTop, size, size);
     const double radius = exclusive ? size / 2.0 : 4.0;
     const double unit = size / 20.0;
     if (set) {
@@ -282,9 +284,12 @@ void QFluentStyle::drawSwitch(const QStyleOption *option, QPainter *painter) con
                        m.switchWidth, m.switchHeight);
     if (on) {
         fillRounded(painter, track, m.switchHeight / 2.0,
-                    !enabled ? c.accentDisabled : down ? c.accentPressed : hover ? c.accentHover : c.accent);
+                    !enabled ? c.accentDisabled
+                    : down   ? c.accentPressed
+                    : hover  ? c.accentHover
+                             : c.accent);
     } else {
-        fillRounded(painter, track, m.switchHeight / 2.0, down ? c.subtleHover : hover ? c.subtlePressed : c.subtlePressed);
+        fillRounded(painter, track, m.switchHeight / 2.0, hover && !down ? c.subtleHover : c.subtlePressed);
         strokeRounded(painter, track, m.switchHeight / 2.0, faded(c.strongStroke, enabled), 1);
     }
     // The knob grows under the pointer, and stretches while pressed.
@@ -306,7 +311,11 @@ void QFluentStyle::drawField(const QStyleOption *option, QPainter *painter, cons
     const bool hover = enabled && (option->state & State_MouseOver);
     const double radius = QtPrivate::fluentMetrics().controlRadius;
     const QRectF r(rect);
-    fillRounded(painter, r, radius, !enabled ? c.controlDisabled : focused ? c.fieldFocus : hover ? c.fieldHover : c.field);
+    fillRounded(painter, r, radius,
+                !enabled  ? c.controlDisabled
+                : focused ? c.fieldFocus
+                : hover   ? c.fieldHover
+                          : c.field);
     // The sides are light and the bottom is strong; focus makes the bottom the accent, twice as thick.
     strokeRounded(painter, r, radius, elevation(r, faded(c.controlStroke, enabled), faded(c.strongStroke, enabled)), 1);
     if (focused || error) {
@@ -673,7 +682,8 @@ void QFluentStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *o
         strokeRounded(painter, QRectF(option->rect), m.overlayRadius, fluentOver(c.divider, c.popover), 1);
     } else if (element == PE_PanelTipLabel) {
         const FluentColors c = colorsOf(option);
-        fillRounded(painter, QRectF(option->rect), m.controlRadius, option->palette.color(QPalette::Active, QPalette::ToolTipBase));
+        fillRounded(painter, QRectF(option->rect), m.controlRadius,
+                    option->palette.color(QPalette::Active, QPalette::ToolTipBase));
         strokeRounded(painter, QRectF(option->rect), m.controlRadius, fluentOver(c.divider, c.popover), 1);
     } else if (element == PE_IndicatorArrowUp || element == PE_IndicatorArrowDown || element == PE_IndicatorArrowLeft ||
                element == PE_IndicatorArrowRight) {

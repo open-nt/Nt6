@@ -18,9 +18,7 @@ double luminance(const QColor &c) {
 }
 
 // #AARRGGBB, as the theme resources of WinUI are written.
-QColor argb(unsigned value) {
-    return QColor::fromRgba(value);
-}
+QColor argb(unsigned value) { return QColor::fromRgba(value); }
 
 // The color with the lightness `lightness`, of the same hue and saturation.
 QColor withLightness(const QColor &color, double lightness) {
@@ -61,30 +59,30 @@ FluentColors fluentColors(bool dark, const QColor &accentIn) {
     const QColor base = accentIn.isValid() ? QColor(accentIn.rgb()) : fluentDefaultAccent();
     FluentColors c;
     if (!dark) {
-        c.window = argb(0xFFF3F3F3);          // SolidBackgroundFillColorBase
-        c.card = argb(0xB3FFFFFF);            // CardBackgroundFillColorDefault
+        c.window = argb(0xFFF3F3F3); // SolidBackgroundFillColorBase
+        c.card = argb(0xB3FFFFFF);   // CardBackgroundFillColorDefault
         c.popover = argb(0xFFFCFCFC);
-        c.text = argb(0xE4000000);            // TextFillColorPrimary
-        c.secondaryText = argb(0x9E000000);   // TextFillColorSecondary
-        c.tertiaryText = argb(0x72000000);    // TextFillColorTertiary
-        c.disabledText = argb(0x5C000000);    // TextFillColorDisabled
-        c.control = argb(0xB3FFFFFF);         // ControlFillColorDefault
-        c.controlHover = argb(0x80F9F9F9);    // ControlFillColorSecondary
-        c.controlPressed = argb(0x4DF9F9F9);  // ControlFillColorTertiary
-        c.controlDisabled = argb(0x4DF9F9F9); // ControlFillColorDisabled
-        c.controlStroke = argb(0x0F000000);   // ControlStrokeColorDefault
+        c.text = argb(0xE4000000);                // TextFillColorPrimary
+        c.secondaryText = argb(0x9E000000);       // TextFillColorSecondary
+        c.tertiaryText = argb(0x72000000);        // TextFillColorTertiary
+        c.disabledText = argb(0x5C000000);        // TextFillColorDisabled
+        c.control = argb(0xB3FFFFFF);             // ControlFillColorDefault
+        c.controlHover = argb(0x80F9F9F9);        // ControlFillColorSecondary
+        c.controlPressed = argb(0x4DF9F9F9);      // ControlFillColorTertiary
+        c.controlDisabled = argb(0x4DF9F9F9);     // ControlFillColorDisabled
+        c.controlStroke = argb(0x0F000000);       // ControlStrokeColorDefault
         c.controlStrokeBottom = argb(0x29000000); // ControlStrokeColorSecondary
-        c.strongStroke = argb(0x72000000);    // ControlStrongStrokeColorDefault
-        c.field = argb(0xB3FFFFFF);           // ControlFillColorInputActive's resting form
+        c.strongStroke = argb(0x72000000);        // ControlStrongStrokeColorDefault
+        c.field = argb(0xB3FFFFFF);               // ControlFillColorInputActive's resting form
         c.fieldHover = argb(0x80F9F9F9);
         c.fieldFocus = argb(0xFFFFFFFF);
-        c.subtle = argb(0x00000000);          // SubtleFillColorTransparent
-        c.subtleHover = argb(0x09000000);     // SubtleFillColorSecondary
-        c.subtlePressed = argb(0x06000000);   // SubtleFillColorTertiary
-        c.divider = argb(0x0F000000);         // DividerStrokeColorDefault
+        c.subtle = argb(0x00000000);        // SubtleFillColorTransparent
+        c.subtleHover = argb(0x09000000);   // SubtleFillColorSecondary
+        c.subtlePressed = argb(0x06000000); // SubtleFillColorTertiary
+        c.divider = argb(0x0F000000);       // DividerStrokeColorDefault
         c.onAccent = argb(0xFFFFFFFF);
         c.onAccentDisabled = argb(0xFFFFFFFF);
-        c.accentDisabled = argb(0x37000000);  // AccentFillColorDisabled
+        c.accentDisabled = argb(0x37000000); // AccentFillColorDisabled
         c.focusOuter = argb(0xE4000000);
         c.focusInner = argb(0xFFFFFFFF);
         c.critical = argb(0xFFC42B1C);
@@ -121,9 +119,10 @@ FluentColors fluentColors(bool dark, const QColor &accentIn) {
         c.focusInner = argb(0xB3000000);
         c.critical = argb(0xFFFF99A4);
         // SystemAccentColorLight2 for the fill and Light3 for text.
-        c.accent = legible(withLightness(base, lightnessOf(base) + (1 - lightnessOf(base)) * 0.41), c.onAccent, 4.5, false);
-        c.accentText =
-            legible(withLightness(base, lightnessOf(base) + (1 - lightnessOf(base)) * 0.66), fluentOver(c.card, c.window), 4.5, false);
+        c.accent =
+            legible(withLightness(base, lightnessOf(base) + (1 - lightnessOf(base)) * 0.41), c.onAccent, 4.5, false);
+        c.accentText = legible(withLightness(base, lightnessOf(base) + (1 - lightnessOf(base)) * 0.66),
+                               fluentOver(c.card, c.window), 4.5, false);
     }
     // The pointer and a press change the accent fill by its opacity: 90% and 80%.
     c.accentHover = c.accent;

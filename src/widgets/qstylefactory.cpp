@@ -33,7 +33,7 @@
     them, as Qt does on a platform that lacks them.
     \enddifferences
 
-    \sa QStyle, QApplication::setStyle()
+    \sa QStyle, QApplication::setStyle(), {Fusion}, {NtAdwaita}, {Material 3 Expressive}
 */
 
 /*!

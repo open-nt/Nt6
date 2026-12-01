@@ -297,8 +297,9 @@ application.
   settles the question above. Sidebars
   (2026-12-01) have their own surface, no box, rows as high as a control (the touch density included) and their text
   12 in from the tinted row. In Nt a `QListWidget` is not a `QListView`, so both are asked for. **Left of 4c:**
-  hovered rows, separators between the rows of a card,
-  heavier group titles, tags (`materialChip`, `ntStatus`), the app bar. Dialogs and tool bars needed nothing yet.
+  heavier group titles, tags (`materialChip`, `ntStatus`), the app bar. Two are left out on purpose: **hovered
+  rows** need the views to track the mouse, which makes them send `entered()` to programs that did not ask for it,
+  and the **separators between the rows of a card** are `QFrame` lines, which already draw as hairlines. Dialogs and tool bars needed nothing yet.
 - **4d, item views, is done:** selections in lists, trees, tables and `QTableWidget` are a tint of the accent with the
   ordinary text (the delegate, `QTreeView`'s branches and `QTableWidget` ask the style), headers are flat, every arrow
   is a chevron, the grid of a table is a hairline (`SH_Table_GridLineColor`, which Nt's tables ask only this style)
@@ -320,6 +321,14 @@ application.
   boxes are wider (the - and + buttons: the color dialog grows from 490 to 624), and fixed sizes chosen for Fusion's
   smaller controls clip. Which release carries it is for the maintainer to say: 6.1.0 is tagged, and a new default is
   a visible change, so 6.2.0 is proposed.
+- **More trials (2026-12-02):** the standard dialogs (message box, input, color, font, file, progress, wizard), the dial,
+  calendar, tool box, splitter and MDI area look right, and `ntdisplayemu` fits. `ldmx` (in the large ldm project)
+  and ToolX (which uses Qt itself) were not tried: building them against this Nt is not cheap.
+- **Documentation pages (2026-12-02):** `doc/ntadwaita.h` ("NtAdwaita") and `doc/fusion.h` ("Fusion") show each widget group in
+  the light and dark scheme, with the code that makes it, like `doc/material3.h`. The 56 pictures in
+  `doc/images/ntadwaita` and `doc/images/fusion` come from `render_styles` in the examples repository
+  (`render_styles doc/images NtAdwaita`, and `Fusion`): offscreen, restricted fonts, no desktop accent, so the style's
+  own blue. Run it again after changing how a style draws. The pages say what is not done yet (see above).
 - **Search field (2026-12-02):** a `QLineEdit` with `materialTextField` "search" has a magnifier in front of its text
   (the style only: `SE_LineEditContents` and `CT_LineEdit` make room for it). The clear button and the text margins
   work as before.

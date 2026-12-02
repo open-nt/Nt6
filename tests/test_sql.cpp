@@ -1603,7 +1603,7 @@ int main(int argc, char **argv) {
         CHECK(QSqlDatabase::connectionNames().isEmpty());
     } else {
         std::puts("Nt was built without SQLite: the QSQLITE tests are skipped");
-        CHECK(QSqlDatabase::drivers() == QStringList({s("QMEMORY")}));
+        CHECK(QSqlDatabase::drivers().contains(s("QMEMORY")) && !QSqlDatabase::drivers().contains(s("QSQLITE")));
     }
 
     if (g_failures) {

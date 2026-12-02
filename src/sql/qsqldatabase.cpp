@@ -12,6 +12,9 @@
 #ifdef NT_HAVE_SQLITE
 #include "qsqlitedriver_p.h"
 #endif
+#ifdef NT_HAVE_PSQL
+#include "qpsqldriver_p.h"
+#endif
 
 #include <cstdio>
 #include <mutex>
@@ -23,8 +26,8 @@
     \cmaketarget Nt::Sql
 
     Nt SQL connects to SQL databases, runs statements with bound values and
-    shows tables as item models. It comes with a driver for SQLite, and
-    takes drivers of the application for other databases.
+    shows tables as item models. It comes with a driver for SQLite and one for
+    PostgreSQL, and takes drivers of the application for other databases.
 
     See \l{Using Nt SQL} for a walk through, and
     \c{sql/contacts.cpp} in the \l{Nt Examples}{examples repository} for a complete program.
@@ -73,8 +76,9 @@
     its own connection, with cloneDatabase() for example.
 
     \differences
-    The only driver that comes with Nt is \c QSQLITE, and it is there if Nt
-    was built with SQLite; drivers() tells. There are no driver plugins:
+    The drivers that come with Nt are \c QSQLITE, there if Nt was built with
+    SQLite (the system's, or the one that is bundled with Nt), and \c QPSQL,
+    there if Nt was built with libpq; drivers() tells. There are no driver plugins:
     other drivers are added with registerSqlDriver() or passed to
     addDatabase(). There is no \c exec(), which is deprecated in Qt 6: use
     QSqlQuery. \c thread() and \c moveToThread() are missing, and the thread
@@ -84,6 +88,8 @@
     \c QSQLITE_OPEN_NOFOLLOW, \c QSQLITE_NO_USE_EXTENDED_RESULT_CODES and
     \c QSQLITE_ENABLE_REGEXP, whose regular expressions are those of
     QRegularExpression; it reports extended result codes unless told not to.
+    The \c QPSQL driver takes the options of libpq, as in
+    \c{"sslmode=require;connect_timeout=5"}; see \l{Using Nt SQL}.
     \enddifferences
 
     \sa QSqlQuery, QSqlDriver, {Using Nt SQL}
@@ -135,6 +141,10 @@ public:
 #ifdef NT_HAVE_SQLITE
         if (type == QStringLiteral("QSQLITE"))
             return new QSQLiteDriver;
+#endif
+#ifdef NT_HAVE_PSQL
+        if (type == QStringLiteral("QPSQL"))
+            return new QPSQLDriver;
 #endif
         return nullptr;
     }
@@ -634,6 +644,9 @@ QStringList QSqlDatabase::drivers() {
     QStringList list;
 #ifdef NT_HAVE_SQLITE
     list.append(QStringLiteral("QSQLITE"));
+#endif
+#ifdef NT_HAVE_PSQL
+    list.append(QStringLiteral("QPSQL"));
 #endif
     QSqlDatabasePrivate::Registry &r = QSqlDatabasePrivate::registry();
     const std::lock_guard<std::mutex> lock(r.mutex);

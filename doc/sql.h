@@ -20,10 +20,13 @@
 
     \section1 Drivers
 
-    A driver connects Nt SQL to one kind of database. Nt comes with one, \c QSQLITE, for SQLite: a database
+    A driver connects Nt SQL to one kind of database. Nt comes with two. \c QSQLITE is for SQLite: a database
     in a single file, or in memory, with nothing to install or to run. It uses the SQLite library of the
-    system and is there if Nt was built with it (the CMake option \c NT_USE_SQLITE, which is on by default);
-    QSqlDatabase::drivers() tells at run time.
+    system, or the SQLite that comes with Nt (public domain, in \c third_party/sqlite) when the system has none,
+    and always on Android, whose NDK has no SQLite. The CMake option \c NT_USE_SQLITE (on by default) builds the
+    driver; \c NT_BUNDLED_SQLITE is \c AUTO, \c ON to always use the bundled SQLite or \c OFF to never use it.
+    \c QPSQL is for PostgreSQL, on libpq; it is built when libpq is found (the option \c NT_USE_PSQL, on by
+    default), and is not built for Android. QSqlDatabase::drivers() tells at run time which are there.
 
     There are no driver plugins. A driver for another database is a subclass of QSqlDriver and QSqlResult
     in the application, made known with QSqlDatabase::registerSqlDriver().
@@ -64,6 +67,25 @@
     \li \c QSQLITE_NO_USE_EXTENDED_RESULT_CODES: report the plain result codes of SQLite in
         QSqlError::nativeErrorCode(), 19 for any constraint and not 2067 for a unique one.
     \endlist
+
+    For \c QPSQL the database name, the user name, the password, the host name and the port are those of the
+    connection; what is left out is taken from the environment and the service file of libpq as usual. The
+    connect options are the keywords of libpq, separated by semicolons: \c{sslmode=require},
+    \c{sslrootcert=/path/ca.crt}, \c{connect_timeout=5}, \c{application_name=myapp}, \c{options=-c statement_timeout=5000},
+    \c{service=name}, \c{target_session_attrs=read-write} and so on. A keyword that libpq does not know fails the
+    connection. \c{requiressl=1} is read as \c{sslmode=require}. The connection uses the \c UTF8 encoding and the
+    \c ISO date style:
+
+    \code
+    QSqlDatabase db = QSqlDatabase::addDatabase("QPSQL");
+    db.setHostName("db.example.org");
+    db.setDatabaseName("fleet");
+    db.setUserName("tracker");
+    db.setPassword(password);
+    db.setConnectOptions("sslmode=verify-full;sslrootcert=/etc/ssl/fleet-ca.crt;connect_timeout=5");
+    if (!db.open())
+        std::fprintf(stderr, "%s\n", qPrintable(db.lastError().text()));
+    \endcode
 
     A connection, with its queries, is for one thread at a time. A thread that needs the database gets its
     own connection, with QSqlDatabase::cloneDatabase() for example.
@@ -106,6 +128,26 @@
     and QSqlQuery::value() reads a field of the current one, as a QVariant of the type that the database
     stored: with SQLite a 64-bit integer, a \c double, a QString or a QByteArray, or a null QVariant. A date
     is stored as ISO 8601 text, which QVariant::toDate() and QVariant::toDateTime() read back.
+
+    With \c QPSQL a value has the type of its column: \c boolean is a \c bool, \c smallint and \c integer an
+    \c int, \c bigint a \c qlonglong, \c oid an \c uint, \c real and \c{double precision} a \c double, \c bytea a
+    QByteArray, \c date a QDate, \c time and \c timetz a QTime (to milliseconds; the zone of \c timetz is
+    dropped), \c timestamp a QDateTime in local time, \c timestamptz a QDateTime in UTC, and every other type
+    (\c text, \c varchar, \c uuid, \c json, \c jsonb, arrays, \c interval and so on) a QString of its text.
+    \c numeric is a \c double, and follows QSqlDatabase::setNumericalPrecisionPolicy(): QSql::HighPrecision
+    gives the digits as a QString, and the low precision policies an \c int or a \c qlonglong. Infinite
+    dates and dates before the year 1 are read as null. Values are sent as text for the server to read as the
+    type that the statement wants, so a placeholder needs a type that the server can find from its place
+    (\c{WHERE id = ?}) or a cast (\c{SELECT ?::int}). A QDateTime in local time is sent without a zone, which a
+    \c timestamptz column reads in the time zone of the session. The rows of a result are all read from the
+    server when the statement runs, so size() is known and large results take memory.
+
+    \c QSqlQuery::lastInsertId() is the first column of the first row that \c{INSERT ... RETURNING id} gave
+    back; an insert without \c RETURNING has no id (the \c oid of the row is used where the table has one).
+    QSqlQuery::numRowsAffected() is the count of the command tag. Errors have the \c SQLSTATE as their
+    QSqlError::nativeErrorCode(), such as \c 23505 for a unique violation, and are
+    QSqlError::ConnectionError, QSqlError::StatementError or QSqlError::TransactionError. A statement that fails
+    in a transaction leaves the transaction aborted (\c 25P02) until QSqlDatabase::rollback().
 
     When something fails, the function returns \c false and QSqlQuery::lastError(), or
     QSqlDatabase::lastError() for the connection, tells why.
@@ -173,6 +215,12 @@
 
     \section1 Notifications and Handles
 
+    The \c QPSQL driver delivers the notifications of \c LISTEN and \c NOTIFY: subscribe to a channel with
+    QSqlDriver::subscribeToNotification(), and QSqlDriver::notification() is emitted from the event loop with the
+    text of \c NOTIFY as its payload, and QSqlDriver::SelfSource or QSqlDriver::OtherSource as its source.
+    QSqlDriver::handle() gives the \c{PGconn *}, declared with \c Q_DECLARE_METATYPE like the handles of SQLite.
+    QSqlDriver::cancelQuery() asks the server to stop the statement that runs.
+
     The \c QSQLITE driver tells when a table changes through its own connection. Subscribe to the name of
     the table with QSqlDriver::subscribeToNotification(); QSqlDriver::notification() is then emitted from
     the event loop for each row that is inserted, updated or deleted, with the row id as its payload.
@@ -189,8 +237,10 @@
 
     \section1 What Is Missing
 
-    Drivers for other databases than SQLite, driver plugins, \c QSqlRelationalDelegate, and the
-    deprecated \c QSqlDatabase::exec(). The class pages list what differs from Qt in each class.
+    Drivers for other databases than SQLite and PostgreSQL (MySQL, ODBC and the rest), driver plugins,
+    \c QSqlRelationalDelegate, and the deprecated \c QSqlDatabase::exec(). \c QPSQL has no batch operations
+    (\c execBatch() runs the statement once for each row), no multiple result sets, no out parameters, no
+    \c COPY and no binary transfer of values. The class pages list what differs from Qt in each class.
 
     \sa QSqlDatabase, QSqlQuery, QSqlTableModel, QSqlRelationalTableModel
 */

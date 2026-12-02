@@ -556,6 +556,21 @@ int main() { return sqlite3_column_table_name(nullptr, 0) != nullptr; }" NT_SQLI
         target_compile_definitions(NtSql PRIVATE NT_SQLITE_COLUMN_METADATA)
     endif()
 endif()
+# The QPSQL driver of Nt SQL, on libpq. It is built when libpq is found.
+option(NT_USE_PSQL "Build the QPSQL driver of Nt SQL, if libpq is found" ON)
+set(NT_HAVE_PSQL OFF)
+if(NT_USE_PSQL AND NOT ANDROID)
+    find_package(PostgreSQL QUIET)
+    if(PostgreSQL_FOUND)
+        set(NT_HAVE_PSQL ON)
+        target_sources(NtSql PRIVATE src/sql/qpsqldriver.cpp)
+        target_compile_definitions(NtSql PRIVATE NT_HAVE_PSQL)
+        target_link_libraries(NtSql PRIVATE PostgreSQL::PostgreSQL)
+        message(STATUS "Nt SQL: QPSQL driver on libpq ${PostgreSQL_VERSION_STRING}")
+    else()
+        message(STATUS "Nt SQL: libpq not found, building without the QPSQL driver")
+    endif()
+endif()
 nt_set_compile_options(NtSql)
 
 add_library(NtDBus
@@ -2127,6 +2142,12 @@ if(NT_BUILD_TESTS)
     target_link_libraries(nt_sql_tests PRIVATE Nt::Sql)
     add_test(NAME nt_sql_tests COMMAND nt_sql_tests)
     nt_set_compile_options(nt_sql_tests)
+
+    # Runs against the server of the environment variable NT_TEST_PSQL (a libpq connection string), else it skips.
+    add_executable(nt_sql_psql_tests tests/test_sql_psql.cpp)
+    target_link_libraries(nt_sql_psql_tests PRIVATE Nt::Sql)
+    add_test(NAME nt_sql_psql_tests COMMAND nt_sql_psql_tests)
+    nt_set_compile_options(nt_sql_psql_tests)
 
     # The tests reach the private headers to check what a pseudo terminal hides.
     add_executable(nt_serialport_tests tests/test_serialport.cpp)

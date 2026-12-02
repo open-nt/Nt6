@@ -185,7 +185,7 @@ Differences from Qt: `QAbstractSocket::connectToHost` resolves names synchronous
 
 ### Nt SQL: implemented
 
-Nt SQL gives access to SQL databases, with a built-in driver for SQLite on the system's `libsqlite3` (without it, the module is built without a driver).
+Nt SQL gives access to SQL databases, with built-in drivers for SQLite (on the system's `libsqlite3`, or on the SQLite amalgamation that comes with Nt in `third_party/sqlite`, always on Android) and for PostgreSQL (on `libpq`, built when it is found).
 
 | Class | Notes |
 |---|---|
@@ -196,10 +196,11 @@ Nt SQL gives access to SQL databases, with a built-in driver for SQLite on the s
 | `QSqlQueryModel`, `QSqlTableModel` | a read-only model of any `SELECT`; an editable model of one table with filter, sort order and the three edit strategies, which reads a row again after writing it instead of resetting |
 | `QSqlRelationalTableModel`, `QSqlRelation` | foreign keys shown as a value of the row that they refer to, with inner or left joins |
 | `QSQLITE` driver | files, `:memory:` and temporary databases; the connection options `QSQLITE_BUSY_TIMEOUT`, `QSQLITE_OPEN_READONLY`, `QSQLITE_OPEN_URI`, `QSQLITE_OPEN_NOFOLLOW`, `QSQLITE_ENABLE_SHARED_CACHE`, `QSQLITE_ENABLE_REGEXP` and `QSQLITE_NO_USE_EXTENDED_RESULT_CODES`; notifications when a table changes; the `sqlite3 *` and `sqlite3_stmt *` handles |
+| `QPSQL` driver | PostgreSQL on libpq: the connection options of libpq (`sslmode`, `sslrootcert`, `connect_timeout`, `application_name` and so on), prepared statements with positional and named placeholders, `bytea`, `numeric` by the precision policy, dates and times, transactions, `lastInsertId()` from `RETURNING`, the `SQLSTATE` as the error code, `LISTEN`/`NOTIFY` notifications, `cancelQuery()`, the `PGconn *` handle |
 
 Guide: [Using Nt SQL](https://open-nt.github.io/Nt6/nt-sql.html). The [`contacts`](https://github.com/open-nt/nt6-examples/blob/main/sql/contacts.cpp) example keeps an address book in an SQLite file.
 
-Differences from Qt: SQLite is the only driver and there are no driver plugins; no `QSqlRelationalDelegate`; `QSqlQuery` can be moved but not copied.
+Differences from Qt: SQLite and PostgreSQL are the only drivers and there are no driver plugins; `QPSQL` has no batch operations, multiple result sets or out parameters; no `QSqlRelationalDelegate`; `QSqlQuery` can be moved but not copied.
 
 ### Nt D-Bus: implemented
 
@@ -822,7 +823,7 @@ adb install build/<target>.apk
 ```
 
 - **Works:** Nt Widgets and Nt GUI (raster, OpenGL ES with `QOpenGLWindow` and `QOpenGLWidget`, and `QVulkanWindow`), multi-touch (`QTouchEvent`), the on-screen keyboard, the system clipboard (plain text), rotation and returning from the background, and calls into Java with `QJniObject`, `QJniEnvironment` and `QNativeInterface::QAndroidApplication`. An application can bring its own activity, Java sources, services and prebuilt libraries, declare permissions and ask for them with `QCoreApplication::requestPermission()`, and read its APK's assets as `assets:/<path>` (the `nt_android_add_apk()` options). Nt Multimedia has the cameras, Nt Positioning the system's position source, Nt TextToSpeech the system's speech engine and Nt Sensors the device's sensors. Programs without a GUI can run from `adb shell`.
-- **No TLS and no SQLite yet:** the NDK has neither OpenSSL nor SQLite, so the build described here has no `QSslSocket` or `https:` and Nt SQL has no `QSQLITE` driver.
+- **No TLS yet:** the NDK has no OpenSSL, so the build described here has no `QSslSocket` or `https:`. Nt SQL has the `QSQLITE` driver on the SQLite amalgamation that comes with Nt (`third_party/sqlite`); there is no `QPSQL` driver.
 - **Not yet:** gestures (`QGesture`, `QPinchGesture`), composing text and suggestions in the on-screen keyboard, and audio devices in Nt Multimedia. Nt Serial Port, Gamepad, Gltf, Barcode, Flags and the Wayland compositor are not built; other modules build, but only some have been run on Android.
 - **Different from Qt:** a top-level window fills the screen (a dialog is a card over the dimmed window below), there are no title bars, and OpenGL and Vulkan windows draw behind the system bars. `QSharedMemory` is not built and `QThread::terminate()` only warns.
 

@@ -686,6 +686,37 @@ static void testBars() {
                fluentOver(c.control, QApplication::palette().color(QPalette::Window))));
 }
 
+// A content dialog: the body is lighter than the window, the footer under the buttons is the window's color with a hairline
+// above it, from edge to edge.
+static void testDialog() {
+    const FluentColors c = fluentColors(false, QColor());
+    const QColor window = QApplication::palette().color(QPalette::Window);
+    QDialog dialog;
+    auto *column = new QVBoxLayout(&dialog);
+    column->addWidget(new QLabel("Delete the file?"));
+    column->addStretch();
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    column->addWidget(buttons);
+    dialog.resize(320, 180);
+    dialog.show();
+    settle();
+    const QImage picture = dialog.grab().toImage();
+    const QColor body = fluentOver(c.card, c.window);
+    CHECK(near(picture.pixelColor(300, 20), body)); // beside the text, above the footer
+    const int top = buttons->mapTo(&dialog, QPoint(0, 0)).y() - 14;
+    CHECK(top > 20 && top < dialog.height());
+    CHECK(near(picture.pixelColor(3, top + 6), window)); // the footer, to the edge
+    CHECK(near(picture.pixelColor(dialog.width() - 3, dialog.height() - 3), window));
+    CHECK(near(picture.pixelColor(3, top), fluentOver(c.divider, c.window))); // the hairline
+    CHECK(near(picture.pixelColor(3, top - 4), body));
+    // Another style leaves the window color.
+    QApplication::setStyle("Fusion");
+    settle();
+    CHECK(near(dialog.grab().toImage().pixelColor(300, 20), QApplication::palette().color(QPalette::Window)));
+    QApplication::setStyle("windows11");
+    settle();
+}
+
 static void testDark() {
     QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     settle();
@@ -743,6 +774,7 @@ int main(int argc, char *argv[]) {
     testStates();
     testMotion();
     testBars();
+    testDialog();
     testSelections();
     testDark();
     testTypeRamp();

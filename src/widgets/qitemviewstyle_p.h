@@ -7,6 +7,7 @@
 #include <QtWidgets/qproxystyle.h>
 #include <QtWidgets/qstyle.h>
 
+class QDialog;
 class QFrame;
 class QPainter;
 class QWidget;
@@ -30,6 +31,12 @@ public:
     virtual int sidebarRowHeight(const QWidget *view) const = 0;
     virtual int sidebarPadding(const QWidget *view) const = 0;
     virtual QColor sidebarBackground(const QWidget *view, const QPalette &palette) const = 0;
+    // Paints the dialog `dialog` under its children, over the fill of its window. QDialog asks. The default paints
+    // nothing, which keeps the window color.
+    virtual void drawDialog(QPainter *painter, const QDialog *dialog) const {
+        (void)painter;
+        (void)dialog;
+    }
 };
 
 namespace QtPrivate {

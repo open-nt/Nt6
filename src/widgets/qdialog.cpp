@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qdialog.h>
+#include "qitemviewstyle_p.h"
 #include "qmaterialstyle_p.h"
 
 #include <QtWidgets/qlabel.h>
@@ -114,10 +115,14 @@ void QDialog::setModal(bool modal) { setWindowModality(modal ? Qt::ApplicationMo
     \reimp
 
     The Material style draws the window title as a headline here, where dialogs have no title bar, and the drag handle
-    of a bottom sheet.
+    of a bottom sheet. The Fluent style paints the body and the footer of a content dialog.
 */
 void QDialog::paintEvent(QPaintEvent *event) {
     QWidget::paintEvent(event);
+    if (const auto *hooks = QtPrivate::itemViewStyle(style())) {
+        QPainter painter(this);
+        hooks->drawDialog(&painter, this);
+    }
     if (const auto *material = QtPrivate::materialStyle(style())) {
         QPainter painter(this);
         material->drawHeadline(&painter, this);

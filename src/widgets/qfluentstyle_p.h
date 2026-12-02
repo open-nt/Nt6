@@ -58,6 +58,7 @@ public:
     bool drawFrame(QPainter *painter, const QFrame *frame) const override;
     QColor drawSelectedRow(QPainter *painter, const QRect &rect, const QPalette &palette,
                            const QWidget *view) const override;
+    void drawDialog(QPainter *painter, const QDialog *dialog) const override;
     int sidebarRowHeight(const QWidget *view) const override;
     int sidebarPadding(const QWidget *view) const override;
     QColor sidebarBackground(const QWidget *view, const QPalette &palette) const override;

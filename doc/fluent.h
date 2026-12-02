@@ -230,8 +230,10 @@
 
     \section1 Dialogs
 
-    The buttons of a dialog are in the order of Windows, with the one that accepts first, and the default one is the
-    accent button.
+    A dialog is a content dialog of WinUI: its body is a little lighter than the window, and the part behind a
+    QDialogButtonBox is a footer, from edge to edge, in the color of the window with a hairline above it. The buttons are
+    in the order of Windows, with the one that accepts first, and the default one is the accent button. A dialog whose
+    buttons are not in a QDialogButtonBox (a QProgressDialog) has the body and no footer.
 
     \image windows11/message-box-light.png A message box with Save, Discard and Cancel
     \image windows11/message-box-dark.png The same in the dark theme
@@ -250,8 +252,8 @@
     \li The title bar in the style of the application (the title bar is the one of Windows), and the outline around the
         current row of a list, which is the one that the list draws for every style.
     \li The font: Segoe UI Variable, which WinUI uses; the program has Segoe UI.
-    \li Content dialogs, the calendar, the compact and the header form of the navigation pane, and an InfoBar with a
-        close button or an action.
+    \li The calendar, the dimming of the window behind a modal dialog, equal buttons in a dialog's footer, the compact
+        and the header form of the navigation pane, and an InfoBar with a close button or an action.
     \li Windows 10, where the style looks the same.
     \endlist
 

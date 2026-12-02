@@ -16,6 +16,7 @@
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qcheckbox.h>
 #include <QtWidgets/qcombobox.h>
+#include <QtWidgets/qdialog.h>
 #include <QtWidgets/qdialogbuttonbox.h>
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlineedit.h>
@@ -951,6 +952,21 @@ QColor QFluentStyle::drawSelectedRow(QPainter *painter, const QRect &rect, const
     }
     painter->restore();
     return c.highContrast ? c.onHover : palette.color(QPalette::Active, QPalette::Text);
+}
+
+// A content dialog: a body a little lighter than the window, and under the buttons a footer, from edge to edge, in the color
+// of the window with a hairline above it.
+void QFluentStyle::drawDialog(QPainter *painter, const QDialog *dialog) const {
+    QStyleOption option;
+    option.initFrom(dialog);
+    const FluentColors c = colorsOf(&option);
+    painter->fillRect(dialog->rect(), c.highContrast ? c.window : fluentOver(c.card, c.window));
+    const auto *buttons = dialog->findChild<QDialogButtonBox *>();
+    if (!buttons || !buttons->isVisible())
+        return;
+    const int top = std::max(0, buttons->mapTo(dialog, QPoint(0, 0)).y() - 14);
+    painter->fillRect(QRect(0, top, dialog->width(), dialog->height() - top), c.window);
+    painter->fillRect(QRect(0, top, dialog->width(), 1), fluentOver(c.divider, c.window));
 }
 
 int QFluentStyle::sidebarRowHeight(const QWidget *view) const { return isSidebar(view) ? paneRowHeight : 0; }

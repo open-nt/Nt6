@@ -39,6 +39,7 @@ public:
     using QFusionStyle::polish;
     using QFusionStyle::unpolish;
     void polish(QWidget *widget) override;
+    void unpolish(QWidget *widget) override;
     void polish(QApplication *application) override;
     void unpolish(QApplication *application) override;
     bool eventFilter(QObject *watched, QEvent *event) override;

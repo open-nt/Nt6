@@ -69,6 +69,25 @@
     made up) at 7 to 1, and 3 to 1 for what is disabled. The pictures on this page are not in high contrast, as
     \c render_styles cannot ask for a theme.
 
+    \section1 Type
+
+    The ramp of WinUI is there for labels: caption, body, body strong, subtitle, title, title large and display, of 12,
+    14, 14, 20, 28, 40 and 68 pixels, semibold from body strong up. A QLabel asks for a role with the property
+    \c fluentText, set before it is shown (names in any case):
+
+    \code
+    auto *heading = new QLabel(QStringLiteral("Network"));
+    heading->setProperty("fluentText", "title");
+    \endcode
+
+    The sizes are not absolute: they keep WinUI's proportions to the body text of the application, which is the font of
+    the desktop (Segoe UI at 9 points is 12 pixels, so a title is 24), and the user's "Text size" setting of Windows (100
+    to 225 percent) multiplies them. A label without the property, and the rest of the interface, keep the font of the
+    desktop. A label that has the property in another style is an ordinary one.
+
+    \image windows11/type-light.png The type ramp in the light theme
+    \image windows11/type-dark.png The same in the dark theme
+
     \section1 Dynamic Properties
 
     Three properties that the Material 3 and NtAdwaita styles read are read by this one too, so that one program can
@@ -81,6 +100,8 @@
         QDialogButtonBox, makes its text the critical color.
     \li A QLineEdit with \c materialError set to \c true has a critical line under it instead of the accent.
     \endlist
+
+    The fourth, \c fluentText of a QLabel, is the type ramp above, and is only read by this style.
 
     A QListWidget or QListView with \c materialList set to \c navigationDrawer is a navigation pane, in the manner of
     WinUI's NavigationView: rows of 40 pixels on the color of the window, with the selection pill. The properties of
@@ -183,7 +204,7 @@
     \li Motion: nothing is animated, neither the knob of a switch, the thumb of a slider nor a busy progress bar.
     \li The title bar in the style of the application (the title bar is the one of Windows), and the outline around the
         current row of a list, which is the one that the list draws for every style.
-    \li The font: Segoe UI Variable and the type ramp of WinUI; the program has Segoe UI at the size of the desktop.
+    \li The font: Segoe UI Variable, which WinUI uses; the program has Segoe UI.
     \li Navigation views, command bars, info bars, content dialogs and the calendar.
     \li Windows 10, where the style looks the same.
     \endlist

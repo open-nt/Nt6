@@ -423,6 +423,76 @@ static void testHighContrastDrawing() {
     settle();
 }
 
+// The type ramp: the sizes of WinUI in proportion to the body text, semibold above it, scaled by the text size of the
+// user, and a label that asks for a role gets it.
+static void testTypeRamp() {
+    QFont base("Sans Serif");
+    base.setPixelSize(14); // WinUI's own body text: the ramp is then its sizes in pixels
+    const struct {
+        FluentTextRole role;
+        int pixels;
+        bool strong;
+    } ramp[] = {{FluentTextRole::Caption, 12, false},   {FluentTextRole::Body, 14, false},
+                {FluentTextRole::BodyStrong, 14, true}, {FluentTextRole::Subtitle, 20, true},
+                {FluentTextRole::Title, 28, true},      {FluentTextRole::TitleLarge, 40, true},
+                {FluentTextRole::Display, 68, true}};
+    for (const auto &r : ramp) {
+        const QFont f = fluentFont(base, r.role);
+        CHECK(f.pixelSize() == r.pixels);
+        CHECK((f.weight() == QFont::DemiBold) == r.strong);
+        CHECK(f.family() == base.family());
+        CHECK(fluentFont(base, r.role, 1.5).pixelSize() == qRound(r.pixels * 1.5));
+    }
+    // The body text of the desktop is smaller (Segoe UI 9 is 12 pixels): the ramp keeps its proportions to it.
+    QFont desktop("Sans Serif");
+    desktop.setPixelSize(12);
+    CHECK(fluentFont(desktop, FluentTextRole::Body).pixelSize() == 12);
+    CHECK(fluentFont(desktop, FluentTextRole::Title).pixelSize() == 24);
+    CHECK(fluentFont(desktop, FluentTextRole::Display).pixelSize() == qRound(12 * 68 / 14.0));
+    QFont points("Sans Serif");
+    points.setPointSizeF(10);
+    CHECK(std::abs(fluentFont(points, FluentTextRole::Subtitle).pointSizeF() - 10 * 20 / 14.0) < 0.01);
+    // Text that is not strong keeps the weight that it has.
+    QFont bold = base;
+    bold.setWeight(QFont::Bold);
+    CHECK(fluentFont(bold, FluentTextRole::Caption).weight() == QFont::Bold);
+    // The names, in any case.
+    bool ok = false;
+    CHECK(fluentTextRoleFromName("TitleLarge", &ok) == FluentTextRole::TitleLarge && ok);
+    CHECK(fluentTextRoleFromName(" bodyStrong ", &ok) == FluentTextRole::BodyStrong && ok);
+    fluentTextRoleFromName("huge", &ok);
+    CHECK(!ok);
+
+    auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
+    CHECK(platform != nullptr);
+    if (!platform)
+        return;
+    platform->desktop.textScale = 1.25;
+    QApplication::setStyle("windows11"); // a new style reads the scale
+    settle();
+    QLabel title("Title");
+    title.setProperty("fluentText", "title");
+    QLabel plain("Plain");
+    QLabel unknown("Unknown");
+    unknown.setProperty("fluentText", "gigantic");
+    title.show();
+    plain.show();
+    unknown.show();
+    settle();
+    const QFont app = QApplication::font();
+    CHECK(title.font() == fluentFont(app, FluentTextRole::Title, 1.25));
+    CHECK(title.font().weight() == QFont::DemiBold);
+    CHECK(plain.font() == app);
+    CHECK(unknown.font() == app);
+    // Another style takes the font away again.
+    QApplication::setStyle("Fusion");
+    settle();
+    CHECK(title.font() == app);
+    platform->desktop = {};
+    QApplication::setStyle("windows11");
+    settle();
+}
+
 static void testDark() {
     QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     settle();
@@ -476,6 +546,7 @@ int main(int argc, char *argv[]) {
     testStates();
     testSelections();
     testDark();
+    testTypeRamp();
     testHighContrastTokens();
     testHighContrastDrawing();
     testDesktopAccent();

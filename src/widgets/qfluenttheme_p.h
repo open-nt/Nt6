@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QtGui/qcolor.h>
+#include <QtGui/qfont.h>
 #include <QtGui/qpalette.h>
 
 // The tokens of the Fluent style (the style "windows11"): colors and sizes of the Windows 11 look. The plan is
@@ -81,5 +82,17 @@ struct FluentMetrics {
 };
 
 FluentMetrics fluentMetrics();
+
+// The type ramp of WinUI.
+enum class FluentTextRole { Caption, Body, BodyStrong, Subtitle, Title, TitleLarge, Display };
+
+// The role named `name` ("caption", "body", "bodyStrong", "subtitle", "title", "titleLarge", "display", in any case);
+// `ok` says whether there is one.
+FluentTextRole fluentTextRoleFromName(const QString &name, bool *ok = nullptr);
+
+// The font for `role`: the family of `base`, and a size in proportion to its size, as WinUI's sizes are to its body text
+// of 14 pixels (caption 12, subtitle 20, title 28, title large 40, display 68), multiplied by `textScale`. Body has the
+// size of `base`. The roles above body text are semibold.
+QFont fluentFont(const QFont &base, FluentTextRole role, qreal textScale = 1.0);
 
 } // namespace QtPrivate

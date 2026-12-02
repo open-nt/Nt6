@@ -208,4 +208,65 @@ QPalette fluentPalette(const FluentColors &c) {
 
 FluentMetrics fluentMetrics() { return FluentMetrics(); }
 
+FluentTextRole fluentTextRoleFromName(const QString &name, bool *ok) {
+    static const struct {
+        const char *name;
+        FluentTextRole role;
+    } roles[] = {{"caption", FluentTextRole::Caption},       {"body", FluentTextRole::Body},
+                 {"bodystrong", FluentTextRole::BodyStrong}, {"subtitle", FluentTextRole::Subtitle},
+                 {"title", FluentTextRole::Title},           {"titlelarge", FluentTextRole::TitleLarge},
+                 {"display", FluentTextRole::Display}};
+    const QString wanted = name.trimmed().toLower();
+    for (const auto &entry : roles) {
+        if (wanted == QLatin1String(entry.name)) {
+            if (ok)
+                *ok = true;
+            return entry.role;
+        }
+    }
+    if (ok)
+        *ok = false;
+    return FluentTextRole::Body;
+}
+
+QFont fluentFont(const QFont &base, FluentTextRole role, qreal textScale) {
+    // WinUI's sizes in pixels, and the weight of each.
+    double size = 14;
+    bool strong = false;
+    switch (role) {
+    case FluentTextRole::Caption:
+        size = 12;
+        break;
+    case FluentTextRole::Body:
+        break;
+    case FluentTextRole::BodyStrong:
+        strong = true;
+        break;
+    case FluentTextRole::Subtitle:
+        size = 20;
+        strong = true;
+        break;
+    case FluentTextRole::Title:
+        size = 28;
+        strong = true;
+        break;
+    case FluentTextRole::TitleLarge:
+        size = 40;
+        strong = true;
+        break;
+    case FluentTextRole::Display:
+        size = 68;
+        strong = true;
+        break;
+    }
+    const double ratio = size / 14.0 * (textScale > 0 ? textScale : 1.0);
+    QFont font = base;
+    if (base.pixelSize() > 0)
+        font.setPixelSize(std::max(1, static_cast<int>(std::lround(base.pixelSize() * ratio))));
+    else
+        font.setPointSizeF(base.pointSizeF() * ratio);
+    font.setWeight(strong ? QFont::DemiBold : base.weight());
+    return font;
+}
+
 } // namespace QtPrivate

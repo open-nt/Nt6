@@ -17,6 +17,7 @@
 #include <QtWidgets/qcheckbox.h>
 #include <QtWidgets/qcombobox.h>
 #include <QtWidgets/qdialogbuttonbox.h>
+#include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qlistview.h>
 #include <QtWidgets/qlistwidget.h>
@@ -183,10 +184,29 @@ bool QFluentStyle::showsFocus(const QStyleOption *option) const {
 
 void QFluentStyle::polish(QWidget *widget) {
     QFusionStyle::polish(widget);
+    // A label with the property "fluentText" has the font of that role of the type ramp.
+    if (qobject_cast<QLabel *>(widget)) {
+        bool known = false;
+        const QtPrivate::FluentTextRole role =
+            QtPrivate::fluentTextRoleFromName(widget->property("fluentText").toString(), &known);
+        if (known)
+            widget->setFont(QtPrivate::fluentFont(QApplication::font(), role, QtPrivate::platformTextScaleFactor()));
+    }
     if (qobject_cast<QAbstractButton *>(widget) || qobject_cast<QComboBox *>(widget) ||
         qobject_cast<QAbstractSpinBox *>(widget) || qobject_cast<QAbstractSlider *>(widget) ||
         qobject_cast<QTabBar *>(widget) || qobject_cast<QLineEdit *>(widget))
         widget->setAttribute(Qt::WA_Hover);
+}
+
+void QFluentStyle::unpolish(QWidget *widget) {
+    // The label has the font of its parent again.
+    if (qobject_cast<QLabel *>(widget)) {
+        bool known = false;
+        QtPrivate::fluentTextRoleFromName(widget->property("fluentText").toString(), &known);
+        if (known)
+            widget->setFont(QFont());
+    }
+    QFusionStyle::unpolish(widget);
 }
 
 void QFluentStyle::polish(QApplication *application) {

@@ -288,6 +288,18 @@ bool QWindowsIntegration::highContrast() const {
 
 // The colors of the theme, which Windows keeps as the system colors: the same eight in every theme, high contrast or not,
 // so they are only asked for while highContrast() is true.
+// Settings, Accessibility, Text size: a percentage from 100 to 225 in the registry, which is absent until the user
+// has moved the slider.
+qreal QWindowsIntegration::textScaleFactor() const {
+    DWORD percent = 100;
+    DWORD size = sizeof percent;
+    if (::RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Accessibility", L"TextScaleFactor", RRF_RT_REG_DWORD,
+                       nullptr, &percent, &size) != ERROR_SUCCESS ||
+        percent < 100 || percent > 400)
+        return 1.0;
+    return percent / 100.0;
+}
+
 QHighContrastColors QWindowsIntegration::highContrastColors() const {
     const auto color = [](int index) {
         const DWORD value = ::GetSysColor(index);

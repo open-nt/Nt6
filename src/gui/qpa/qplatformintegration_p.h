@@ -84,6 +84,9 @@ public:
     virtual QHighContrastColors highContrastColors() const { return {}; }
     virtual bool reducedMotion() const { return false; }
     virtual bool animationsEnabled() const { return true; }
+    // How much larger than usual the user asked text to be (1 is the usual size, 1.5 is 150 percent), which a style
+    // with a type ramp applies to it. Windows' "Text size" setting; 1 where the platform has none.
+    virtual qreal textScaleFactor() const { return 1.0; }
     // Where the mouse cursor is on the desktop. The default is where the last mouse event or the last
     // setCursorPosition() put it.
     virtual QPoint cursorPosition() const;
@@ -146,6 +149,8 @@ bool platformHighContrast();
 QHighContrastColors platformHighContrastColors();
 bool platformReducedMotion();
 bool platformAnimationsEnabled();
+// textScaleFactor() of the platform in use; 1 without an application.
+qreal platformTextScaleFactor();
 // Calls `handler` after the application took changed desktop settings, saying whether its font changed. Nt Widgets
 // installs one, which tells the widgets; null removes it.
 using DesktopSettingsHandler = void (*)(bool fontChanged);

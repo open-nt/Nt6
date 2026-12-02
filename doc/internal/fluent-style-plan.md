@@ -185,7 +185,10 @@ disabled), the accent buttons in `HIGHLIGHT` with `HIGHLIGHTTEXT`, focus in `HOT
 and background at 7:1 for four invented high contrast themes (black, white, and the two colored ones of Windows), and no
 alpha in what is drawn. Real Windows is needed once, to look at the four themes (Settings, Accessibility, Contrast themes).
 
-**A4. The type ramp (S).** WinUI's ramp: caption 12, body 14, body strong 14 semibold, subtitle 20 semibold, title 28
+**A4. The type ramp (S). Done 2026-12-02** (`fluentFont()`, `FluentTextRole`, `QPlatformIntegration::textScaleFactor()`, the
+property `fluentText` of a `QLabel` read when it is polished; `testTypeRamp()`; the picture `type`). The sizes are in
+proportion to the body font of the application, which resolves the plan's question in favor of the desktop font for the
+ramp; whether *controls* follow WinUI's 14 pixels is still open (decision 1 below). WinUI's ramp: caption 12, body 14, body strong 14 semibold, subtitle 20 semibold, title 28
 semibold, title large 40 semibold, display 68 semibold, in pixels, scaled by the user's text size (`SPI_GETTEXTSCALEFACTOR`,
 a platform hook `textScaleFactor()`). `QtPrivate::fluentFont(const QFont &base, FluentTextRole)` as `ntAdwaitaFont()`;
 a `QLabel` with the property `fluentText` (`"title"`, `"subtitle"`, ...) takes it when polished. The body of the

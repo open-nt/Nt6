@@ -23,6 +23,7 @@ public:
     bool highContrast() const override;
     QHighContrastColors highContrastColors() const override;
     bool animationsEnabled() const override;
+    qreal textScaleFactor() const override;
     QPoint cursorPosition() const override;
     void setCursorPosition(const QPoint &pos) override;
     QPlatformClipboard *clipboard() const override;

@@ -32,7 +32,7 @@ QColor withLightness(const QColor &color, double lightness) {
 double lightnessOf(const QColor &color) {
     float h = 0, s = 0, l = 0, a = 0;
     color.getHslF(&h, &s, &l, &a);
-    return l;
+    return static_cast<double>(l);
 }
 
 // Moves `color` toward black or white, a step at a time, until `against` has the contrast `ratio` on it.
@@ -129,9 +129,9 @@ FluentColors fluentColors(bool dark, const QColor &accentIn) {
     c.onHover = c.text;
     // The pointer and a press change the accent fill by its opacity: 90% and 80%.
     c.accentHover = c.accent;
-    c.accentHover.setAlphaF(0.9f);
+    c.accentHover.setAlphaF(0.9);
     c.accentPressed = c.accent;
-    c.accentPressed.setAlphaF(0.8f);
+    c.accentPressed.setAlphaF(0.8);
     return c;
 }
 

@@ -7,6 +7,7 @@
 #include <QtWidgets/qproxystyle.h>
 #include <QtWidgets/qstyle.h>
 
+class QCalendarWidget;
 class QDialog;
 class QFrame;
 class QPainter;
@@ -36,6 +37,25 @@ public:
     virtual void drawDialog(QPainter *painter, const QDialog *dialog) const {
         (void)painter;
         (void)dialog;
+    }
+    // Whether the list widget and the calendar ask the style (PE_FrameFocusRect) to draw the mark of keyboard focus, as
+    // the other views do, and not draw a rectangle in the highlight color themselves. Off by default.
+    virtual bool focusFromStyle() const { return false; }
+    // Draws the cell of day `day` in `rect` of the month shown by `calendar`, whether it is the selected date or today,
+    // and whether it can be chosen (it is in the month and in the range). `foreground` is the color that the format of the
+    // date asks for, invalid for none. Returns whether it drew; if not, the calendar draws it as it does without a style
+    // of its own. QCalendarWidget::paintCell() asks.
+    virtual bool drawCalendarDay(QPainter *painter, const QRect &rect, const QCalendarWidget *calendar, int day,
+                                 bool selected, bool today, bool usable, const QColor &foreground) const {
+        (void)painter;
+        (void)rect;
+        (void)calendar;
+        (void)day;
+        (void)selected;
+        (void)today;
+        (void)usable;
+        (void)foreground;
+        return false;
     }
 };
 

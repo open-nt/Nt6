@@ -1274,7 +1274,8 @@ void QListWidget::paintEvent(QPaintEvent *event) {
                 painter.setClipping(false);
             }
         }
-        if (r == m_current && hasFocus() && material) {
+        const auto *focusHooks = QtPrivate::itemViewStyle(style());
+        if (r == m_current && hasFocus() && (material || (focusHooks && focusHooks->focusFromStyle()))) {
             // The style says when a ring shows: with the keyboard, not after a tap.
             QStyleOption focus;
             focus.initFrom(this);

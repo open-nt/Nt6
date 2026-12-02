@@ -58,7 +58,10 @@ public:
     bool drawFrame(QPainter *painter, const QFrame *frame) const override;
     QColor drawSelectedRow(QPainter *painter, const QRect &rect, const QPalette &palette,
                            const QWidget *view) const override;
+    bool focusFromStyle() const override { return true; }
     void drawDialog(QPainter *painter, const QDialog *dialog) const override;
+    bool drawCalendarDay(QPainter *painter, const QRect &rect, const QCalendarWidget *calendar, int day, bool selected,
+                         bool today, bool usable, const QColor &foreground) const override;
     int sidebarRowHeight(const QWidget *view) const override;
     int sidebarPadding(const QWidget *view) const override;
     QColor sidebarBackground(const QWidget *view, const QPalette &palette) const override;

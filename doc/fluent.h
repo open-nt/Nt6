@@ -181,7 +181,9 @@
     The items of a view are on the base color. The selected row of a list has a subtle rounded fill and a pill of the
     accent, 3 by 16 pixels, at its start, as in WinUI's ListView, and its text starts 12 pixels in; the selection of a
     table or a tree is the subtle fill alone. The text keeps its color. A header is flat, with a hairline under it and
-    short ones between its sections. Text that is selected in a field is still the accent with white text.
+    short ones between its sections. Text that is selected in a field is still the accent with white text. The current row
+    of a list, a table or a tree, and a calendar, have no outline around them until the keyboard is used; then they have
+    the mark of keyboard focus of the style.
 
     \image windows11/lists-light.png Two lists, one with a selected row
     \image windows11/lists-dark.png The same in the dark theme
@@ -228,6 +230,16 @@
     In a high contrast theme an InfoBar is the color of the window with the edge of the theme, and its icon is the text
     color.
 
+    \section1 Calendar
+
+    A QCalendarWidget draws its days as discs, as WinUI's CalendarView does: the selected date is a disc of the accent with
+    its number in white (black in the dark theme), today, when it is in the month and not selected, is ringed in the
+    accent, and a day of another month or outside the range is in the color of disabled text. The picture shows a month
+    in the past so that it does not change with the date.
+
+    \image windows11/calendar-light.png A calendar with a date selected
+    \image windows11/calendar-dark.png The same in the dark theme
+
     \section1 Dialogs
 
     A dialog is a content dialog of WinUI: its body is a little lighter than the window, and the part behind a
@@ -249,10 +261,10 @@
         gives.
     \li Motion of menus, which appear at once, and of the selection of a list, which jumps from row to row where WinUI
         slides its pill.
-    \li The title bar in the style of the application (the title bar is the one of Windows), and the outline around the
-        current row of a list, which is the one that the list draws for every style.
+    \li The title bar in the style of the application (the title bar is the one of Windows).
     \li The font: Segoe UI Variable, which WinUI uses; the program has Segoe UI.
-    \li The calendar, the dimming of the window behind a modal dialog, equal buttons in a dialog's footer, the compact
+    \li The calendar's names of the days, which are bold, where WinUI's are regular and secondary; its month header; the
+        dimming of the window behind a modal dialog, equal buttons in a dialog's footer, the compact
         and the header form of the navigation pane, and an InfoBar with a close button or an action.
     \li Windows 10, where the style looks the same.
     \endlist

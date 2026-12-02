@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qcalendarwidget.h>
+#include "qitemviewstyle_p.h"
 #include "qmaterialstyle_p.h"
 
 #include "qpaintediconbutton_p.h"
@@ -12,6 +13,7 @@
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qmaterialstyle.h>
+#include <QtWidgets/qstyleoption.h>
 #include <QtWidgets/qtoolbutton.h>
 
 #include <algorithm>
@@ -666,6 +668,17 @@ void QCalendarWidget::paintCell(QPainter *painter, const QRect &rect, QDate date
         painter->restore();
         return;
     }
+    if (const auto *hooks = QtPrivate::itemViewStyle(style())) {
+        if (!format.isEmpty())
+            painter->setFont(formatted(font(), format));
+        if (hooks->drawCalendarDay(painter, rect, this, date.day(), date == m_selected && inMonth,
+                                   date == QDate::currentDate() && inMonth, isEnabled() && inMonth && inRange,
+                                   format.foreground().style() != Qt::NoBrush ? format.foreground().color()
+                                                                              : QColor())) {
+            painter->restore();
+            return;
+        }
+    }
     if (date == m_selected && inMonth) {
         painter->fillRect(rect.adjusted(1, 1, -1, -1), palette().color(group, QPalette::Highlight));
         painter->setPen(palette().color(group, QPalette::HighlightedText));
@@ -767,7 +780,12 @@ void QCalendarWidget::paintEvent(QPaintEvent *event) {
             }
         }
     }
-    if (hasFocus() && material == nullptr) { // Material rings the day that the keyboard is on
+    if (const auto *hooks = QtPrivate::itemViewStyle(style()); hasFocus() && hooks && hooks->focusFromStyle()) {
+        QStyleOption focus;
+        focus.initFrom(this);
+        focus.rect = gridRect();
+        style()->drawPrimitive(QStyle::PE_FrameFocusRect, &focus, &painter, this);
+    } else if (hasFocus() && material == nullptr) { // Material rings the day that the keyboard is on
         painter.setPen(palette().color(group, QPalette::Highlight));
         painter.setBrush(Qt::NoBrush);
         painter.drawRect(gridRect().adjusted(0, 0, -1, -1));

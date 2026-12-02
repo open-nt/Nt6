@@ -1503,7 +1503,12 @@ void QTableWidget::paintEvent(QPaintEvent *event) {
                                      QFontMetrics(font).elidedText(it->text(), Qt::ElideRight, textRect.width()));
                 painter.setClipping(false);
             }
-            if (isCurrent && hasFocus()) {
+            if (isCurrent && hasFocus() && adwaita && adwaita->focusFromStyle()) {
+                QStyleOption focus;
+                focus.initFrom(this);
+                focus.rect = cell;
+                style()->drawPrimitive(QStyle::PE_FrameFocusRect, &focus, &painter, this);
+            } else if (isCurrent && hasFocus()) {
                 painter.setPen(adwaita ? highlight : pal.color(group, QPalette::Base).lighter(110));
                 painter.setBrush(Qt::NoBrush);
                 painter.drawRect(cell.adjusted(1, 1, -2, -2));

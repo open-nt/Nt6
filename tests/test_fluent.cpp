@@ -239,6 +239,7 @@ static void testSelections() {
     list.resize(200, 160);
     list.show();
     list.setCurrentRow(1);
+    list.setFocus();
     settle();
     const QRect row = list.visualItemRect(list.item(1));
     const QPoint origin = list.viewport()->pos();
@@ -251,6 +252,14 @@ static void testSelections() {
     const QRect above = list.visualItemRect(list.item(0));
     CHECK(near(picture.pixelColor(origin.x() + above.right() - 8, origin.y() + above.center().y()), base));
     CHECK(!near(picture.pixelColor(origin.x() + 5, origin.y() + above.center().y()), c.accent));
+    // The list has the focus, but nobody has used the keyboard: no outline around the current row, as there was in the
+    // highlight color. After a key it has the mark of focus that the style draws.
+    CHECK(near(picture.pixelColor(origin.x() + row.left(), origin.y() + row.center().y()), base));
+    QTest::keyClick(&list, Qt::Key_Down);
+    QTest::keyClick(&list, Qt::Key_Up);
+    settle();
+    picture = list.grab().toImage();
+    CHECK(!near(picture.pixelColor(origin.x() + row.left() + 2, origin.y() + row.center().y()), base));
 
     QListWidget pane;
     pane.setProperty("materialList", "navigationDrawer");
@@ -717,6 +726,59 @@ static void testDialog() {
     settle();
 }
 
+// A calendar's days: a disc of the accent for the selected date, a ring for today, nothing for the others, and text in the
+// disabled color for a day that is not in the month.
+class CalendarProbe : public QCalendarWidget {
+public:
+    using QCalendarWidget::paintCell;
+};
+
+static void testCalendar() {
+    const FluentColors c = fluentColors(false, QColor());
+    const QColor window = QApplication::palette().color(QPalette::Window);
+    CalendarProbe calendar;
+    const QDate today = QDate::currentDate();
+    const QDate other =
+        today.day() == 15 ? QDate(today.year(), today.month(), 16) : QDate(today.year(), today.month(), 15);
+    calendar.setSelectedDate(other);
+    calendar.setCurrentPage(today.year(), today.month());
+    const auto cell = [&](const QDate &date) {
+        QImage image(40, 32, QImage::Format_ARGB32_Premultiplied);
+        image.fill(window);
+        QPainter painter(&image);
+        calendar.paintCell(&painter, QRect(0, 0, 40, 32), date);
+        painter.end();
+        return image;
+    };
+    // The disc has a diameter of 26 around (20, 16): (9, 16) is inside it and clear of the number.
+    const QImage selected = cell(other);
+    CHECK(near(selected.pixelColor(9, 16), c.accent));
+    CHECK(near(selected.pixelColor(1, 1), window));
+    const QImage now = cell(today);
+    CHECK(near(now.pixelColor(8, 16), c.accent)); // the ring, 2 pixels wide
+    CHECK(near(now.pixelColor(12, 16), window));  // and the inside of it is empty
+    // A day that is neither: nothing but its number, and in another month in the color of disabled text.
+    const QDate plainDay = QDate(today.year(), today.month(), today.day() <= 20 ? 25 : 5);
+    if (plainDay != other && plainDay != today)
+        CHECK(near(cell(plainDay).pixelColor(9, 16), window));
+    const QDate nextMonth = today.addMonths(1);
+    const QImage faded = cell(nextMonth);
+    CHECK(near(faded.pixelColor(9, 16), window));
+    // In another style the calendar draws as it always did: a filled cell, not a disc.
+    QApplication::setStyle("Fusion");
+    settle();
+    CalendarProbe plain;
+    plain.setSelectedDate(other);
+    QImage fusion(40, 32, QImage::Format_ARGB32_Premultiplied);
+    fusion.fill(Qt::white);
+    QPainter painter(&fusion);
+    plain.paintCell(&painter, QRect(0, 0, 40, 32), other);
+    painter.end();
+    CHECK(near(fusion.pixelColor(2, 2), QApplication::palette().color(QPalette::Highlight))); // the corner is filled
+    QApplication::setStyle("windows11");
+    settle();
+}
+
 static void testDark() {
     QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     settle();
@@ -775,6 +837,7 @@ int main(int argc, char *argv[]) {
     testMotion();
     testBars();
     testDialog();
+    testCalendar();
     testSelections();
     testDark();
     testTypeRamp();

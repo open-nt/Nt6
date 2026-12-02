@@ -147,9 +147,7 @@ So the order is: Phase A first, all on Linux; Phase B when the machine is there.
 ### Phase A: on Linux
 
 **A1. Selections of item views (M). Done 2026-12-02** (`qitemviewstyle_p.h`: `QItemViewStyleHooks` and `itemViewStyle()`, used
-by NtAdwaita and Fluent; pill, subtle fill, rows of 40 for `navigationDrawer`; `testSelections()`). Left over: the current row of
-a list is outlined by the list itself for every style except Material, in the highlight color; it should ask the style
-(`PE_FrameFocusRect`) for the styles that have these hooks. The views, the delegate and the list widgets ask `QNtAdwaitaStyle` through
+by NtAdwaita and Fluent; pill, subtle fill, rows of 40 for `navigationDrawer`; `testSelections()`). The leftover (the current row of a list was outlined by the list itself in the highlight color) was done with the calendar, below: `focusFromStyle()`. The views, the delegate and the list widgets ask `QNtAdwaitaStyle` through
 `QtPrivate::ntAdwaitaStyle(style())` at 23 places (`qstyleditemdelegate.cpp`, `qlistview.cpp`, `qlistwidget.cpp`,
 `qtreeview.cpp`, `qtableview.cpp`, `qtablewidget.cpp`, `qframe.cpp`). Make those a small private interface,
 `QtPrivate::ItemViewStyle`, with `drawSelectedRow()`, `sidebarRowHeight()`, `sidebarPadding()`, `sidebarBackground()` and
@@ -204,8 +202,9 @@ scaling.
 **A5. The bars and dialogs, as styles of widgets that Qt Widgets has (L, in pieces). Done 2026-12-02: the left pane (with A1), the
 top navigation, the command bar (flat tool buttons, text beside the icon, no handle) and the InfoBar (`fluentInfoBar`, severity
 colors, icons, room in the margin); `testBars()`, the picture `bars`; and the content dialog (`QItemViewStyleHooks::drawDialog()`,
-which `QDialog::paintEvent()` asks: a lighter body and a footer behind the `QDialogButtonBox`; `testDialog()`). Still to do: the
-calendar, the dimming behind a modal dialog (decision 2), equal buttons in the footer, the compact and header forms of the pane, a
+which `QDialog::paintEvent()` asks: a lighter body and a footer behind the `QDialogButtonBox`; `testDialog()`). Then the calendar (`drawCalendarDay()`
+hook; discs; `testCalendar()`) and the focus outline of list widgets, tables and the calendar from the style
+(`focusFromStyle()`), which closes the A1 leftover. Still to do: the bold names of the days, the dimming behind a modal dialog (decision 2), equal buttons in the footer, the compact and header forms of the pane, a
 close button and action for the InfoBar, TabView's tab drag and the overflow button.** Qt Widgets has no
 NavigationView, CommandBar or InfoBar, and Nt keeps its API to Qt's, so these are looks of existing classes, selected by the
 dynamic properties that the Material and NtAdwaita styles read, so one program gets the right look on each platform:

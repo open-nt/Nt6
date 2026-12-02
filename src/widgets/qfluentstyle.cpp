@@ -16,6 +16,7 @@
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qcheckbox.h>
 #include <QtWidgets/qcombobox.h>
+#include <QtWidgets/qcalendarwidget.h>
 #include <QtWidgets/qdialog.h>
 #include <QtWidgets/qdialogbuttonbox.h>
 #include <QtWidgets/qlabel.h>
@@ -967,6 +968,39 @@ void QFluentStyle::drawDialog(QPainter *painter, const QDialog *dialog) const {
     const int top = std::max(0, buttons->mapTo(dialog, QPoint(0, 0)).y() - 14);
     painter->fillRect(QRect(0, top, dialog->width(), dialog->height() - top), c.window);
     painter->fillRect(QRect(0, top, dialog->width(), 1), fluentOver(c.divider, c.window));
+}
+
+// The day of a calendar as WinUI's CalendarView draws it: a disc, in the accent for the selected date, and the ring of the
+// accent for today; a day that cannot be chosen is in the color of disabled text.
+bool QFluentStyle::drawCalendarDay(QPainter *painter, const QRect &rect, const QCalendarWidget *calendar, int day,
+                                   bool selected, bool today, bool usable, const QColor &foreground) const {
+    QStyleOption option;
+    option.initFrom(calendar);
+    const FluentColors c = colorsOf(&option);
+    painter->setRenderHint(QPainter::Antialiasing);
+    const int diameter = std::max(8, std::min(rect.width(), rect.height()) - 6);
+    const QPointF middle = QRectF(rect).center();
+    const QRectF disc(middle.x() - diameter / 2.0, middle.y() - diameter / 2.0, diameter, diameter);
+    if (selected) {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(c.accent);
+        painter->drawEllipse(disc);
+    } else if (today) {
+        painter->setPen(QPen(QBrush(c.accent), 2));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawEllipse(disc.adjusted(1, 1, -1, -1));
+    }
+    const QPalette::ColorGroup group = calendar->isEnabled() ? QPalette::Active : QPalette::Disabled;
+    QColor color = calendar->palette().color(group, QPalette::Text);
+    if (selected)
+        color = c.onAccent;
+    else if (!usable)
+        color = calendar->palette().color(QPalette::Disabled, QPalette::Text);
+    else if (foreground.isValid())
+        color = foreground;
+    painter->setPen(color);
+    painter->drawText(rect, Qt::AlignCenter, QString::number(day));
+    return true;
 }
 
 int QFluentStyle::sidebarRowHeight(const QWidget *view) const { return isSidebar(view) ? paneRowHeight : 0; }

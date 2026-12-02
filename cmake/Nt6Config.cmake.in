@@ -16,8 +16,13 @@ endif()
 if(@NT_HAVE_ZLIB@)
     find_dependency(ZLIB)
 endif()
-if(@NT_HAVE_SQLITE@)
+# The system SQLite only: a bundled one (Android, or no system SQLite) is compiled into Nt SQL.
+if(@NT_HAVE_SQLITE@ AND NOT @NT_SQLITE_IS_BUNDLED@)
     find_dependency(SQLite3)
+endif()
+# Nt SQL's QPSQL driver links libpq: an application linking the static Nt SQL needs it too.
+if(@NT_HAVE_PSQL@)
+    find_dependency(PostgreSQL)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/Nt6Targets.cmake")

@@ -27,6 +27,7 @@
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qstyleoption.h>
 #include <QtWidgets/qframe.h>
+#include <QtWidgets/qgraphicseffect.h>
 #include <QtWidgets/qtabbar.h>
 #include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtoolbutton.h>
@@ -51,7 +52,8 @@ enum Channel {
     StretchChannel,
     GrowChannel,
     ValueChannel,
-    BusyChannel
+    BusyChannel,
+    TabLineChannel = 1000 // its position and width, in a tab bar
 };
 
 // The durations of WinUI as springs: a critically damped spring is at rest to within 1 percent after about
@@ -67,6 +69,7 @@ constexpr int spinButtonWidth = 24;
 constexpr int spinMargin = 4;
 constexpr int sliderExtent = 20;
 constexpr int progressThickness = 4;
+constexpr int footerButtonWidth = 110; // of the buttons of a dialog
 constexpr int menuMargin = 4;
 constexpr int menuLeft = 32;  // before the text of a menu row: its check mark or icon
 constexpr int menuRight = 12; // after its shortcut
@@ -275,6 +278,10 @@ bool QFluentStyle::showsFocus(const QStyleOption *option) const {
 
 void QFluentStyle::polish(QWidget *widget) {
     QFusionStyle::polish(widget);
+    // The buttons of a dialog's footer are as wide as one another at least.
+    if (auto *button = qobject_cast<QPushButton *>(widget);
+        button && qobject_cast<QDialogButtonBox *>(button->parentWidget()))
+        button->setMinimumWidth(std::max(button->minimumWidth(), footerButtonWidth));
     // An InfoBar has room for its icon, and the text of a command bar is beside the icons of its buttons.
     if (auto *frame = qobject_cast<QFrame *>(widget); frame && infoBarSeverity(frame) >= 0) {
         const QMargins m = frame->contentsMargins();
@@ -335,6 +342,28 @@ bool isAcrylicPopup(const QObject *watched) {
 }
 
 } // namespace
+
+// A menu or a tool tip fades in, in WinUI's 167 ms: an opacity effect that goes when it is done. A fade is not movement, so
+// less motion does not stop it; Windows' animation effects off does.
+void QFluentStyle::fadeIn(QWidget *popup) const {
+    if (!QtPrivate::platformAnimationsEnabled())
+        return;
+    auto *effect = new QGraphicsOpacityEffect(popup);
+    effect->setOpacity(0.0);
+    popup->setGraphicsEffect(effect);
+    const QPointer<QWidget> guard(popup);
+    new QtPrivate::Transition(popup, QStringLiteral("fluentFade"), normalSpring, [guard](double part) {
+        if (!guard)
+            return false;
+        if (part >= 1.0) {
+            guard->setGraphicsEffect(nullptr);
+            return false;
+        }
+        if (auto *fading = qobject_cast<QGraphicsOpacityEffect *>(guard->graphicsEffect()))
+            fading->setOpacity(std::clamp(part, 0.0, 1.0));
+        return true;
+    });
+}
 
 const QImage *QFluentStyle::backdropOf(const QWidget *popup) const {
     for (const Backdrop &entry : m_backdrops) {
@@ -403,9 +432,10 @@ void QFluentStyle::paintPopover(QPainter *painter, const QRectF &rect, double ra
 }
 
 bool QFluentStyle::eventFilter(QObject *watched, QEvent *event) {
-    if (event->type() == QEvent::Show && isAcrylicPopup(watched))
+    if (event->type() == QEvent::Show && isAcrylicPopup(watched)) {
         captureBackdrop(static_cast<QWidget *>(watched));
-    else if (event->type() == QEvent::Hide && isAcrylicPopup(watched))
+        fadeIn(static_cast<QWidget *>(watched));
+    } else if (event->type() == QEvent::Hide && isAcrylicPopup(watched))
         forgetBackdrop(static_cast<QWidget *>(watched));
     if (event->type() == QEvent::MouseButtonPress) {
         m_keyboard = false;
@@ -859,8 +889,14 @@ void QFluentStyle::drawTab(const QStyleOption *option, QPainter *painter, const 
     if (top && widget && widget->property("materialTabBar").toString() == QLatin1String("navigationBar")) {
         if (enabled && !selected && (option->state & State_MouseOver))
             fillRounded(painter, r.adjusted(4, 4, -4, -7), QtPrivate::fluentMetrics().controlRadius, c.subtleHover);
-        if (selected)
-            fillRounded(painter, QRectF(r.left() + 14, r.bottom() - 5, r.width() - 28, 3), 1.5, c.accent);
+        // One line slides from the tab that was selected to the one that is. The tab is drawn in its own coordinates, under a
+        // painter that is moved to it, so the position in the bar is what the painter has moved by.
+        if (selected) {
+            const double inBar = painter->transform().dx();
+            const double left = animated(widget, TabLineChannel, inBar + 14, normalSpring, true);
+            const double width = animated(widget, TabLineChannel + 1, r.width() - 28, normalSpring, true);
+            fillRounded(painter, QRectF(left - inBar, r.bottom() - 5, std::max(width, 0.0), 3), 1.5, c.accent);
+        }
         if (!tab->text.isEmpty()) {
             const QColor text =
                 selected ? option->palette.color(QPalette::Active, QPalette::WindowText)

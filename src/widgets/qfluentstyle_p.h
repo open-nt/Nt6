@@ -101,6 +101,7 @@ private:
         QImage image;
     };
     void captureBackdrop(QWidget *popup) const;
+    void fadeIn(QWidget *popup) const;
     void forgetBackdrop(const QWidget *popup) const;
     const QImage *backdropOf(const QWidget *popup) const;
     // Paints a popup's panel: its Acrylic where it has one, and `fallback` otherwise, clipped to the rounded `rect`.

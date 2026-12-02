@@ -162,8 +162,11 @@ selected row in a list, tree and table, light and dark; NtAdwaita's tests unchan
 **A2. Motion (M). Done in part 2026-12-02**: the fills of buttons, the check mark, radio dot, switch, slider dot, scroll bar,
 progress value and busy bar (`animated()` in `qfluentstyle.cpp`, `testMotion()`). Not as written below: the durations of WinUI
 (83, 167, 333 ms) are *springs* of stiffness 6400, 1600 and 400, which are at rest after about 6.6 / sqrt(k) seconds, so
-the `Animator` needed no timed channel and a turn on the way keeps its speed. Still to do: menus that open, the pill that
-slides between rows (needs per-view state in the item view hooks), tab changes, and the field's focus line.
+the `Animator` needed no timed channel and a turn on the way keeps its speed. Then menus and tool tips (a fade of 167 ms, an opacity effect that is
+removed) and the line of the top navigation (one line that slides from tab to tab: the tab is drawn in its own coordinates, so the
+bar position is `painter->transform().dx()`; the option has neither the tab's text nor its index here). Not done, and why: the
+selection pill sliding between the rows of a list (a list paints row by row, each inside its own rectangle), a slide for the
+opening menu, and the focus line of fields.
 Original text: `qstylemotion_p.h` has the `Animator` with springs, which NtAdwaita uses. WinUI uses durations and
 easing curves, so add a timed channel to the `Animator` (a duration, a cubic Bézier) beside the spring one, and give Fluent
 the constants of WinUI: durations 83, 167, 250 and 333 ms, the curves "fast out, slow in" (0, 0, 0, 1) and "soft dismiss";
@@ -204,8 +207,9 @@ top navigation, the command bar (flat tool buttons, text beside the icon, no han
 colors, icons, room in the margin); `testBars()`, the picture `bars`; and the content dialog (`QItemViewStyleHooks::drawDialog()`,
 which `QDialog::paintEvent()` asks: a lighter body and a footer behind the `QDialogButtonBox`; `testDialog()`). Then the calendar (`drawCalendarDay()`
 hook; discs; `testCalendar()`) and the focus outline of list widgets, tables and the calendar from the style
-(`focusFromStyle()`), which closes the A1 leftover. The names of the days are regular (`calendarDayNamesBold()`). Still to do: the dimming behind a modal dialog (decision 2), equal buttons in the footer, the compact and header forms of the pane, a
-close button and action for the InfoBar, TabView's tab drag and the overflow button.** Qt Widgets has no
+(`focusFromStyle()`), which closes the A1 leftover. The names of the days are regular (`calendarDayNamesBold()`). Footer buttons now have a width of 110 at least. Not done, and not for a style to do: the dimming behind a modal dialog (decision 2: the
+platform would have to put a layer over the window below), the compact and header forms of the pane, a close button and action for
+the InfoBar, and TabView's tab drag and overflow button, which are behavior that Qt's classes do not have.** Qt Widgets has no
 NavigationView, CommandBar or InfoBar, and Nt keeps its API to Qt's, so these are looks of existing classes, selected by the
 dynamic properties that the Material and NtAdwaita styles read, so one program gets the right look on each platform:
 

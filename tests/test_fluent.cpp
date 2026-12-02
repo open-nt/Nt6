@@ -28,6 +28,13 @@ static int g_failures = 0;
 
 using namespace QtPrivate;
 
+// How many times longer the waits for a motion to end are: a sanitizer slows everything down several times over.
+#if defined(__SANITIZE_ADDRESS__)
+static constexpr int timeScale = 3;
+#else
+static constexpr int timeScale = 1;
+#endif
+
 static void wait(int milliseconds) {
     QElapsedTimer clock;
     clock.start();
@@ -562,7 +569,7 @@ static void testMotion() {
     wait(200);
     const QColor middle = window.grab().toImage().pixelColor(20, 26);
     CHECK(!near(middle, c.accent) && !near(middle, fluentOver(c.accentPressed, c.window)));
-    wait(2500);
+    wait(2500 * timeScale);
     CHECK(near(window.grab().toImage().pixelColor(20, 26), fluentOver(c.accentPressed, c.window)));
     QTest::mouseRelease(accent, Qt::LeftButton);
 
@@ -577,7 +584,7 @@ static void testMotion() {
     wait(150);
     const QColor filling = boxes.grab().toImage().pixelColor(12, 12);
     CHECK(!near(filling, c.accent));
-    wait(2500);
+    wait(2500 * timeScale);
     CHECK(near(boxes.grab().toImage().pixelColor(12, 12), c.accent));
 
     // A busy progress bar moves: two pictures a little apart differ. Without motion they do not.
@@ -719,6 +726,9 @@ static void testDialog() {
     CHECK(near(picture.pixelColor(dialog.width() - 3, dialog.height() - 3), window));
     CHECK(near(picture.pixelColor(3, top), fluentOver(c.divider, c.window))); // the hairline
     CHECK(near(picture.pixelColor(3, top - 4), body));
+    // The buttons of the footer have a width in common at least.
+    for (QAbstractButton *button : buttons->buttons())
+        CHECK(button->width() >= 110);
     // Another style leaves the window color.
     QApplication::setStyle("Fusion");
     settle();
@@ -857,6 +867,67 @@ static void testAcrylic() {
     platform->desktop.animations = false;
 }
 
+// Menus and tool tips fade in, and the line under the selected tab of the top navigation grows from its middle; with the
+// animation effects of the desktop off, none of it.
+static void testPopupAndTabMotion() {
+    auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
+    CHECK(platform != nullptr);
+    if (!platform)
+        return;
+    const FluentColors c = fluentColors(false, QColor());
+    platform->desktop.animations = true;
+    QtPrivate::motionSlowdown = 8;
+    QApplication::setStyle("windows11");
+    settle();
+    QWidget window;
+    window.resize(300, 200);
+    window.show();
+    settle();
+    QMenu menu(&window);
+    menu.addAction("One");
+    menu.popup(window.mapToGlobal(QPoint(40, 40)));
+    auto *fade = qobject_cast<QGraphicsOpacityEffect *>(menu.graphicsEffect());
+    CHECK(fade != nullptr);
+    wait(300); // 40 ms of the spring
+    fade = qobject_cast<QGraphicsOpacityEffect *>(menu.graphicsEffect());
+    CHECK(fade != nullptr);
+    if (fade)
+        CHECK(fade->opacity() > 0.05 && fade->opacity() < 0.98);
+    wait(3000 * timeScale);
+    CHECK(menu.graphicsEffect() == nullptr); // done: no effect is left to cost a picture of the menu
+    menu.hide();
+    platform->desktop.animations = false;
+    menu.popup(window.mapToGlobal(QPoint(40, 40)));
+    CHECK(menu.graphicsEffect() == nullptr);
+    menu.hide();
+    platform->desktop.animations = true;
+
+    QTabBar tabs;
+    tabs.addTab("Home");
+    tabs.addTab("Settings");
+    tabs.setProperty("materialTabBar", "navigationBar");
+    tabs.resize(300, 40);
+    tabs.show();
+    settle();
+    const QRect first = tabs.tabRect(0), second = tabs.tabRect(1);
+    const int y = first.bottom() - 4;
+    tabs.setCurrentIndex(1);
+    wait(150); // 19 ms of the spring: the line has set off from the first tab and is not yet at the second
+    QImage picture = tabs.grab().toImage();
+    CHECK(near(picture.pixelColor(first.left() + 45, y), c.accent));
+    CHECK(!near(picture.pixelColor(second.left() + 14 + 2, y), c.accent));
+    wait(3500 * timeScale);
+    picture = tabs.grab().toImage();
+    CHECK(near(picture.pixelColor(second.left() + 14 + 2, y), c.accent));
+    CHECK(!near(picture.pixelColor(first.center().x(), y), c.accent));
+
+    platform->desktop = {};
+    platform->desktop.animations = false;
+    QtPrivate::motionSlowdown = 1;
+    QApplication::setStyle("windows11");
+    settle();
+}
+
 static void testDark() {
     QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     settle();
@@ -913,6 +984,7 @@ int main(int argc, char *argv[]) {
     testDrawing();
     testStates();
     testMotion();
+    testPopupAndTabMotion();
     testBars();
     testDialog();
     testCalendar();

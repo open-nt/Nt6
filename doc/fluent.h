@@ -93,13 +93,14 @@
     The fills of buttons fade to those of the pointer and of a press, the check mark of a check box is drawn as a
     stroke, the dot of a radio button grows, the knob of a switch glides and grows under the pointer, the dot in the
     thumb of a slider grows, a scroll bar widens, and a progress bar fills smoothly to a new value or, with none, shows
-    two pieces that chase each other. Each takes the time that WinUI gives it, 83, 167 or 333 milliseconds. The movement
+    two pieces that chase each other. A menu or a tool tip fades in, and the line under the selected tab of the top
+    navigation slides to the next tab. Each takes the time that WinUI gives it, 83, 167 or 333 milliseconds. The movement
     is a critically damped spring and not a timed curve, so it does not pass its mark, and when something is turned
     round on the way (the pointer leaves a button that was still lighting up) it goes on from the speed that it had.
 
     With "Animation effects" off in Windows (Settings, Accessibility, Visual effects) nothing is animated: everything is
     at its end state at once. When a program asks for less motion, what slides, grows or draws itself is there at once and
-    only the fades of fills remain.
+    only the fades of fills and of menus remain.
 
     \section1 Dynamic Properties
 
@@ -251,7 +252,8 @@
 
     A dialog is a content dialog of WinUI: its body is a little lighter than the window, and the part behind a
     QDialogButtonBox is a footer, from edge to edge, in the color of the window with a hairline above it. The buttons are
-    in the order of Windows, with the one that accepts first, and the default one is the accent button. A dialog whose
+    in the order of Windows, with the one that accepts first, each at least 110 pixels wide, and the default one is the accent
+    button. A dialog whose
     buttons are not in a QDialogButtonBox (a QProgressDialog) has the body and no footer.
 
     \image windows11/message-box-light.png A message box with Save, Discard and Cancel
@@ -266,12 +268,16 @@
     \list
     \li Mica, the material of the window, which DWM gives from the wallpaper: the window has its solid color. (Menus and
         tool tips have the Acrylic of the window, below.)
-    \li Motion of menus, which appear at once, and of the selection of a list, which jumps from row to row where WinUI
-        slides its pill.
+    \li Motion that slides a menu as it opens, and the selection pill of a list, which jumps from row to row where WinUI
+        slides it: a list paints its rows one at a time, each inside its own rectangle, which cannot draw the pill across
+        two of them.
     \li The title bar in the style of the application (the title bar is the one of Windows).
     \li The font: Segoe UI Variable, which WinUI uses; the program has Segoe UI.
-    \li The calendar's month header, which is the one of the calendar for every style; the dimming of the window behind a modal dialog, equal buttons in a dialog's footer, the compact
-        and the header form of the navigation pane, and an InfoBar with a close button or an action.
+    \li The calendar's month header, which is the one of the calendar for every style, and the dimming of the window
+        behind a modal dialog (the window of a dialog is the window of the system, so it would need the platform to put a
+        layer over the window below).
+    \li The compact and the header form of the navigation pane, an InfoBar with a close button or an action, and the drag
+        and the overflow button of tabs: they need behavior that Qt's classes do not have, which a style cannot add.
     \li Windows 10, where the style looks the same.
     \endlist
 

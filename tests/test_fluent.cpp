@@ -275,6 +275,154 @@ static void testSelections() {
     CHECK(!near(picture.pixelColor(table.viewport()->pos() + QPoint(cell.left() + 2, cell.center().y())), c.accent));
 }
 
+// The four themes of the tests: the classic black and white ones of Windows, and two made up (yellow on black, white on
+// navy), which are the kind of choice that a user of high contrast makes.
+static QHighContrastColors theme(QRgb window, QRgb text, QRgb gray, QRgb hot, QRgb highlight, QRgb highlightedText,
+                                 QRgb face, QRgb buttonText) {
+    const auto color = [](QRgb rgb) { return QColor::fromRgb(0xFF000000U | rgb); };
+    QHighContrastColors t;
+    t.window = color(window);
+    t.text = color(text);
+    t.disabledText = color(gray);
+    t.hotlight = color(hot);
+    t.highlight = color(highlight);
+    t.highlightedText = color(highlightedText);
+    t.buttonFace = color(face);
+    t.buttonText = color(buttonText);
+    return t;
+}
+
+static const QHighContrastColors highContrastThemes[] = {
+    theme(0x000000, 0xFFFFFF, 0x3FF23F, 0xFFFF00, 0x1AEBFF, 0x000000, 0x000000, 0xFFFFFF), // black
+    theme(0xFFFFFF, 0x000000, 0x600000, 0x00009F, 0x37006E, 0xFFFFFF, 0xFFFFFF, 0x000000), // white
+    theme(0x000000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0xFFFF00, 0x000000, 0x000000, 0xFFFF00), // yellow on black
+    theme(0x000080, 0xFFFFFF, 0xC0C0C0, 0xFFFF00, 0xFFFFFF, 0x000080, 0x000080, 0xFFFFFF), // white on navy
+};
+
+// No color of a high contrast theme is translucent (but the fill that is not drawn), and every pair of a color and what
+// it is drawn on has 7 to 1, and 3 to 1 for what is disabled.
+static void testHighContrastTokens() {
+    for (const QHighContrastColors &t : highContrastThemes) {
+        const int before = g_failures;
+        CHECK(t.isValid());
+        const FluentColors c = fluentHighContrastColors(t);
+        CHECK(c.highContrast && c.borderWidth == 2);
+        for (const QColor &color : {c.window,
+                                    c.card,
+                                    c.popover,
+                                    c.text,
+                                    c.secondaryText,
+                                    c.tertiaryText,
+                                    c.disabledText,
+                                    c.control,
+                                    c.controlHover,
+                                    c.controlPressed,
+                                    c.controlDisabled,
+                                    c.controlStroke,
+                                    c.controlStrokeBottom,
+                                    c.strongStroke,
+                                    c.field,
+                                    c.fieldHover,
+                                    c.fieldFocus,
+                                    c.subtleHover,
+                                    c.subtlePressed,
+                                    c.divider,
+                                    c.accent,
+                                    c.accentHover,
+                                    c.accentPressed,
+                                    c.accentDisabled,
+                                    c.onAccent,
+                                    c.onAccentDisabled,
+                                    c.accentText,
+                                    c.focusOuter,
+                                    c.focusInner,
+                                    c.critical,
+                                    c.onHover,
+                                    c.border})
+            CHECK(color.alpha() == 255);
+        CHECK(c.subtle.alpha() == 0);
+        CHECK(fluentContrast(c.text, c.window) >= 7);
+        CHECK(fluentContrast(c.text, c.card) >= 7);
+        CHECK(fluentContrast(c.text, c.control) >= 7);
+        CHECK(fluentContrast(c.border, c.window) >= 7);
+        CHECK(fluentContrast(c.onHover, c.controlHover) >= 7);
+        CHECK(fluentContrast(c.onHover, c.subtleHover) >= 7);
+        CHECK(fluentContrast(c.onAccent, c.accent) >= 7);
+        CHECK(fluentContrast(c.onAccent, c.accentHover) >= 7);
+        CHECK(fluentContrast(c.accentText, c.window) >= 7);
+        CHECK(fluentContrast(c.focusOuter, c.window) >= 7);
+        CHECK(fluentContrast(c.disabledText, c.window) >= 3);
+        CHECK(fluentContrast(c.onAccentDisabled, c.accentDisabled) >= 3);
+        // The palette is the theme's.
+        const QPalette palette = fluentPalette(c);
+        CHECK(palette.color(QPalette::Window) == t.window);
+        CHECK(palette.color(QPalette::Base) == t.window);
+        CHECK(palette.color(QPalette::Text) == t.text);
+        CHECK(palette.color(QPalette::Highlight) == t.highlight);
+        CHECK(palette.color(QPalette::HighlightedText) == t.highlightedText);
+        CHECK(palette.color(QPalette::Disabled, QPalette::Text) == t.disabledText);
+        if (g_failures != before)
+            std::printf("  (theme with window %06x and text %06x)\n", t.window.rgb() & 0xFFFFFFU,
+                        t.text.rgb() & 0xFFFFFFU);
+    }
+}
+
+// The controls in a theme: edges of 2 pixels in the text color, the theme's fills, gray for what is disabled.
+static void testHighContrastDrawing() {
+    auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
+    CHECK(platform != nullptr);
+    if (!platform)
+        return;
+    for (const QHighContrastColors &t : highContrastThemes) {
+        platform->desktop.highContrast = true;
+        platform->desktop.highContrastColors = t;
+        QApplication::setStyle("windows11"); // a new style reads the theme
+        settle();
+        CHECK(QApplication::palette().color(QPalette::Window) == t.window);
+        QWidget window;
+        window.resize(260, 160);
+        auto *accent = new QPushButton(&window);
+        accent->setDefault(true);
+        accent->setGeometry(10, 10, 100, 32);
+        auto *plain = new QPushButton(&window);
+        plain->setAutoDefault(false);
+        plain->setGeometry(120, 10, 100, 32);
+        auto *off = new QPushButton(&window);
+        off->setAutoDefault(false);
+        off->setEnabled(false);
+        off->setGeometry(10, 60, 100, 32);
+        auto *line = new QLineEdit(&window);
+        line->setGeometry(120, 60, 100, 32);
+        window.show();
+        settle();
+        const QImage picture = window.grab().toImage();
+        const int before = g_failures;
+        CHECK(picture.pixelColor(20, 26) == t.highlight);  // the accent button
+        CHECK(picture.pixelColor(10, 26) == t.buttonText); // its edge, 2 pixels wide
+        CHECK(picture.pixelColor(11, 26) == t.buttonText);
+        CHECK(picture.pixelColor(130, 26) == t.buttonFace); // an ordinary one
+        CHECK(picture.pixelColor(121, 26) == t.buttonText);
+        CHECK(picture.pixelColor(20, 76) == t.window);       // a disabled one has the surface...
+        CHECK(picture.pixelColor(11, 76) == t.disabledText); // ... and the gray edge
+        CHECK(picture.pixelColor(130, 76) == t.window);      // a field
+        CHECK(picture.pixelColor(121, 76) == t.buttonText);
+        // Nothing translucent was drawn: apart from the antialiased corners, every pixel has a color of the theme.
+        const QSet<QRgb> allowed{t.window.rgb(),     t.text.rgb(),      t.disabledText.rgb(),
+                                 t.hotlight.rgb(),   t.highlight.rgb(), t.highlightedText.rgb(),
+                                 t.buttonFace.rgb(), t.buttonText.rgb()};
+        int other = 0;
+        for (int y = 0; y < picture.height(); ++y)
+            for (int x = 0; x < picture.width(); ++x)
+                other += allowed.contains(picture.pixelColor(x, y).rgb()) ? 0 : 1;
+        CHECK(other < picture.width() * picture.height() / 200); // under half a percent
+        if (g_failures != before)
+            std::printf("  (theme with window %06x)\n", t.window.rgb() & 0xFFFFFFU);
+    }
+    platform->desktop = {};
+    QApplication::setStyle("windows11");
+    settle();
+}
+
 static void testDark() {
     QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     settle();
@@ -328,6 +476,8 @@ int main(int argc, char *argv[]) {
     testStates();
     testSelections();
     testDark();
+    testHighContrastTokens();
+    testHighContrastDrawing();
     testDesktopAccent();
     if (g_failures) {
         std::printf("%d failed\n", g_failures);

@@ -78,11 +78,19 @@ constexpr int panePadding = 12;
 
 QString buttonKind(const QWidget *widget) { return widget ? widget->property("materialButton").toString() : QString(); }
 
-QColor faded(QColor color, bool enabled) {
-    if (!enabled)
-        color.setAlpha(static_cast<int>(std::lround(color.alpha() * 0.5)));
+// `color` as a disabled control has it: half as strong, or in high contrast the color that the theme has for it, as
+// every color of such a theme is opaque.
+QColor faded(const FluentColors &theme, QColor color, bool enabled) {
+    if (enabled)
+        return color;
+    if (theme.highContrast)
+        return theme.disabledText;
+    color.setAlpha(static_cast<int>(std::lround(color.alpha() * 0.5)));
     return color;
 }
+
+// The width of the edge of a control: 1, or 2 in high contrast.
+double edgeWidth(const FluentColors &theme) { return theme.borderWidth > 0 ? theme.borderWidth : 1.0; }
 
 void fillRounded(QPainter *painter, const QRectF &rect, double radius, const QBrush &brush) {
     if (brush.style() == Qt::SolidPattern && brush.color().alpha() == 0)
@@ -153,6 +161,11 @@ QFluentStyle::~QFluentStyle() = default;
 // The colors go by the palette of the widget, so that an application that sets its own, dark or with another
 // highlight, is followed.
 FluentColors QFluentStyle::colorsOf(const QStyleOption *option) const {
+    // In a high contrast theme, the colors of the theme and no others.
+    if (QtPrivate::platformHighContrast()) {
+        if (const QHighContrastColors theme = QtPrivate::platformHighContrastColors(); theme.isValid())
+            return QtPrivate::fluentHighContrastColors(theme);
+    }
     const QColor window = option->palette.color(QPalette::Active, QPalette::Window);
     const QColor text = option->palette.color(QPalette::Active, QPalette::WindowText);
     const bool dark = window.lightness() < text.lightness();
@@ -224,7 +237,9 @@ void QFluentStyle::drawButtonPanel(const QStyleOption *option, QPainter *painter
     if (accent) {
         QColor fill = !enabled ? c.accentDisabled : (down || on) ? c.accentPressed : hover ? c.accentHover : c.accent;
         fillRounded(painter, r, radius, fill);
-        if (enabled) {
+        if (c.highContrast) {
+            strokeRounded(painter, r, radius, enabled ? c.border : c.disabledText, c.borderWidth);
+        } else if (enabled) {
             // The lighter top and the darker bottom of an accent control.
             const bool dark = c.onAccent.lightness() < 128;
             strokeRounded(painter, r, radius,
@@ -243,7 +258,8 @@ void QFluentStyle::drawButtonPanel(const QStyleOption *option, QPainter *painter
         fillRounded(painter, r, radius, fill);
         if (!flat)
             strokeRounded(painter, r, radius,
-                          elevation(r, faded(c.controlStroke, enabled), faded(c.controlStrokeBottom, enabled)), 1);
+                          elevation(r, faded(c, c.controlStroke, enabled), faded(c, c.controlStrokeBottom, enabled)),
+                          edgeWidth(c));
     }
     if (showsFocus(option))
         drawFocus(option, painter, r, radius);
@@ -285,7 +301,7 @@ void QFluentStyle::drawCheck(const QStyleOption *option, QPainter *painter, bool
         if (fill.alpha() == 0)
             fill = c.subtlePressed;
         fillRounded(painter, box, radius, fill);
-        strokeRounded(painter, box, radius, faded(c.strongStroke, enabled), 1);
+        strokeRounded(painter, box, radius, faded(c, c.strongStroke, enabled), edgeWidth(c));
     }
     if (showsFocus(option))
         drawFocus(option, painter, box, radius);
@@ -308,7 +324,7 @@ void QFluentStyle::drawSwitch(const QStyleOption *option, QPainter *painter) con
                              : c.accent);
     } else {
         fillRounded(painter, track, m.switchHeight / 2.0, hover && !down ? c.subtleHover : c.subtlePressed);
-        strokeRounded(painter, track, m.switchHeight / 2.0, faded(c.strongStroke, enabled), 1);
+        strokeRounded(painter, track, m.switchHeight / 2.0, faded(c, c.strongStroke, enabled), edgeWidth(c));
     }
     // The knob grows under the pointer, and stretches while pressed.
     const double height = down ? 14 : hover ? 14 : 12;
@@ -316,7 +332,7 @@ void QFluentStyle::drawSwitch(const QStyleOption *option, QPainter *painter) con
     const double margin = 4;
     const double x = on ? track.right() - margin - width : track.left() + margin;
     const QRectF knob(x, track.center().y() - height / 2, width, height);
-    const QColor color = on ? (enabled ? c.onAccent : c.onAccentDisabled) : faded(c.secondaryText, enabled);
+    const QColor color = on ? (enabled ? c.onAccent : c.onAccentDisabled) : faded(c, c.secondaryText, enabled);
     fillRounded(painter, knob, height / 2.0, color);
     if (showsFocus(option))
         drawFocus(option, painter, track, m.switchHeight / 2.0);
@@ -335,7 +351,8 @@ void QFluentStyle::drawField(const QStyleOption *option, QPainter *painter, cons
                 : hover   ? c.fieldHover
                           : c.field);
     // The sides are light and the bottom is strong; focus makes the bottom the accent, twice as thick.
-    strokeRounded(painter, r, radius, elevation(r, faded(c.controlStroke, enabled), faded(c.strongStroke, enabled)), 1);
+    strokeRounded(painter, r, radius,
+                  elevation(r, faded(c, c.controlStroke, enabled), faded(c, c.strongStroke, enabled)), edgeWidth(c));
     if (focused || error) {
         painter->save();
         painter->setClipRect(QRectF(r.left(), r.bottom() - 2.5, r.width(), 3));
@@ -360,9 +377,11 @@ void QFluentStyle::drawComboBox(const QStyleOption *option, QPainter *painter, c
     }
     const FluentColors c = colorsOf(option);
     const QPalette::ColorGroup group = enabled ? QPalette::Active : QPalette::Disabled;
-    const QColor text = option->palette.color(group, QPalette::ButtonText);
+    QColor text = option->palette.color(group, QPalette::ButtonText);
+    if (c.highContrast && enabled && !combo->editable && (option->state & (State_MouseOver | State_On | State_Sunken)))
+        text = c.onHover; // on the highlight
     drawChevron(painter, QPointF(option->rect.right() + 1 - 18, option->rect.center().y() + 0.5),
-                enabled ? c.secondaryText : faded(c.secondaryText, false));
+                enabled ? c.secondaryText : faded(c, c.secondaryText, false));
     painter->setClipRect(option->rect.adjusted(1, 1, -chevronWidth, -1));
     int left = buttonPadding;
     if (!combo->currentIcon.isNull()) {
@@ -397,7 +416,10 @@ void QFluentStyle::drawSpinBox(const QStyleOption *option, QPainter *painter, co
         const bool hover = usable && (spin->activeSubControls & b.control) && (option->state & State_MouseOver);
         if (b.pressed || hover)
             fillRounded(painter, r, 3, b.pressed ? c.subtlePressed : c.subtleHover);
-        drawChevron(painter, r.center(), usable ? c.secondaryText : faded(c.secondaryText, false), b.up);
+        drawChevron(painter, r.center(),
+                    usable ? (c.highContrast && (hover || b.pressed) ? c.onHover : c.secondaryText)
+                           : faded(c, c.secondaryText, false),
+                    b.up);
     }
 }
 
@@ -412,7 +434,7 @@ void QFluentStyle::drawSlider(const QStyleOption *option, QPainter *painter, con
     const bool down = enabled && (option->state & State_Sunken);
     const double track = QtPrivate::fluentMetrics().track;
 
-    fillRounded(painter, groove, track / 2.0, faded(c.strongStroke, enabled));
+    fillRounded(painter, groove, track / 2.0, faded(c, c.strongStroke, enabled));
     QRectF filled = groove;
     const QPointF middle = handle.center();
     if (horizontal && !slider->upsideDown)
@@ -428,8 +450,13 @@ void QFluentStyle::drawSlider(const QStyleOption *option, QPainter *painter, con
     // A round thumb with a dot of the accent in it, which grows under the pointer and shrinks while pressed.
     const bool dark = c.onAccent.lightness() < 128;
     const double radius = sliderExtent / 2.0;
-    painter->setPen(QPen(QBrush(dark ? QColor(255, 255, 255, 28) : QColor(0, 0, 0, 24)), 1));
-    painter->setBrush(dark ? QColor(0x45, 0x45, 0x45) : QColor(255, 255, 255));
+    if (c.highContrast) {
+        painter->setPen(QPen(QBrush(enabled ? c.border : c.disabledText), c.borderWidth));
+        painter->setBrush(c.control);
+    } else {
+        painter->setPen(QPen(QBrush(dark ? QColor(255, 255, 255, 28) : QColor(0, 0, 0, 24)), 1));
+        painter->setBrush(dark ? QColor(0x45, 0x45, 0x45) : QColor(255, 255, 255));
+    }
     painter->drawEllipse(middle, radius - 0.5, radius - 0.5);
     const double dot = down ? 5.0 : hover ? 7.0 : 6.0;
     painter->setPen(Qt::NoPen);
@@ -468,7 +495,7 @@ void QFluentStyle::drawProgressBar(const QStyleOption *option, QPainter *painter
     const int across = ((vertical ? room.width() : room.height()) - progressThickness) / 2;
     const QRectF track = vertical ? QRect(room.left() + across, room.top(), progressThickness, room.height())
                                   : QRect(room.left(), room.top() + across, room.width(), progressThickness);
-    fillRounded(painter, track, progressThickness / 2.0, faded(c.strongStroke, enabled));
+    fillRounded(painter, track, progressThickness / 2.0, faded(c, c.strongStroke, enabled));
 
     const double length = vertical ? track.height() : track.width();
     double from = 0, to = 0;
@@ -516,7 +543,7 @@ void QFluentStyle::drawScrollBar(const QStyleOption *option, QPainter *painter, 
     const QRectF thumb =
         horizontal ? QRectF(handle.left() + 2, option->rect.bottom() + 1 - 3 - thickness, handle.width() - 4, thickness)
                    : QRectF(option->rect.right() + 1 - 3 - thickness, handle.top() + 2, thickness, handle.height() - 4);
-    fillRounded(painter, thumb, thickness / 2, faded(c.strongStroke, enabled));
+    fillRounded(painter, thumb, thickness / 2, faded(c, c.strongStroke, enabled));
 }
 
 void QFluentStyle::drawMenuItem(const QStyleOption *option, QPainter *painter) const {
@@ -530,7 +557,7 @@ void QFluentStyle::drawMenuItem(const QStyleOption *option, QPainter *painter) c
     const bool enabled = item->state & State_Enabled;
     const bool selected = enabled && (item->state & State_Selected);
     const QPalette::ColorGroup group = enabled ? QPalette::Active : QPalette::Disabled;
-    const QColor text = item->palette.color(group, QPalette::Text);
+    const QColor text = selected && c.highContrast ? c.onHover : item->palette.color(group, QPalette::Text);
     if (selected)
         fillRounded(painter, QRectF(r).adjusted(0, 1, 0, -1), QtPrivate::fluentMetrics().controlRadius, c.subtleHover);
     painter->setFont(item->font);
@@ -568,7 +595,9 @@ void QFluentStyle::drawMenuBarItem(const QStyleOption *option, QPainter *painter
         fillRounded(painter, QRectF(item->rect).adjusted(0, 2, 0, -2), QtPrivate::fluentMetrics().controlRadius,
                     (item->state & State_Sunken) ? c.subtlePressed : c.subtleHover);
     painter->setFont(item->font);
-    painter->setPen(item->palette.color(enabled ? QPalette::Active : QPalette::Disabled, QPalette::WindowText));
+    painter->setPen(enabled && c.highContrast && (item->state & State_Selected)
+                        ? c.onHover
+                        : item->palette.color(enabled ? QPalette::Active : QPalette::Disabled, QPalette::WindowText));
     QtPrivate::drawMnemonicText(painter, item->rect, Qt::AlignCenter, item->text, false);
 }
 
@@ -593,7 +622,9 @@ void QFluentStyle::drawTab(const QStyleOption *option, QPainter *painter) const 
         fillRounded(painter, r.adjusted(2, 5, -2, -3), QtPrivate::fluentMetrics().controlRadius, c.subtleHover);
     }
     if (!tab->text.isEmpty()) {
-        const QColor text = selected ? option->palette.color(QPalette::Active, QPalette::WindowText) : c.secondaryText;
+        const QColor text = selected
+                                ? option->palette.color(QPalette::Active, QPalette::WindowText)
+                                : (c.highContrast && (option->state & State_MouseOver) ? c.onHover : c.secondaryText);
         painter->setPen(enabled ? text : option->palette.color(QPalette::Disabled, QPalette::WindowText));
         QtPrivate::drawMnemonicText(painter, option->rect.adjusted(0, top ? 2 : -2, 0, 0), Qt::AlignCenter, tab->text,
                                     false);
@@ -627,7 +658,9 @@ void QFluentStyle::drawHeader(const QStyleOption *option, QPainter *painter) con
     }
     const int margin = proxy()->pixelMetric(PM_HeaderMargin, option, nullptr);
     QRect text = r.adjusted(margin, 0, -margin, -1);
-    const QColor color = enabled ? c.secondaryText : header->palette.color(QPalette::Disabled, QPalette::ButtonText);
+    const QColor color =
+        enabled ? (c.highContrast && (header->state & (State_Sunken | State_MouseOver)) ? c.onHover : c.secondaryText)
+                : header->palette.color(QPalette::Disabled, QPalette::ButtonText);
     if (header->sortIndicator != QStyleOptionHeader::None && horizontal) {
         const QPointF at(r.right() - margin - 4, r.center().y() + 0.5);
         painter->save();
@@ -689,7 +722,7 @@ QColor QFluentStyle::drawSelectedRow(QPainter *painter, const QRect &rect, const
         painter->fillRect(rect, c.subtleHover);
     }
     painter->restore();
-    return palette.color(QPalette::Active, QPalette::Text);
+    return c.highContrast ? c.onHover : palette.color(QPalette::Active, QPalette::Text);
 }
 
 int QFluentStyle::sidebarRowHeight(const QWidget *view) const { return isSidebar(view) ? paneRowHeight : 0; }
@@ -812,6 +845,9 @@ void QFluentStyle::drawControl(ControlElement element, const QStyleOption *optio
         } else if (accent) {
             label.palette.setColor(QPalette::Disabled, QPalette::ButtonText, c.onAccentDisabled);
         }
+        if (c.highContrast && (option->state & State_Enabled) && !accent &&
+            (option->state & (State_MouseOver | State_Sunken | State_On)))
+            label.palette.setColor(QPalette::ButtonText, c.onHover); // on the highlight
         label.state &= ~State(State_Sunken);
         QFusionStyle::drawControl(element, &label, painter, widget);
         return;
@@ -1092,6 +1128,10 @@ int QFluentStyle::styleHint(StyleHint hint, const QStyleOption *option, const QW
 }
 
 QPalette QFluentStyle::standardPalette() const {
+    if (QtPrivate::platformHighContrast()) {
+        if (const QHighContrastColors theme = QtPrivate::platformHighContrastColors(); theme.isValid())
+            return QtPrivate::fluentPalette(QtPrivate::fluentHighContrastColors(theme));
+    }
     const QStyleHints *hints = QGuiApplication::styleHints();
     const bool dark = hints && hints->colorScheme() == Qt::ColorScheme::Dark;
     return QtPrivate::fluentPalette(QtPrivate::fluentColors(dark, QtPrivate::platformAccentColor()));

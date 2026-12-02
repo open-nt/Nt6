@@ -8,6 +8,8 @@
 // doc/internal/fluent-style-plan.md. The numbers are those that the public Fluent 2 and WinUI documentation gives
 // (the theme resources of WinUI 3 for light and dark, in 8-digit #AARRGGBB form, and its control sizes); only numbers
 // are used.
+struct QHighContrastColors;
+
 namespace QtPrivate {
 
 // The colors of one appearance. Many are translucent and belong on top of the window or a surface, as in Fluent.
@@ -33,6 +35,13 @@ struct FluentColors {
     // The mark that shows keyboard focus: an outer and an inner line
     QColor focusOuter, focusInner;
     QColor critical;
+    // The text on controlHover, subtleHover and the fills of selections: the text, except in high contrast, where those
+    // fills are the highlight and the text on them is the highlighted text.
+    QColor onHover;
+    // The edge of a control in high contrast, and its width (0 elsewhere: the edges are the strokes above).
+    QColor border;
+    int borderWidth = 0;
+    bool highContrast = false;
 };
 
 // The accent of a Windows installation that did not choose one.
@@ -47,6 +56,12 @@ QColor fluentOver(const QColor &top, const QColor &bottom);
 // The colors for a light or a dark theme with the accent `accent` (the default one if invalid). The accent is
 // lightened or darkened as far as text on it, and the accent as text, need to be legible (4.5:1).
 FluentColors fluentColors(bool dark, const QColor &accent);
+
+// The colors of a high contrast theme, which is made of the eight colors that the system gives (see
+// QHighContrastColors) and nothing else: no translucent color, edges of 2 pixels in the text color of the control, the
+// highlight as the accent, the hot light for what the pointer is over, and every pair of text and background at least
+// as contrasting as the theme's own colors are.
+FluentColors fluentHighContrastColors(const QHighContrastColors &colors);
 
 // The palette that widgets see. Its highlight is the accent.
 QPalette fluentPalette(const FluentColors &colors);

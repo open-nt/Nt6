@@ -54,6 +54,21 @@
     \image windows11/window-light.png An application window in the light theme
     \image windows11/window-dark.png The same window in the dark theme
 
+    \section1 High Contrast Themes
+
+    While Windows has a high contrast theme on (Settings, Accessibility, Contrast themes), the style uses the colors of
+    the theme, which the platform reads as the eight system colors (\c COLOR_WINDOW, \c COLOR_WINDOWTEXT,
+    \c COLOR_GRAYTEXT, \c COLOR_HOTLIGHT, \c COLOR_HIGHLIGHT, \c COLOR_HIGHLIGHTTEXT, \c COLOR_BTNFACE and
+    \c COLOR_BTNTEXT), and nothing else. Nothing is translucent, the edge of a control is 2 pixels wide in the
+    text color of the control, what is disabled is drawn in the gray of the theme, the highlight is the fill of what is
+    primary, on or selected and the hot light of what the pointer is over, with the highlighted text on them, and the
+    mark of keyboard focus is the hot light. A theme that the user changes takes effect while the program runs. There
+    is no color for an error in these themes, so a field in error looks as any other.
+
+    The tests check every pair of a color and what it is drawn on for four themes (the classic black and white ones and two
+    made up) at 7 to 1, and 3 to 1 for what is disabled. The pictures on this page are not in high contrast, as
+    \c render_styles cannot ask for a theme.
+
     \section1 Dynamic Properties
 
     Three properties that the Material 3 and NtAdwaita styles read are read by this one too, so that one program can
@@ -169,7 +184,6 @@
     \li The title bar in the style of the application (the title bar is the one of Windows), and the outline around the
         current row of a list, which is the one that the list draws for every style.
     \li The font: Segoe UI Variable and the type ramp of WinUI; the program has Segoe UI at the size of the desktop.
-    \li High contrast themes: the colors of the palette are used and nothing is changed for them.
     \li Navigation views, command bars, info bars, content dialogs and the calendar.
     \li Windows 10, where the style looks the same.
     \endlist

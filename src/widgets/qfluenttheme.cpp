@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include "qfluenttheme_p.h"
 
+#include "../gui/qpa/qplatformintegration_p.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -124,11 +126,42 @@ FluentColors fluentColors(bool dark, const QColor &accentIn) {
         c.accentText = legible(withLightness(base, lightnessOf(base) + (1 - lightnessOf(base)) * 0.66),
                                fluentOver(c.card, c.window), 4.5, false);
     }
+    c.onHover = c.text;
     // The pointer and a press change the accent fill by its opacity: 90% and 80%.
     c.accentHover = c.accent;
     c.accentHover.setAlphaF(0.9f);
     c.accentPressed = c.accent;
     c.accentPressed.setAlphaF(0.8f);
+    return c;
+}
+
+FluentColors fluentHighContrastColors(const QHighContrastColors &hc) {
+    FluentColors c;
+    c.window = c.card = c.popover = hc.window;
+    c.text = c.secondaryText = c.tertiaryText = hc.text;
+    c.disabledText = hc.disabledText;
+    c.control = hc.buttonFace;
+    c.controlHover = c.controlPressed = hc.highlight;
+    c.controlDisabled = hc.window;
+    c.controlStroke = c.controlStrokeBottom = c.strongStroke = hc.buttonText;
+    c.field = c.fieldHover = c.fieldFocus = hc.window;
+    c.subtle = QColor(0, 0, 0, 0);
+    c.subtleHover = c.subtlePressed = hc.highlight;
+    c.divider = hc.text;
+    c.accent = hc.highlight;
+    c.accentHover = c.accentPressed = hc.hotlight;
+    c.accentDisabled = hc.window;
+    c.onAccent = hc.highlightedText;
+    c.onAccentDisabled = hc.disabledText;
+    c.accentText = hc.hotlight;
+    c.focusOuter = hc.hotlight;
+    c.focusInner = hc.window;
+    // The theme has no color for an error: it is the text, and the message says it.
+    c.critical = hc.text;
+    c.onHover = hc.highlightedText;
+    c.border = hc.buttonText;
+    c.borderWidth = 2;
+    c.highContrast = true;
     return c;
 }
 
@@ -144,7 +177,7 @@ QPalette fluentPalette(const FluentColors &c) {
     const std::initializer_list<std::pair<QPalette::ColorRole, QColor>> roles = {
         {QPalette::Window, window},
         {QPalette::WindowText, fluentOver(c.text, window)},
-        {QPalette::Base, dark ? card : QColor(0xFF, 0xFF, 0xFF)},
+        {QPalette::Base, (dark || c.highContrast) ? card : QColor(0xFF, 0xFF, 0xFF)},
         {QPalette::AlternateBase, stripe},
         {QPalette::Text, fluentOver(c.text, card)},
         {QPalette::Button, button},

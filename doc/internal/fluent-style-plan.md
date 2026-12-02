@@ -171,7 +171,11 @@ and menus that open (167 ms). It all honours `platformAnimationsEnabled()` (Wind
 `platformReducedMotion()`; `motionSlowdown` lets sanitizer builds test it. Tests: a value part of the way at a time, and none
 of it with animations off. Update `fluent.h` ("nothing is animated").
 
-**A3. High contrast (M).** The palette must be the system's colors, as Windows' high contrast themes define them, not
+**A3. High contrast (M). Done 2026-12-02** (`QHighContrastColors`, `QPlatformIntegration::highContrastColors()`, the
+`FluentColors::highContrast` set in `qfluenttheme*`, `WM_SYSCOLORCHANGE` and `SPI_SETHIGHCONTRAST` in the Windows
+platform; `testHighContrastTokens()` and `testHighContrastDrawing()`). Still needed: a look at the four real themes of
+Windows 11 (Aquatic, Desert, Dusk, Night sky) on the machine; the tests use the classic black and white ones and two made
+up. The palette must be the system's colors, as Windows' high contrast themes define them, not
 Fluent's. Add `QPlatformIntegration::highContrastColors()` returning the eight roles of Windows (`COLOR_WINDOW`,
 `COLOR_WINDOWTEXT`, `COLOR_GRAYTEXT`, `COLOR_HOTLIGHT`, `COLOR_HIGHLIGHT`, `COLOR_HIGHLIGHTTEXT`, `COLOR_BTNFACE`,
 `COLOR_BTNTEXT`), implemented for Windows with `GetSysColor()` (and `WM_SYSCOLORCHANGE` and

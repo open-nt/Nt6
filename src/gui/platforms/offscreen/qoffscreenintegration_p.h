@@ -109,12 +109,14 @@ public:
         QColor accent;
         QString font, iconTheme;
         bool highContrast = false, reducedMotion = false, animations = true;
+        QHighContrastColors highContrastColors; // what highContrastColors() says while highContrast is true
     };
     Desktop desktop;
     QColor accentColor() const override { return desktop.accent; }
     QString interfaceFont() const override { return desktop.font; }
     QString iconThemeName() const override { return desktop.iconTheme; }
     bool highContrast() const override { return desktop.highContrast; }
+    QHighContrastColors highContrastColors() const override { return desktop.highContrastColors; }
     bool reducedMotion() const override { return desktop.reducedMotion; }
     bool animationsEnabled() const override { return desktop.animations; }
     int dialogWidthLimit = 0; // for tests of a platform that narrows its dialogs

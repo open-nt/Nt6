@@ -21,6 +21,7 @@ public:
     QColor accentColor() const override;
     QString interfaceFont() const override;
     bool highContrast() const override;
+    QHighContrastColors highContrastColors() const override;
     bool animationsEnabled() const override;
     QPoint cursorPosition() const override;
     void setCursorPosition(const QPoint &pos) override;

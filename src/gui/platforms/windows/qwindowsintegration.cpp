@@ -224,8 +224,14 @@ LRESULT QWindowsContext::handleSystemMessage(HWND handle, UINT message, WPARAM w
     case WM_DISPLAYCHANGE:
         updateScreens();
         break;
+    case WM_SYSCOLORCHANGE:
+        // The colors of a theme, high contrast or not, changed.
+        QWindowSystemInterface::handleDesktopSettingsChange();
+        break;
     case WM_SETTINGCHANGE:
-        if (wParam == SPI_SETWORKAREA) {
+        if (wParam == SPI_SETHIGHCONTRAST) {
+            QWindowSystemInterface::handleDesktopSettingsChange();
+        } else if (wParam == SPI_SETWORKAREA) {
             updateScreens();
         } else if (lParam && ::lstrcmpW(reinterpret_cast<LPCWSTR>(lParam), L"ImmersiveColorSet") == 0) {
             const Qt::ColorScheme scheme = systemColorScheme();
@@ -278,6 +284,25 @@ bool QWindowsIntegration::highContrast() const {
     contrast.cbSize = sizeof contrast;
     return ::SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof contrast, &contrast, 0) &&
            (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
+}
+
+// The colors of the theme, which Windows keeps as the system colors: the same eight in every theme, high contrast or not,
+// so they are only asked for while highContrast() is true.
+QHighContrastColors QWindowsIntegration::highContrastColors() const {
+    const auto color = [](int index) {
+        const DWORD value = ::GetSysColor(index);
+        return QColor(GetRValue(value), GetGValue(value), GetBValue(value));
+    };
+    QHighContrastColors colors;
+    colors.window = color(COLOR_WINDOW);
+    colors.text = color(COLOR_WINDOWTEXT);
+    colors.disabledText = color(COLOR_GRAYTEXT);
+    colors.hotlight = color(COLOR_HOTLIGHT);
+    colors.highlight = color(COLOR_HIGHLIGHT);
+    colors.highlightedText = color(COLOR_HIGHLIGHTTEXT);
+    colors.buttonFace = color(COLOR_BTNFACE);
+    colors.buttonText = color(COLOR_BTNTEXT);
+    return colors;
 }
 
 bool QWindowsIntegration::animationsEnabled() const {

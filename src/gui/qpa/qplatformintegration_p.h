@@ -47,6 +47,16 @@ struct QPlatformFileDialogResult {
     QString selectedNameFilter; // one of the options' nameFilters, or empty if the platform does not say
 };
 
+// The colors of a high contrast theme, as Windows names them (COLOR_WINDOW and so on): every program that is drawn in
+// such a theme uses these and no others. Invalid (a default constructed QColor) where the platform has none.
+struct QHighContrastColors {
+    QColor window, text, disabledText; // the surface, the text on it and the text of what is disabled
+    QColor hotlight;                   // links, and what the pointer is over
+    QColor highlight, highlightedText; // a selection, and the text on it
+    QColor buttonFace, buttonText;     // controls, and the text on them
+    bool isValid() const { return window.isValid() && text.isValid() && highlight.isValid(); }
+};
+
 // Entry point of a platform plugin ("offscreen", "xcb"). QGuiApplication creates one and asks it
 // for the pieces of the window system.
 class QPlatformIntegration {
@@ -70,6 +80,8 @@ public:
     virtual QString iconThemeName() const { return QString(); }
     // Whether the user asks for more contrast or less motion, and whether the desktop animates.
     virtual bool highContrast() const { return false; }
+    // The colors of the theme while highContrast() is true; invalid if the platform does not say.
+    virtual QHighContrastColors highContrastColors() const { return {}; }
     virtual bool reducedMotion() const { return false; }
     virtual bool animationsEnabled() const { return true; }
     // Where the mouse cursor is on the desktop. The default is where the last mouse event or the last
@@ -130,6 +142,8 @@ namespace QtPrivate {
 QColor platformAccentColor();
 // The same of highContrast(), reducedMotion() and animationsEnabled(), for the styles.
 bool platformHighContrast();
+// highContrastColors() of the platform in use; invalid without an application.
+QHighContrastColors platformHighContrastColors();
 bool platformReducedMotion();
 bool platformAnimationsEnabled();
 // Calls `handler` after the application took changed desktop settings, saying whether its font changed. Nt Widgets

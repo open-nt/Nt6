@@ -620,6 +620,10 @@ QColor platformAccentColor() {
 
 bool platformHighContrast() { return g_state && g_state->integration && g_state->integration->highContrast(); }
 
+QHighContrastColors platformHighContrastColors() {
+    return g_state && g_state->integration ? g_state->integration->highContrastColors() : QHighContrastColors();
+}
+
 bool platformReducedMotion() { return g_state && g_state->integration && g_state->integration->reducedMotion(); }
 
 bool platformAnimationsEnabled() {

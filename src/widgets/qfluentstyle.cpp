@@ -18,6 +18,8 @@
 #include <QtWidgets/qcombobox.h>
 #include <QtWidgets/qdialogbuttonbox.h>
 #include <QtWidgets/qlineedit.h>
+#include <QtWidgets/qlistview.h>
+#include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qstyleoption.h>
 #include <QtWidgets/qtabbar.h>
@@ -57,6 +59,22 @@ bool isDestructive(const QWidget *widget) {
            box->buttonRole(const_cast<QAbstractButton *>(button)) == // NOLINT(cppcoreguidelines-pro-type-const-cast)
                QDialogButtonBox::DestructiveRole;
 }
+
+// A list marked as a navigation pane. In Nt a QListWidget is not a QListView, as it is in Qt, so both are asked for.
+bool isListView(const QWidget *widget) {
+    if (const auto *view = qobject_cast<const QListView *>(widget))
+        return view->viewMode() == QListView::ListMode;
+    const auto *list = qobject_cast<const QListWidget *>(widget);
+    return list && list->viewMode() == QListView::ListMode;
+}
+
+bool isSidebar(const QWidget *widget) {
+    return widget && widget->property("materialList").toString() == QLatin1String("navigationDrawer") &&
+           isListView(widget);
+}
+
+constexpr int paneRowHeight = 40;
+constexpr int panePadding = 12;
 
 QString buttonKind(const QWidget *widget) { return widget ? widget->property("materialButton").toString() : QString(); }
 
@@ -649,6 +667,44 @@ void QFluentStyle::drawGroupBox(const QStyleOption *option, QPainter *painter, c
     QtPrivate::drawMnemonicText(painter, text, Qt::AlignLeft | Qt::AlignVCenter, box->text, false);
 }
 
+bool QFluentStyle::drawFrame(QPainter *painter, const QFrame *frame) const {
+    (void)painter;
+    (void)frame;
+    return false;
+}
+
+QColor QFluentStyle::drawSelectedRow(QPainter *painter, const QRect &rect, const QPalette &palette,
+                                     const QWidget *view) const {
+    QStyleOption option;
+    option.palette = palette;
+    const FluentColors c = colorsOf(&option);
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    if (isListView(view)) {
+        // The row is inset, with rounded corners, and the pill at its start says that it is the selected one.
+        const QRectF row = QRectF(rect).adjusted(4, 2, -4, -2);
+        fillRounded(painter, row, QtPrivate::fluentMetrics().controlRadius, c.subtleHover);
+        fillRounded(painter, QRectF(row.left(), row.center().y() - 8, 3, 16), 1.5, c.accent);
+    } else {
+        painter->fillRect(rect, c.subtleHover);
+    }
+    painter->restore();
+    return palette.color(QPalette::Active, QPalette::Text);
+}
+
+int QFluentStyle::sidebarRowHeight(const QWidget *view) const { return isSidebar(view) ? paneRowHeight : 0; }
+
+// Text starts further in than the pill at the start of a selected row, in every list.
+int QFluentStyle::sidebarPadding(const QWidget *view) const { return isListView(view) ? panePadding : 0; }
+
+QColor QFluentStyle::sidebarBackground(const QWidget *view, const QPalette &palette) const {
+    if (!isSidebar(view))
+        return QColor();
+    QStyleOption option;
+    option.palette = palette;
+    return colorsOf(&option).window;
+}
+
 void QFluentStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *option, QPainter *painter,
                                  const QWidget *widget) const {
     switch (element) {
@@ -664,6 +720,7 @@ void QFluentStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *o
     case PE_Frame:
     case PE_PanelStatusBar:
     case PE_FrameStatusBarItem:
+    case PE_FrameFocusRect:
     case PE_IndicatorArrowUp:
     case PE_IndicatorArrowDown:
     case PE_IndicatorArrowLeft:
@@ -676,7 +733,11 @@ void QFluentStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *o
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
     const QtPrivate::FluentMetrics m = QtPrivate::fluentMetrics();
-    if (element == PE_PanelMenu) {
+    if (element == PE_FrameFocusRect) {
+        // The mark of keyboard focus, which shows only to someone who is using the keyboard.
+        if (m_keyboard)
+            drawFocus(option, painter, QRectF(option->rect).adjusted(3, 3, -3, -3), m.controlRadius);
+    } else if (element == PE_PanelMenu) {
         const FluentColors c = colorsOf(option);
         fillRounded(painter, QRectF(option->rect), m.overlayRadius, c.popover);
         strokeRounded(painter, QRectF(option->rect), m.overlayRadius, fluentOver(c.divider, c.popover), 1);

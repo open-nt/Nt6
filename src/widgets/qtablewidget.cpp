@@ -1,7 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtablewidget.h>
 
-#include "qntadwaitastyle_p.h"
+#include "qitemviewstyle_p.h"
 
 #include <QtCore/qdatastream.h>
 #include <QtCore/qmimedata.h>
@@ -1430,7 +1430,7 @@ void QTableWidget::paintEvent(QPaintEvent *event) {
     painter.fillRect(all, base);
     const int firstRow = std::max(0, rowAt(0)), firstColumn = std::max(0, columnAt(0));
     const QColor highlight = pal.color(group, QPalette::Highlight);
-    const auto *adwaita = QtPrivate::ntAdwaitaStyle(style());
+    const auto *adwaita = QtPrivate::itemViewStyle(style());
     // NtAdwaita says what color the grid has, as Qt asks any style.
     QStyleOption table;
     table.initFrom(this);

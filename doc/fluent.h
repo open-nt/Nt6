@@ -67,7 +67,9 @@
     \li A QLineEdit with \c materialError set to \c true has a critical line under it instead of the accent.
     \endlist
 
-    The properties of cards, search fields and sidebars are ignored, so those widgets are ordinary ones.
+    A QListWidget or QListView with \c materialList set to \c navigationDrawer is a navigation pane, in the manner of
+    WinUI's NavigationView: rows of 40 pixels on the color of the window, with the selection pill. The properties of
+    cards and search fields are ignored, so those widgets are ordinary ones.
 
     \section1 Buttons
 
@@ -126,9 +128,10 @@
 
     \section1 Lists, Trees and Tables
 
-    The items of a view are on the base color and a selection is the accent with text in white; WinUI has a subtle
-    fill and a pill of the accent instead, which needs the views to ask the style, as they do for NtAdwaita, and is
-    still to do. A header is flat, with a hairline under it and short ones between its sections.
+    The items of a view are on the base color. The selected row of a list has a subtle rounded fill and a pill of the
+    accent, 3 by 16 pixels, at its start, as in WinUI's ListView, and its text starts 12 pixels in; the selection of a
+    table or a tree is the subtle fill alone. The text keeps its color. A header is flat, with a hairline under it and
+    short ones between its sections. Text that is selected in a field is still the accent with white text.
 
     \image windows11/lists-light.png Two lists, one with a selected row
     \image windows11/lists-dark.png The same in the dark theme
@@ -163,8 +166,8 @@
     \li Mica and Acrylic: the window and the popovers have their solid colors, not the blur of the wallpaper that DWM
         gives.
     \li Motion: nothing is animated, neither the knob of a switch, the thumb of a slider nor a busy progress bar.
-    \li The selections of item views, as above, and the title bar in the style of the application (the title bar is the
-        one of Windows).
+    \li The title bar in the style of the application (the title bar is the one of Windows), and the outline around the
+        current row of a list, which is the one that the list draws for every style.
     \li The font: Segoe UI Variable and the type ramp of WinUI; the program has Segoe UI at the size of the desktop.
     \li High contrast themes: the colors of the palette are used and nothing is changed for them.
     \li Navigation views, command bars, info bars, content dialogs and the calendar.

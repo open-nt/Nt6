@@ -1,7 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qstyleditemdelegate.h>
 #include "qmaterialstyle_p.h"
-#include "qntadwaitastyle_p.h"
+#include "qitemviewstyle_p.h"
 
 #include <QtCore/qdatetime.h>
 #include <QtCore/qmetaobject.h>
@@ -104,14 +104,14 @@ bool isMaterialRow(const QStyleOptionViewItem &option) {
 }
 
 // The NtAdwaita style of the list that an item is in, or null.
-const QNtAdwaitaStyle *adwaitaOf(const QStyleOptionViewItem &option) {
-    return option.widget ? QtPrivate::ntAdwaitaStyle(option.widget->style()) : nullptr;
+const QItemViewStyleHooks *adwaitaOf(const QStyleOptionViewItem &option) {
+    return option.widget ? QtPrivate::itemViewStyle(option.widget->style()) : nullptr;
 }
 
 int marginOf(const QStyleOptionViewItem &option) {
     if (isMaterialRow(option))
         return kMaterialListMargin;
-    const QNtAdwaitaStyle *adwaita = adwaitaOf(option);
+    const QItemViewStyleHooks *adwaita = adwaitaOf(option);
     return adwaita ? std::max<int>(kMargin, adwaita->sidebarPadding(option.widget)) : kMargin;
 }
 
@@ -332,7 +332,7 @@ void QStyledItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &o
     painter->save();
     painter->setClipRect(opt.rect);
     // NtAdwaita draws the selections of item views itself, and says what color their text has.
-    const QNtAdwaitaStyle *adwaita = adwaitaOf(opt);
+    const QItemViewStyleHooks *adwaita = adwaitaOf(opt);
     QColor selectedText = opt.palette.color(group, QPalette::HighlightedText);
     const auto *material = isMaterialRow(opt) ? static_cast<const QMaterialStyle *>(opt.widget->style()) : nullptr;
     if (material)
@@ -441,7 +441,7 @@ QSize QStyledItemDelegate::sizeHint(const QStyleOptionViewItem &option, const QM
                               std::max(kMaterialListHeight, height + 2 * kMargin)));
     if (isMaterial(opt) && qobject_cast<const QTreeView *>(opt.widget))
         return QSize(width, std::max(kMaterialTreeHeight, height + 2 * kMargin));
-    const QNtAdwaitaStyle *adwaita = adwaitaOf(opt);
+    const QItemViewStyleHooks *adwaita = adwaitaOf(opt);
     return QSize(width, std::max(height + 2 * kMargin, adwaita ? adwaita->sidebarRowHeight(opt.widget) : 0));
 }
 

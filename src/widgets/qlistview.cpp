@@ -1,7 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qlistview.h>
 
-#include "qntadwaitastyle_p.h"
+#include "qitemviewstyle_p.h"
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
@@ -826,7 +826,7 @@ void QListView::paintEvent(QPaintEvent *event) {
                                        : (options.state & QStyle::State_Active) ? QPalette::Active
                                                                                 : QPalette::Inactive;
     QColor background = options.palette.color(group, QPalette::Base);
-    if (const auto *adwaita = QtPrivate::ntAdwaitaStyle(style())) {
+    if (const auto *adwaita = QtPrivate::itemViewStyle(style())) {
         if (const QColor sidebar = adwaita->sidebarBackground(this, options.palette); sidebar.isValid())
             background = sidebar;
     }

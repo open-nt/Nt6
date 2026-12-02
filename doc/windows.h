@@ -71,7 +71,7 @@
     \li the file dialog of Windows (QFileDialog shows its own)
     \li the icon in the notification area: QSystemTrayIcon::isSystemTrayAvailable() returns \c false
     \li accessibility
-    \li Mica, Acrylic and motion in the Fluent style, and its item view selections (see \l{Fluent (windows11)})
+    \li Mica, Acrylic and motion in the Fluent style (see \l{Fluent (windows11)})
     \endlist
 
     Several monitors and changes of DPI have been written from the documentation of Windows and not tried.

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "qfusionstyle_p.h"
+#include "qitemviewstyle_p.h"
 #include "qntadwaitatheme_p.h"
 #include "qstylemotion_p.h"
 
@@ -21,7 +22,7 @@
 // application's property "ntMotion" can be "expressive".
 class QFrame;
 
-class QNtAdwaitaStyle : public QFusionStyle {
+class QNtAdwaitaStyle : public QFusionStyle, public QItemViewStyleHooks {
 public:
     QNtAdwaitaStyle();
     ~QNtAdwaitaStyle() override;
@@ -49,19 +50,13 @@ public:
     void unpolish(QApplication *application) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
-    // Draws a frame that the style has a look of its own for (a card with "materialCard", a line, a sidebar, a raised
-    // or sunken box or panel), and tells whether it did. QFrame asks.
-    bool drawFrame(QPainter *painter, const QFrame *frame) const;
-    // Draws the background of a selected row or cell of the item view `view`, and returns the color of its text. The
-    // views and the delegate ask, as they draw selections themselves.
-    QColor drawSelectedRow(QPainter *painter, const QRect &rect, const QPalette &palette, const QWidget *view) const;
-
-    // For a list marked as a sidebar ("materialList" "navigationDrawer"), which the list views ask about: how high
-    // its rows are and how far in from their edges their text is (0 for any other widget), and the color behind them
-    // (invalid for any other).
-    int sidebarRowHeight(const QWidget *view) const;
-    int sidebarPadding(const QWidget *view) const;
-    QColor sidebarBackground(const QWidget *view, const QPalette &palette) const;
+    // What the item views and QFrame ask (QItemViewStyleHooks). A frame with "materialCard" is a card here.
+    bool drawFrame(QPainter *painter, const QFrame *frame) const override;
+    QColor drawSelectedRow(QPainter *painter, const QRect &rect, const QPalette &palette,
+                           const QWidget *view) const override;
+    int sidebarRowHeight(const QWidget *view) const override;
+    int sidebarPadding(const QWidget *view) const override;
+    QColor sidebarBackground(const QWidget *view, const QPalette &palette) const override;
 
     // Where the thumb of a switch is on its way from off (0) to on (1), for tests.
     double switchPosition(const QWidget *widget, bool on) const;

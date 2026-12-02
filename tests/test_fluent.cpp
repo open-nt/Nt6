@@ -223,6 +223,58 @@ static void testStates() {
     QTest::mouseRelease(accent, Qt::LeftButton);
 }
 
+// A selected row of a list: a subtle fill with the pill of the accent at its start; in a table the fill alone; a list
+// that is marked as a navigation pane has rows of 40.
+static void testSelections() {
+    const FluentColors c = fluentColors(false, QColor());
+    QListWidget list;
+    list.addItems({"One", "Two", "Three"});
+    list.resize(200, 160);
+    list.show();
+    list.setCurrentRow(1);
+    settle();
+    const QRect row = list.visualItemRect(list.item(1));
+    const QPoint origin = list.viewport()->pos();
+    QImage picture = list.grab().toImage();
+    const QColor base = QApplication::palette().color(QPalette::Base);
+    CHECK(near(picture.pixelColor(origin.x() + 5, origin.y() + row.center().y()), c.accent)); // the pill
+    CHECK(near(picture.pixelColor(origin.x() + row.right() - 8, origin.y() + row.center().y()),
+               fluentOver(c.subtleHover, base)));
+    // The row above is not selected.
+    const QRect above = list.visualItemRect(list.item(0));
+    CHECK(near(picture.pixelColor(origin.x() + above.right() - 8, origin.y() + above.center().y()), base));
+    CHECK(!near(picture.pixelColor(origin.x() + 5, origin.y() + above.center().y()), c.accent));
+
+    QListWidget pane;
+    pane.setProperty("materialList", "navigationDrawer");
+    pane.addItems({"Overview", "Network"});
+    pane.resize(200, 160);
+    pane.show();
+    pane.setCurrentRow(0);
+    settle();
+    CHECK(pane.visualItemRect(pane.item(0)).height() == 40);
+    picture = pane.grab().toImage();
+    const QRect first = pane.visualItemRect(pane.item(0));
+    CHECK(near(picture.pixelColor(pane.viewport()->x() + 5, pane.viewport()->y() + first.center().y()), c.accent));
+    // The pane has the color of the window behind its rows.
+    CHECK(near(picture.pixelColor(pane.viewport()->x() + 100, pane.viewport()->y() + pane.viewport()->height() - 4),
+               c.window));
+
+    QTableWidget table(3, 3);
+    for (int r = 0; r < 3; ++r)
+        for (int col = 0; col < 3; ++col)
+            table.setItem(r, col, new QTableWidgetItem(QString::number(r * 3 + col)));
+    table.resize(300, 160);
+    table.show();
+    table.setCurrentCell(1, 1);
+    settle();
+    const QRect cell = table.visualItemRect(table.item(1, 1));
+    picture = table.grab().toImage();
+    const QPoint inside = table.viewport()->pos() + QPoint(cell.right() - 6, cell.center().y());
+    CHECK(near(picture.pixelColor(inside), fluentOver(c.subtleHover, base)));
+    CHECK(!near(picture.pixelColor(table.viewport()->pos() + QPoint(cell.left() + 2, cell.center().y())), c.accent));
+}
+
 static void testDark() {
     QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     settle();
@@ -274,6 +326,7 @@ int main(int argc, char *argv[]) {
     testSizes();
     testDrawing();
     testStates();
+    testSelections();
     testDark();
     testDesktopAccent();
     if (g_failures) {

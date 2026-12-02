@@ -1,7 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qlistwidget.h>
 #include "qmaterialstyle_p.h"
-#include "qntadwaitastyle_p.h"
+#include "qitemviewstyle_p.h"
 
 #include <QtCore/qdatastream.h>
 
@@ -496,7 +496,7 @@ int QListWidget::rowHeight() const {
         const int popupRow = QMaterialStyle::completerRowHeight(this);
         height = std::max(height, popupRow > 0 ? popupRow : materialRowHeight);
     }
-    if (const auto *adwaita = QtPrivate::ntAdwaitaStyle(style()))
+    if (const auto *adwaita = QtPrivate::itemViewStyle(style()))
         height = std::max(height, adwaita->sidebarRowHeight(this));
     return height;
 }
@@ -1154,7 +1154,7 @@ void QListWidget::paintEvent(QPaintEvent *event) {
     const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
     const QRect all = viewport()->rect();
     QColor background = pal.color(group, QPalette::Base);
-    if (const auto *adwaita = QtPrivate::ntAdwaitaStyle(style())) {
+    if (const auto *adwaita = QtPrivate::itemViewStyle(style())) {
         if (const QColor sidebar = adwaita->sidebarBackground(this, pal); sidebar.isValid())
             background = sidebar;
     }
@@ -1179,7 +1179,7 @@ void QListWidget::paintEvent(QPaintEvent *event) {
         const bool selected = it->isSelected();
         const bool on = isEnabled() && (it->flags() & Qt::ItemIsEnabled);
         const auto *material = iconMode ? nullptr : QtPrivate::materialStyle(style());
-        const auto *adwaita = iconMode ? nullptr : QtPrivate::ntAdwaitaStyle(style());
+        const auto *adwaita = iconMode ? nullptr : QtPrivate::itemViewStyle(style());
         QColor selectedText = pal.color(group, QPalette::HighlightedText);
         if (material)
             material->drawListRow(&painter, rect, selected, on,

@@ -1,7 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtableview.h>
 
-#include "qntadwaitastyle_p.h"
+#include "qitemviewstyle_p.h"
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
@@ -866,7 +866,7 @@ void QTableView::paintEvent(QPaintEvent *event) {
     const int grid = m_showGrid ? 1 : 0;
     // NtAdwaita says what color the grid has, as Qt asks any style.
     const QColor lines =
-        QtPrivate::ntAdwaitaStyle(style())
+        QtPrivate::itemViewStyle(style())
             ? QColor::fromRgb(static_cast<QRgb>(style()->styleHint(QStyle::SH_Table_GridLineColor, &options, this)))
             : gridColor(base);
     QPen gridPen(lines);

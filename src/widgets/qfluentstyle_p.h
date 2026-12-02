@@ -3,6 +3,7 @@
 
 #include "qfluenttheme_p.h"
 #include "qfusionstyle_p.h"
+#include "qitemviewstyle_p.h"
 
 #include <QtCore/qobject.h>
 
@@ -14,7 +15,7 @@
 // A QCheckBox with the property "materialSwitch" is a toggle switch. A push button with "materialButton" "filled" is
 // an accent button, as the default button of a dialog is, and "text" makes it a subtle one without a frame; "ntDestructive"
 // makes it critical. A line edit with "materialError" is in error.
-class QFluentStyle : public QFusionStyle {
+class QFluentStyle : public QFusionStyle, public QItemViewStyleHooks {
 public:
     QFluentStyle();
     ~QFluentStyle() override;
@@ -41,6 +42,16 @@ public:
     void polish(QApplication *application) override;
     void unpolish(QApplication *application) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
+
+    // What the item views and QFrame ask (QItemViewStyleHooks). A selected row of a list is a subtle rounded fill with a
+    // pill of the accent at its start, as in WinUI's ListView; in a table or a tree it is the fill alone. A list marked
+    // "materialList" "navigationDrawer" is a navigation pane: rows of 40. No frame has a look of its own yet.
+    bool drawFrame(QPainter *painter, const QFrame *frame) const override;
+    QColor drawSelectedRow(QPainter *painter, const QRect &rect, const QPalette &palette,
+                           const QWidget *view) const override;
+    int sidebarRowHeight(const QWidget *view) const override;
+    int sidebarPadding(const QWidget *view) const override;
+    QColor sidebarBackground(const QWidget *view, const QPalette &palette) const override;
 
 private:
     QtPrivate::FluentColors colorsOf(const QStyleOption *option) const;

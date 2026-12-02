@@ -234,7 +234,8 @@
 
     A QCalendarWidget draws its days as discs, as WinUI's CalendarView does: the selected date is a disc of the accent with
     its number in white (black in the dark theme), today, when it is in the month and not selected, is ringed in the
-    accent, and a day of another month or outside the range is in the color of disabled text. The picture shows a month
+    accent, and a day of another month or outside the range is in the color of disabled text. The names of the days are in the
+    regular weight. The picture shows a month
     in the past so that it does not change with the date.
 
     \image windows11/calendar-light.png A calendar with a date selected
@@ -263,8 +264,7 @@
         slides its pill.
     \li The title bar in the style of the application (the title bar is the one of Windows).
     \li The font: Segoe UI Variable, which WinUI uses; the program has Segoe UI.
-    \li The calendar's names of the days, which are bold, where WinUI's are regular and secondary; its month header; the
-        dimming of the window behind a modal dialog, equal buttons in a dialog's footer, the compact
+    \li The calendar's month header, which is the one of the calendar for every style; the dimming of the window behind a modal dialog, equal buttons in a dialog's footer, the compact
         and the header form of the navigation pane, and an InfoBar with a close button or an action.
     \li Windows 10, where the style looks the same.
     \endlist

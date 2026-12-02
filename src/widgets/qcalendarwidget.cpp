@@ -746,7 +746,9 @@ void QCalendarWidget::paintEvent(QPaintEvent *event) {
     // The names of the days.
     if (m_horizontal != NoHorizontalHeader) {
         QFont bold = font();
-        bold.setBold(material == nullptr); // Material's names of the days are in the type of the days
+        const auto *namesStyle = QtPrivate::itemViewStyle(style());
+        // Material's names of the days are in the type of the days, and a style may ask for the regular weight.
+        bold.setBold(material == nullptr && (!namesStyle || namesStyle->calendarDayNamesBold()));
         painter.setFont(formatted(bold, m_headerFormat));
         const QBrush headerColor = m_headerFormat.foreground();
         painter.setPen(headerColor.style() != Qt::NoBrush ? headerColor.color()

@@ -10,6 +10,7 @@
 
 #include "platforms/offscreen/qoffscreenintegration_p.h"
 #include "qfluentstyle_p.h"
+#include "qitemviewstyle_p.h"
 #include "qwindow_p.h"
 
 #include <cstdio>
@@ -764,6 +765,9 @@ static void testCalendar() {
     const QDate nextMonth = today.addMonths(1);
     const QImage faded = cell(nextMonth);
     CHECK(near(faded.pixelColor(9, 16), window));
+    // The names of the days are in the regular weight, as in WinUI.
+    const auto *hooks = dynamic_cast<const QItemViewStyleHooks *>(QApplication::style());
+    CHECK(hooks != nullptr && !hooks->calendarDayNamesBold());
     // In another style the calendar draws as it always did: a filled cell, not a disc.
     QApplication::setStyle("Fusion");
     settle();

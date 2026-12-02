@@ -41,6 +41,9 @@ public:
     // Whether the list widget and the calendar ask the style (PE_FrameFocusRect) to draw the mark of keyboard focus, as
     // the other views do, and not draw a rectangle in the highlight color themselves. Off by default.
     virtual bool focusFromStyle() const { return false; }
+    // Whether the names of the days at the top of a calendar are bold, as they are in every style but Material, whose own
+    // type is used. A style with a different type says no.
+    virtual bool calendarDayNamesBold() const { return true; }
     // Draws the cell of day `day` in `rect` of the month shown by `calendar`, whether it is the selected date or today,
     // and whether it can be chosen (it is in the month and in the range). `foreground` is the color that the format of the
     // date asks for, invalid for none. Returns whether it drew; if not, the calendar draws it as it does without a style

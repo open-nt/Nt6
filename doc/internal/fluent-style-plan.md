@@ -204,7 +204,7 @@ top navigation, the command bar (flat tool buttons, text beside the icon, no han
 colors, icons, room in the margin); `testBars()`, the picture `bars`; and the content dialog (`QItemViewStyleHooks::drawDialog()`,
 which `QDialog::paintEvent()` asks: a lighter body and a footer behind the `QDialogButtonBox`; `testDialog()`). Then the calendar (`drawCalendarDay()`
 hook; discs; `testCalendar()`) and the focus outline of list widgets, tables and the calendar from the style
-(`focusFromStyle()`), which closes the A1 leftover. Still to do: the bold names of the days, the dimming behind a modal dialog (decision 2), equal buttons in the footer, the compact and header forms of the pane, a
+(`focusFromStyle()`), which closes the A1 leftover. The names of the days are regular (`calendarDayNamesBold()`). Still to do: the dimming behind a modal dialog (decision 2), equal buttons in the footer, the compact and header forms of the pane, a
 close button and action for the InfoBar, TabView's tab drag and the overflow button.** Qt Widgets has no
 NavigationView, CommandBar or InfoBar, and Nt keeps its API to Qt's, so these are looks of existing classes, selected by the
 dynamic properties that the Material and NtAdwaita styles read, so one program gets the right look on each platform:

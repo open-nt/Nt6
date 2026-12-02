@@ -59,6 +59,7 @@ public:
     QColor drawSelectedRow(QPainter *painter, const QRect &rect, const QPalette &palette,
                            const QWidget *view) const override;
     bool focusFromStyle() const override { return true; }
+    bool calendarDayNamesBold() const override { return false; }
     void drawDialog(QPainter *painter, const QDialog *dialog) const override;
     bool drawCalendarDay(QPainter *painter, const QRect &rect, const QCalendarWidget *calendar, int day, bool selected,
                          bool today, bool usable, const QColor &foreground) const override;

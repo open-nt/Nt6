@@ -21,6 +21,7 @@
 #include <QtWidgets/qdialogbuttonbox.h>
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlineedit.h>
+#include <QtWidgets/qmenu.h>
 #include <QtWidgets/qlistview.h>
 #include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qpushbutton.h>
@@ -29,6 +30,8 @@
 #include <QtWidgets/qtabbar.h>
 #include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtoolbutton.h>
+
+#include "qwidget_p.h"
 
 #include <algorithm>
 #include <cmath>
@@ -321,7 +324,89 @@ void QFluentStyle::unpolish(QApplication *application) {
     QFusionStyle::unpolish(application);
 }
 
+namespace {
+
+// A menu, or a tool tip (which the label of QToolTip says by a property it sets before it shows), that lies inside the window.
+bool isAcrylicPopup(const QObject *watched) {
+    const auto *widget = qobject_cast<const QWidget *>(watched);
+    if (!widget || widget->isWindow() || !widget->parentWidget())
+        return false;
+    return qobject_cast<const QMenu *>(widget) || widget->property("_nt_materialRichToolTip").isValid();
+}
+
+} // namespace
+
+const QImage *QFluentStyle::backdropOf(const QWidget *popup) const {
+    for (const Backdrop &entry : m_backdrops) {
+        if (entry.popup == popup)
+            return &entry.image;
+    }
+    return nullptr;
+}
+
+void QFluentStyle::forgetBackdrop(const QWidget *popup) const {
+    m_backdrops.erase(
+        std::remove_if(m_backdrops.begin(), m_backdrops.end(),
+                       [popup](const Backdrop &entry) { return entry.popup.isNull() || entry.popup == popup; }),
+        m_backdrops.end());
+}
+
+void QFluentStyle::captureBackdrop(QWidget *popup) const {
+    forgetBackdrop(popup);
+    QWidget *host = popup->parentWidget();
+    // None where the user turned transparency off, and in high contrast, where nothing is translucent.
+    if (!host || !QtPrivate::platformTransparencyEnabled() || QtPrivate::platformHighContrast())
+        return;
+    const qreal ratio = popup->devicePixelRatio() > 0 ? popup->devicePixelRatio() : 1.0;
+    constexpr int margin = 24; // the blur reaches this far from the edges, so they get what is beyond them
+    const QRect shown = popup->geometry();
+    const QRect area = shown.adjusted(-margin, -margin, margin, margin).intersected(host->rect());
+    if (area.isEmpty() || shown.isEmpty())
+        return;
+    QImage image(QSize(qRound(area.width() * ratio), qRound(area.height() * ratio)),
+                 QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(ratio);
+    image.fill(host->palette().color(QPalette::Window));
+    // The window as it is without the popup, which is shown but not yet painted: render() leaves out a child that has been
+    // hidden, so the popup says that it is for as long as the picture takes.
+    auto &data = QtPrivate::WidgetAccess::data(popup);
+    const bool before = data.hiddenExplicitly;
+    data.hiddenExplicitly = true;
+    host->render(&image, -area.topLeft(), QRegion(area));
+    data.hiddenExplicitly = before;
+    QStyleOption option;
+    option.initFrom(popup);
+    const FluentColors c = colorsOf(&option);
+    const QImage blurred = QtPrivate::fluentAcrylic(image, c.popover, 0.85, std::max(1, qRound(12 * ratio)));
+    const QRect part(QPoint(qRound((shown.x() - area.x()) * ratio), qRound((shown.y() - area.y()) * ratio)),
+                     QSize(qRound(shown.width() * ratio), qRound(shown.height() * ratio)));
+    QImage under = blurred.copy(part);
+    under.setDevicePixelRatio(ratio);
+    m_backdrops.push_back({popup, under});
+}
+
+void QFluentStyle::paintPopover(QPainter *painter, const QRectF &rect, double radius, const QWidget *popup,
+                                const QColor &fallback) const {
+    const QImage *backdrop = backdropOf(popup);
+    const qreal ratio = backdrop && backdrop->devicePixelRatio() > 0 ? backdrop->devicePixelRatio() : 1.0;
+    if (backdrop && popup &&
+        QSize(qRound(backdrop->width() / ratio), qRound(backdrop->height() / ratio)) == popup->size()) {
+        QPainterPath path;
+        path.addRoundedRect(rect, radius, radius);
+        painter->save();
+        painter->setClipPath(path);
+        painter->drawImage(QPointF(0, 0), *backdrop);
+        painter->restore();
+        return;
+    }
+    fillRounded(painter, rect, radius, fallback);
+}
+
 bool QFluentStyle::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() == QEvent::Show && isAcrylicPopup(watched))
+        captureBackdrop(static_cast<QWidget *>(watched));
+    else if (event->type() == QEvent::Hide && isAcrylicPopup(watched))
+        forgetBackdrop(static_cast<QWidget *>(watched));
     if (event->type() == QEvent::MouseButtonPress) {
         m_keyboard = false;
     } else if (event->type() == QEvent::KeyPress) {
@@ -1050,12 +1135,12 @@ void QFluentStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *o
             drawFocus(option, painter, QRectF(option->rect).adjusted(3, 3, -3, -3), m.controlRadius);
     } else if (element == PE_PanelMenu) {
         const FluentColors c = colorsOf(option);
-        fillRounded(painter, QRectF(option->rect), m.overlayRadius, c.popover);
+        paintPopover(painter, QRectF(option->rect), m.overlayRadius, widget, c.popover);
         strokeRounded(painter, QRectF(option->rect), m.overlayRadius, fluentOver(c.divider, c.popover), 1);
     } else if (element == PE_PanelTipLabel) {
         const FluentColors c = colorsOf(option);
-        fillRounded(painter, QRectF(option->rect), m.controlRadius,
-                    option->palette.color(QPalette::Active, QPalette::ToolTipBase));
+        paintPopover(painter, QRectF(option->rect), m.controlRadius, widget,
+                     option->palette.color(QPalette::Active, QPalette::ToolTipBase));
         strokeRounded(painter, QRectF(option->rect), m.controlRadius, fluentOver(c.divider, c.popover), 1);
     } else if (element == PE_IndicatorArrowUp || element == PE_IndicatorArrowDown || element == PE_IndicatorArrowLeft ||
                element == PE_IndicatorArrowRight) {

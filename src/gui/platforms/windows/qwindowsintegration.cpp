@@ -300,6 +300,17 @@ qreal QWindowsIntegration::textScaleFactor() const {
     return percent / 100.0;
 }
 
+// Settings, Personalization, Colors, Transparency effects: a value that is absent until the user has changed it, and
+// then means that they are on.
+bool QWindowsIntegration::transparencyEnabled() const {
+    DWORD on = 1;
+    DWORD size = sizeof on;
+    if (::RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                       L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &on, &size) != ERROR_SUCCESS)
+        return true;
+    return on != 0;
+}
+
 QHighContrastColors QWindowsIntegration::highContrastColors() const {
     const auto color = [](int index) {
         const DWORD value = ::GetSysColor(index);

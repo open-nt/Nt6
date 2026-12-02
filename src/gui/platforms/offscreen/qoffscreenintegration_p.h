@@ -111,6 +111,7 @@ public:
         bool highContrast = false, reducedMotion = false, animations = true;
         QHighContrastColors highContrastColors; // what highContrastColors() says while highContrast is true
         qreal textScale = 1.0;
+        bool transparency = true;
     };
     Desktop desktop;
     QColor accentColor() const override { return desktop.accent; }
@@ -121,6 +122,7 @@ public:
     bool reducedMotion() const override { return desktop.reducedMotion; }
     bool animationsEnabled() const override { return desktop.animations; }
     qreal textScaleFactor() const override { return desktop.textScale; }
+    bool transparencyEnabled() const override { return desktop.transparency; }
     int dialogWidthLimit = 0; // for tests of a platform that narrows its dialogs
     bool dialogTitles = true; // and of one that does not show their titles
     bool showsDialogTitles() const override { return dialogTitles; }

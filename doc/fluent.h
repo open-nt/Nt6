@@ -195,6 +195,12 @@
     A QMenu is a popover of 8 pixels' radius with rows of 32 pixels; the row that the pointer or the keys are on has
     a subtle fill with rounded corners. A QToolTip is a small box in the popover color with a faint edge.
 
+    Both have WinUI's in-app Acrylic where they lie inside a window, as menus and tool tips of Nt do: what is behind them is
+    blurred, covered by the popover color to 85 percent, and given a little noise, so that a menu over a colored button
+    shows a hint of it. Nt takes a picture of the window as the popup shows, without the popup, and keeps it until the popup
+    hides; a window that changes behind an open menu is not followed. It is the plain popover color where the user has
+    Windows' "Transparency effects" off, in a high contrast theme, and for a popup that is a window of its own.
+
     \image windows11/menus-light.png A menu bar and an open menu
     \image windows11/menus-dark.png The same in the dark theme
     \image windows11/tooltips-light.png A tool tip under a button
@@ -258,8 +264,8 @@
     \section1 What Is Missing
 
     \list
-    \li Mica and Acrylic: the window and the popovers have their solid colors, not the blur of the wallpaper that DWM
-        gives.
+    \li Mica, the material of the window, which DWM gives from the wallpaper: the window has its solid color. (Menus and
+        tool tips have the Acrylic of the window, below.)
     \li Motion of menus, which appear at once, and of the selection of a list, which jumps from row to row where WinUI
         slides its pill.
     \li The title bar in the style of the application (the title bar is the one of Windows).

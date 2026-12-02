@@ -783,6 +783,80 @@ static void testCalendar() {
     settle();
 }
 
+// The in-app Acrylic of a menu and a tool tip: what is behind the popup, blurred and tinted, and the solid color where the user has
+// turned transparency off.
+static void testAcrylic() {
+    auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
+    CHECK(platform != nullptr);
+    if (!platform)
+        return;
+    const FluentColors c = fluentColors(false, QColor());
+    // The helper alone: a black and white picture, blurred across the edge, tinted to 85 percent, the same twice.
+    QImage halves(60, 12, QImage::Format_ARGB32_Premultiplied);
+    halves.fill(Qt::black);
+    QPainter(&halves).fillRect(30, 0, 30, 12, Qt::white);
+    const QImage soft = fluentAcrylic(halves, QColor(0xFC, 0xFC, 0xFC), 0.85, 4);
+    CHECK(soft.size() == halves.size());
+    CHECK(soft == fluentAcrylic(halves, QColor(0xFC, 0xFC, 0xFC), 0.85, 4));
+    CHECK(std::abs(soft.pixelColor(2, 6).red() - 214) <= 6);  // far from the edge: black, 15 percent of it
+    CHECK(std::abs(soft.pixelColor(57, 6).red() - 252) <= 6); // and white
+    const int edge = soft.pixelColor(30, 6).red();
+    CHECK(edge > 225 && edge < 242); // across the edge it is between
+
+    QWidget window;
+    window.resize(360, 240);
+    const auto fill = [&window](int x, const QColor &color) {
+        auto *part = new QWidget(&window);
+        part->setGeometry(x, 0, 180, 240);
+        part->setAutoFillBackground(true);
+        QPalette palette;
+        palette.setColor(QPalette::Window, color);
+        part->setPalette(palette);
+    };
+    fill(0, Qt::black);
+    fill(180, Qt::white);
+    window.show();
+    settle();
+    QMenu menu(&window);
+    menu.addAction("One");
+    menu.addAction("Two");
+    menu.popup(window.mapToGlobal(QPoint(100, 30)));
+    settle();
+    QImage picture = menu.grab().toImage();
+    const int right = menu.width() - 12;
+    // A pixel of the panel above the first row: the left half of the menu is over black, the right half over white, and the
+    // blur makes the change between them gradual.
+    const QColor left = picture.pixelColor(12, 2), far = picture.pixelColor(right, 2);
+    CHECK(std::abs(left.red() - 214) <= 6);
+    CHECK(std::abs(far.red() - 252) <= 6);
+    const QColor middle = picture.pixelColor(80, 2); // under the edge between black and white
+    CHECK(middle.red() > left.red() + 6 && middle.red() < far.red() - 2);
+    menu.hide();
+
+    // A tool tip lies over the black half.
+    QToolTip::showText(window.mapToGlobal(QPoint(20, 100)), "A tip", &window);
+    settle();
+    QWidget *tip = nullptr;
+    for (QWidget *child : window.findChildren<QWidget *>())
+        if (child->property("_nt_materialRichToolTip").isValid() && child->isVisible())
+            tip = child;
+    CHECK(tip != nullptr);
+    if (tip) {
+        const QImage tipPicture = tip->grab().toImage();
+        CHECK(std::abs(tipPicture.pixelColor(3, tip->height() / 2).red() - 214) <= 6);
+    }
+    QToolTip::hideText();
+
+    // Without the user's transparency effects: the solid color of the popover, exactly.
+    platform->desktop.transparency = false;
+    menu.popup(window.mapToGlobal(QPoint(100, 30)));
+    settle();
+    CHECK(near(menu.grab().toImage().pixelColor(12, 2), c.popover));
+    menu.hide();
+    platform->desktop = {};
+    platform->desktop.animations = false;
+}
+
 static void testDark() {
     QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     settle();
@@ -842,6 +916,7 @@ int main(int argc, char *argv[]) {
     testBars();
     testDialog();
     testCalendar();
+    testAcrylic();
     testSelections();
     testDark();
     testTypeRamp();

@@ -626,6 +626,10 @@ QHighContrastColors platformHighContrastColors() {
 
 bool platformReducedMotion() { return g_state && g_state->integration && g_state->integration->reducedMotion(); }
 
+bool platformTransparencyEnabled() {
+    return !g_state || !g_state->integration || g_state->integration->transparencyEnabled();
+}
+
 qreal platformTextScaleFactor() {
     return g_state && g_state->integration ? g_state->integration->textScaleFactor() : 1.0;
 }

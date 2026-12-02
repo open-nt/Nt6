@@ -3,6 +3,7 @@
 
 #include <QtGui/qcolor.h>
 #include <QtGui/qfont.h>
+#include <QtGui/qimage.h>
 #include <QtGui/qpalette.h>
 
 // The tokens of the Fluent style (the style "windows11"): colors and sizes of the Windows 11 look. The plan is
@@ -63,6 +64,12 @@ FluentColors fluentColors(bool dark, const QColor &accent);
 // highlight as the accent, the hot light for what the pointer is over, and every pair of text and background at least
 // as contrasting as the theme's own colors are.
 FluentColors fluentHighContrastColors(const QHighContrastColors &colors);
+
+// The in-app Acrylic of WinUI made from `backdrop`, a picture of what is behind a popup: blurred (three passes of a box
+// of `radius` pixels, which comes near a Gaussian), covered by `tint` to the opacity `tintOpacity`, and with a little
+// noise so that its gradients do not band. The result has the format and the device pixel ratio of `backdrop`, and is
+// the same for the same input.
+QImage fluentAcrylic(const QImage &backdrop, const QColor &tint, double tintOpacity = 0.85, int radius = 12);
 
 // The palette that widgets see. Its highlight is the accent.
 QPalette fluentPalette(const FluentColors &colors);

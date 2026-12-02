@@ -24,6 +24,7 @@ public:
     QHighContrastColors highContrastColors() const override;
     bool animationsEnabled() const override;
     qreal textScaleFactor() const override;
+    bool transparencyEnabled() const override;
     QPoint cursorPosition() const override;
     void setCursorPosition(const QPoint &pos) override;
     QPlatformClipboard *clipboard() const override;

@@ -222,7 +222,11 @@ dynamic properties that the Material and NtAdwaita styles read, so one program g
 Order inside A5: navigation (needs A1), command bar, info bar (needs A1's `drawFrame()`), content dialog, calendar.
 Each gets a scene in `render_styles` (the pictures of `fluent.h`) and pixel tests.
 
-**A6. In-app Acrylic (M, not S: see the end of this item).** Menus, tool tips and flyouts are child widgets inside the application window in Nt, so DWM
+**A6. In-app Acrylic (M, not S: see the end of this item). Done 2026-12-02** (`fluentAcrylic()` in `qfluenttheme.cpp`,
+`captureBackdrop()` and `paintPopover()` in `qfluentstyle.cpp`, `QPlatformIntegration::transparencyEnabled()`, the Windows
+registry value `EnableTransparency`; `testAcrylic()`). As the note below says, the backdrop comes from `render()` of the host with
+the popup excluded, not from `QWidget::backingStore()`, which is a stub that returns null; `render()` leaves out a child with
+`hiddenExplicitly`, and ignores `updatesDisabled`, which the first try used and which made the menu blur its own solid self. Menus, tool tips and flyouts are child widgets inside the application window in Nt, so DWM
 cannot give them Acrylic: a CPU version does. Snapshot the window's backing store behind the popover, blur it (a box blur
 approximating a Gaussian of 30), tint it with `AcrylicBackgroundFill` and add 2% noise, as the Acrylic recipe says. A shared
 helper with the planned `qglass_p.h` of the glass plan if that exists by then. Off for `platformTransparencyEnabled()`

@@ -7,8 +7,11 @@
 #include "qstylemotion_p.h"
 
 #include <QtCore/qobject.h>
+#include <QtCore/qpointer.h>
+#include <QtGui/qimage.h>
 
 #include <memory>
+#include <vector>
 
 // The Fluent style ("windows11"), Nt's style for Windows 11. The plan is doc/internal/fluent-style-plan.md. It draws
 // buttons, check boxes, radio buttons, switches, text fields, combo boxes, spin boxes, sliders, progress bars, scroll
@@ -91,6 +94,20 @@ private:
     // The two lines of the mark of keyboard focus around `rect`.
     void drawFocus(const QStyleOption *option, QPainter *painter, const QRectF &rect, double radius) const;
 
+    // The in-app Acrylic of a menu or a tool tip: a picture of the window behind it, blurred and tinted, taken as it was shown
+    // (it is painted into the window, so the window itself cannot say what was there) and dropped as it hides.
+    struct Backdrop {
+        QPointer<QWidget> popup;
+        QImage image;
+    };
+    void captureBackdrop(QWidget *popup) const;
+    void forgetBackdrop(const QWidget *popup) const;
+    const QImage *backdropOf(const QWidget *popup) const;
+    // Paints a popup's panel: its Acrylic where it has one, and `fallback` otherwise, clipped to the rounded `rect`.
+    void paintPopover(QPainter *painter, const QRectF &rect, double radius, const QWidget *popup,
+                      const QColor &fallback) const;
+
+    mutable std::vector<Backdrop> m_backdrops;
     std::unique_ptr<QtPrivate::Animator> m_animator;
     bool m_keyboard = false; // the user is moving about with the keyboard, so the focus shows
 };

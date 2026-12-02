@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <vector>
 
 namespace QtPrivate {
 
@@ -133,6 +135,74 @@ FluentColors fluentColors(bool dark, const QColor &accentIn) {
     c.accentPressed = c.accent;
     c.accentPressed.setAlphaF(0.8);
     return c;
+}
+
+namespace {
+
+// A box blur of `radius` pixels along one line of `count` pixels, by a running sum; the pixels beyond the ends are the
+// ones at the ends. The pixels are `step` apart in `from` and `outStep` apart in `to`.
+void blurLine(const unsigned *from, std::ptrdiff_t step, unsigned *to, std::ptrdiff_t outStep, int count, int radius) {
+    const int width = 2 * radius + 1;
+    long long sum[4] = {0, 0, 0, 0};
+    const auto add = [&](int index, int sign) {
+        const unsigned px = from[static_cast<std::ptrdiff_t>(std::clamp(index, 0, count - 1)) * step];
+        sum[0] += sign * static_cast<int>(px & 0xFF);
+        sum[1] += sign * static_cast<int>((px >> 8) & 0xFF);
+        sum[2] += sign * static_cast<int>((px >> 16) & 0xFF);
+        sum[3] += sign * static_cast<int>((px >> 24) & 0xFF);
+    };
+    for (int i = -radius; i <= radius; ++i)
+        add(i, 1);
+    for (int i = 0; i < count; ++i) {
+        unsigned out = 0;
+        for (int channel = 0; channel < 4; ++channel)
+            out |= static_cast<unsigned>((sum[channel] + width / 2) / width) << (8 * channel);
+        to[static_cast<std::ptrdiff_t>(i) * outStep] = out;
+        add(i + radius + 1, 1);
+        add(i - radius, -1);
+    }
+}
+
+} // namespace
+
+QImage fluentAcrylic(const QImage &backdrop, const QColor &tint, double tintOpacity, int radius) {
+    QImage image = backdrop.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if (image.isNull())
+        return image;
+    const int w = image.width(), h = image.height();
+    std::vector<unsigned> lineBuffer(static_cast<std::size_t>(std::max(w, h)));
+    const int r = std::max(1, radius);
+    for (int pass = 0; pass < 3; ++pass) {
+        for (int y = 0; y < h; ++y) {
+            auto *row = reinterpret_cast<unsigned *>(image.scanLine(y));
+            blurLine(row, 1, lineBuffer.data(), 1, w, r);
+            std::copy(lineBuffer.begin(), lineBuffer.begin() + w, row);
+        }
+        const auto stride = static_cast<std::ptrdiff_t>(image.bytesPerLine() / 4);
+        auto *base = reinterpret_cast<unsigned *>(image.scanLine(0));
+        for (int x = 0; x < w; ++x) {
+            blurLine(base + x, stride, lineBuffer.data(), 1, h, r);
+            for (int y = 0; y < h; ++y)
+                base[static_cast<std::ptrdiff_t>(y) * stride + x] = lineBuffer[static_cast<std::size_t>(y)];
+        }
+    }
+    // The tint over the blurred picture, and the noise: the same for every pixel of a channel, from the position alone.
+    const double a = std::clamp(tintOpacity, 0.0, 1.0);
+    for (int y = 0; y < h; ++y) {
+        auto *row = reinterpret_cast<unsigned *>(image.scanLine(y));
+        for (int x = 0; x < w; ++x) {
+            const unsigned noiseBits = (static_cast<unsigned>(x) * 73856093U) ^ (static_cast<unsigned>(y) * 19349663U);
+            const int noise = static_cast<int>((noiseBits >> 4) & 0x7) - 3;
+            const unsigned px = row[x];
+            const auto mix = [&](int blurred, int tinted) {
+                return std::clamp(static_cast<int>(std::lround(blurred * (1 - a) + tinted * a)) + noise, 0, 255);
+            };
+            row[x] = 0xFF000000U | (static_cast<unsigned>(mix(static_cast<int>((px >> 16) & 0xFF), tint.red())) << 16) |
+                     (static_cast<unsigned>(mix(static_cast<int>((px >> 8) & 0xFF), tint.green())) << 8) |
+                     static_cast<unsigned>(mix(static_cast<int>(px & 0xFF), tint.blue()));
+        }
+    }
+    return image;
 }
 
 FluentColors fluentHighContrastColors(const QHighContrastColors &hc) {

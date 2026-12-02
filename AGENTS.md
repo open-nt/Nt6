@@ -14,7 +14,7 @@ Everything in the libraries and tools is MIT licensed, with one exception that i
 material under other licenses, as published, with its `LICENSE` and a `README.md` that says where it comes from.
 `third_party/material-symbols` (Google's icons, Apache-2.0) is compiled only into `NtMaterialSymbols`. Do not make
 another library or tool use it, do not copy its files into `src/` or `include/` (whose files say they are MIT), and
-keep it in its own CMake component and packages (`nt6-material-symbols`). New third-party material needs the user's
+keep it in its own CMake component and packages (`nt6-material-symbols`). `third_party/sqlite` (the SQLite amalgamation, public domain) is compiled into `NtSql` as the SQLite of `QSQLITE` when the system has none and always on Android; see its `README.md`. New third-party material needs the user's
 approval first.
 
 ## Platform support

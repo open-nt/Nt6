@@ -47,8 +47,10 @@
 
     Use \c android-26 or newer as the platform. FreeType is downloaded and built with Nt for text (the system fonts
     in \c /system/fonts are used); \c NT_FREETYPE_SOURCE_DIR names a source tree to use instead, for a build without
-    network access. Zstandard and JPEG are left out; Vulkan is built with the headers of the NDK. The NDK has neither OpenSSL nor SQLite,
-    so Nt Network is built without TLS (no QSslSocket or \c https:) and Nt SQL without the \c QSQLITE driver.
+    network access. Zstandard and JPEG are left out; Vulkan is built with the headers of the NDK. The NDK has no OpenSSL, so Nt Network is built
+    without TLS (no QSslSocket or \c https:). It has no SQLite either: Nt SQL compiles in the SQLite amalgamation
+    that comes with Nt (\c third_party/sqlite, public domain), so the \c QSQLITE driver is there on Android. There is
+    no \c QPSQL driver, as there is no libpq.
 
     \section1 Building an application
 

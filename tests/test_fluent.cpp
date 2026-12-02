@@ -597,6 +597,95 @@ static void testMotion() {
     settle();
 }
 
+// The InfoBar of WinUI as a QFrame, the top navigation as a QTabBar, and the command bar as a QToolBar.
+static void testBars() {
+    const FluentColors c = fluentColors(false, QColor());
+    const struct {
+        const char *kind;
+        QRgb light, lightIcon, dark;
+    } bars[] = {{"informational", 0xF6F6F6, 0x005FB8, 0x2F2F2F},
+                {"success", 0xDFF6DD, 0x0F7B0F, 0x393D1B},
+                {"warning", 0xFFF4CE, 0x9D5D00, 0x433519},
+                {"error", 0xFDE7E9, 0xC42B1C, 0x442726}};
+    const auto rgb = [](QRgb value) { return QColor::fromRgb(0xFF000000U | value); };
+    for (const auto &bar : bars) {
+        QFrame frame;
+        frame.setProperty("fluentInfoBar", bar.kind);
+        frame.resize(320, 48);
+        frame.show();
+        settle();
+        const int before = g_failures;
+        CHECK(frame.contentsMargins().left() >= 48); // room for the icon
+        const QImage picture = frame.grab().toImage();
+        CHECK(near(picture.pixelColor(300, 24), rgb(bar.light)));    // the tint
+        CHECK(near(picture.pixelColor(24, 18), rgb(bar.lightIcon))); // the icon, above its mark
+        if (g_failures != before)
+            std::printf("  (info bar %s)\n", bar.kind);
+    }
+    // In the dark theme the tint is another.
+    QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+    settle();
+    for (const auto &bar : bars) {
+        QFrame frame;
+        frame.setProperty("fluentInfoBar", bar.kind);
+        frame.resize(320, 48);
+        frame.show();
+        settle();
+        CHECK(near(frame.grab().toImage().pixelColor(300, 24), rgb(bar.dark)));
+    }
+    QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
+    settle();
+    // A frame without the property is an ordinary one.
+    QFrame plain;
+    plain.resize(320, 48);
+    plain.show();
+    settle();
+    CHECK(plain.contentsMargins().left() == 0);
+
+    // The top navigation: the selected tab has a line of the accent under it, the other has none.
+    QTabBar tabs;
+    tabs.addTab("Home");
+    tabs.addTab("Settings");
+    tabs.setProperty("materialTabBar", "navigationBar");
+    tabs.resize(300, 40);
+    tabs.show();
+    settle();
+    QImage picture = tabs.grab().toImage();
+    const QRect first = tabs.tabRect(0), second = tabs.tabRect(1);
+    CHECK(near(picture.pixelColor(first.center().x(), first.bottom() - 4), c.accent));
+    CHECK(!near(picture.pixelColor(second.center().x(), second.bottom() - 4), c.accent));
+    tabs.setCurrentIndex(1);
+    settle();
+    picture = tabs.grab().toImage();
+    CHECK(near(picture.pixelColor(second.center().x(), second.bottom() - 4), c.accent));
+    CHECK(!near(picture.pixelColor(first.center().x(), first.bottom() - 4), c.accent));
+
+    // The command bar: the text of a button is beside its icon, and a button has no fill until the pointer comes, as
+    // every button of a tool bar; a tool button elsewhere has one.
+    QToolBar bar;
+    bar.setProperty("materialToolBar", "appBar");
+    QAction *save = bar.addAction("Save");
+    bar.resize(240, 44);
+    bar.show();
+    settle();
+    CHECK(bar.toolButtonStyle() == Qt::ToolButtonTextBesideIcon);
+    QWidget *saveButton = bar.widgetForAction(save);
+    CHECK(saveButton != nullptr);
+    if (saveButton) {
+        picture = bar.grab().toImage();
+        const QRect rect = saveButton->geometry();
+        CHECK(near(picture.pixelColor(rect.left() + 3, rect.center().y()),
+                   picture.pixelColor(bar.width() - 3, rect.center().y())));
+    }
+    QToolButton lone;
+    lone.setText("Lone");
+    lone.resize(80, 32);
+    lone.show();
+    settle();
+    CHECK(near(lone.grab().toImage().pixelColor(3, 16),
+               fluentOver(c.control, QApplication::palette().color(QPalette::Window))));
+}
+
 static void testDark() {
     QApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     settle();
@@ -653,6 +742,7 @@ int main(int argc, char *argv[]) {
     testDrawing();
     testStates();
     testMotion();
+    testBars();
     testSelections();
     testDark();
     testTypeRamp();

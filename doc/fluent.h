@@ -198,6 +198,36 @@
     \image windows11/tooltips-light.png A tool tip under a button
     \image windows11/tooltips-dark.png The same in the dark theme
 
+    \section1 Navigation and Bars
+
+    Qt Widgets has no NavigationView, CommandBar or InfoBar, so the style gives their look to the classes that come
+    nearest, which ask for it with dynamic properties:
+
+    \list
+    \li A QListWidget or QListView with \c materialList \c navigationDrawer is the pane of a NavigationView: rows of
+        40 pixels on the color of the window, and the selection pill of the lists.
+    \li A horizontal QTabBar with \c materialTabBar \c navigationBar is the top navigation: text, a subtle fill under
+        the pointer, and a line of the accent, 3 pixels thick, under the selected tab.
+    \li A QToolBar with \c materialToolBar \c appBar is a command bar: its buttons have their text beside the icon
+        and no handle, and, as every button of a tool bar, no fill until the pointer comes.
+    \li A QFrame with \c fluentInfoBar set to \c informational, \c success, \c warning or \c error is an InfoBar: a
+        card of 4 pixels' radius tinted by its severity, with the icon of that severity at its start. The style makes
+        room for the icon in the left margin of the frame (48 pixels), so put the text in a layout inside it.
+    \endlist
+
+    \code
+    auto *bar = new QFrame;
+    bar->setProperty("fluentInfoBar", "success");
+    auto *inside = new QHBoxLayout(bar);
+    inside->addWidget(new QLabel(QStringLiteral("The settings were saved.")));
+    \endcode
+
+    \image windows11/bars-light.png Top navigation, a command bar, four info bars and a navigation pane
+    \image windows11/bars-dark.png The same in the dark theme
+
+    In a high contrast theme an InfoBar is the color of the window with the edge of the theme, and its icon is the text
+    color.
+
     \section1 Dialogs
 
     The buttons of a dialog are in the order of Windows, with the one that accepts first, and the default one is the
@@ -220,7 +250,8 @@
     \li The title bar in the style of the application (the title bar is the one of Windows), and the outline around the
         current row of a list, which is the one that the list draws for every style.
     \li The font: Segoe UI Variable, which WinUI uses; the program has Segoe UI.
-    \li Navigation views, command bars, info bars, content dialogs and the calendar.
+    \li Content dialogs, the calendar, the compact and the header form of the navigation pane, and an InfoBar with a
+        close button or an action.
     \li Windows 10, where the style looks the same.
     \endlist
 

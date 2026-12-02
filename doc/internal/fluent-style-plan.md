@@ -201,7 +201,10 @@ application stays the font of the desktop (Segoe UI 9 points is 12 pixels, WinUI
 program asks for density: decide in A5 whether controls follow WinUI's 14 pixels. Tests: sizes and weights per role,
 scaling.
 
-**A5. The bars and dialogs, as styles of widgets that Qt Widgets has (L, in pieces).** Qt Widgets has no
+**A5. The bars and dialogs, as styles of widgets that Qt Widgets has (L, in pieces). Done 2026-12-02: the left pane (with A1), the
+top navigation, the command bar (flat tool buttons, text beside the icon, no handle) and the InfoBar (`fluentInfoBar`, severity
+colors, icons, room in the margin); `testBars()`, the picture `bars`. Still to do: the content dialog, the calendar, the compact
+and header forms of the pane, a close button and action for the InfoBar, TabView's tab drag and the overflow button.** Qt Widgets has no
 NavigationView, CommandBar or InfoBar, and Nt keeps its API to Qt's, so these are looks of existing classes, selected by the
 dynamic properties that the Material and NtAdwaita styles read, so one program gets the right look on each platform:
 

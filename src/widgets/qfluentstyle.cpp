@@ -23,7 +23,9 @@
 #include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qstyleoption.h>
+#include <QtWidgets/qframe.h>
 #include <QtWidgets/qtabbar.h>
+#include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtoolbutton.h>
 
 #include <algorithm>
@@ -191,6 +193,39 @@ QString shortcutOf(const QString &text) {
 
 } // namespace
 
+namespace {
+
+// The InfoBar of WinUI: its severity, from the property "fluentInfoBar" ("informational", "success", "warning" or
+// "error"), or -1.
+int infoBarSeverity(const QWidget *widget) {
+    const QString kind = widget ? widget->property("fluentInfoBar").toString().toLower() : QString();
+    if (kind == QLatin1String("informational") || kind == QLatin1String("info"))
+        return 0;
+    if (kind == QLatin1String("success"))
+        return 1;
+    if (kind == QLatin1String("warning") || kind == QLatin1String("caution"))
+        return 2;
+    if (kind == QLatin1String("error") || kind == QLatin1String("critical"))
+        return 3;
+    return -1;
+}
+
+// What WinUI's InfoBar of each severity is filled with and has as its icon, in the light and the dark theme: the
+// SystemFillColor...Background and SystemFillColor... resources (attention, success, caution, critical).
+struct InfoBarColors {
+    QRgb lightFill, darkFill, lightIcon, darkIcon;
+};
+constexpr InfoBarColors infoBarColors[] = {
+    {0xF6F6F6, 0x2F2F2F, 0x005FB8, 0x60CDFF}, // informational
+    {0xDFF6DD, 0x393D1B, 0x0F7B0F, 0x6CCB5F}, // success
+    {0xFFF4CE, 0x433519, 0x9D5D00, 0xFCE100}, // warning
+    {0xFDE7E9, 0x442726, 0xC42B1C, 0xFF99A4}, // error
+};
+
+constexpr int infoBarIconRoom = 48; // the icon is drawn in the margin at the start of the bar
+
+} // namespace
+
 QFluentStyle::QFluentStyle() : m_animator(std::make_unique<QtPrivate::Animator>()) {}
 
 QFluentStyle::~QFluentStyle() = default;
@@ -235,6 +270,17 @@ bool QFluentStyle::showsFocus(const QStyleOption *option) const {
 
 void QFluentStyle::polish(QWidget *widget) {
     QFusionStyle::polish(widget);
+    // An InfoBar has room for its icon, and the text of a command bar is beside the icons of its buttons.
+    if (auto *frame = qobject_cast<QFrame *>(widget); frame && infoBarSeverity(frame) >= 0) {
+        const QMargins m = frame->contentsMargins();
+        frame->setContentsMargins(std::max(m.left(), infoBarIconRoom), std::max(m.top(), 10), std::max(m.right(), 12),
+                                  std::max(m.bottom(), 10));
+    }
+    if (auto *bar = qobject_cast<QToolBar *>(widget);
+        bar && bar->property("materialToolBar").toString() == QLatin1String("appBar")) {
+        bar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        bar->setMovable(false); // a command bar has no handle to drag it by
+    }
     // A label with the property "fluentText" has the font of that role of the type ramp.
     if (qobject_cast<QLabel *>(widget)) {
         bool known = false;
@@ -302,7 +348,9 @@ void QFluentStyle::drawButtonPanel(const QStyleOption *option, QPainter *painter
     const bool accent =
         !isDestructive(widget) && kind != QLatin1String("text") &&
         (kind == QLatin1String("filled") || (button && (button->features & QStyleOptionButton::DefaultButton)));
-    const bool flat = kind == QLatin1String("text") || (button && (button->features & QStyleOptionButton::Flat));
+    // A tool button that raises when the pointer is over it, as those of a tool bar do, has no fill until then.
+    const bool flat = kind == QLatin1String("text") || (button && (button->features & QStyleOptionButton::Flat)) ||
+                      (option->state & State_AutoRaise);
     const QRectF r(option->rect);
     const double radius = QtPrivate::fluentMetrics().controlRadius;
     // The fill fades to that of the pointer and to that of a press, in 83 ms.
@@ -712,7 +760,7 @@ void QFluentStyle::drawMenuBarItem(const QStyleOption *option, QPainter *painter
 }
 
 // A tab of a tab view: the selected one lies on the page as a card with rounded top corners.
-void QFluentStyle::drawTab(const QStyleOption *option, QPainter *painter) const {
+void QFluentStyle::drawTab(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
     const auto *tab = static_cast<const QStyleOptionTab *>(option);
     const FluentColors c = colorsOf(option);
     const bool enabled = option->state & State_Enabled;
@@ -720,6 +768,23 @@ void QFluentStyle::drawTab(const QStyleOption *option, QPainter *painter) const 
     const double radius = QtPrivate::fluentMetrics().controlRadius + 4;
     QRectF r(option->rect);
     const bool top = tab->shape == QTabBar::RoundedNorth || tab->shape == QTabBar::TriangularNorth;
+    // The top navigation of WinUI: text, a subtle fill under the pointer, and a line of the accent under the selected one.
+    if (top && widget && widget->property("materialTabBar").toString() == QLatin1String("navigationBar")) {
+        if (enabled && !selected && (option->state & State_MouseOver))
+            fillRounded(painter, r.adjusted(4, 4, -4, -7), QtPrivate::fluentMetrics().controlRadius, c.subtleHover);
+        if (selected)
+            fillRounded(painter, QRectF(r.left() + 14, r.bottom() - 5, r.width() - 28, 3), 1.5, c.accent);
+        if (!tab->text.isEmpty()) {
+            const QColor text =
+                selected ? option->palette.color(QPalette::Active, QPalette::WindowText)
+                         : (c.highContrast && (option->state & State_MouseOver) ? c.onHover : c.secondaryText);
+            painter->setPen(enabled ? text : option->palette.color(QPalette::Disabled, QPalette::WindowText));
+            QtPrivate::drawMnemonicText(painter, r.adjusted(0, 0, 0, -4).toRect(), Qt::AlignCenter, tab->text, false);
+        }
+        if (selected && showsFocus(option))
+            drawFocus(option, painter, r.adjusted(4, 4, -4, -7), 4);
+        return;
+    }
     if (selected) {
         // Drawn taller than the tab, so that its bottom corners are hidden by the page it joins.
         const QRectF body = top ? r.adjusted(0, 3, 0, radius + 2) : r.adjusted(0, -radius - 2, 0, -3);
@@ -810,10 +875,63 @@ void QFluentStyle::drawGroupBox(const QStyleOption *option, QPainter *painter, c
     QtPrivate::drawMnemonicText(painter, text, Qt::AlignLeft | Qt::AlignVCenter, box->text, false);
 }
 
+// The InfoBar: a card of 4 tinted by its severity, with an icon of that severity at its start. It is a QFrame with the
+// property "fluentInfoBar"; the style makes room for the icon in the margin of the frame.
 bool QFluentStyle::drawFrame(QPainter *painter, const QFrame *frame) const {
-    (void)painter;
-    (void)frame;
-    return false;
+    const int severity = infoBarSeverity(frame);
+    if (severity < 0)
+        return false;
+    QStyleOption option;
+    option.initFrom(frame);
+    const FluentColors c = colorsOf(&option);
+    const bool dark = c.onAccent.lightness() < 128;
+    const InfoBarColors &colors = infoBarColors[severity];
+    const QColor fill = c.highContrast ? c.window : QColor::fromRgb(dark ? colors.darkFill : colors.lightFill);
+    const QColor icon = c.highContrast ? c.text : QColor::fromRgb(dark ? colors.darkIcon : colors.lightIcon);
+    const QColor mark = c.highContrast ? c.window : c.onAccent;
+    const QRectF bar(frame->rect());
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    const double radius = QtPrivate::fluentMetrics().controlRadius;
+    fillRounded(painter, bar, radius, fill);
+    strokeRounded(painter, bar, radius, c.highContrast ? c.border : fluentOver(c.controlStroke, fill), edgeWidth(c));
+
+    // The icon: a disc (a triangle for a warning) with a mark in it, centered on the first line.
+    const QPointF at(bar.left() + 16 + 8, bar.top() + std::min(bar.height() / 2, 32.0));
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(icon);
+    if (severity == 2) {
+        QPainterPath triangle;
+        triangle.moveTo(at + QPointF(0, -8));
+        triangle.lineTo(at + QPointF(8, 7));
+        triangle.lineTo(at + QPointF(-8, 7));
+        triangle.closeSubpath();
+        painter->setPen(QPen(QBrush(icon), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter->drawPath(triangle);
+    } else {
+        painter->drawEllipse(at, 8, 8);
+    }
+    QPen pen(QBrush(mark), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    painter->setPen(pen);
+    painter->setBrush(Qt::NoBrush);
+    if (severity == 0) {
+        painter->drawLine(at + QPointF(0, -0.5), at + QPointF(0, 4.5));
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(mark);
+        painter->drawEllipse(at + QPointF(0, -3.75), 1.1, 1.1);
+    } else if (severity == 1) {
+        strokeLines(painter, at + QPointF(-3.75, 0.25), at + QPointF(-1, 3), at + QPointF(3.75, -2.75), mark, 1.6);
+    } else if (severity == 2) {
+        painter->drawLine(at + QPointF(0, -2.5), at + QPointF(0, 2));
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(mark);
+        painter->drawEllipse(at + QPointF(0, 4.25), 0.9, 0.9);
+    } else {
+        painter->drawLine(at + QPointF(-3, -3), at + QPointF(3, 3));
+        painter->drawLine(at + QPointF(3, -3), at + QPointF(-3, 3));
+    }
+    painter->restore();
+    return true;
 }
 
 QColor QFluentStyle::drawSelectedRow(QPainter *painter, const QRect &rect, const QPalette &palette,
@@ -1004,7 +1122,7 @@ void QFluentStyle::drawControl(ControlElement element, const QStyleOption *optio
         else if (element == CE_MenuBarItem)
             drawMenuBarItem(option, painter);
         else
-            drawTab(option, painter);
+            drawTab(option, painter, widget);
         painter->restore();
         return;
     case CE_Header:
@@ -1163,6 +1281,10 @@ int QFluentStyle::pixelMetric(PixelMetric metric, const QStyleOption *option, co
         return 26;
     case PM_ToolTipLabelFrameWidth:
         return 7; // WinUI: 9 by 6, around text that has a margin of its own
+    case PM_ToolBarItemSpacing:
+        return 2;
+    case PM_ToolBarItemMargin:
+        return 4;
     case PM_MenuPanelWidth:
         return 1;
     case PM_MenuHMargin:

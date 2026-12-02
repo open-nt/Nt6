@@ -66,6 +66,17 @@
         patterns are kept; 25 by default.
     \li \c QSQLITE_NO_USE_EXTENDED_RESULT_CODES: report the plain result codes of SQLite in
         QSqlError::nativeErrorCode(), 19 for any constraint and not 2067 for a unique one.
+    \li \c QSQLITE_PASSPHRASE: the passphrase of an encrypted database, as in
+        \c{QSQLITE_PASSPHRASE=my secret} (it cannot contain a semicolon). QSqlDatabase::setPassword() does the
+        same, and the option wins if both are given. It is applied (\c{PRAGMA key}) straight after the file is
+        opened and checked with a read of the schema, so open() fails, with the reason in lastError(), if the
+        passphrase is wrong or the file is not encrypted. A new file is encrypted with it. The scheme is the
+        SQLCipher 4 compatible one, so the \c sqlcipher tools open the file. A passphrase needs the build with
+        SQLite3 Multiple Ciphers (CMake option \c NT_SQLITE_CIPHER, on by default); without it open() fails.
+        To change the passphrase of an open database, run \c{PRAGMA rekey = 'new passphrase'} through
+        QSqlQuery::exec(); \c{PRAGMA rekey = ''} removes the encryption. To encrypt an existing plain database,
+        run \c{PRAGMA rekey = 'passphrase'} on the open plain database; every page is rewritten, so keep a copy
+        of the file until it has been checked. Temporary files of SQLite are not encrypted.
     \endlist
 
     For \c QPSQL the database name, the user name, the password, the host name and the port are those of the

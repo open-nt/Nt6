@@ -504,16 +504,24 @@ target_include_directories(NtSql
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(NtSql PUBLIC NtCore)
-# The QSQLITE driver uses the system's SQLite, or the SQLite that is bundled in third_party/sqlite (public domain).
+# The QSQLITE driver uses the system's SQLite, or the SQLite that is bundled in third_party/sqlite (public domain), or
+# SQLite3 Multiple Ciphers (third_party/sqlite3mc, MIT), the same SQLite with encryption of the database file.
 # The bundled one is used for Android, whose NDK has none, when NT_BUNDLED_SQLITE is ON, and, if it is AUTO (the
 # default), when the system has none.
 option(NT_USE_SQLITE "Build the QSQLITE driver of Nt SQL" ON)
 set(NT_BUNDLED_SQLITE AUTO CACHE STRING "Compile the bundled SQLite into Nt SQL: ON, OFF, or AUTO (when the system has none)")
 set_property(CACHE NT_BUNDLED_SQLITE PROPERTY STRINGS AUTO ON OFF)
+# The cipher build is a bundled build: it replaces the plain amalgamation, and is used even if the system has SQLite.
+# NT_BUNDLED_SQLITE=OFF means the system's SQLite and so no cipher.
+option(NT_SQLITE_CIPHER "QSQLITE with SQLite3 Multiple Ciphers (passphrase, SQLCipher 4 compatible), bundled" ON)
 set(NT_HAVE_SQLITE OFF)
 set(NT_SQLITE_IS_BUNDLED OFF)
+set(NT_SQLITE_HAS_CIPHER OFF)
+if(NT_USE_SQLITE AND NT_SQLITE_CIPHER AND NOT NT_BUNDLED_SQLITE STREQUAL "OFF")
+    set(NT_SQLITE_HAS_CIPHER ON)
+endif()
 if(NT_USE_SQLITE)
-    if(NT_BUNDLED_SQLITE STREQUAL "ON" OR (ANDROID AND NOT NT_BUNDLED_SQLITE STREQUAL "OFF"))
+    if(NT_SQLITE_HAS_CIPHER OR NT_BUNDLED_SQLITE STREQUAL "ON" OR (ANDROID AND NOT NT_BUNDLED_SQLITE STREQUAL "OFF"))
         set(NT_SQLITE_IS_BUNDLED ON)
     else()
         find_package(SQLite3 QUIET)
@@ -531,16 +539,31 @@ set(NT_SQLITE_DRIVER src/sql/qsqlitedriver.cpp)
 if(NT_SQLITE_IS_BUNDLED)
     set(NT_HAVE_SQLITE ON)
     enable_language(C)
-    message(STATUS "Nt SQL: QSQLITE uses the bundled SQLite (third_party/sqlite)")
+    if(NT_SQLITE_HAS_CIPHER)
+        set(NT_SQLITE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite3mc)
+        set(NT_SQLITE_SOURCE ${NT_SQLITE_DIR}/sqlite3mc_amalgamation.c)
+        message(STATUS "Nt SQL: QSQLITE uses SQLite3 Multiple Ciphers (third_party/sqlite3mc), passphrase supported")
+    else()
+        set(NT_SQLITE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite)
+        set(NT_SQLITE_SOURCE ${NT_SQLITE_DIR}/sqlite3.c)
+        message(STATUS "Nt SQL: QSQLITE uses the bundled SQLite (third_party/sqlite)")
+    endif()
     # An object library of its own, so that the C code does not get the C++ warning options of Nt.
-    add_library(NtSqliteBundled OBJECT third_party/sqlite/sqlite3.c)
+    add_library(NtSqliteBundled OBJECT ${NT_SQLITE_SOURCE})
     set_target_properties(NtSqliteBundled PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
     target_compile_definitions(NtSqliteBundled PRIVATE
         SQLITE_THREADSAFE=2 SQLITE_ENABLE_COLUMN_METADATA SQLITE_OMIT_LOAD_EXTENSION)
-    target_include_directories(NtSqliteBundled PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite)
+    if(NT_SQLITE_HAS_CIPHER)
+        # The SQLCipher 4 compatible scheme, so that the files open with the standard sqlcipher tools.
+        target_compile_definitions(NtSqliteBundled PRIVATE CODEC_TYPE=CODEC_TYPE_SQLCIPHER)
+    endif()
+    target_include_directories(NtSqliteBundled PUBLIC ${NT_SQLITE_DIR})
     target_sources(NtSql PRIVATE ${NT_SQLITE_DRIVER} $<TARGET_OBJECTS:NtSqliteBundled>)
     target_compile_definitions(NtSql PRIVATE NT_HAVE_SQLITE NT_SQLITE_COLUMN_METADATA)
-    target_include_directories(NtSql PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite)
+    target_include_directories(NtSql PRIVATE ${NT_SQLITE_DIR})
+    if(NT_SQLITE_HAS_CIPHER)
+        target_compile_definitions(NtSql PRIVATE NT_SQLITE_CIPHER)
+    endif()
     if(UNIX AND NOT ANDROID)
         target_link_libraries(NtSql PRIVATE ${CMAKE_DL_LIBS} m)
     endif()

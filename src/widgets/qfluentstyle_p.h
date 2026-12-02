@@ -4,13 +4,18 @@
 #include "qfluenttheme_p.h"
 #include "qfusionstyle_p.h"
 #include "qitemviewstyle_p.h"
+#include "qstylemotion_p.h"
 
 #include <QtCore/qobject.h>
+
+#include <memory>
 
 // The Fluent style ("windows11"), Nt's style for Windows 11. The plan is doc/internal/fluent-style-plan.md. It draws
 // buttons, check boxes, radio buttons, switches, text fields, combo boxes, spin boxes, sliders, progress bars, scroll
 // bars, menus, tool tips, tabs, group boxes and headers; what it does not draw yet looks as in Fusion, which it is
-// built on. Mica and Acrylic are their solid colors, and nothing moves yet.
+// built on. Mica and Acrylic are their solid colors. What moves: the fills of buttons, the marks of check boxes and radio
+// buttons, switches, the thumb of a slider, scroll bars and progress bars, with springs that take as long as WinUI's
+// durations; none of it when Windows has its animation effects off, and less when the user asks for less motion.
 //
 // A QCheckBox with the property "materialSwitch" is a toggle switch. A push button with "materialButton" "filled" is
 // an accent button, as the default button of a dialog is, and "text" makes it a subtle one without a frame; "ntDestructive"
@@ -44,6 +49,9 @@ public:
     void unpolish(QApplication *application) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
+    // Where the knob of the switch `widget` is on its way from off (0) to on (1), for tests.
+    double switchPosition(const QWidget *widget, bool on) const;
+
     // What the item views and QFrame ask (QItemViewStyleHooks). A selected row of a list is a subtle rounded fill with a
     // pill of the accent at its start, as in WinUI's ListView; in a table or a tree it is the fill alone. A list marked
     // "materialList" "navigationDrawer" is a navigation pane: rows of 40. No frame has a look of its own yet.
@@ -57,15 +65,18 @@ public:
 private:
     QtPrivate::FluentColors colorsOf(const QStyleOption *option) const;
     bool showsFocus(const QStyleOption *option) const;
+    // The value of `channel` of `widget` on its way to `target`, which it is at once when there is no widget, when Windows has
+    // its animation effects off, and, for something that `moves`, when the user asks for less motion.
+    double animated(const QWidget *widget, int channel, double target, QtPrivate::SpringSpec spring, bool moves) const;
 
     void drawButtonPanel(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
-    void drawCheck(const QStyleOption *option, QPainter *painter, bool exclusive) const;
-    void drawSwitch(const QStyleOption *option, QPainter *painter) const;
+    void drawCheck(const QStyleOption *option, QPainter *painter, const QWidget *widget, bool exclusive) const;
+    void drawSwitch(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
     void drawField(const QStyleOption *option, QPainter *painter, const QRect &rect, bool focused, bool error) const;
     void drawComboBox(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
     void drawSpinBox(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
     void drawSlider(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
-    void drawProgressBar(const QStyleOption *option, QPainter *painter) const;
+    void drawProgressBar(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
     void drawScrollBar(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
     void drawMenuItem(const QStyleOption *option, QPainter *painter) const;
     void drawMenuBarItem(const QStyleOption *option, QPainter *painter) const;
@@ -75,5 +86,6 @@ private:
     // The two lines of the mark of keyboard focus around `rect`.
     void drawFocus(const QStyleOption *option, QPainter *painter, const QRectF &rect, double radius) const;
 
+    std::unique_ptr<QtPrivate::Animator> m_animator;
     bool m_keyboard = false; // the user is moving about with the keyboard, so the focus shows
 };

@@ -27,6 +27,13 @@ static int g_failures = 0;
 
 using namespace QtPrivate;
 
+static void wait(int milliseconds) {
+    QElapsedTimer clock;
+    clock.start();
+    while (clock.elapsed() < milliseconds)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+}
+
 static void settle() {
     for (int i = 0; i < 8; ++i)
         QCoreApplication::processEvents();
@@ -419,6 +426,7 @@ static void testHighContrastDrawing() {
             std::printf("  (theme with window %06x)\n", t.window.rgb() & 0xFFFFFFU);
     }
     platform->desktop = {};
+    platform->desktop.animations = false; // the pixel tests look at where things end
     QApplication::setStyle("windows11");
     settle();
 }
@@ -489,6 +497,102 @@ static void testTypeRamp() {
     settle();
     CHECK(title.font() == app);
     platform->desktop = {};
+    platform->desktop.animations = false; // the pixel tests look at where things end
+    QApplication::setStyle("windows11");
+    settle();
+}
+
+// What moves: the knob of a switch, the fills of a button and a check box, a busy progress bar; and that none of it does
+// when the desktop has its animation effects off.
+static void testMotion() {
+    auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
+    CHECK(platform != nullptr);
+    if (!platform)
+        return;
+    const FluentColors c = fluentColors(false, QColor());
+    platform->desktop.animations = true;
+    QtPrivate::motionSlowdown = 8; // so that a loaded machine does not miss the way there
+    QApplication::setStyle("windows11");
+    settle();
+    auto *style = dynamic_cast<QFluentStyle *>(QApplication::style());
+    CHECK(style != nullptr);
+    if (!style)
+        return;
+
+    // The knob goes from off to on without passing its mark: critically damped, as WinUI's easing.
+    QCheckBox toggle;
+    CHECK(style->switchPosition(&toggle, false) == 0);
+    CHECK(style->switchPosition(&toggle, true) < 0.5); // sets off
+    wait(400);                                         // 50 ms of the spring
+    const double part = style->switchPosition(&toggle, true);
+    CHECK(part > 0.02 && part < 0.98);
+    double highest = part;
+    for (int i = 0; i < 40; ++i) {
+        wait(80);
+        highest = std::max(highest, style->switchPosition(&toggle, true));
+    }
+    CHECK(std::abs(style->switchPosition(&toggle, true) - 1) < 0.01);
+    CHECK(highest <= 1.001);
+    // And back; a turn on the way keeps the speed it had.
+    style->switchPosition(&toggle, false);
+    wait(200);
+    const double back = style->switchPosition(&toggle, false);
+    CHECK(back > 0.02 && back < 0.98);
+
+    // A press fades the fill of an accent button to its pressed color, in a few frames and not at once.
+    QWidget window;
+    window.resize(140, 60);
+    auto *accent = new QPushButton(&window);
+    accent->setDefault(true);
+    accent->setGeometry(10, 10, 100, 32);
+    window.show();
+    settle();
+    CHECK(near(window.grab().toImage().pixelColor(20, 26), c.accent));
+    QTest::mousePress(accent, Qt::LeftButton);
+    wait(200);
+    const QColor middle = window.grab().toImage().pixelColor(20, 26);
+    CHECK(!near(middle, c.accent) && !near(middle, fluentOver(c.accentPressed, c.window)));
+    wait(2500);
+    CHECK(near(window.grab().toImage().pixelColor(20, 26), fluentOver(c.accentPressed, c.window)));
+    QTest::mouseRelease(accent, Qt::LeftButton);
+
+    // A check box fills with the accent as it is checked.
+    QWidget boxes;
+    boxes.resize(60, 40);
+    auto *check = new QCheckBox(&boxes);
+    check->setGeometry(10, 10, 20, 20);
+    boxes.show();
+    settle();
+    check->setChecked(true);
+    wait(150);
+    const QColor filling = boxes.grab().toImage().pixelColor(12, 12);
+    CHECK(!near(filling, c.accent));
+    wait(2500);
+    CHECK(near(boxes.grab().toImage().pixelColor(12, 12), c.accent));
+
+    // A busy progress bar moves: two pictures a little apart differ. Without motion they do not.
+    QProgressBar busy;
+    busy.setRange(0, 0);
+    busy.setTextVisible(false);
+    busy.resize(200, 12);
+    busy.show();
+    settle();
+    const QImage first = busy.grab().toImage();
+    wait(500);
+    CHECK(busy.grab().toImage() != first);
+    platform->desktop.animations = false;
+    const QImage still = busy.grab().toImage();
+    wait(300);
+    CHECK(busy.grab().toImage() == still);
+
+    // No animation effects: everything is where it ends at once. So it is for what moves, when less motion is asked for.
+    CHECK(style->switchPosition(&toggle, true) == 1 && style->switchPosition(&toggle, false) == 0);
+    platform->desktop.animations = true;
+    platform->desktop.reducedMotion = true;
+    CHECK(style->switchPosition(&toggle, true) == 1);
+    platform->desktop = {};
+    platform->desktop.animations = false;
+    QtPrivate::motionSlowdown = 1;
     QApplication::setStyle("windows11");
     settle();
 }
@@ -529,6 +633,7 @@ static void testDesktopAccent() {
     settle();
     CHECK(near(window.grab().toImage().pixelColor(20, 26), c.accent));
     platform->desktop = {};
+    platform->desktop.animations = false; // the pixel tests look at where things end
     QApplication::setStyle("windows11");
     settle();
 }
@@ -536,6 +641,9 @@ static void testDesktopAccent() {
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     QApplication::setStyle("windows11");
+    // The pixel tests look at where things end, so nothing moves until testMotion().
+    if (auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration()))
+        platform->desktop.animations = false;
     testContrast();
     testAccents();
     testColors();
@@ -544,6 +652,7 @@ int main(int argc, char *argv[]) {
     testSizes();
     testDrawing();
     testStates();
+    testMotion();
     testSelections();
     testDark();
     testTypeRamp();

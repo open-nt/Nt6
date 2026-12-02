@@ -88,6 +88,19 @@
     \image windows11/type-light.png The type ramp in the light theme
     \image windows11/type-dark.png The same in the dark theme
 
+    \section1 Motion
+
+    The fills of buttons fade to those of the pointer and of a press, the check mark of a check box is drawn as a
+    stroke, the dot of a radio button grows, the knob of a switch glides and grows under the pointer, the dot in the
+    thumb of a slider grows, a scroll bar widens, and a progress bar fills smoothly to a new value or, with none, shows
+    two pieces that chase each other. Each takes the time that WinUI gives it, 83, 167 or 333 milliseconds. The movement
+    is a critically damped spring and not a timed curve, so it does not pass its mark, and when something is turned
+    round on the way (the pointer leaves a button that was still lighting up) it goes on from the speed that it had.
+
+    With "Animation effects" off in Windows (Settings, Accessibility, Visual effects) nothing is animated: everything is
+    at its end state at once. When a program asks for less motion, what slides, grows or draws itself is there at once and
+    only the fades of fills remain.
+
     \section1 Dynamic Properties
 
     Three properties that the Material 3 and NtAdwaita styles read are read by this one too, so that one program can
@@ -140,7 +153,8 @@
 
     A QSlider is a thin track with a round thumb that has a dot of the accent in it, which grows under the pointer.
     A QProgressBar is a thin track filled with the accent, with its percentage beside it; one that has no value has
-    dashes, as nothing moves yet. A QScrollBar has no buttons and is a thin handle of 2 pixels at the edge that
+    two pieces that chase each other along the track (dashes, where nothing may move; the picture is one frame of it).
+    A QScrollBar has no buttons and is a thin handle of 2 pixels at the edge that
     widens to 6 under the pointer.
 
     \image windows11/ranges-light.png Sliders, progress bars, a scroll bar, a dial and a vertical progress bar
@@ -201,7 +215,8 @@
     \list
     \li Mica and Acrylic: the window and the popovers have their solid colors, not the blur of the wallpaper that DWM
         gives.
-    \li Motion: nothing is animated, neither the knob of a switch, the thumb of a slider nor a busy progress bar.
+    \li Motion of menus, which appear at once, and of the selection of a list, which jumps from row to row where WinUI
+        slides its pill.
     \li The title bar in the style of the application (the title bar is the one of Windows), and the outline around the
         current row of a list, which is the one that the list draws for every style.
     \li The font: Segoe UI Variable, which WinUI uses; the program has Segoe UI.

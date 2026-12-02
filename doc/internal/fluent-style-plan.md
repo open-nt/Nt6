@@ -161,7 +161,12 @@ selected row of a table has the fill without the pill; text selection in fields 
 stays the accent for text selection only. *Do this when no other session is editing the view files.* Tests: pixels of a
 selected row in a list, tree and table, light and dark; NtAdwaita's tests unchanged.
 
-**A2. Motion (M).** `qstylemotion_p.h` has the `Animator` with springs, which NtAdwaita uses. WinUI uses durations and
+**A2. Motion (M). Done in part 2026-12-02**: the fills of buttons, the check mark, radio dot, switch, slider dot, scroll bar,
+progress value and busy bar (`animated()` in `qfluentstyle.cpp`, `testMotion()`). Not as written below: the durations of WinUI
+(83, 167, 333 ms) are *springs* of stiffness 6400, 1600 and 400, which are at rest after about 6.6 / sqrt(k) seconds, so
+the `Animator` needed no timed channel and a turn on the way keeps its speed. Still to do: menus that open, the pill that
+slides between rows (needs per-view state in the item view hooks), tab changes, and the field's focus line.
+Original text: `qstylemotion_p.h` has the `Animator` with springs, which NtAdwaita uses. WinUI uses durations and
 easing curves, so add a timed channel to the `Animator` (a duration, a cubic Bézier) beside the spring one, and give Fluent
 the constants of WinUI: durations 83, 167, 250 and 333 ms, the curves "fast out, slow in" (0, 0, 0, 1) and "soft dismiss";
 and the spring of the switch knob and the navigation indicator. What moves: the fade of hover and press fills (83 ms), the

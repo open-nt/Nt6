@@ -34,6 +34,25 @@ using QtPrivate::fluentOver;
 
 namespace {
 
+// The channels of the animations of a widget.
+enum Channel {
+    HoverChannel,
+    PressChannel,
+    CheckChannel,
+    FillChannel,
+    SwitchChannel,
+    StretchChannel,
+    GrowChannel,
+    ValueChannel,
+    BusyChannel
+};
+
+// The durations of WinUI as springs: a critically damped spring is at rest to within 1 percent after about
+// 6.6 / sqrt(stiffness) seconds, and keeps its speed when it is turned around, which a timed curve does not.
+constexpr QtPrivate::SpringSpec fastSpring{1.0, 6400};   // 83 ms: the fills that follow the pointer
+constexpr QtPrivate::SpringSpec normalSpring{1.0, 1600}; // 167 ms: marks, knobs, the width of a scroll bar
+constexpr QtPrivate::SpringSpec slowSpring{1.0, 400};    // 333 ms: a progress bar that has a new value
+
 constexpr int buttonPadding = 11; // WinUI: 11 at the sides, 5 above and below
 constexpr int fieldPadding = 10;
 constexpr int chevronWidth = 32;
@@ -123,12 +142,29 @@ QBrush elevation(const QRectF &rect, const QColor &top, const QColor &bottom) {
     return QBrush(gradient);
 }
 
-// Lines from point to point, with round ends.
+// The color `part` of the way from `from` to `to`, translucency included.
+QColor blend(const QColor &from, const QColor &to, double part) {
+    const double t = std::clamp(part, 0.0, 1.0);
+    const auto mix = [t](int a, int b) { return static_cast<int>(std::lround(a + (b - a) * t)); };
+    return QColor(mix(from.red(), to.red()), mix(from.green(), to.green()), mix(from.blue(), to.blue()),
+                  mix(from.alpha(), to.alpha()));
+}
+
+// Lines from point to point, with round ends, of the part `drawn` of their whole length.
 void strokeLines(QPainter *painter, const QPointF &a, const QPointF &b, const QPointF &c, const QColor &color,
-                 double width) {
+                 double width, double drawn = 1.0) {
+    const auto length = [](const QPointF &from, const QPointF &to) {
+        return std::hypot(to.x() - from.x(), to.y() - from.y());
+    };
+    const double first = length(a, b), second = length(b, c);
+    double left = (first + second) * std::clamp(drawn, 0.0, 1.0);
+    if (left <= 0 || first <= 0 || second <= 0)
+        return;
     QPainterPath path(a);
-    path.lineTo(b);
-    path.lineTo(c);
+    path.lineTo(a + (b - a) * std::min(1.0, left / first));
+    left -= first;
+    if (left > 0)
+        path.lineTo(b + (c - b) * std::min(1.0, left / second));
     QPen pen(QBrush(color), width);
     pen.setCapStyle(Qt::RoundCap);
     pen.setJoinStyle(Qt::RoundJoin);
@@ -155,7 +191,7 @@ QString shortcutOf(const QString &text) {
 
 } // namespace
 
-QFluentStyle::QFluentStyle() = default;
+QFluentStyle::QFluentStyle() : m_animator(std::make_unique<QtPrivate::Animator>()) {}
 
 QFluentStyle::~QFluentStyle() = default;
 
@@ -176,6 +212,21 @@ FluentColors QFluentStyle::colorsOf(const QStyleOption *option) const {
     if (colors.accent.rgb() != highlight.rgb())
         return QtPrivate::fluentColors(dark, highlight);
     return colors;
+}
+
+double QFluentStyle::animated(const QWidget *widget, int channel, double target, QtPrivate::SpringSpec spring,
+                              bool moves) const {
+    if (!widget)
+        return target;
+    if (!QtPrivate::platformAnimationsEnabled() || (moves && QtPrivate::platformReducedMotion())) {
+        m_animator->place(widget, channel, target);
+        return target;
+    }
+    return m_animator->value(widget, channel, target, spring, 0.004);
+}
+
+double QFluentStyle::switchPosition(const QWidget *widget, bool on) const {
+    return animated(widget, SwitchChannel, on ? 1.0 : 0.0, normalSpring, true);
 }
 
 bool QFluentStyle::showsFocus(const QStyleOption *option) const {
@@ -218,6 +269,7 @@ void QFluentStyle::polish(QApplication *application) {
 void QFluentStyle::unpolish(QApplication *application) {
     if (application)
         application->removeEventFilter(this);
+    m_animator->clear();
     QFusionStyle::unpolish(application);
 }
 
@@ -253,9 +305,14 @@ void QFluentStyle::drawButtonPanel(const QStyleOption *option, QPainter *painter
     const bool flat = kind == QLatin1String("text") || (button && (button->features & QStyleOptionButton::Flat));
     const QRectF r(option->rect);
     const double radius = QtPrivate::fluentMetrics().controlRadius;
+    // The fill fades to that of the pointer and to that of a press, in 83 ms.
+    const double near = animated(widget, HoverChannel, hover ? 1.0 : 0.0, fastSpring, false);
+    const double held = animated(widget, PressChannel, (down || on) ? 1.0 : 0.0, fastSpring, false);
 
     if (accent) {
-        QColor fill = !enabled ? c.accentDisabled : (down || on) ? c.accentPressed : hover ? c.accentHover : c.accent;
+        QColor fill = c.accentDisabled;
+        if (enabled)
+            fill = blend(blend(c.accent, c.accentHover, near), c.accentPressed, held);
         fillRounded(painter, r, radius, fill);
         if (c.highContrast) {
             strokeRounded(painter, r, radius, enabled ? c.border : c.disabledText, c.borderWidth);
@@ -266,15 +323,11 @@ void QFluentStyle::drawButtonPanel(const QStyleOption *option, QPainter *painter
                           elevation(r, QColor(255, 255, 255, dark ? 24 : 20), QColor(0, 0, 0, dark ? 70 : 102)), 1);
         }
     } else {
-        QColor fill = c.control;
-        if (flat)
-            fill = c.subtle;
-        if (!enabled)
-            fill = flat ? c.subtle : c.controlDisabled;
-        else if (down || on)
-            fill = flat ? c.subtlePressed : c.controlPressed;
-        else if (hover)
-            fill = flat ? c.subtleHover : c.controlHover;
+        const QColor rest = flat ? c.subtle : c.control;
+        const QColor pointer = flat ? c.subtleHover : c.controlHover;
+        const QColor pressed = flat ? c.subtlePressed : c.controlPressed;
+        const QColor fill =
+            !enabled ? (flat ? c.subtle : c.controlDisabled) : blend(blend(rest, pointer, near), pressed, held);
         fillRounded(painter, r, radius, fill);
         if (!flat)
             strokeRounded(painter, r, radius,
@@ -285,13 +338,18 @@ void QFluentStyle::drawButtonPanel(const QStyleOption *option, QPainter *painter
         drawFocus(option, painter, r, radius);
 }
 
-void QFluentStyle::drawCheck(const QStyleOption *option, QPainter *painter, bool exclusive) const {
+void QFluentStyle::drawCheck(const QStyleOption *option, QPainter *painter, const QWidget *widget,
+                             bool exclusive) const {
     const FluentColors c = colorsOf(option);
     const bool enabled = option->state & State_Enabled;
     const bool partly = option->state & State_NoChange;
     const bool set = (option->state & State_On) || partly;
     const bool hover = enabled && (option->state & State_MouseOver);
     const bool down = enabled && (option->state & State_Sunken);
+    // In an item view one widget draws many marks, which therefore do not move.
+    const QWidget *own = qobject_cast<const QAbstractButton *>(widget) ? widget : nullptr;
+    const double shown = animated(own, CheckChannel, set ? 1.0 : 0.0, normalSpring, true);
+    const double filled = animated(own, FillChannel, set ? 1.0 : 0.0, fastSpring, false);
     const int size = std::min({QtPrivate::fluentMetrics().indicator, option->rect.width(), option->rect.height()});
     // On whole pixels, so that the edges are sharp.
     const int boxLeft = option->rect.left() + (option->rect.width() - size) / 2;
@@ -299,60 +357,62 @@ void QFluentStyle::drawCheck(const QStyleOption *option, QPainter *painter, bool
     const QRectF box(boxLeft, boxTop, size, size);
     const double radius = exclusive ? size / 2.0 : 4.0;
     const double unit = size / 20.0;
-    if (set) {
-        const QColor fill = !enabled ? c.accentDisabled : down ? c.accentPressed : hover ? c.accentHover : c.accent;
-        fillRounded(painter, box, radius, fill);
+
+    const QColor accentFill = !enabled ? c.accentDisabled : down ? c.accentPressed : hover ? c.accentHover : c.accent;
+    QColor empty = down ? c.subtleHover : hover ? c.subtlePressed : c.subtle;
+    if (empty.alpha() == 0)
+        empty = c.subtlePressed;
+    fillRounded(painter, box, radius, blend(empty, accentFill, filled));
+    if (filled < 1)
+        strokeRounded(painter, box, radius, blend(faded(c, c.strongStroke, enabled), accentFill, filled), edgeWidth(c));
+    if (shown > 0.01) {
         const QColor mark = enabled ? c.onAccent : c.onAccentDisabled;
         if (exclusive) {
-            // The dot grows under the pointer and shrinks while pressed.
-            const double dot = (down ? 4.0 : hover ? 6.0 : 5.0) * unit;
+            // The dot grows under the pointer and shrinks while pressed, and grows from nothing when it appears.
+            const double dot = (down ? 4.0 : hover ? 6.0 : 5.0) * unit * std::clamp(shown, 0.0, 1.0);
             painter->setPen(Qt::NoPen);
             painter->setBrush(mark);
             painter->drawEllipse(box.center(), dot, dot);
         } else if (partly) {
-            fillRounded(painter, QRectF(box.center().x() - 4.5 * unit, box.center().y() - 0.75, 9 * unit, 1.5), 0.75,
-                        mark);
+            const double half = 4.5 * unit * std::clamp(shown, 0.0, 1.0);
+            fillRounded(painter, QRectF(box.center().x() - half, box.center().y() - 0.75, 2 * half, 1.5), 0.75, mark);
         } else {
+            // The check mark is drawn as a stroke, from its start to its end.
             strokeLines(painter, box.topLeft() + QPointF(5, 10.5) * unit, box.topLeft() + QPointF(8.5, 14) * unit,
-                        box.topLeft() + QPointF(15, 6.5) * unit, mark, 1.6 * unit);
+                        box.topLeft() + QPointF(15, 6.5) * unit, mark, 1.6 * unit, shown);
         }
-    } else {
-        QColor fill = down ? c.subtleHover : hover ? c.subtlePressed : c.subtle;
-        if (fill.alpha() == 0)
-            fill = c.subtlePressed;
-        fillRounded(painter, box, radius, fill);
-        strokeRounded(painter, box, radius, faded(c, c.strongStroke, enabled), edgeWidth(c));
     }
     if (showsFocus(option))
         drawFocus(option, painter, box, radius);
 }
 
-void QFluentStyle::drawSwitch(const QStyleOption *option, QPainter *painter) const {
+void QFluentStyle::drawSwitch(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
     const FluentColors c = colorsOf(option);
     const QtPrivate::FluentMetrics m = QtPrivate::fluentMetrics();
     const bool enabled = option->state & State_Enabled;
     const bool on = option->state & State_On;
     const bool hover = enabled && (option->state & State_MouseOver);
     const bool down = enabled && (option->state & State_Sunken);
+    const double position = switchPosition(widget, on);
+    const double filled = animated(widget, FillChannel, on ? 1.0 : 0.0, fastSpring, false);
+    const double grown = animated(widget, GrowChannel, (hover || down) ? 1.0 : 0.0, fastSpring, true);
+    const double stretch = animated(widget, StretchChannel, down ? 1.0 : 0.0, fastSpring, true);
     const QRectF track(option->rect.left(), option->rect.top() + (option->rect.height() - m.switchHeight) / 2.0,
                        m.switchWidth, m.switchHeight);
-    if (on) {
-        fillRounded(painter, track, m.switchHeight / 2.0,
-                    !enabled ? c.accentDisabled
-                    : down   ? c.accentPressed
-                    : hover  ? c.accentHover
-                             : c.accent);
-    } else {
-        fillRounded(painter, track, m.switchHeight / 2.0, hover && !down ? c.subtleHover : c.subtlePressed);
-        strokeRounded(painter, track, m.switchHeight / 2.0, faded(c, c.strongStroke, enabled), edgeWidth(c));
-    }
+    const QColor accentFill = !enabled ? c.accentDisabled : down ? c.accentPressed : hover ? c.accentHover : c.accent;
+    fillRounded(painter, track, m.switchHeight / 2.0,
+                blend(hover && !down ? c.subtleHover : c.subtlePressed, accentFill, filled));
+    if (filled < 1)
+        strokeRounded(painter, track, m.switchHeight / 2.0,
+                      blend(faded(c, c.strongStroke, enabled), accentFill, filled), edgeWidth(c));
     // The knob grows under the pointer, and stretches while pressed.
-    const double height = down ? 14 : hover ? 14 : 12;
-    const double width = down ? 17 : height;
+    const double height = 12 + 2 * std::clamp(grown, 0.0, 1.0);
+    const double width = height + 3 * std::clamp(stretch, 0.0, 1.0);
     const double margin = 4;
-    const double x = on ? track.right() - margin - width : track.left() + margin;
-    const QRectF knob(x, track.center().y() - height / 2, width, height);
-    const QColor color = on ? (enabled ? c.onAccent : c.onAccentDisabled) : faded(c, c.secondaryText, enabled);
+    const double left = track.left() + margin;
+    const double right = track.right() - margin - width;
+    const QRectF knob(left + (right - left) * position, track.center().y() - height / 2, width, height);
+    const QColor color = blend(faded(c, c.secondaryText, enabled), enabled ? c.onAccent : c.onAccentDisabled, filled);
     fillRounded(painter, knob, height / 2.0, color);
     if (showsFocus(option))
         drawFocus(option, painter, track, m.switchHeight / 2.0);
@@ -478,7 +538,7 @@ void QFluentStyle::drawSlider(const QStyleOption *option, QPainter *painter, con
         painter->setBrush(dark ? QColor(0x45, 0x45, 0x45) : QColor(255, 255, 255));
     }
     painter->drawEllipse(middle, radius - 0.5, radius - 0.5);
-    const double dot = down ? 5.0 : hover ? 7.0 : 6.0;
+    const double dot = animated(widget, GrowChannel, down ? 5.0 : hover ? 7.0 : 6.0, fastSpring, false);
     painter->setPen(Qt::NoPen);
     painter->setBrush(enabled ? c.accent : c.accentDisabled);
     painter->drawEllipse(middle, dot, dot);
@@ -490,7 +550,7 @@ void QFluentStyle::drawSlider(const QStyleOption *option, QPainter *painter, con
 }
 
 // A thin track with the percentage beside it, as there is no room for text on it.
-void QFluentStyle::drawProgressBar(const QStyleOption *option, QPainter *painter) const {
+void QFluentStyle::drawProgressBar(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
     const auto *bar = static_cast<const QStyleOptionProgressBar *>(option);
     const FluentColors c = colorsOf(option);
     const bool enabled = option->state & State_Enabled;
@@ -519,8 +579,36 @@ void QFluentStyle::drawProgressBar(const QStyleOption *option, QPainter *painter
 
     const double length = vertical ? track.height() : track.width();
     double from = 0, to = 0;
-    if (busy) {
-        // Nothing moves yet: dashes all along the track, since a single piece would read as progress.
+    const bool moves =
+        widget && enabled && QtPrivate::platformAnimationsEnabled() && !QtPrivate::platformReducedMotion();
+    if (busy && moves) {
+        // Two pieces that chase each other along the track, as in WinUI's indeterminate bar, one cycle in two seconds.
+        // Timed from the first time that this bar was drawn (kept in a channel that never moves), so that the first
+        // picture of it is always the same: both pieces are on the track.
+        const double now = m_animator->seconds();
+        double started = m_animator->target(widget, BusyChannel, -1.0);
+        if (started < 0) {
+            m_animator->place(widget, BusyChannel, now);
+            started = now;
+        }
+        const double cycle = std::fmod((now - started) / 2.0 + 0.3, 1.0);
+        const auto chase = [&](double delay, double share) {
+            const double p = std::fmod(cycle + 1.0 - delay, 1.0);
+            const double eased = p * p * (3 - 2 * p);
+            const double piece = share * length;
+            const double begin = std::max(0.0, -piece + (length + piece) * eased);
+            const double end = std::min(length, -piece + (length + piece) * eased + piece);
+            if (end - begin < 0.5)
+                return;
+            const QRectF part = vertical ? QRectF(track.left(), track.top() + begin, track.width(), end - begin)
+                                         : QRectF(track.left() + begin, track.top(), end - begin, track.height());
+            fillRounded(painter, part, progressThickness / 2.0, c.accent);
+        };
+        chase(0.0, 0.4);
+        chase(0.2, 0.25);
+        m_animator->keepPainting(widget);
+    } else if (busy) {
+        // Where nothing may move, dashes all along the track, since a single piece would read as progress.
         const int dashes = static_cast<int>(std::ceil(length / 20));
         for (int i = 0; i < dashes; ++i) {
             const double at = 20.0 * i;
@@ -533,7 +621,8 @@ void QFluentStyle::drawProgressBar(const QStyleOption *option, QPainter *painter
         const qint64 span = static_cast<qint64>(bar->maximum) - bar->minimum;
         const qint64 done =
             std::clamp<qint64>(static_cast<qint64>(bar->progress) - bar->minimum, 0, std::max<qint64>(span, 0));
-        to = span > 0 ? length * static_cast<double>(done) / static_cast<double>(span) : 0.0;
+        const double part = span > 0 ? static_cast<double>(done) / static_cast<double>(span) : 0.0;
+        to = length * std::clamp(animated(widget, ValueChannel, part, slowSpring, true), 0.0, 1.0);
     }
     if (to - from > 0.5) {
         const bool backwards = vertical ? !bar->invertedAppearance : bar->invertedAppearance;
@@ -558,7 +647,8 @@ void QFluentStyle::drawScrollBar(const QStyleOption *option, QPainter *painter, 
     const bool horizontal = bar->orientation == Qt::Horizontal;
     const bool near = enabled && (option->state & (State_MouseOver | State_Sunken));
     const QRectF handle(proxy()->subElementRect(SE_ScrollBarSlider, option, widget));
-    const double thickness = near ? 6 : 2;
+    const double thickness =
+        2 + 4 * std::clamp(animated(widget, HoverChannel, near ? 1.0 : 0.0, normalSpring, true), 0.0, 1.0);
     // It keeps to the outer edge.
     const QRectF thumb =
         horizontal ? QRectF(handle.left() + 2, option->rect.bottom() + 1 - 3 - thickness, handle.width() - 4, thickness)
@@ -713,7 +803,7 @@ void QFluentStyle::drawGroupBox(const QStyleOption *option, QPainter *painter, c
     if (box->checkable) {
         QStyleOption indicator = *option;
         indicator.rect = proxy()->subElementRect(SE_GroupBoxIndicator, option, widget);
-        drawCheck(&indicator, painter, false);
+        drawCheck(&indicator, painter, nullptr, false);
         text.setLeft(indicator.rect.right() + 8);
     }
     painter->setPen(option->palette.color(enabled ? QPalette::Active : QPalette::Disabled, QPalette::WindowText));
@@ -830,7 +920,7 @@ void QFluentStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *o
     } else if (element == PE_PanelButtonCommand) {
         drawButtonPanel(option, painter, widget);
     } else if (element == PE_IndicatorCheckBox || element == PE_IndicatorRadioButton) {
-        drawCheck(option, painter, element == PE_IndicatorRadioButton);
+        drawCheck(option, painter, widget, element == PE_IndicatorRadioButton);
     } else if (element == PE_PanelLineEdit) {
         // The panel and the frame of a field are drawn as one; PE_FrameLineEdit has nothing to add.
         const QWidget *parent = widget ? widget->parentWidget() : nullptr;
@@ -880,7 +970,7 @@ void QFluentStyle::drawControl(ControlElement element, const QStyleOption *optio
             painter->setRenderHint(QPainter::Antialiasing);
             QStyleOption indicator = *option;
             indicator.rect = proxy()->subElementRect(SE_CheckBoxIndicator, option, widget);
-            drawSwitch(&indicator, painter);
+            drawSwitch(&indicator, painter, widget);
             painter->restore();
             QStyleOptionButton label = *static_cast<const QStyleOptionButton *>(option);
             label.rect = proxy()->subElementRect(SE_CheckBoxContents, option, widget);
@@ -906,7 +996,7 @@ void QFluentStyle::drawControl(ControlElement element, const QStyleOption *optio
         if (element == CE_Slider)
             drawSlider(option, painter, widget);
         else if (element == CE_ProgressBar)
-            drawProgressBar(option, painter);
+            drawProgressBar(option, painter, widget);
         else if (element == CE_ScrollBar)
             drawScrollBar(option, painter, widget);
         else if (element == CE_MenuItem)

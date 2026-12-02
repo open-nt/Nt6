@@ -213,12 +213,20 @@ dynamic properties that the Material and NtAdwaita styles read, so one program g
 Order inside A5: navigation (needs A1), command bar, info bar (needs A1's `drawFrame()`), content dialog, calendar.
 Each gets a scene in `render_styles` (the pictures of `fluent.h`) and pixel tests.
 
-**A6. In-app Acrylic (S).** Menus, tool tips and flyouts are child widgets inside the application window in Nt, so DWM
+**A6. In-app Acrylic (M, not S: see the end of this item).** Menus, tool tips and flyouts are child widgets inside the application window in Nt, so DWM
 cannot give them Acrylic: a CPU version does. Snapshot the window's backing store behind the popover, blur it (a box blur
 approximating a Gaussian of 30), tint it with `AcrylicBackgroundFill` and add 2% noise, as the Acrylic recipe says. A shared
 helper with the planned `qglass_p.h` of the glass plan if that exists by then. Off for `platformTransparencyEnabled()`
 (Windows' "Transparency effects") and for high contrast, where the solid `popover` color stays. Tests: the pixels differ from
 the solid color and stay inside the rectangle; the cost of a menu opening (it must be a few milliseconds).
+
+*What makes it more than a day or two (found 2026-12-02):* the picture to blur is what is *behind* the popover, and it has to be
+taken before the popover's first paint, or the popover would blur its own pixels. `QWidget::backingStore()` gives the window's
+pixels, so the style takes the snapshot when the menu or tool tip is shown (an event filter on `QEvent::Show` in
+`QFluentStyle`, keyed by widget and dropped on hide), blurs and tints that copy once, and `PE_PanelMenu` / `PE_PanelTipLabel`
+paint the cached copy, clipped to the rounded rectangle. Open questions: the window may change behind a popover that stays open
+(a progress bar moves: the copy goes stale, which WinUI's own in-app Acrylic accepts), the snapshot's device pixel ratio, and
+that `grab()` on the window must not be used for this, as it would paint the popover and recurse.
 
 ### Phase B: needs a Windows 11 machine
 

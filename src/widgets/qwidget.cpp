@@ -444,6 +444,10 @@ void ensureWindow(QWidget *w) {
     if (!d.icon.isNull())
         d.window->setIcon(d.icon);
     d.window->setFlags(d.windowFlags);
+    // Read by the platform when it makes the native window: an alpha channel, so that what the widget does not
+    // paint shows what is behind the window.
+    if (w->testAttribute(Qt::WA_TranslucentBackground))
+        d.window->setProperty("_nt_translucent", true);
     if (d.screen)
         d.window->setScreen(d.screen);
     QtPrivate::GuiAccess::setQuitOnClose(d.window.get(), w->testAttribute(Qt::WA_QuitOnClose));

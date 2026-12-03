@@ -465,6 +465,35 @@ int main(int argc, char **argv) {
     }
 #endif
 
+    // A window that asks to be see-through is made on a 32 bit ARGB visual; one that does not stays on the
+    // depth of the screen. (Only when the X server offers such a visual.)
+    {
+        const xcb_screen_t *xscreen = xcb_setup_roots_iterator(xcb_get_setup(c)).data;
+        bool haveArgb = false;
+        for (xcb_depth_iterator_t d = xcb_screen_allowed_depths_iterator(xscreen); d.rem; xcb_depth_next(&d))
+            haveArgb = haveArgb || d.data->depth == 32;
+        if (haveArgb) {
+            const auto depthOf = [&](QWindow &win) {
+                xcb_get_geometry_reply_t *g =
+                    xcb_get_geometry_reply(c, xcb_get_geometry(c, static_cast<xcb_drawable_t>(win.winId())), nullptr);
+                const int depth = g ? g->depth : 0;
+                std::free(g);
+                return depth;
+            };
+            QRasterWindow opaque;
+            opaque.resize(64, 64);
+            opaque.show();
+            CHECK(waitFor([&] { return opaque.isExposed(); }));
+            CHECK(depthOf(opaque) == xscreen->root_depth);
+            QRasterWindow clear;
+            clear.setProperty("_nt_translucent", true);
+            clear.resize(64, 64);
+            clear.show();
+            CHECK(waitFor([&] { return clear.isExposed(); }));
+            CHECK(depthOf(clear) == 32);
+        }
+    }
+
     // The window manager's close request closes the window and ends the application.
     const xcb_atom_t wmProtocols = internAtom(c, "WM_PROTOCOLS");
     xcb_client_message_event_t close;

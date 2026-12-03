@@ -287,6 +287,18 @@ QXcbConnection::QXcbConnection(xcb_connection_t *connection, int screenNumber)
     for (int i = 0; i < screenNumber && it.rem; ++i)
         xcb_screen_next(&it);
     m_screen = it.data;
+    for (xcb_depth_iterator_t d = xcb_screen_allowed_depths_iterator(m_screen); d.rem && !m_argbVisual;
+         xcb_depth_next(&d)) {
+        if (d.data->depth != 32)
+            continue;
+        for (xcb_visualtype_iterator_t v = xcb_depth_visuals_iterator(d.data); v.rem; xcb_visualtype_next(&v)) {
+            if (v.data->_class == XCB_VISUAL_CLASS_TRUE_COLOR && v.data->red_mask == 0xff0000u &&
+                v.data->green_mask == 0x00ff00u && v.data->blue_mask == 0x0000ffu) {
+                m_argbVisual = v.data->visual_id;
+                break;
+            }
+        }
+    }
     m_platformScreen = std::make_unique<QXcbScreen>(m_screen, screenNumber, screenScale(connection, m_screen->root));
     m_minKeycode = setup->min_keycode;
     m_maxKeycode = setup->max_keycode;

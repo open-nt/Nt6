@@ -18,6 +18,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+#ifdef _WIN32
+#include "windows/ntposix_windows_p.h"
+#endif
 
 /*!
     \class QTemporaryFile

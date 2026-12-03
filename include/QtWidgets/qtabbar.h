@@ -203,6 +203,7 @@ private:
     int m_pressedClose = -1;
     int m_dragging = -1;
     int m_dragOffset = 0; // how far the dragged tab is drawn from its place
+    bool m_keyboardFocus = false;
     int m_pressX = 0;
     bool m_closable = false;
     bool m_movable = false;

@@ -23,6 +23,9 @@
 #include <mutex>
 #include <set>
 #include <vector>
+#ifdef _WIN32
+#include "windows/ntposix_windows_p.h"
+#endif
 
 namespace {
 

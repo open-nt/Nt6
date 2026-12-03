@@ -19,6 +19,10 @@
 #include <cstdlib>
 #include <mutex>
 #include <vector>
+#ifdef _WIN32
+#include "windows/qwindowspaths_p.h"
+#include "windows/ntposix_windows_p.h"
+#endif
 
 /*!
     \module NtCore
@@ -131,7 +135,7 @@ QCoreApplication::QCoreApplication(int &argc, char **argv) {
         std::fputs("QCoreApplication: there should be only one application object\n", stderr);
         std::abort();
     }
-#ifndef __ZEPHYR__
+#if !defined(__ZEPHYR__) && !defined(_WIN32)
     if (!g_setuidAllowed.load() && (::getuid() != ::geteuid() || ::getgid() != ::getegid())) {
         std::fputs("FATAL: The application binary appears to be running setuid, this is a security hole.\n", stderr);
         std::abort();
@@ -341,7 +345,11 @@ QStringList QCoreApplication::arguments() { return g_arguments; }
     \sa applicationDirPath(), arguments()
 */
 QString QCoreApplication::applicationFilePath() {
-#if defined(__linux__)
+#ifdef _WIN32
+    const QString module = QtPrivate::executablePath();
+    if (!module.isEmpty())
+        return module;
+#elif defined(__linux__)
     std::vector<char> buf(PATH_MAX);
     const ssize_t n = ::readlink("/proc/self/exe", buf.data(), buf.size() - 1);
     if (n > 0)

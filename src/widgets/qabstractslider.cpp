@@ -30,7 +30,7 @@
     \image widgets/qslider.png QSlider in the light color scheme
 
     \differences
-    There is no \c invertedAppearance and no \c setRepeatAction(). The keys and the wheel move by the steps of the
+    There is no \c invertedAppearance. The keys and the wheel move by the steps of the
     slider; the wheel does not take \c QApplication::wheelScrollLines() into account and moves by three single steps,
     at most one page, a notch.
     \enddifferences

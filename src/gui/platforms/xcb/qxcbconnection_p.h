@@ -52,6 +52,9 @@ public:
     int screenNumber() const { return m_screenNumber; }
     xcb_window_t rootWindow() const { return m_screen->root; }
     uint8_t depth() const { return m_screen->root_depth; }
+    // A 32 bit visual with an alpha channel (ARGB, premultiplied by the compositor), or XCB_NONE when the X server
+    // has none; windows that are see-through are made on it.
+    xcb_visualid_t argbVisual() const { return m_argbVisual; }
     size_t maxRequestBytes() const;
     // Native pixels of the X server per unit of window coordinates.
     qreal scale() const { return m_platformScreen->devicePixelRatio(); }
@@ -119,6 +122,7 @@ private:
 
     xcb_connection_t *m_connection;
     xcb_screen_t *m_screen = nullptr;
+    xcb_visualid_t m_argbVisual = XCB_NONE;
     int m_screenNumber = 0;
     std::unique_ptr<QXcbScreen> m_platformScreen;
     std::unordered_map<xcb_window_t, QXcbWindow *> m_windows;

@@ -1722,7 +1722,7 @@ enum CursorShape {
     \value WA_ShowWithoutActivating Kept for the application: whether a window that is shown becomes active is up to the window system.
     \value WA_DontShowOnScreen A window that is shown is visible to the application, with its show events and
            layout, but gets no window on the screen: for rendering it with QWidget::render() or QWidget::grab().
-    \value WA_TranslucentBackground Kept for the application; windows of Nt are opaque.
+    \value WA_TranslucentBackground The window of a top-level widget has an alpha channel, so that what the widget does not paint shows what is behind the window. Set it before the window is shown. Supported by the xcb platform, when the X server has a 32 bit visual with alpha; elsewhere the window is opaque.
     \value WA_AcceptTouchEvents The widget takes touch events (QTouchEvent) in event(). Touch events that no widget accepts are delivered as mouse events for the first finger.
     \omitvalue WA_AttributeCount
 

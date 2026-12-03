@@ -174,10 +174,12 @@ add_library(NtCore
 )
 # Zephyr has no processes, shared libraries, named shared memory, file change notification or statvfs().
 if(NOT NT_ZEPHYR)
+    # On Windows QLibrary does not load anything yet.
+    target_sources(NtCore PRIVATE src/qlibrary.cpp src/qpluginloader.cpp)
+endif()
+if(NOT NT_ZEPHYR AND NOT WIN32)
     target_sources(NtCore PRIVATE
         src/qfilesystemwatcher.cpp
-        src/qlibrary.cpp
-        src/qpluginloader.cpp
         src/qprocess.cpp
         src/qstorageinfo.cpp
         src/qsystemsemaphore.cpp)
@@ -231,6 +233,29 @@ if(NT_ZEPHYR)
         # Nothing calls the function that SYS_INIT runs, so the linker is told to keep it.
         target_link_options(NtCore INTERFACE -Wl,--undefined=nt_storage_mount)
     endif()
+elseif(WIN32)
+    target_link_libraries(NtCore PUBLIC Threads::Threads)
+    # The first stage of the port: no processes, file change notification, named shared memory, semaphores or volume
+    # information yet. See doc/windows.h.
+    target_sources(NtCore PRIVATE
+        src/windows/ntposix_windows.cpp
+        src/windows/qwindowspaths.cpp
+        src/windows/qwindowswait.cpp)
+    target_compile_definitions(NtCore
+        PUBLIC QT_NO_FILESYSTEMWATCHER QT_NO_PROCESS QT_NO_SHAREDMEMORY QT_NO_STORAGEINFO QT_NO_SYSTEMSEMAPHORE
+        # <windows.h> must not take the names min and max.
+        PUBLIC NOMINMAX
+        PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 _FILE_OFFSET_BITS=64)
+    target_link_libraries(NtCore PRIVATE bcrypt user32)
+    if(MINGW)
+        # printf() as C has it ("%zu"), not as the old C runtime of Windows has it.
+        target_compile_definitions(NtCore PUBLIC __USE_MINGW_ANSI_STDIO=1)
+    endif()
+    # Every program gets the application manifest: UTF-8 as the code page of the C runtime, which the file functions
+    # of Nt Core rely on, and per-monitor DPI awareness.
+    enable_language(RC)
+    target_sources(NtCore INTERFACE
+        "$<BUILD_INTERFACE:$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:${CMAKE_CURRENT_SOURCE_DIR}/cmake/windows/nt.rc>>")
 else()
     target_link_libraries(NtCore PUBLIC Threads::Threads)
     # QJniObject, QJniEnvironment and QNativeInterface::QAndroidApplication.
@@ -370,7 +395,7 @@ nt_set_compile_options(NtNetwork)
 
 # Nt GPIO: GPIO lines, PWM, ADC, DAC, I2C and SPI. On Linux through the GPIO character device, sysfs
 # and /dev/i2c-N and /dev/spidevB.C; on Zephyr, when CONFIG_NT_GPIO is set, through its drivers.
-if(NOT NT_ZEPHYR OR CONFIG_NT_GPIO)
+if(NOT WIN32 AND (NOT NT_ZEPHYR OR CONFIG_NT_GPIO))
 add_library(NtGpio
     src/gpio/qgpioline.cpp
     src/gpio/qperipheral.cpp
@@ -418,7 +443,7 @@ else()
     target_compile_definitions(NtGpio PRIVATE NT_HAVE_HW_EMULATOR)
 endif()
 nt_set_compile_options(NtGpio)
-endif() # NOT NT_ZEPHYR OR CONFIG_NT_GPIO
+endif() # NOT WIN32 AND (NOT NT_ZEPHYR OR CONFIG_NT_GPIO)
 
 # Nt SerialPort: POSIX terminals on Linux, and the UART drivers of Zephyr when CONFIG_NT_SERIALPORT asks.
 if(NOT NT_ANDROID AND (NOT NT_ZEPHYR OR CONFIG_NT_SERIALPORT))
@@ -479,19 +504,73 @@ target_include_directories(NtSql
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(NtSql PUBLIC NtCore)
-# The QSQLITE driver uses the system's SQLite. Without it, Nt SQL has no built-in driver.
-option(NT_USE_SQLITE "Build the QSQLITE driver of Nt SQL with the system SQLite" ON)
+# The QSQLITE driver uses the system's SQLite, or the SQLite that is bundled in third_party/sqlite (public domain), or
+# SQLite3 Multiple Ciphers (third_party/sqlite3mc, MIT), the same SQLite with encryption of the database file.
+# The bundled one is used for Android, whose NDK has none, when NT_BUNDLED_SQLITE is ON, and, if it is AUTO (the
+# default), when the system has none.
+option(NT_USE_SQLITE "Build the QSQLITE driver of Nt SQL" ON)
+set(NT_BUNDLED_SQLITE AUTO CACHE STRING "Compile the bundled SQLite into Nt SQL: ON, OFF, or AUTO (when the system has none)")
+set_property(CACHE NT_BUNDLED_SQLITE PROPERTY STRINGS AUTO ON OFF)
+# The cipher build is a bundled build: it replaces the plain amalgamation, and is used even if the system has SQLite.
+# NT_BUNDLED_SQLITE=OFF means the system's SQLite and so no cipher.
+option(NT_SQLITE_CIPHER "QSQLITE with SQLite3 Multiple Ciphers (passphrase, SQLCipher 4 compatible), bundled" ON)
 set(NT_HAVE_SQLITE OFF)
+set(NT_SQLITE_IS_BUNDLED OFF)
+set(NT_SQLITE_HAS_CIPHER OFF)
+if(NT_USE_SQLITE AND NT_SQLITE_CIPHER AND NOT NT_BUNDLED_SQLITE STREQUAL "OFF")
+    set(NT_SQLITE_HAS_CIPHER ON)
+endif()
 if(NT_USE_SQLITE)
-    find_package(SQLite3 QUIET)
-    if(SQLite3_FOUND)
-        set(NT_HAVE_SQLITE ON)
+    if(NT_SQLITE_HAS_CIPHER OR NT_BUNDLED_SQLITE STREQUAL "ON" OR (ANDROID AND NOT NT_BUNDLED_SQLITE STREQUAL "OFF"))
+        set(NT_SQLITE_IS_BUNDLED ON)
     else()
-        message(WARNING "SQLite 3 was not found: building Nt SQL without the QSQLITE driver")
+        find_package(SQLite3 QUIET)
+        if(SQLite3_FOUND)
+            set(NT_HAVE_SQLITE ON)
+        elseif(NOT NT_BUNDLED_SQLITE STREQUAL "OFF")
+            set(NT_SQLITE_IS_BUNDLED ON)
+        else()
+            message(WARNING "SQLite 3 was not found: building Nt SQL without the QSQLITE driver")
+        endif()
     endif()
 endif()
-if(NT_HAVE_SQLITE)
-    target_sources(NtSql PRIVATE src/sql/qsqlitedriver.cpp)
+# The driver is listed once, whichever SQLite it is built with.
+set(NT_SQLITE_DRIVER src/sql/qsqlitedriver.cpp)
+if(NT_SQLITE_IS_BUNDLED)
+    set(NT_HAVE_SQLITE ON)
+    enable_language(C)
+    if(NT_SQLITE_HAS_CIPHER)
+        set(NT_SQLITE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite3mc)
+        set(NT_SQLITE_SOURCE ${NT_SQLITE_DIR}/sqlite3mc_amalgamation.c)
+        message(STATUS "Nt SQL: QSQLITE uses SQLite3 Multiple Ciphers (third_party/sqlite3mc), passphrase supported")
+    else()
+        set(NT_SQLITE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite)
+        set(NT_SQLITE_SOURCE ${NT_SQLITE_DIR}/sqlite3.c)
+        message(STATUS "Nt SQL: QSQLITE uses the bundled SQLite (third_party/sqlite)")
+    endif()
+    # An object library of its own, so that the C code does not get the C++ warning options of Nt.
+    add_library(NtSqliteBundled OBJECT ${NT_SQLITE_SOURCE})
+    set_target_properties(NtSqliteBundled PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+    # R*Tree: the spatial index GeoPackage files use (gpkg_rtree_index), as the system SQLite of the Linux
+    # distributions has it.
+    target_compile_definitions(NtSqliteBundled PRIVATE
+        SQLITE_THREADSAFE=2 SQLITE_ENABLE_COLUMN_METADATA SQLITE_OMIT_LOAD_EXTENSION SQLITE_ENABLE_RTREE)
+    if(NT_SQLITE_HAS_CIPHER)
+        # The SQLCipher 4 compatible scheme, so that the files open with the standard sqlcipher tools.
+        target_compile_definitions(NtSqliteBundled PRIVATE CODEC_TYPE=CODEC_TYPE_SQLCIPHER)
+    endif()
+    target_include_directories(NtSqliteBundled PUBLIC ${NT_SQLITE_DIR})
+    target_sources(NtSql PRIVATE ${NT_SQLITE_DRIVER} $<TARGET_OBJECTS:NtSqliteBundled>)
+    target_compile_definitions(NtSql PRIVATE NT_HAVE_SQLITE NT_SQLITE_COLUMN_METADATA)
+    target_include_directories(NtSql PRIVATE ${NT_SQLITE_DIR})
+    if(NT_SQLITE_HAS_CIPHER)
+        target_compile_definitions(NtSql PRIVATE NT_SQLITE_CIPHER)
+    endif()
+    if(UNIX AND NOT ANDROID)
+        target_link_libraries(NtSql PRIVATE ${CMAKE_DL_LIBS} m)
+    endif()
+elseif(NT_HAVE_SQLITE)
+    target_sources(NtSql PRIVATE ${NT_SQLITE_DRIVER})
     target_compile_definitions(NtSql PRIVATE NT_HAVE_SQLITE)
     target_link_libraries(NtSql PRIVATE SQLite::SQLite3)
     # The table that a column of a query comes from is only known to an SQLite that was built to tell.
@@ -502,6 +581,21 @@ int main() { return sqlite3_column_table_name(nullptr, 0) != nullptr; }" NT_SQLI
     unset(CMAKE_REQUIRED_LIBRARIES)
     if(NT_SQLITE_COLUMN_METADATA)
         target_compile_definitions(NtSql PRIVATE NT_SQLITE_COLUMN_METADATA)
+    endif()
+endif()
+# The QPSQL driver of Nt SQL, on libpq. It is built when libpq is found.
+option(NT_USE_PSQL "Build the QPSQL driver of Nt SQL, if libpq is found" ON)
+set(NT_HAVE_PSQL OFF)
+if(NT_USE_PSQL AND NOT ANDROID)
+    find_package(PostgreSQL QUIET)
+    if(PostgreSQL_FOUND)
+        set(NT_HAVE_PSQL ON)
+        target_sources(NtSql PRIVATE src/sql/qpsqldriver.cpp)
+        target_compile_definitions(NtSql PRIVATE NT_HAVE_PSQL)
+        target_link_libraries(NtSql PRIVATE PostgreSQL::PostgreSQL)
+        message(STATUS "Nt SQL: QPSQL driver on libpq ${PostgreSQL_VERSION_STRING}")
+    else()
+        message(STATUS "Nt SQL: libpq not found, building without the QPSQL driver")
     endif()
 endif()
 nt_set_compile_options(NtSql)
@@ -826,7 +920,6 @@ add_library(NtGui
     src/gui/qbrush.cpp
     src/gui/qcolor.cpp
     src/gui/qcursor.cpp
-    src/gui/qdesktopportal.cpp
     src/gui/qegl.cpp
     src/gui/qevent.cpp
     src/gui/qfont.cpp
@@ -912,6 +1005,16 @@ if(NT_ANDROID)
     # ANativeActivity_onCreate lives in a static library, which the linker would not otherwise pull in.
     target_link_options(NtGui INTERFACE "LINKER:--undefined=ANativeActivity_onCreate")
 endif()
+if(WIN32)
+    # The platform of Windows: Win32 windows and software rendering into them. See doc/windows.h.
+    target_sources(NtGui PRIVATE
+        src/gui/platforms/windows/qwindowsbackingstore.cpp
+        src/gui/platforms/windows/qwindowsclipboard.cpp
+        src/gui/platforms/windows/qwindowsintegration.cpp
+        src/gui/platforms/windows/qwindowswindow.cpp)
+    target_compile_definitions(NtGui PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+    target_link_libraries(NtGui PRIVATE user32 gdi32 dwmapi shcore advapi32)
+endif()
 add_library(Nt::Gui ALIAS NtGui)
 add_library(Qt6::Gui ALIAS NtGui)
 target_include_directories(NtGui
@@ -923,7 +1026,12 @@ target_include_directories(NtGui
         ${CMAKE_CURRENT_SOURCE_DIR}/src/gui/rhi
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
-target_link_libraries(NtGui PUBLIC NtCore PRIVATE NtDBus)
+target_link_libraries(NtGui PUBLIC NtCore)
+if(NOT WIN32)
+    # The XDG desktop portal, which is reached over D-Bus.
+    target_sources(NtGui PRIVATE src/gui/qdesktopportal.cpp)
+    target_link_libraries(NtGui PRIVATE NtDBus)
+endif()
 # As Qt does, so that <QtTest> brings in the GUI test functions for a target that links Nt GUI.
 target_compile_definitions(NtGui PUBLIC QT_GUI_LIB)
 if(NT_HAVE_VULKAN AND NOT NT_ANDROID)
@@ -936,11 +1044,12 @@ endif()
 # library still builds, but fonts have fixed metrics and draw nothing.
 option(NT_USE_FREETYPE "Build text support of Nt GUI with FreeType and fontconfig" ON)
 set(NT_HAVE_FREETYPE OFF)
-if(NT_USE_FREETYPE AND NT_ANDROID)
+if(NT_USE_FREETYPE AND (NT_ANDROID OR WIN32))
+    # Windows has no FreeType or fontconfig of its own either; the fonts are the files in its font folders.
     # Android has no FreeType for NDK code, and no fontconfig: FreeType is built from source, and the fonts are the
     # files in /system/fonts. NT_FREETYPE_SOURCE_DIR names a checkout or an unpacked release; without it the
     # release is downloaded.
-    set(NT_FREETYPE_SOURCE_DIR "" CACHE PATH "FreeType source to build for Android; downloaded when empty")
+    set(NT_FREETYPE_SOURCE_DIR "" CACHE PATH "FreeType source to build for Android and Windows; downloaded when empty")
     include(FetchContent)
     set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
     set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
@@ -1040,6 +1149,15 @@ if(NT_HAVE_XCB)
     target_include_directories(NtGui SYSTEM PRIVATE ${NT_XCB_INCLUDE_DIRS})
     target_link_directories(NtGui PRIVATE ${NT_XCB_LIBRARY_DIRS})
     target_link_libraries(NtGui PRIVATE ${NT_XCB_LIBRARIES})
+    # MIT-SHM: the X server copies a window's pixels out of shared memory instead of receiving them through the
+    # socket. Optional; without xcb-shm the xcb platform sends them with PutImage.
+    pkg_check_modules(NT_XCB_SHM QUIET xcb-shm)
+    if(NT_XCB_SHM_FOUND)
+        target_compile_definitions(NtGui PRIVATE NT_HAVE_XCB_SHM)
+        target_include_directories(NtGui SYSTEM PRIVATE ${NT_XCB_SHM_INCLUDE_DIRS})
+        target_link_directories(NtGui PRIVATE ${NT_XCB_SHM_LIBRARY_DIRS})
+        target_link_libraries(NtGui PRIVATE ${NT_XCB_SHM_LIBRARIES})
+    endif()
 endif()
 nt_set_compile_options(NtGui)
 
@@ -1076,6 +1194,10 @@ add_library(NtWidgets
     src/widgets/qfusionstyle.cpp
     src/widgets/qmaterialcolor.cpp
     src/widgets/qmaterialstyle.cpp
+    src/widgets/qfluentstyle.cpp
+    src/widgets/qfluenttheme.cpp
+    src/widgets/qntadwaitastyle.cpp
+    src/widgets/qntadwaitatheme.cpp
     src/widgets/qgraphicsitem.cpp
     src/widgets/qgraphicsitems.cpp
     src/widgets/qgraphicsscene.cpp
@@ -1086,7 +1208,6 @@ add_library(NtWidgets
     src/widgets/qgraphicswidget.cpp
     src/widgets/qgraphicsitemanimation.cpp
     src/widgets/qdrawutil.cpp
-    src/widgets/qsystemtrayicon.cpp
     src/widgets/qcolumnview.cpp
     src/widgets/qitemeditorfactory.cpp
     src/widgets/qwhatsthis.cpp
@@ -1136,6 +1257,7 @@ add_library(NtWidgets
     src/widgets/qstackedwidget.cpp
     src/widgets/qstatusbar.cpp
     src/widgets/qstyle.cpp
+    src/widgets/qstylesheet.cpp
     src/widgets/qstyleditemdelegate.cpp
     src/widgets/qcolormap.cpp
     src/widgets/qstylefactory.cpp
@@ -1173,7 +1295,13 @@ target_include_directories(NtWidgets
         ${CMAKE_CURRENT_SOURCE_DIR}/src/widgets
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
-target_link_libraries(NtWidgets PUBLIC NtGui PRIVATE NtDBus)
+target_link_libraries(NtWidgets PUBLIC NtGui)
+if(WIN32)
+    target_sources(NtWidgets PRIVATE src/windows/qsystemtrayicon_windows.cpp)
+else()
+    target_sources(NtWidgets PRIVATE src/widgets/qsystemtrayicon.cpp)
+    target_link_libraries(NtWidgets PRIVATE NtDBus)
+endif()
 target_compile_definitions(NtWidgets PUBLIC QT_WIDGETS_LIB)
 nt_set_compile_options(NtWidgets)
 
@@ -1715,7 +1843,9 @@ endif()
 nt_moc_library(NtNetwork include/QtNetwork)
 set(NT_MOC_DEFINES)
 if(NOT NT_ZEPHYR OR CONFIG_NT_GPIO)
+if(TARGET NtGpio)
 nt_moc_library(NtGpio include/QtGpio)
+endif()
 endif()
 if(NOT NT_ANDROID AND (NOT NT_ZEPHYR OR CONFIG_NT_SERIALPORT))
 nt_moc_library(NtSerialPort include/QtSerialPort)
@@ -1760,7 +1890,11 @@ set(NT_MOC_DEFINES)
 nt_moc_library(NtHttpServer include/QtHttpServer)
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_HTTPSERVER
 if(NOT NT_ZEPHYR)
-nt_moc_library(NtGui include/QtGui src/gui/qpa)
+if(WIN32)
+    nt_moc_library(NtGui include/QtGui) # src/gui/qpa only declares the desktop portal as a QObject
+else()
+    nt_moc_library(NtGui include/QtGui src/gui/qpa)
+endif()
 nt_moc_library(NtWidgets include/QtWidgets)
 nt_moc_library(NtSvg include/QtSvg)
 nt_moc_library(NtSvgWidgets include/QtSvgWidgets)
@@ -1813,6 +1947,106 @@ if(NT_BUILD_MATERIAL_SYMBOLS AND NOT NT_ZEPHYR AND TARGET NtSvg)
     file(GLOB _nt_symbol_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/material-symbols/icons/*.svg)
     nt_add_resources(NtMaterialSymbols ntmaterialsymbols PREFIX /nt/material-symbols
         BASE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/material-symbols/icons FILES ${_nt_symbol_files})
+endif()
+
+# Nt Icons: the icon font of Nt (MIT), drawn for Nt in the look of the GNOME symbolic icons. Four fonts (regular, light, thin and
+# solid) and their code points are compiled in as resources. Built with tools/nticons/build.py.
+if(NOT NT_ZEPHYR AND TARGET NtGui)
+    add_library(NtIcons src/icons/qiconfont.cpp)
+    add_library(Nt::Icons ALIAS NtIcons)
+    target_include_directories(NtIcons
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtIcons>
+            $<INSTALL_INTERFACE:include/nt6/QtIcons>
+    )
+    target_link_libraries(NtIcons PUBLIC NtCore NtGui)
+    nt_set_compile_options(NtIcons)
+    nt_add_resources(NtIcons nticons PREFIX /nt/icons BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons
+        FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons.ttf ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons-Light.ttf
+              ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons-Solid.ttf ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons-Thin.ttf
+              ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/codepoints.json
+              ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/aliases.json)
+endif()
+
+# Nt Brand Icons: logos of social networks, operating systems and Linux distributions from Simple Icons (CC0, the logos are
+# trademarks of their owners, see third_party/simple-icons), in a library of its own that nothing else in Nt links with. It
+# is installed as a component of its own.
+option(NT_BUILD_BRAND_ICONS "Build Nt Brand Icons, the library with the Simple Icons logos" ON)
+if(NT_BUILD_BRAND_ICONS AND NOT NT_ZEPHYR AND TARGET NtSvg)
+    add_library(NtBrandIcons src/brandicons/qbrandicons.cpp)
+    add_library(Nt::BrandIcons ALIAS NtBrandIcons)
+    target_include_directories(NtBrandIcons
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtBrandIcons>
+            $<INSTALL_INTERFACE:include/nt6/QtBrandIcons>
+    )
+    # PUBLIC, for the link option of Nt SVG that keeps its renderer for QIcon in a static link.
+    target_link_libraries(NtBrandIcons PUBLIC NtGui NtSvg)
+    nt_set_compile_options(NtBrandIcons)
+    file(GLOB _nt_brand_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons/icons/*.svg)
+    nt_add_resources(NtBrandIcons ntbrandicons PREFIX /nt/brand-icons
+        BASE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons
+        FILES ${_nt_brand_files} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons/brands.json
+              ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons/font/NtBrands.ttf
+              ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons/font/codepoints.json
+              ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons/font/aliases.json)
+endif()
+
+# Nt Font Awesome: the Font Awesome Free fonts, which are NOT MIT licensed (SIL OFL 1.1 for the fonts, CC BY 4.0 for the icons,
+# see third_party/fontawesome-free), in a library of its own that nothing else in Nt links with. It is installed as a
+# component of its own.
+option(NT_BUILD_FONTAWESOME "Build Nt Font Awesome, the library with the Font Awesome Free fonts" ON)
+if(NT_BUILD_FONTAWESOME AND NOT NT_ZEPHYR AND TARGET NtGui)
+    add_library(NtFontAwesome src/fontawesome/qfontawesome.cpp)
+    add_library(Nt::FontAwesome ALIAS NtFontAwesome)
+    target_include_directories(NtFontAwesome
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtFontAwesome>
+            $<INSTALL_INTERFACE:include/nt6/QtFontAwesome>
+    )
+    target_link_libraries(NtFontAwesome PUBLIC NtCore NtGui)
+    nt_set_compile_options(NtFontAwesome)
+    set(_nt_fa ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fontawesome-free)
+    nt_add_resources(NtFontAwesome ntfontawesome PREFIX /nt/fontawesome BASE ${_nt_fa}
+        FILES ${_nt_fa}/names.json ${_nt_fa}/fonts/FontAwesome7Free-Solid-900.otf
+              ${_nt_fa}/fonts/FontAwesome7Free-Regular-400.otf ${_nt_fa}/fonts/FontAwesome7Brands-Regular-400.otf)
+endif()
+
+# Nt Icon Packs: icon fonts of Lucide, Material Design Icons, Phosphor, Tabler, Codicons, Eva, Simple Line and Bootstrap, which are NOT
+# MIT licensed (ISC, Apache-2.0, MIT and CC-BY-4.0, see third_party/icon-packs), in a library of its own that nothing else in Nt links with. It
+# is installed as a component of its own. NT_ICON_PACKS names the projects (folders of third_party/icon-packs) to compile in.
+option(NT_BUILD_ICON_PACKS "Build Nt Icon Packs, the library with the Lucide, Material Design, Phosphor, Tabler and Codicons fonts" ON)
+set(NT_ICON_PACKS "" CACHE STRING
+    "The projects of third_party/icon-packs that Nt Icon Packs holds (empty: all of them)")
+if(NT_BUILD_ICON_PACKS AND NOT NT_ZEPHYR AND TARGET NtGui)
+    add_library(NtIconPacks src/iconpacks/qiconpacks.cpp)
+    add_library(Nt::IconPacks ALIAS NtIconPacks)
+    target_include_directories(NtIconPacks
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtIconPacks>
+            $<INSTALL_INTERFACE:include/nt6/QtIconPacks>
+    )
+    target_link_libraries(NtIconPacks PUBLIC NtCore NtGui)
+    nt_set_compile_options(NtIconPacks)
+    set(_nt_packs ${CMAKE_CURRENT_SOURCE_DIR}/third_party/icon-packs)
+    set(_nt_pack_files ${_nt_packs}/packs.json)
+    set(_nt_pack_sources ${NT_ICON_PACKS})
+    if(NOT _nt_pack_sources)  # all the projects: a folder of third_party/icon-packs each
+        file(GLOB _nt_pack_dirs LIST_DIRECTORIES true CONFIGURE_DEPENDS RELATIVE ${_nt_packs} ${_nt_packs}/*)
+        foreach(_nt_pack_dir IN LISTS _nt_pack_dirs)
+            if(IS_DIRECTORY ${_nt_packs}/${_nt_pack_dir})
+                list(APPEND _nt_pack_sources ${_nt_pack_dir})
+            endif()
+        endforeach()
+    endif()
+    foreach(_nt_pack_source IN LISTS _nt_pack_sources)
+        file(GLOB _nt_pack_more CONFIGURE_DEPENDS ${_nt_packs}/${_nt_pack_source}/*.ttf ${_nt_packs}/${_nt_pack_source}/*.json)
+        list(APPEND _nt_pack_files ${_nt_pack_more})
+    endforeach()
+    nt_add_resources(NtIconPacks nticonpacks PREFIX /nt/icon-packs BASE ${_nt_packs} FILES ${_nt_pack_files})
 endif()
 
 # Nt Flags: national flags drawn from shapes as images, SVG or painter output. The flags whose emblem cannot be
@@ -1885,6 +2119,20 @@ if(NOT NT_ZEPHYR AND NOT CMAKE_CROSSCOMPILING)
     add_executable(ntsb tools/ntsb/main.cpp)
     target_link_libraries(ntsb PRIVATE Nt::Gui)
     nt_set_compile_options(ntsb)
+endif()
+
+# The Windows port is at its first stage: only these libraries are ported. The others stay out of the default build,
+# so that building everything works. See doc/windows.h.
+if(WIN32)
+    set(_nt_windows_targets NtCore NtGui NtWidgets NtConcurrent NtXml NtSvg NtSvgWidgets NtTest)
+    get_property(_nt_all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_nt_target IN LISTS _nt_all_targets)
+        get_target_property(_nt_type ${_nt_target} TYPE)
+        if(_nt_type MATCHES "LIBRARY$|^EXECUTABLE$" AND NOT _nt_type STREQUAL "INTERFACE_LIBRARY"
+           AND NOT _nt_target IN_LIST _nt_windows_targets)
+            set_target_properties(${_nt_target} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+        endif()
+    endforeach()
 endif()
 
 # The rest is the documentation, the packages and the tests, none of which is cross built. A cross build for Android
@@ -2021,6 +2269,12 @@ if(NT_BUILD_TESTS)
     target_link_libraries(nt_sql_tests PRIVATE Nt::Sql)
     add_test(NAME nt_sql_tests COMMAND nt_sql_tests)
     nt_set_compile_options(nt_sql_tests)
+
+    # Runs against the server of the environment variable NT_TEST_PSQL (a libpq connection string), else it skips.
+    add_executable(nt_sql_psql_tests tests/test_sql_psql.cpp)
+    target_link_libraries(nt_sql_psql_tests PRIVATE Nt::Sql)
+    add_test(NAME nt_sql_psql_tests COMMAND nt_sql_psql_tests)
+    nt_set_compile_options(nt_sql_psql_tests)
 
     # The tests reach the private headers to check what a pseudo terminal hides.
     add_executable(nt_serialport_tests tests/test_serialport.cpp)
@@ -2356,6 +2610,22 @@ if(NT_BUILD_TESTS)
     nt_set_compile_options(nt_widgets_more_tests)
     nt_enable_automoc(nt_widgets_more_tests)
 
+    # The NtAdwaita style: its colors and their contrast, the palette, densities and type.
+    add_executable(nt_ntadwaita_tests tests/test_ntadwaita.cpp)
+    target_include_directories(nt_ntadwaita_tests PRIVATE src/widgets src/gui)
+    target_link_libraries(nt_ntadwaita_tests PRIVATE Nt::Widgets)
+    add_test(NAME nt_ntadwaita_tests COMMAND nt_ntadwaita_tests)
+    set_tests_properties(nt_ntadwaita_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_ntadwaita_tests)
+
+    # The Fluent style (windows11): its colors and their contrast, the palette, sizes, and the controls it draws.
+    add_executable(nt_fluent_tests tests/test_fluent.cpp)
+    target_include_directories(nt_fluent_tests PRIVATE src/widgets src/gui)
+    target_link_libraries(nt_fluent_tests PRIVATE Nt::Widgets Nt::Test)
+    add_test(NAME nt_fluent_tests COMMAND nt_fluent_tests)
+    set_tests_properties(nt_fluent_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_fluent_tests)
+
     # QMaterialStyle: the HCT color space, the color roles, sizes and drawing.
     add_executable(nt_material_tests tests/test_material.cpp)
     target_include_directories(nt_material_tests PRIVATE src/widgets src/gui)
@@ -2366,6 +2636,35 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_material_hidpi_tests COMMAND nt_material_tests hidpi)
     set_tests_properties(nt_material_hidpi_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=2")
     nt_set_compile_options(nt_material_tests)
+
+    if(TARGET NtIcons)
+        add_executable(nt_icons_tests tests/test_icons.cpp)
+        target_link_libraries(nt_icons_tests PRIVATE Nt::Icons)
+        add_test(NAME nt_icons_tests COMMAND nt_icons_tests)
+        set_tests_properties(nt_icons_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_icons_tests)
+    endif()
+    if(TARGET NtFontAwesome)
+        add_executable(nt_fontawesome_tests tests/test_fontawesome.cpp)
+        target_link_libraries(nt_fontawesome_tests PRIVATE Nt::FontAwesome)
+        add_test(NAME nt_fontawesome_tests COMMAND nt_fontawesome_tests)
+        set_tests_properties(nt_fontawesome_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_fontawesome_tests)
+    endif()
+    if(TARGET NtIconPacks)
+        add_executable(nt_iconpacks_tests tests/test_iconpacks.cpp)
+        target_link_libraries(nt_iconpacks_tests PRIVATE Nt::IconPacks)
+        add_test(NAME nt_iconpacks_tests COMMAND nt_iconpacks_tests)
+        set_tests_properties(nt_iconpacks_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_iconpacks_tests)
+    endif()
+    if(TARGET NtBrandIcons)
+        add_executable(nt_brandicons_tests tests/test_brandicons.cpp)
+        target_link_libraries(nt_brandicons_tests PRIVATE Nt::BrandIcons)
+        add_test(NAME nt_brandicons_tests COMMAND nt_brandicons_tests)
+        set_tests_properties(nt_brandicons_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_brandicons_tests)
+    endif()
 
     # Touch input: QTouchEvent sequences for windows and widgets, and the first finger as the mouse.
     if(TARGET NtMaterialSymbols)

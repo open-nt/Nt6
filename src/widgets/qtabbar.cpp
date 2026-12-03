@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtabbar.h>
 #include "qmaterialstyle_p.h"
+#include "../gui/qpa/qplatformintegration_p.h"
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
@@ -877,7 +878,7 @@ QSize QTabBar::horizontalSize(int index, bool minimum) const {
     option.text = tabText(index);
     if (minimum && option.text.size() > 3)
         option.text = option.text.left(3) + QChar(0x2026);
-    QSize text = fontMetrics().size(Qt::TextSingleLine, option.text);
+    QSize text = fontMetrics().size(Qt::TextSingleLine, QtPrivate::withoutMnemonics(option.text));
     if (valid(index) && !m_tabs[static_cast<std::size_t>(index)].icon.isNull()) {
         const QSize icon = iconSize();
         text.setWidth(text.width() + icon.width() + 4);
@@ -1148,7 +1149,7 @@ void QTabBar::paintEvent(QPaintEvent *event) {
             (option.state & QStyle::State_Enabled) ? QPalette::Active : QPalette::Disabled;
         if (!tab.icon.isNull()) {
             const QSize icon = iconSize();
-            const int textWidth = fontMetrics().horizontalAdvance(option.text);
+            const int textWidth = fontMetrics().horizontalAdvance(QtPrivate::withoutMnemonics(option.text));
             const int total = icon.width() + 4 + textWidth;
             const int x = textRect.left() + std::max(0, (textRect.width() - total) / 2);
             const QPixmap pixmap = tab.icon.pixmap(icon, (option.state & QStyle::State_Enabled) ? QIcon::Normal
@@ -1157,7 +1158,7 @@ void QTabBar::paintEvent(QPaintEvent *event) {
             textRect.setLeft(x + icon.width() + 4);
             textRect.setWidth(std::min(textRect.width(), textWidth));
         }
-        QString text = option.text;
+        QString text = QtPrivate::withoutMnemonics(option.text);
         if (m_elideMode != Qt::ElideNone)
             text = fontMetrics().elidedText(text, m_elideMode, textRect.width());
         QColor ink = palette().color(group, QPalette::WindowText);
@@ -1205,6 +1206,8 @@ void QTabBar::initStyleOption(QStyleOptionTab *option, int tabIndex) const {
     if (!option || !valid(tabIndex))
         return;
     option->initFrom(this);
+    if (m_keyboardFocus)
+        option->state |= QStyle::State_KeyboardFocusChange;
     option->rect = tabRect(tabIndex);
     option->text = tabText(tabIndex);
     option->icon = tabIcon(tabIndex);
@@ -1235,6 +1238,7 @@ void QTabBar::initStyleOption(QStyleOptionTab *option, int tabIndex) const {
     \reimp
 */
 void QTabBar::mousePressEvent(QMouseEvent *event) {
+    m_keyboardFocus = false;
     if (event->button() != Qt::LeftButton) {
         event->ignore();
         return;
@@ -1380,6 +1384,7 @@ void QTabBar::mouseDoubleClickEvent(QMouseEvent *event) {
     Left and Right move to the previous and next enabled tab, Home and End to the first and last.
 */
 void QTabBar::keyPressEvent(QKeyEvent *event) {
+    m_keyboardFocus = true;
     switch (event->key()) {
     case Qt::Key_Left:
     case Qt::Key_Up:

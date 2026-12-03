@@ -5,6 +5,7 @@
 
 #include "qlayoutcalc_p.h"
 #include "qwidgetutil_p.h"
+#include "qlayoutmemo_p.h"
 
 #include <QtWidgets/qwidget.h>
 
@@ -245,6 +246,7 @@ QLayoutItem *QBoxLayout::takeAt(int index) {
     \reimp
 */
 QSize QBoxLayout::sizeHint() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     int along = 0, across = 0, n = 0;
     for (const Entry &e : m_items) {
         if (e.item->isEmpty() && !e.item->spacerItem())
@@ -267,6 +269,7 @@ QSize QBoxLayout::sizeHint() const {
     \reimp
 */
 QSize QBoxLayout::minimumSize() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     int along = 0, across = 0, n = 0;
     for (const Entry &e : m_items) {
         if (e.item->isEmpty() && !e.item->spacerItem())
@@ -289,6 +292,7 @@ QSize QBoxLayout::minimumSize() const {
     \reimp
 */
 Qt::Orientations QBoxLayout::expandingDirections() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     Qt::Orientations directions;
     for (const Entry &e : m_items) {
         if (e.item->isEmpty() && !e.item->spacerItem())
@@ -326,11 +330,13 @@ std::vector<Cell> QBoxLayout::cells() const {
     Returns \c true if the height of any item of the box depends on its width.
 */
 bool QBoxLayout::hasHeightForWidth() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     return std::any_of(m_items.begin(), m_items.end(),
                        [](const Entry &e) { return !e.item->isEmpty() && e.item->hasHeightForWidth(); });
 }
 
 int QBoxLayout::heightAtWidth(int w, bool minimum) const {
+    const QtPrivate::LayoutMemo::Scope pass;
     if (!hasHeightForWidth())
         return -1;
     const QMargins m = contentsMargins();
@@ -374,6 +380,7 @@ int QBoxLayout::minimumHeightForWidth(int w) const { return heightAtWidth(w, tru
     \reimp
 */
 void QBoxLayout::setGeometry(const QRect &rect) {
+    const QtPrivate::LayoutMemo::Scope pass;
     QLayout::setGeometry(rect);
     const QRect r = rect.marginsRemoved(contentsMargins());
     const bool h = horizontal();

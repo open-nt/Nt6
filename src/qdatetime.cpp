@@ -9,6 +9,9 @@
 
 #include <cstdio>
 #include <ctime>
+#ifdef _WIN32
+#include "windows/ntposix_windows_p.h"
+#endif
 
 namespace {
 
@@ -341,8 +344,13 @@ int systemOffsetAt(time_t seconds) {
     return 0;
 #else
     struct tm t;
+#ifdef _WIN32
+    Q_UNUSED(t)
+    return static_cast<int>(nt_gmtoff(&seconds));
+#else
     localtime_r(&seconds, &t);
     return static_cast<int>(t.tm_gmtoff);
+#endif
 #endif
 }
 
@@ -1378,8 +1386,13 @@ void QDateTime::resolveTransition(TransitionResolution resolve) {
 #ifndef __ZEPHYR__
             const time_t secs = static_cast<time_t>(utc);
             struct tm t = {};
+#ifdef _WIN32
+            Q_UNUSED(t)
+            o.offset = static_cast<int>(nt_gmtoff(&secs));
+#else
             localtime_r(&secs, &t);
             o.offset = static_cast<int>(t.tm_gmtoff);
+#endif
             o.dst = t.tm_isdst > 0;
 #endif
         }
@@ -1560,6 +1573,8 @@ QString QDateTime::timeZoneAbbreviation() const {
 #endif
 #ifdef __ZEPHYR__
     return QTimeZonePrivate::offsetName(0);
+#elif defined(_WIN32)
+    return QTimeZonePrivate::offsetName(static_cast<int>(nt_gmtoff(&secs)));
 #else
     return QTimeZonePrivate::offsetName(static_cast<int>(t.tm_gmtoff));
 #endif

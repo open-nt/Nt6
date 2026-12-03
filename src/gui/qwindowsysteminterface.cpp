@@ -16,6 +16,8 @@ void QWindowSystemInterface::handleColorSchemeChange(Qt::ColorScheme scheme) {
     QtPrivate::GuiAccess::setPlatformColorScheme(scheme);
 }
 
+void QWindowSystemInterface::handleDesktopSettingsChange() { QtPrivate::GuiAccess::desktopSettingsChanged(); }
+
 void QWindowSystemInterface::handleScreenRemoved(QPlatformScreen *screen) {
     QtPrivate::GuiAccess::removeScreen(screen);
 }

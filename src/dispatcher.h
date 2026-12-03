@@ -117,8 +117,12 @@ private:
     std::atomic<QAbstractEventDispatcher *> observer_{nullptr};
     std::atomic<QAbstractEventDispatcher *> custom_{nullptr};
     std::recursive_mutex customMutex_; // the installed dispatcher may call back, as its interrupt() may
+#ifdef _WIN32
+    void *wakeEvent_ = nullptr; // an event of Windows (see windows/qwindowswait_p.h)
+#else
     int wakeRead_ = -1;
     int wakeWrite_ = -1;
+#endif
 };
 
 } // namespace QtPrivate

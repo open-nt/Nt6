@@ -40,6 +40,9 @@ struct GuiAccess {
     static void removeScreen(QPlatformScreen *screen);
     static void screenGeometryChanged(QPlatformScreen *screen);
     static void setPlatformColorScheme(Qt::ColorScheme scheme);
+    // Takes the desktop's interface font and icon theme from the platform; tells whether the application font changed.
+    static bool applyDesktopSettings();
+    static void desktopSettingsChanged();
     // The platform reports a new state of the application: QGuiApplication::applicationState() returns it, and
     // applicationStateChanged() and an ApplicationStateChange event are sent if it changed.
     static void setApplicationState(Qt::ApplicationState state);

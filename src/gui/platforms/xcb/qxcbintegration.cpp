@@ -42,11 +42,25 @@ void QXcbIntegration::initialize() {
     m_portal = std::make_unique<QDesktopPortalSettings>();
     QObject::connect(m_portal.get(), &QDesktopPortalSettings::colorSchemeChanged,
                      [](Qt::ColorScheme scheme) { QWindowSystemInterface::handleColorSchemeChange(scheme); });
+    QObject::connect(m_portal.get(), &QDesktopPortalSettings::settingsChanged,
+                     [] { QWindowSystemInterface::handleDesktopSettingsChange(); });
 }
 
 Qt::ColorScheme QXcbIntegration::colorScheme() const {
     return m_portal ? m_portal->colorScheme() : Qt::ColorScheme::Unknown;
 }
+
+QColor QXcbIntegration::accentColor() const { return m_portal ? m_portal->accentColor() : QColor(); }
+
+QString QXcbIntegration::interfaceFont() const { return m_portal ? m_portal->interfaceFont() : QString(); }
+
+QString QXcbIntegration::iconThemeName() const { return m_portal ? m_portal->iconThemeName() : QString(); }
+
+bool QXcbIntegration::highContrast() const { return m_portal && m_portal->highContrast(); }
+
+bool QXcbIntegration::reducedMotion() const { return m_portal && m_portal->reducedMotion(); }
+
+bool QXcbIntegration::animationsEnabled() const { return !m_portal || m_portal->animationsEnabled(); }
 
 QPoint QXcbIntegration::cursorPosition() const { return m_connection->pointerPosition(); }
 

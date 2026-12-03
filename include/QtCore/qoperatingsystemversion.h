@@ -36,11 +36,17 @@ public:
     static QOperatingSystemVersion current();
     /*!
         Returns the type of the operating system the program is running on,
-        which is always Unknown on Linux.
+        which is Windows on Windows and Unknown on Linux.
 
         \sa current()
     */
-    static OSType currentType() { return Unknown; }
+    static OSType currentType() {
+#ifdef _WIN32
+        return Windows;
+#else
+        return Unknown;
+#endif
+    }
 
     /*!
         Returns the major version number, or \c -1 if there is none.

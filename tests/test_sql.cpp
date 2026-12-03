@@ -1578,6 +1578,158 @@ static void testRelationalModel() {
     CHECK(stored("SELECT who || city FROM visit") == s("y3"));
 }
 
+// Encrypted databases (QSQLITE_PASSPHRASE), when Nt is built with SQLite3 Multiple Ciphers.
+static bool openCipher(const QString &conn, const QString &file, const QString &key, QString *error = nullptr) {
+    QSqlDatabase db = QSqlDatabase::addDatabase(s("QSQLITE"), conn);
+    db.setDatabaseName(file);
+    if (!key.isEmpty())
+        db.setConnectOptions(s("QSQLITE_PASSPHRASE=") + key);
+    const bool ok = db.open();
+    if (error)
+        *error = db.lastError().text();
+    return ok;
+}
+
+static void closeCipher(const QString &conn) {
+    {
+        QSqlDatabase db = QSqlDatabase::database(conn, false);
+        if (db.isOpen())
+            db.close();
+    }
+    QSqlDatabase::removeDatabase(conn);
+}
+
+// The R*Tree module (GeoPackage spatial indexes): an rtree table answers a box query.
+static void testSqliteRtree(const QString &dir) {
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(s("QSQLITE"), s("rtree"));
+        db.setDatabaseName(dir + s("/rtree.db"));
+        CHECK(db.open());
+        QSqlQuery q(db);
+        CHECK(q.exec(s("CREATE VIRTUAL TABLE idx USING rtree(id, minx, maxx, miny, maxy)")));
+        CHECK(q.exec(s("INSERT INTO idx VALUES (1, 0, 1, 0, 1), (2, 10, 11, 10, 11), (3, 0.5, 2, 0.5, 2)")));
+        CHECK(q.exec(s("SELECT id FROM idx WHERE minx <= 1.5 AND maxx >= 0.8 AND miny <= 1.5 AND maxy >= 0.8 ORDER BY id")));
+        QList<int> ids;
+        while (q.next()) {
+            ids.append(q.value(0).toInt());
+        }
+        CHECK(ids == (QList<int>{1, 3}));
+        CHECK(q.exec(s("SELECT rtreecheck('idx')")) && q.next() && q.value(0).toString() == s("ok"));
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(s("rtree"));
+}
+
+static QByteArray firstBytes(const QString &file, int n = 16) {
+    QFile f(file);
+    return f.open(QIODevice::ReadOnly) ? f.read(n) : QByteArray();
+}
+
+static void testSqliteCipher(const QString &dir) {
+    const QString file = dir + s("/cipher.db");
+    QString err;
+    if (!openCipher(s("probe"), dir + s("/probe.db"), s("k"), &err)) {
+        CHECK(err.contains(s("without encryption")));
+        closeCipher(s("probe"));
+        std::puts("Nt SQL was built without SQLite3 Multiple Ciphers: the encryption tests are skipped");
+        return;
+    }
+    closeCipher(s("probe"));
+
+    // A new file is encrypted: its header is not "SQLite format 3".
+    CHECK(openCipher(s("c1"), file, s("correct horse battery")));
+    {
+        QSqlDatabase db = QSqlDatabase::database(s("c1"));
+        QSqlQuery q(db);
+        CHECK(q.exec(s("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")));
+        CHECK(q.exec(s("INSERT INTO t(v) VALUES ('secret one'), ('secret two')")));
+    }
+    closeCipher(s("c1"));
+    const QByteArray head = firstBytes(file);
+    CHECK(head.size() == 16 && !head.startsWith("SQLite format 3"));
+    {
+        QFile f(file);
+        CHECK(f.open(QIODevice::ReadOnly) && !f.readAll().contains("secret one"));
+    }
+
+    // The right key opens it; the data is there.
+    CHECK(openCipher(s("c2"), file, s("correct horse battery")));
+    {
+        QSqlQuery q(QSqlDatabase::database(s("c2")));
+        CHECK(q.exec(s("SELECT count(*) FROM t")) && q.next() && q.value(0).toInt() == 2);
+    }
+    closeCipher(s("c2"));
+
+    // A wrong key, no key, and a key through setPassword.
+    CHECK(!openCipher(s("c3"), file, s("wrong"), &err));
+    CHECK(err.contains(s("passphrase")));
+    closeCipher(s("c3"));
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(s("QSQLITE"), s("c4"));
+        db.setDatabaseName(file);
+        CHECK(db.open());                                  // opens: nothing is read yet ...
+        QSqlQuery q(db);
+        CHECK(!q.exec(s("SELECT count(*) FROM t")));       // ... and the first read fails
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(s("c4"));
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(s("QSQLITE"), s("c5"));
+        db.setDatabaseName(file);
+        db.setPassword(s("correct horse battery"));
+        CHECK(db.open());
+        QSqlQuery q(db);
+        CHECK(q.exec(s("SELECT count(*) FROM t")) && q.next() && q.value(0).toInt() == 2);
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(s("c5"));
+
+    // A plain database is unaffected, and a key on it is refused.
+    const QString plain = dir + s("/plain.db");
+    CHECK(openCipher(s("p1"), plain, QString()));
+    {
+        QSqlQuery q(QSqlDatabase::database(s("p1")));
+        CHECK(q.exec(s("CREATE TABLE t(v)")) && q.exec(s("INSERT INTO t VALUES (1)")));
+    }
+    closeCipher(s("p1"));
+    CHECK(firstBytes(plain).startsWith("SQLite format 3"));
+    CHECK(!openCipher(s("p2"), plain, s("key"), &err));
+    closeCipher(s("p2"));
+
+    // Re-key: the old key stops working, the new one opens it; an empty key removes the encryption.
+    CHECK(openCipher(s("r1"), file, s("correct horse battery")));
+    {
+        QSqlQuery q(QSqlDatabase::database(s("r1")));
+        CHECK(q.exec(s("PRAGMA rekey = 'second key'")));
+    }
+    closeCipher(s("r1"));
+    CHECK(!openCipher(s("r2"), file, s("correct horse battery")));
+    closeCipher(s("r2"));
+    CHECK(openCipher(s("r3"), file, s("second key")));
+    {
+        QSqlQuery q(QSqlDatabase::database(s("r3")));
+        CHECK(q.exec(s("SELECT count(*) FROM t")) && q.next() && q.value(0).toInt() == 2);
+        CHECK(q.exec(s("PRAGMA rekey = ''")));
+    }
+    closeCipher(s("r3"));
+    CHECK(firstBytes(file).startsWith("SQLite format 3"));
+
+    // Plain to encrypted in place: PRAGMA rekey on an open plain database encrypts every page.
+    CHECK(openCipher(s("m1"), plain, QString()));
+    {
+        QSqlQuery q(QSqlDatabase::database(s("m1")));
+        CHECK(q.exec(s("PRAGMA rekey = 'migrate key'")));
+    }
+    closeCipher(s("m1"));
+    CHECK(!firstBytes(plain).startsWith("SQLite format 3"));
+    CHECK(openCipher(s("m2"), plain, s("migrate key")));
+    {
+        QSqlQuery q(QSqlDatabase::database(s("m2")));
+        CHECK(q.exec(s("SELECT count(*) FROM t")) && q.next() && q.value(0).toInt() == 1);
+    }
+    closeCipher(s("m2"));
+}
+
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     testError();
@@ -1596,6 +1748,8 @@ int main(int argc, char **argv) {
         testSqliteStatements();
         testSqliteConnections(dir.path());
         testSqliteExtras(dir.path());
+        testSqliteCipher(dir.path());
+        testSqliteRtree(dir.path());
         testQueryModel();
         testTableModel();
         testRelationalModel();
@@ -1603,7 +1757,7 @@ int main(int argc, char **argv) {
         CHECK(QSqlDatabase::connectionNames().isEmpty());
     } else {
         std::puts("Nt was built without SQLite: the QSQLITE tests are skipped");
-        CHECK(QSqlDatabase::drivers() == QStringList({s("QMEMORY")}));
+        CHECK(QSqlDatabase::drivers().contains(s("QMEMORY")) && !QSqlDatabase::drivers().contains(s("QSQLITE")));
     }
 
     if (g_failures) {

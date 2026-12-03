@@ -2,6 +2,7 @@
 #include <QtWidgets/qformlayout.h>
 
 #include "qlayoutcalc_p.h"
+#include "qlayoutmemo_p.h"
 
 #include <QtCore/qdebug.h>
 #include <QtWidgets/qlabel.h>
@@ -871,12 +872,14 @@ void QFormLayout::fit(Metrics &m, int width) const {
     Returns \c true if the height of any label or field of the form depends on its width.
 */
 bool QFormLayout::hasHeightForWidth() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     return std::any_of(m_rows.begin(), m_rows.end(), [](const Row &r) {
         return (!absent(r.label) && r.label->hasHeightForWidth()) || (!absent(r.field) && r.field->hasHeightForWidth());
     });
 }
 
 int QFormLayout::heightAtWidth(int w, bool minimum) const {
+    const QtPrivate::LayoutMemo::Scope pass;
     if (!hasHeightForWidth())
         return -1;
     const QMargins margins = contentsMargins();
@@ -908,6 +911,7 @@ int QFormLayout::minimumHeightForWidth(int w) const { return heightAtWidth(w, tr
 // The size the form needs: for the hint, as the rows are laid out when there is room; for the minimum, as they are
 // when there is none, which wraps the rows that the policy lets wrap.
 QSize QFormLayout::total(bool minimum) const {
+    const QtPrivate::LayoutMemo::Scope pass;
     const int hs = horizontalSpacing(), vs = verticalSpacing();
     // A width of 0 is too narrow for any row, so it makes WrapLongRows wrap them all.
     const Metrics m = measure(minimum ? 0 : QLAYOUTSIZE_MAX);
@@ -942,6 +946,7 @@ QSize QFormLayout::minimumSize() const { return total(true); }
     \reimp
 */
 Qt::Orientations QFormLayout::expandingDirections() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     Qt::Orientations directions;
     for (const Row &r : m_rows)
         for (const QLayoutItem *item : {r.label, r.field})
@@ -954,6 +959,7 @@ Qt::Orientations QFormLayout::expandingDirections() const {
     \reimp
 */
 void QFormLayout::setGeometry(const QRect &rect) {
+    const QtPrivate::LayoutMemo::Scope pass;
     QLayout::setGeometry(rect);
     const QRect r = rect.marginsRemoved(contentsMargins());
     const int hs = horizontalSpacing(), vs = verticalSpacing();

@@ -8,7 +8,11 @@
 #include <QtSql/qsqlfield.h>
 #include <QtSql/qsqlindex.h>
 
+#ifdef NT_SQLITE_CIPHER
+#include <sqlite3mc_amalgamation.h> // declares sqlite3_key()
+#else
 #include <sqlite3.h>
+#endif
 
 #include <algorithm>
 #include <limits>
@@ -146,7 +150,6 @@ bool QSQLiteDriver::hasFeature(DriverFeature f) const {
 bool QSQLiteDriver::open(const QString &db, const QString &user, const QString &password, const QString &host, int port,
                          const QString &connOpts) {
     static_cast<void>(user);
-    static_cast<void>(password);
     static_cast<void>(host);
     static_cast<void>(port);
     if (isOpen())
@@ -159,6 +162,7 @@ bool QSQLiteDriver::open(const QString &db, const QString &user, const QString &
     bool noFollow = false;
     bool extendedCodes = true;
     int regexpCache = -1; // negative: no REGEXP function
+    QString passphrase = password; // the database password; QSQLITE_PASSPHRASE overrides it
     for (const QString &part : connOpts.split(QChar(';'))) {
         const QString option = part.trimmed();
         if (option.isEmpty())
@@ -185,6 +189,9 @@ bool QSQLiteDriver::open(const QString &db, const QString &user, const QString &
             bool ok = false;
             const int n = value.toInt(&ok);
             regexpCache = ok && n > 0 ? n : 25;
+        } else if (name == QStringLiteral("QSQLITE_PASSPHRASE")) {
+            // The text after the first '='; it cannot contain ';', which separates the options.
+            passphrase = value;
         }
     }
     int flags = readOnly ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
@@ -213,6 +220,35 @@ bool QSQLiteDriver::open(const QString &db, const QString &user, const QString &
         if (handle)
             sqlite3_close(handle);
         return false;
+    }
+    if (!passphrase.isEmpty()) {
+#ifdef NT_SQLITE_CIPHER
+        // The key goes first. SQLite reads nothing of an encrypted file until it has it, so a wrong key shows only
+        // at the first read: read the schema now, and fail open() with a clear error (never leave a connection that
+        // fails every statement).
+        const QByteArray key = passphrase.toUtf8();
+        int keyRc = sqlite3_key(handle, key.constData(), int(key.size()));
+        if (keyRc == SQLITE_OK) {
+            sqlite3_busy_timeout(handle, timeout);
+            keyRc = sqlite3_exec(handle, "SELECT count(*) FROM sqlite_master", nullptr, nullptr, nullptr);
+        }
+        if (keyRc != SQLITE_OK) {
+            setLastError(QSqlError(QStringLiteral("Error opening database"),
+                                   QStringLiteral("The passphrase is wrong, or the file is not an encrypted database (%1)")
+                                       .arg(fromUtf8(sqlite3_errmsg(handle))),
+                                   QSqlError::ConnectionError, QString::number(keyRc)));
+            setOpenError(true);
+            sqlite3_close(handle);
+            return false;
+        }
+#else
+        setLastError(QSqlError(QStringLiteral("Error opening database"),
+                               QStringLiteral("This SQLite was built without encryption (NT_SQLITE_CIPHER)"),
+                               QSqlError::ConnectionError));
+        setOpenError(true);
+        sqlite3_close(handle);
+        return false;
+#endif
     }
     sqlite3_busy_timeout(handle, timeout);
     sqlite3_extended_result_codes(handle, extendedCodes ? 1 : 0);

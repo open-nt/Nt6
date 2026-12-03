@@ -3,6 +3,9 @@
 
 #ifdef __ZEPHYR__
 #include <unistd.h>
+#elif defined(_WIN32)
+#include "windows/qwindowspaths_p.h"
+#include <sys/types.h>
 #else
 #include <sys/random.h>
 #ifdef __ANDROID__
@@ -21,7 +24,10 @@ namespace {
 void systemBytes(void *out, std::size_t size) {
     auto *p = static_cast<unsigned char *>(out);
     while (size > 0) {
-#ifdef __ZEPHYR__
+#ifdef _WIN32
+        const std::size_t chunk = size < 0x10000000u ? size : 0x10000000u;
+        const ssize_t n = QtPrivate::windowsRandom(p, chunk) ? static_cast<ssize_t>(chunk) : -1;
+#elif defined(__ZEPHYR__)
         // getentropy() fills at most 256 bytes at a time, from the entropy driver of the board.
         const std::size_t chunk = size < 256 ? size : 256;
         const ssize_t n = getentropy(p, chunk) == 0 ? static_cast<ssize_t>(chunk) : -1;

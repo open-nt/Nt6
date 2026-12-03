@@ -6,7 +6,9 @@
 #include <QtCore/qdir.h>
 #include <QtCore/qfileinfo.h>
 
+#ifndef _WIN32
 #include <pwd.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -14,6 +16,10 @@
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#ifdef _WIN32
+#include "windows/qwindowspaths_p.h"
+#include "windows/ntposix_windows_p.h"
+#endif
 
 /*
     Differences from Qt:
@@ -38,10 +44,12 @@ QString envPath(const char *name) {
 
 QString homeDir() { return QDir::homePath(); }
 
+#ifndef _WIN32
 QString dirFromEnv(const char *var, const char *homeRelative) {
     const QString v = envPath(var);
     return v.isEmpty() ? QDir::cleanPath(homeDir() + QChar(u'/') + QString::fromUtf8(homeRelative)) : v;
 }
+#endif
 
 std::atomic<bool> g_testMode{false};
 
@@ -50,10 +58,28 @@ QString testHome(const char *sub) {
     return QDir::cleanPath(homeDir() + QString::fromUtf8("/.qttest/") + QString::fromUtf8(sub));
 }
 
+#ifdef _WIN32
+// Windows keeps what a user's programs write under %LOCALAPPDATA%, as Qt's locations do. The XDG variables still
+// override them.
+QString localAppData(const char *var, const char *below) {
+    const QString v = envPath(var);
+    if (!v.isEmpty())
+        return v;
+    QString base = envPath("LOCALAPPDATA");
+    if (base.isEmpty())
+        base = homeDir() + QString::fromUtf8("/AppData/Local");
+    return QDir::cleanPath(base + QString::fromUtf8(below));
+}
+QString dataHome() { return g_testMode ? testHome("share") : localAppData("XDG_DATA_HOME", ""); }
+QString configHome() { return g_testMode ? testHome("config") : localAppData("XDG_CONFIG_HOME", ""); }
+QString cacheHome() { return g_testMode ? testHome("cache") : localAppData("XDG_CACHE_HOME", "/cache"); }
+QString stateHome() { return g_testMode ? testHome("state") : localAppData("XDG_STATE_HOME", "/State"); }
+#else
 QString dataHome() { return g_testMode ? testHome("share") : dirFromEnv("XDG_DATA_HOME", ".local/share"); }
 QString configHome() { return g_testMode ? testHome("config") : dirFromEnv("XDG_CONFIG_HOME", ".config"); }
 QString cacheHome() { return g_testMode ? testHome("cache") : dirFromEnv("XDG_CACHE_HOME", ".cache"); }
 QString stateHome() { return g_testMode ? testHome("state") : dirFromEnv("XDG_STATE_HOME", ".local/state"); }
+#endif
 
 QStringList dirList(const char *var, const char *fallback) {
     const char *v = std::getenv(var);
@@ -66,11 +92,18 @@ QStringList dirList(const char *var, const char *fallback) {
 }
 
 QString appName() {
+#ifdef _WIN32
+    const QString module = QtPrivate::executablePath();
+    if (module.isEmpty())
+        return QCoreApplication::applicationName();
+    return QFileInfo(module).completeBaseName();
+#else
     char buf[4096];
     const ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n <= 0) // no /proc, as on Zephyr, where there is no executable file either
         return QCoreApplication::applicationName();
     return QFileInfo(QString::fromUtf8(buf, static_cast<qsizetype>(n))).fileName();
+#endif
 }
 
 QString withApp(const QString &base) {
@@ -109,12 +142,16 @@ QString runtimeDir() {
     QString dir = envPath("XDG_RUNTIME_DIR");
     if (!dir.isEmpty())
         return dir;
+#ifdef _WIN32
+    return QDir::homePath(); // as in Qt
+#else
     const passwd *pw = ::getpwuid(::getuid());
     const QString user = pw ? QString::fromUtf8(pw->pw_name) : QString::number(static_cast<qlonglong>(::getuid()));
     dir = QDir::tempPath() + QString::fromUtf8("/runtime-") + user;
     if (!QFileInfo(dir).isDir())
         ::mkdir(dir.toUtf8().constData(), 0700);
     return dir;
+#endif
 }
 
 void appendUnique(QStringList &list, const QString &s) {

@@ -19,6 +19,9 @@ class QWindowSystemInterface {
 public:
     static void handleScreenAdded(QPlatformScreen *screen);
     static void handleColorSchemeChange(Qt::ColorScheme scheme);
+    // The accent color, interface font, icon theme, contrast or motion settings of the desktop changed; the
+    // platform integration gives the new ones.
+    static void handleDesktopSettingsChange();
     static void handleScreenRemoved(QPlatformScreen *screen);
     static void handleScreenGeometryChange(QPlatformScreen *screen);
 

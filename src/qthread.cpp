@@ -25,6 +25,12 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#ifdef _WIN32
+#include <limits.h>
+#ifndef PTHREAD_STACK_MIN
+#define PTHREAD_STACK_MIN 65536
+#endif
+#endif
 
 /*!
     \class QThread
@@ -474,7 +480,8 @@ QThread::QualityOfService QThread::serviceLevel() const { return m_d->serviceLev
     \sa setTerminationEnabled(), wait()
 */
 void QThread::terminate() {
-#if defined(__ZEPHYR__) || defined(__ANDROID__)
+#if defined(__ZEPHYR__) || defined(__ANDROID__) || defined(_WIN32)
+    // winpthreads cannot cancel a thread that is blocked in a call of Windows.
     qWarning("QThread::terminate: not supported on this platform");
 #else
     std::lock_guard<std::mutex> lk(m_d->mutex);

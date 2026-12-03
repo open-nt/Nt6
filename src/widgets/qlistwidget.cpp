@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qlistwidget.h>
 #include "qmaterialstyle_p.h"
+#include "qitemviewstyle_p.h"
 
 #include <QtCore/qdatastream.h>
 
@@ -495,6 +496,8 @@ int QListWidget::rowHeight() const {
         const int popupRow = QMaterialStyle::completerRowHeight(this);
         height = std::max(height, popupRow > 0 ? popupRow : materialRowHeight);
     }
+    if (const auto *adwaita = QtPrivate::itemViewStyle(style()))
+        height = std::max(height, adwaita->sidebarRowHeight(this));
     return height;
 }
 
@@ -1150,7 +1153,12 @@ void QListWidget::paintEvent(QPaintEvent *event) {
     const QPalette &pal = palette();
     const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
     const QRect all = viewport()->rect();
-    painter.fillRect(all, pal.color(group, QPalette::Base));
+    QColor background = pal.color(group, QPalette::Base);
+    if (const auto *adwaita = QtPrivate::itemViewStyle(style())) {
+        if (const QColor sidebar = adwaita->sidebarBackground(this, pal); sidebar.isValid())
+            background = sidebar;
+    }
+    painter.fillRect(all, background);
     const int offset = verticalScrollBar()->value();
     const QColor highlight = pal.color(group, QPalette::Highlight);
     const bool iconMode = m_viewMode == QListView::IconMode;
@@ -1171,10 +1179,14 @@ void QListWidget::paintEvent(QPaintEvent *event) {
         const bool selected = it->isSelected();
         const bool on = isEnabled() && (it->flags() & Qt::ItemIsEnabled);
         const auto *material = iconMode ? nullptr : QtPrivate::materialStyle(style());
+        const auto *adwaita = iconMode ? nullptr : QtPrivate::itemViewStyle(style());
+        QColor selectedText = pal.color(group, QPalette::HighlightedText);
         if (material)
             material->drawListRow(&painter, rect, selected, on,
                                   it->background().style() != Qt::NoBrush ? QBrush(it->background().color()) : QBrush(),
                                   this, r == firstShown, r == lastShown, r);
+        else if (selected && adwaita)
+            selectedText = adwaita->drawSelectedRow(&painter, rect, pal, this);
         else if (selected)
             painter.fillRect(rect, highlight);
         else if (it->background().style() != Qt::NoBrush)
@@ -1184,7 +1196,7 @@ void QListWidget::paintEvent(QPaintEvent *event) {
         const QIcon::Mode iconState = !on ? QIcon::Disabled : selected ? QIcon::Selected : QIcon::Normal;
         QColor color = pal.color(on ? QPalette::Active : QPalette::Disabled, QPalette::Text);
         if (selected)
-            color = pal.color(group, QPalette::HighlightedText);
+            color = selectedText;
         else if (it->foreground().style() != Qt::NoBrush && on)
             color = it->foreground().color();
         const QFont font = it->font();
@@ -1205,7 +1217,8 @@ void QListWidget::paintEvent(QPaintEvent *event) {
             painter.drawText(textRect, Qt::AlignHCenter | Qt::AlignTop | (m_wordWrap ? Qt::TextWordWrap : 0), text);
             painter.setClipping(false);
         } else {
-            const int margin = !material                            ? textMargin
+            const int inset = adwaita ? adwaita->sidebarPadding(this) : 0;
+            const int margin = !material                            ? std::max(textMargin, inset)
                                : QMaterialStyle::isDrawerList(this) ? materialDrawerMargin
                                                                     : materialMargin;
             const int gap = material ? materialSpacing : textMargin;
@@ -1261,7 +1274,8 @@ void QListWidget::paintEvent(QPaintEvent *event) {
                 painter.setClipping(false);
             }
         }
-        if (r == m_current && hasFocus() && material) {
+        const auto *focusHooks = QtPrivate::itemViewStyle(style());
+        if (r == m_current && hasFocus() && (material || (focusHooks && focusHooks->focusFromStyle()))) {
             // The style says when a ring shows: with the keyboard, not after a tap.
             QStyleOption focus;
             focus.initFrom(this);

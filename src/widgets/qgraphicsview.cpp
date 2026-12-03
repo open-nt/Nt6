@@ -116,6 +116,8 @@ QGraphicsView::QGraphicsView(QWidget *parent) : QAbstractScrollArea(parent), d(s
     setFocusPolicy(Qt::StrongFocus);
     setAcceptDrops(true);
     viewport()->setMouseTracking(true);
+    // The viewport fills itself with the base color (see paintEvent()), as the viewport of a Qt view does.
+    viewport()->setBackgroundRole(QPalette::Base);
     QObject::connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, [this] { viewport()->update(); });
     QObject::connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { viewport()->update(); });
 }
@@ -750,8 +752,15 @@ void QGraphicsView::paintEvent(QPaintEvent *event) {
     QPainter painter(viewport());
     painter.setRenderHints(d->renderHints);
     const QRect exposedRect = event->rect();
-    if (viewport()->autoFillBackground())
-        painter.fillRect(exposedRect, viewport()->palette().brush(QPalette::Base));
+    // The base color under the scene. A viewport that fills its background with it has it already, from the
+    // background that is painted before this event; it is painted here for one that does not (another role, a
+    // textured base, or a viewport that paints all of its own pixels).
+    const QWidget *vp = viewport();
+    const QBrush base = vp->palette().brush(QPalette::Base);
+    const bool filled = vp->backgroundRole() == QPalette::Base && base.style() == Qt::SolidPattern &&
+                        !vp->testAttribute(Qt::WA_NoSystemBackground) && !vp->testAttribute(Qt::WA_OpaquePaintEvent);
+    if (vp->autoFillBackground() && !filled)
+        painter.fillRect(exposedRect, base);
     const QTransform vt = viewportTransform();
     const QRectF exposed = vt.inverted().mapRect(QRectF(exposedRect)).adjusted(-1, -1, 1, 1);
     painter.setWorldTransform(vt);

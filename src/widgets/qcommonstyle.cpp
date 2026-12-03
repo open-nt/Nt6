@@ -88,6 +88,14 @@ int QCommonStyle::layoutSpacing(QSizePolicy::ControlType control1, QSizePolicy::
 /*!
     \reimp
 */
+QRect QCommonStyle::subControlRect(ComplexControl control, const QStyleOptionComplex *option, SubControl subControl,
+                                   const QWidget *widget) const {
+    return m_look->subControlRect(control, option, subControl, widget);
+}
+
+/*!
+    \reimp
+*/
 int QCommonStyle::pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const {
     return m_look->pixelMetric(metric, option, widget);
 }

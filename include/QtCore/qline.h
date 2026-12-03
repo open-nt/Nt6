@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #pragma once
 
+#include <QtCore/qmath.h>
 #include <QtCore/qpoint.h>
 
 /*!

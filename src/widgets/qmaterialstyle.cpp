@@ -3,7 +3,7 @@
 #include "qmaterialstyle_p.h"
 
 #include "qmaterialcolor_p.h"
-#include "qmaterialmotion_p.h"
+#include "qstylemotion_p.h"
 #include "qmenu_p.h"
 #include "gui/qpa/qplatformintegration_p.h"
 #include "gui/qwindow_p.h"
@@ -8217,6 +8217,18 @@ void QMaterialStyle::drawControl(ControlElement element, const QStyleOption *opt
         return;
     }
     QCommonStyle::drawControl(element, option, painter, widget);
+}
+
+/*!
+    \reimp
+*/
+QRect QMaterialStyle::subControlRect(ComplexControl control, const QStyleOptionComplex *option, SubControl subControl,
+                                     const QWidget *widget) const {
+    // Material's scroll bars have no arrow buttons, which the look it builds on has.
+    if (control == CC_ScrollBar)
+        // NOLINTNEXTLINE(bugprone-parent-virtual-call): QCommonStyle is skipped on purpose, for its arrows.
+        return QStyle::subControlRect(control, option, subControl, widget);
+    return QCommonStyle::subControlRect(control, option, subControl, widget);
 }
 
 /*!

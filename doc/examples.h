@@ -42,8 +42,11 @@
     \row \li \c test/ \li \c tst_counter \li A test written with Nt Test
     \row \li \c gui/ \li \c hello_window, \c painting, \c painter_bench \li A window painted with QPainter, the
          scenes of the painting guide (\c{painting --write dir} renders its pictures), and a QPainter benchmark
-    \row \li \c widgets/ \li \c hello_widgets, \c gallery, \c render_widgets, \c render_material \li A form, a tour
-         of the widgets, and widgets rendered to PNG, also in the \l{Material 3 Expressive} style
+    \row
+    \li \c widgets/
+    \li \c hello_widgets, \c gallery, \c allwidgets, \c render_widgets, \c render_material, \c render_styles
+    \li A form, a tour of the widgets, every widget in one window with a choice of style, and widgets rendered to PNG,
+         also in the \l{Material 3 Expressive}, \l{NtAdwaita}, \l{Fluent (windows11)} and \l{Fusion} styles
     \row \li \c svg/ \li \c svg_viewer \li Showing and converting an SVG file
     \row \li \c opengl/ \li \c glwindow \li A window rendered with OpenGL and QPainter
     \row \li \c vulkan/ \li \c rtriangle \li A triangle traced with the Vulkan ray tracing pipeline

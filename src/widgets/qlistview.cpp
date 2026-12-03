@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qlistview.h>
 
+#include "qitemviewstyle_p.h"
+
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
 #include <QtWidgets/qapplication.h>
@@ -823,7 +825,12 @@ void QListView::paintEvent(QPaintEvent *event) {
     const QPalette::ColorGroup group = !isEnabled()                             ? QPalette::Disabled
                                        : (options.state & QStyle::State_Active) ? QPalette::Active
                                                                                 : QPalette::Inactive;
-    painter.fillRect(event->rect(), options.palette.color(group, QPalette::Base));
+    QColor background = options.palette.color(group, QPalette::Base);
+    if (const auto *adwaita = QtPrivate::itemViewStyle(style())) {
+        if (const QColor sidebar = adwaita->sidebarBackground(this, options.palette); sidebar.isValid())
+            background = sidebar;
+    }
+    painter.fillRect(event->rect(), background);
     if (!model() || m_items.empty())
         return;
     const QPoint shift = offset();

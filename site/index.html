@@ -176,10 +176,10 @@ nav.links a:hover { color: var(--neon); opacity: 1; }
 .board .note { font-size: 14px; color: var(--fg-muted); }
 
 /* Nt Only modules */
-/* Five modules: three across the first row, two wider ones under them. */
+/* Eight modules: three across the first two rows, two wider ones under them. */
 .mods { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
 .mods > .mod { grid-column: span 2; }
-.mods > .mod:nth-child(n+4) { grid-column: span 3; }
+.mods > .mod:nth-child(n+7) { grid-column: span 3; }
 .mod { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 26px 24px; display: grid; gap: 12px; align-content: start; min-width: 0;
   transition: border-color .15s, transform .15s; text-decoration: none; color: inherit; }
 .mod:hover { border-color: var(--teal); transform: translateY(-2px); }
@@ -189,7 +189,7 @@ nav.links a:hover { color: var(--neon); opacity: 1; }
 .tag { justify-self: start; font: 600 11px/1 var(--font-display); letter-spacing: .12em; text-transform: uppercase; padding: 5px 8px; border-radius: 4px; background: var(--bg-alt); color: var(--fg-muted); border: 1px solid var(--line); }
 @media (max-width: 1000px) {
   .mods { grid-template-columns: repeat(2, 1fr); }
-  .mods > .mod, .mods > .mod:nth-child(n+4) { grid-column: auto; }
+  .mods > .mod, .mods > .mod:nth-child(n+7) { grid-column: auto; }
   .mods > .mod:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 560px) { .mods { grid-template-columns: 1fr; } }
@@ -270,6 +270,7 @@ footer .about { display: grid; gap: 16px; align-content: start; }
     </a>
     <nav class="links" aria-label="Main">
       <a href="#why">Why Nt</a>
+      <a href="#platforms">Platforms</a>
       <a href="#embedded">Embedded</a>
       <a href="#nt-only">Nt Only</a>
       <a href="#graphics">Graphics</a>
@@ -332,7 +333,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
 <section class="stats" aria-label="Nt at a glance">
   <div class="wrap">
     <div class="stat"><b>MIT</b><span>License for the libraries and tools</span></div>
-    <div class="stat"><b>25</b><span>Modules, from Core to Wayland Compositor</span></div>
+    <div class="stat"><b>40</b><span>Modules, from Core to Wayland Compositor</span></div>
     <div class="stat"><b>~920&nbsp;KB</b><span>Core + Network on an i.MX RT1170</span></div>
     <div class="stat"><b>0</b><span>Runtime dependencies on Qt</span></div>
   </div>
@@ -373,7 +374,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <div class="reason">
         <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><path d="M8 30c6-14 22-14 28 0" fill="none" stroke="#13977F" stroke-width="2.5"/><circle cx="22" cy="30" r="4" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M22 8v6M10 14l4 4M34 14l-4 4" stroke="#13977F" stroke-width="2.5" stroke-linecap="round"/></svg>
         <h3>Modules Qt does not have</h3>
-        <p>Nt Gamepad, Nt FM synthesis, Nt glTF, Nt GPIO and Nt Barcode extend the Qt API with what devices, games and kiosks need, in the same style and under the same license.</p>
+        <p>Nt Gamepad, Nt FM synthesis, Nt glTF, Nt GPIO, Nt Barcode, Nt Cast, Nt Device and Nt Twin extend the Qt API with what devices, games and kiosks need, in the same style and under the same license.</p>
         <a href="#nt-only">See Nt Only &rarr;</a>
       </div>
       <div class="reason">
@@ -381,6 +382,56 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <h3>Your own tools, also MIT</h3>
         <p><code>ntmoc</code>, <code>ntrcc</code> and <code>ndoc</code> replace moc, rcc and qdoc with matching command lines and CMake functions, so a build needs nothing from Qt.</p>
         <a href="https://github.com/open-nt/Nt6#ntmoc-mit-moc-replacement">About the tools &rarr;</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="platforms">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Styles and platforms</p>
+      <h2>Looks right on Linux, Windows and Android</h2>
+      <p class="lede">The same Nt Widgets code is drawn in the style of each desktop. An application can follow the system, or ask for a style by name.</p>
+    </div>
+    <div class="reasons">
+      <div class="reason">
+        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="7" y="9" width="30" height="26" rx="4" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M7 17h30" stroke="#13977F" stroke-width="2.5"/></svg>
+        <h3>Fusion</h3>
+        <p>The default widget style on Linux, drawn to match Fusion of Qt 6 on the same desktop: metrics, light and dark palettes, the desktop font and accent colour.</p>
+        <a href="@DOCS@nt-fusion.html">Fusion style &rarr;</a>
+      </div>
+      <div class="reason">
+        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="7" y="9" width="30" height="26" rx="8" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M14 22h16" stroke="#13977F" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <h3>NtAdwaita</h3>
+        <p>The look of GNOME: flat, rounded and calm. It is the default on a GNOME desktop, and <code>-style Fusion</code> goes back.</p>
+        <a href="@DOCS@nt-ntadwaita.html">NtAdwaita style &rarr;</a>
+      </div>
+      <div class="reason">
+        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="7" y="12" width="30" height="20" rx="5" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M13 29h18" stroke="#13977F" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <h3>Fluent</h3>
+        <p>The look of Windows 11: rounded controls, an accent for what is primary, light and dark themes. It is the default on Windows, under the key <code>windows11</code>.</p>
+        <a href="@DOCS@nt-fluent.html">Fluent style &rarr;</a>
+      </div>
+    </div>
+    <div class="reasons" style="margin-top:24px">
+      <div class="reason">
+        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><path d="M6 30c3 2 6 3 9 3 6 0 9-5 15-5 3 0 5 1 8 3M6 20c3 2 6 3 9 3 6 0 9-5 15-5 3 0 5 1 8 3" fill="none" stroke="#13977F" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <h3>Linux</h3>
+        <p>Developed and tested here first: desktop X11 and Wayland, embedded Linux on arm64, and Raspberry Pi class boards.</p>
+        <a href="@DOCS@install.html">Install on Linux &rarr;</a>
+      </div>
+      <div class="reason">
+        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><path d="M8 10l13-2v14H8zM23 8l13-3v17H23zM8 24h13v13L8 34zM23 24h13v16l-13-3z" fill="none" stroke="#13977F" stroke-width="2.5" stroke-linejoin="round"/></svg>
+        <h3>Windows</h3>
+        <p>Cross built with MinGW-w64: Core, GUI and Widgets with the Fluent style by default. Tested under Wine so far.</p>
+        <a href="@DOCS@nt-windows.html">Windows port &rarr;</a>
+      </div>
+      <div class="reason">
+        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="12" y="14" width="20" height="22" rx="4" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M16 8l3 5M28 8l-3 5M18 22h.01M26 22h.01" stroke="#13977F" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <h3>Android</h3>
+        <p>Built with the NDK into a Qt 6 style APK. Applications get the Material 3 style, and there is a native camera, location and speech engine.</p>
+        <a href="@DOCS@nt-android.html">Android port &rarr;</a>
       </div>
     </div>
   </div>
@@ -457,6 +508,24 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <code>Nt::Barcode</code>
         <p><code>QBarcode</code> makes QR Code, Data Matrix, Aztec, Code 128, GS1-128, Code 39, ITF, EAN and UPC symbols as a <code>QImage</code>, SVG or <code>QPainter</code> drawing.</p>
       </a>
+      <a class="mod" href="@DOCS@nt-cast.html">
+        <span class="tag">Media</span>
+        <h3>Nt Cast</h3>
+        <code>Nt::Cast</code>
+        <p>A Google Cast sender: finds Chromecasts, speakers and televisions on the local network, follows their volume and plays media on them.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-device.html">
+        <span class="tag">Embedded</span>
+        <h3>Nt Device</h3>
+        <code>Nt::Device</code>
+        <p>Keeps an unattended device alive with <code>QWatchdog</code> and updates its firmware over the air with <code>QFirmwareUpdate</code>, on Linux and Zephyr.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-twin.html">
+        <span class="tag">Simulation</span>
+        <h3>Nt Twin</h3>
+        <code>Nt::Twin</code>
+        <p>The world model of a digital twin: geodetic positions, ECEF, local frames and UTM in double precision, with multiplayer sessions over DIS in <code>Nt::TwinNetwork</code>.</p>
+      </a>
     </div>
   </div>
 </section>
@@ -499,7 +568,10 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <span class="chip">Nt Svg Widgets</span><span class="chip">Nt Charts</span><span class="chip">Nt Qml</span><span class="chip">Nt Multimedia</span>
       <span class="chip">Nt Multimedia Widgets</span><span class="chip">Nt Sql</span><span class="chip">Nt Xml</span><span class="chip">Nt DBus</span>
       <span class="chip">Nt Serial Port</span><span class="chip">Nt WebSockets</span><span class="chip">Nt Http Server</span><span class="chip">Nt Wayland Compositor</span>
+      <span class="chip">Nt OpenGL Widgets</span><span class="chip">Nt Mqtt</span><span class="chip">Nt Positioning</span><span class="chip">Nt Protobuf</span>
+      <span class="chip">Nt Sensors</span><span class="chip">Nt Serial Bus</span><span class="chip">Nt Text To Speech</span>
       <span class="chip only">Nt Gamepad</span><span class="chip only">Nt FM</span><span class="chip only">Nt FM QML</span><span class="chip only">Nt glTF</span><span class="chip only">Nt GPIO</span><span class="chip only">Nt Barcode</span>
+      <span class="chip only">Nt Cast</span><span class="chip only">Nt Device</span><span class="chip only">Nt Twin</span><span class="chip only">Nt Twin Network</span><span class="chip only">Nt Comms</span><span class="chip only">Nt Material Symbols</span>
     </div>
   </div>
 </section>

@@ -1,10 +1,10 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qstylefactory.h>
 
+#include "gui/qpa/qplatformintegration_p.h"
 #include "gui/qshortcut_p.h"
 #include <QtWidgets/qapplication.h>
 
-#include "qfusionstyle_p.h"
 #include "qwidget_p.h"
 
 #include <QtCore/qcoreapplication.h>
@@ -22,6 +22,28 @@ namespace {
 
 QApplication *g_app = nullptr;
 std::unique_ptr<QStyle> g_style;
+// The style that the user asked for, with -style or QT_STYLE_OVERRIDE; empty if neither names one that there is.
+QString g_userStyle;
+
+// What the user asks for on the command line ("-style name" or "-style=name", with one dash or two), or else with
+// the environment variable; empty without either.
+QString styleAskedFor(const QStringList &arguments) {
+    QString name;
+    for (qsizetype i = 1; i < arguments.size(); ++i) {
+        QString argument = arguments.at(i);
+        if (argument == QLatin1String("--"))
+            break;
+        if (argument.startsWith(QLatin1String("--")))
+            argument = argument.mid(1);
+        if (argument == QLatin1String("-style") && i + 1 < arguments.size())
+            name = arguments.at(++i);
+        else if (argument.startsWith(QLatin1String("-style=")))
+            name = argument.mid(7);
+    }
+    if (name.isEmpty())
+        name = QString::fromLocal8Bit(qgetenv("QT_STYLE_OVERRIDE"));
+    return name;
+}
 QPalette *g_palette = nullptr;
 std::vector<QWidget *> g_topLevels;
 std::vector<QWidget *> g_modals; // the modal windows that are shown, in the order they were shown
@@ -34,6 +56,26 @@ void sendPaletteChange() {
             QCoreApplication::sendEvent(w, &change);
         }
     }
+}
+
+// The desktop's settings changed while the application runs. The widgets take a new interface font, unless they or an
+// ancestor have their own, and the palette of the style again (the accent color is part of it).
+void desktopSettingsChanged(bool fontChanged) {
+    if (fontChanged) {
+        for (QWidget *w : QApplication::allWidgets()) {
+            const QWidget *owner = w;
+            while (owner && !QtPrivate::WidgetAccess::data(owner).fontSet)
+                owner = owner->parentWidget();
+            if (!owner) {
+                QEvent change(QEvent::FontChange);
+                QCoreApplication::sendEvent(w, &change);
+            }
+        }
+    }
+    if (!g_palette)
+        sendPaletteChange();
+    for (QWidget *w : QApplication::allWidgets())
+        w->update();
 }
 
 // The widgets that the old style polished are unpolished by it, and polished by `style`, which becomes the style
@@ -67,6 +109,36 @@ void restyle(QStyle *style) {
 } // namespace
 
 namespace QtPrivate {
+
+bool desktopIsGnome(const QString &desktop) {
+    // XDG_CURRENT_DESKTOP is a list ("ubuntu:GNOME"), of which GNOME's own session names the desktop.
+    const QStringList names = desktop.split(QLatin1Char(':'), Qt::SkipEmptyParts);
+    for (const QString &name : names) {
+        if (name.compare(QLatin1String("GNOME"), Qt::CaseInsensitive) == 0)
+            return true;
+    }
+    return false;
+}
+
+QStyle *createDefaultStyle() {
+    if (!g_userStyle.isEmpty()) {
+        if (QStyle *style = QStyleFactory::create(g_userStyle))
+            return style;
+    }
+    // On GNOME, in a program that shows windows of the desktop (not the offscreen platform, which has no desktop),
+    // the default is NtAdwaita: Fusion on every other desktop.
+    if (QGuiApplication::platformName() == QLatin1String("xcb") &&
+        desktopIsGnome(QString::fromLocal8Bit(qgetenv("XDG_CURRENT_DESKTOP")))) {
+        if (QStyle *style = QStyleFactory::create(QStringLiteral("NtAdwaita")))
+            return style;
+    }
+    // On Windows, in a program that has windows of the desktop: the style for Windows 11.
+    if (QGuiApplication::platformName() == QLatin1String("windows")) {
+        if (QStyle *style = QStyleFactory::create(QStringLiteral("windows11")))
+            return style;
+    }
+    return QStyleFactory::create(QStringLiteral("Fusion"));
+}
 
 void WidgetAccess::restyleApplication() {
     if (g_style)
@@ -146,8 +218,16 @@ bool WidgetAccess::blockedByModal(const QWidget *top) {
 
     The application quits when the last window is closed, as QGuiApplication does.
 
+    The default style is Fusion, NtAdwaita on GNOME (the platform is \c xcb and \c XDG_CURRENT_DESKTOP lists
+    \c GNOME) and the Fluent style, \c windows11, on Windows. The user chooses another with the \c{-style} command line option (\c{-style Fusion} or
+    \c{-style=Fusion}) or the \c QT_STYLE_OVERRIDE environment variable; the option wins. Either replaces the default
+    style, and one that the program set before it made the application. A call of setStyle() after that wins over
+    both. QStyleFactory::keys() has the names; for any other name there is a warning, and the default stays.
+
     \differences
-    The style sheet of setStyleSheet() is kept but does not change how widgets look, the effects of
+    The \c{-style} option stays in arguments(), so a program that parses them with QCommandLineParser has to know it;
+    \c QT_STYLE_OVERRIDE needs nothing from the program. There is no \c{-stylesheet} option.
+    Style sheets are a subset of Qt's (see QWidget::setStyleSheet()), the effects of
     setEffectEnabled() and the navigation mode are only kept, and beep() makes no sound. There are no
     \c setActiveWindow() and \c setFont() for classes.
     \enddifferences
@@ -204,6 +284,19 @@ bool widgetShortcutMatcher(QObject *parent, Qt::ShortcutContext context, QWindow
 QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv) {
     g_app = this;
     QtPrivate::setShortcutContextMatcher(widgetShortcutMatcher);
+    QtPrivate::setDesktopSettingsHandler(desktopSettingsChanged);
+    // The user's choice of style replaces one that the program set before it made the application.
+    const QString asked = styleAskedFor(arguments());
+    if (!asked.isEmpty()) {
+        if (std::unique_ptr<QStyle> there{QStyleFactory::create(asked)}) {
+            g_userStyle = asked;
+            if (g_style)
+                restyle(QtPrivate::createDefaultStyle());
+        } else {
+            qWarning("QApplication: there is no style \"%s\"; the styles are %s", qPrintable(asked),
+                     qPrintable(QStyleFactory::keys().join(QStringLiteral(", "))));
+        }
+    }
     // The default palette follows the color scheme, unless the application set its own.
     QObject::connect(styleHints(), &QStyleHints::colorSchemeChanged, this, [] {
         if (!g_palette)
@@ -216,8 +309,10 @@ QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv)
 */
 QApplication::~QApplication() {
     QtPrivate::setShortcutContextMatcher(nullptr);
+    QtPrivate::setDesktopSettingsHandler(nullptr);
     g_app = nullptr;
     g_style.reset();
+    g_userStyle.clear();
     delete g_palette;
     g_palette = nullptr;
 }
@@ -235,7 +330,7 @@ QApplication *QApplication::instance() { return g_app; }
 */
 QStyle *QApplication::style() {
     if (!g_style) {
-        g_style = std::make_unique<QFusionStyle>();
+        g_style.reset(QtPrivate::createDefaultStyle());
         g_style->polish(qobject_cast<QApplication *>(QCoreApplication::instance()));
     }
     return g_style.get();
@@ -250,7 +345,7 @@ QStyle *QApplication::style() {
 void QApplication::setStyle(QStyle *style) {
     if (style && style == g_style.get())
         return;
-    restyle(style ? style : new QFusionStyle);
+    restyle(style ? style : QtPrivate::createDefaultStyle());
 }
 
 /*!
@@ -572,14 +667,17 @@ void QApplication::aboutQt() { QMessageBox::aboutQt(activeWindow()); }
 /*!
     \since 6.0
 
-    Sets the style sheet of the application to \a sheet. Nt keeps it, as QWidget::setStyleSheet() does, and sends
-    a QEvent::StyleChange to the windows; widgets do not change how they look.
+    Sets the style sheet of the application to \a sheet, which applies to every widget as described for
+    QWidget::setStyleSheet(); a widget's own sheet wins over it. A QEvent::StyleChange goes to the windows.
 */
 void QApplication::setStyleSheet(const QString &sheet) {
     if (m_styleSheet == sheet)
         return;
     m_styleSheet = sheet;
+    QtPrivate::noteStyleSheet(sheet);
     for (QWidget *top : topLevelWidgets()) {
+        if (QtPrivate::styleSheetsInUse())
+            QtPrivate::WidgetAccess::polishStyleSheetTree(top);
         QEvent change(QEvent::StyleChange);
         QCoreApplication::sendEvent(top, &change);
     }

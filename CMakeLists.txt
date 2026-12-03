@@ -1947,6 +1947,106 @@ if(NT_BUILD_MATERIAL_SYMBOLS AND NOT NT_ZEPHYR AND TARGET NtSvg)
         BASE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/material-symbols/icons FILES ${_nt_symbol_files})
 endif()
 
+# Nt Icons: the icon font of Nt (MIT), drawn for Nt in the look of the GNOME symbolic icons. Four fonts (regular, light, thin and
+# solid) and their code points are compiled in as resources. Built with tools/nticons/build.py.
+if(NOT NT_ZEPHYR AND TARGET NtGui)
+    add_library(NtIcons src/icons/qiconfont.cpp)
+    add_library(Nt::Icons ALIAS NtIcons)
+    target_include_directories(NtIcons
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtIcons>
+            $<INSTALL_INTERFACE:include/nt6/QtIcons>
+    )
+    target_link_libraries(NtIcons PUBLIC NtCore NtGui)
+    nt_set_compile_options(NtIcons)
+    nt_add_resources(NtIcons nticons PREFIX /nt/icons BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons
+        FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons.ttf ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons-Light.ttf
+              ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons-Solid.ttf ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons-Thin.ttf
+              ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/codepoints.json
+              ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/aliases.json)
+endif()
+
+# Nt Brand Icons: logos of social networks, operating systems and Linux distributions from Simple Icons (CC0, the logos are
+# trademarks of their owners, see third_party/simple-icons), in a library of its own that nothing else in Nt links with. It
+# is installed as a component of its own.
+option(NT_BUILD_BRAND_ICONS "Build Nt Brand Icons, the library with the Simple Icons logos" ON)
+if(NT_BUILD_BRAND_ICONS AND NOT NT_ZEPHYR AND TARGET NtSvg)
+    add_library(NtBrandIcons src/brandicons/qbrandicons.cpp)
+    add_library(Nt::BrandIcons ALIAS NtBrandIcons)
+    target_include_directories(NtBrandIcons
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtBrandIcons>
+            $<INSTALL_INTERFACE:include/nt6/QtBrandIcons>
+    )
+    # PUBLIC, for the link option of Nt SVG that keeps its renderer for QIcon in a static link.
+    target_link_libraries(NtBrandIcons PUBLIC NtGui NtSvg)
+    nt_set_compile_options(NtBrandIcons)
+    file(GLOB _nt_brand_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons/icons/*.svg)
+    nt_add_resources(NtBrandIcons ntbrandicons PREFIX /nt/brand-icons
+        BASE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons
+        FILES ${_nt_brand_files} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons/brands.json
+              ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons/font/NtBrands.ttf
+              ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons/font/codepoints.json
+              ${CMAKE_CURRENT_SOURCE_DIR}/third_party/simple-icons/font/aliases.json)
+endif()
+
+# Nt Font Awesome: the Font Awesome Free fonts, which are NOT MIT licensed (SIL OFL 1.1 for the fonts, CC BY 4.0 for the icons,
+# see third_party/fontawesome-free), in a library of its own that nothing else in Nt links with. It is installed as a
+# component of its own.
+option(NT_BUILD_FONTAWESOME "Build Nt Font Awesome, the library with the Font Awesome Free fonts" ON)
+if(NT_BUILD_FONTAWESOME AND NOT NT_ZEPHYR AND TARGET NtGui)
+    add_library(NtFontAwesome src/fontawesome/qfontawesome.cpp)
+    add_library(Nt::FontAwesome ALIAS NtFontAwesome)
+    target_include_directories(NtFontAwesome
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtFontAwesome>
+            $<INSTALL_INTERFACE:include/nt6/QtFontAwesome>
+    )
+    target_link_libraries(NtFontAwesome PUBLIC NtCore NtGui)
+    nt_set_compile_options(NtFontAwesome)
+    set(_nt_fa ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fontawesome-free)
+    nt_add_resources(NtFontAwesome ntfontawesome PREFIX /nt/fontawesome BASE ${_nt_fa}
+        FILES ${_nt_fa}/names.json ${_nt_fa}/fonts/FontAwesome7Free-Solid-900.otf
+              ${_nt_fa}/fonts/FontAwesome7Free-Regular-400.otf ${_nt_fa}/fonts/FontAwesome7Brands-Regular-400.otf)
+endif()
+
+# Nt Icon Packs: icon fonts of Lucide, Material Design Icons, Phosphor, Tabler, Codicons, Eva, Simple Line and Bootstrap, which are NOT
+# MIT licensed (ISC, Apache-2.0, MIT and CC-BY-4.0, see third_party/icon-packs), in a library of its own that nothing else in Nt links with. It
+# is installed as a component of its own. NT_ICON_PACKS names the projects (folders of third_party/icon-packs) to compile in.
+option(NT_BUILD_ICON_PACKS "Build Nt Icon Packs, the library with the Lucide, Material Design, Phosphor, Tabler and Codicons fonts" ON)
+set(NT_ICON_PACKS "" CACHE STRING
+    "The projects of third_party/icon-packs that Nt Icon Packs holds (empty: all of them)")
+if(NT_BUILD_ICON_PACKS AND NOT NT_ZEPHYR AND TARGET NtGui)
+    add_library(NtIconPacks src/iconpacks/qiconpacks.cpp)
+    add_library(Nt::IconPacks ALIAS NtIconPacks)
+    target_include_directories(NtIconPacks
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtIconPacks>
+            $<INSTALL_INTERFACE:include/nt6/QtIconPacks>
+    )
+    target_link_libraries(NtIconPacks PUBLIC NtCore NtGui)
+    nt_set_compile_options(NtIconPacks)
+    set(_nt_packs ${CMAKE_CURRENT_SOURCE_DIR}/third_party/icon-packs)
+    set(_nt_pack_files ${_nt_packs}/packs.json)
+    set(_nt_pack_sources ${NT_ICON_PACKS})
+    if(NOT _nt_pack_sources)  # all the projects: a folder of third_party/icon-packs each
+        file(GLOB _nt_pack_dirs LIST_DIRECTORIES true CONFIGURE_DEPENDS RELATIVE ${_nt_packs} ${_nt_packs}/*)
+        foreach(_nt_pack_dir IN LISTS _nt_pack_dirs)
+            if(IS_DIRECTORY ${_nt_packs}/${_nt_pack_dir})
+                list(APPEND _nt_pack_sources ${_nt_pack_dir})
+            endif()
+        endforeach()
+    endif()
+    foreach(_nt_pack_source IN LISTS _nt_pack_sources)
+        file(GLOB _nt_pack_more CONFIGURE_DEPENDS ${_nt_packs}/${_nt_pack_source}/*.ttf ${_nt_packs}/${_nt_pack_source}/*.json)
+        list(APPEND _nt_pack_files ${_nt_pack_more})
+    endforeach()
+    nt_add_resources(NtIconPacks nticonpacks PREFIX /nt/icon-packs BASE ${_nt_packs} FILES ${_nt_pack_files})
+endif()
+
 # Nt Flags: national flags drawn from shapes as images, SVG or painter output. The flags whose emblem cannot be
 # constructed are public-domain SVG files from Wikimedia Commons (third_party/flag-emblems), compiled in as resources
 # and drawn with Nt SVG.
@@ -2534,6 +2634,35 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_material_hidpi_tests COMMAND nt_material_tests hidpi)
     set_tests_properties(nt_material_hidpi_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=2")
     nt_set_compile_options(nt_material_tests)
+
+    if(TARGET NtIcons)
+        add_executable(nt_icons_tests tests/test_icons.cpp)
+        target_link_libraries(nt_icons_tests PRIVATE Nt::Icons)
+        add_test(NAME nt_icons_tests COMMAND nt_icons_tests)
+        set_tests_properties(nt_icons_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_icons_tests)
+    endif()
+    if(TARGET NtFontAwesome)
+        add_executable(nt_fontawesome_tests tests/test_fontawesome.cpp)
+        target_link_libraries(nt_fontawesome_tests PRIVATE Nt::FontAwesome)
+        add_test(NAME nt_fontawesome_tests COMMAND nt_fontawesome_tests)
+        set_tests_properties(nt_fontawesome_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_fontawesome_tests)
+    endif()
+    if(TARGET NtIconPacks)
+        add_executable(nt_iconpacks_tests tests/test_iconpacks.cpp)
+        target_link_libraries(nt_iconpacks_tests PRIVATE Nt::IconPacks)
+        add_test(NAME nt_iconpacks_tests COMMAND nt_iconpacks_tests)
+        set_tests_properties(nt_iconpacks_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_iconpacks_tests)
+    endif()
+    if(TARGET NtBrandIcons)
+        add_executable(nt_brandicons_tests tests/test_brandicons.cpp)
+        target_link_libraries(nt_brandicons_tests PRIVATE Nt::BrandIcons)
+        add_test(NAME nt_brandicons_tests COMMAND nt_brandicons_tests)
+        set_tests_properties(nt_brandicons_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_brandicons_tests)
+    endif()
 
     # Touch input: QTouchEvent sequences for windows and widgets, and the first finger as the mouse.
     if(TARGET NtMaterialSymbols)

@@ -396,6 +396,28 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::MaterialSymbols)
 
 **The icons are licensed under the [Apache License 2.0](third_party/material-symbols/LICENSE), not MIT.** A program that links with this library distributes them, so it has to follow section 4 of that license, which among other things means giving its users a copy of it. The library's own code is MIT. It is kept apart so that you only take the icons on if you want them: no other Nt library or tool uses it, it is installed as its own CMake component (`MaterialSymbols`) and packaged on its own (`nt6-material-symbols`), the snap leaves it out, and `-DNT_BUILD_MATERIAL_SYMBOLS=OFF` leaves it out of a build. [Where the icons come from](third_party/material-symbols/README.md).
 
+### Icon fonts: Nt Icons and Nt Brand Icons (Nt only)
+
+`Nt::Icons` is an icon font drawn for Nt (MIT) in the look of the GNOME symbolic icons, with the freedesktop icon names (`list-add`, `go-next`, `dialog-warning`). It comes in three styles, regular and light outlines and solid, as glyphs for any text, or as a `QIcon` or `QPixmap`:
+
+```cpp
+#include <QIconFont>
+label->setText(QIconFont::glyph("dialog-warning"));
+label->setFont(QIconFont::font(24, QIconFont::Solid));
+button->setIcon(QIconFont::icon("edit-find", button->palette().color(QPalette::ButtonText)));
+```
+
+`Nt::BrandIcons` holds the logos of social networks, operating systems, some thirty Linux distributions, desktops and well known programs, from [Simple Icons](https://simpleicons.org) (about 130, as `QIcon`, `QPixmap`, SVG or glyph, in the text colour or the brand's own: `QBrandIcons::icon("debian", QBrandIcons::brandColor("debian"))`). The SVG files are CC0, **the logos are trademarks of their owners** ([third_party/simple-icons](third_party/simple-icons/README.md)); the library is installed as its own CMake component (`BrandIcons`), packaged on its own (`nt6-brand-icons`), and `-DNT_BUILD_BRAND_ICONS=OFF` leaves it out. `tools/nticons` builds both fonts.
+
+Both answer to Font Awesome's names (`QIconFont::icon("magnifying-glass")`, `QBrandIcons::icon("x-twitter")`) and draw at its code points. `Nt::FontAwesome` (`QFontAwesome`) packages the [Font Awesome Free](https://fontawesome.com) 7 fonts themselves, about 1,400 solid icons, 170 regular outlines and 570 brands, for 1:1 compatibility; **they are not MIT** (SIL OFL 1.1 for the fonts, CC BY 4.0 for the icons, which asks for attribution to Fonticons, Inc.), so the library is its own CMake component (`FontAwesome`), its own package (`nt6-fontawesome`), left out of the snap, and `-DNT_BUILD_FONTAWESOME=OFF` leaves it out of a build. [Where the fonts come from](third_party/fontawesome-free/README.md).
+
+`Nt::IconPacks` (`QIconPacks`) holds the icon fonts of eight more open projects, some 21,000 icons: [Lucide](https://lucide.dev) (ISC), [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache-2.0), [Phosphor](https://phosphoricons.com) in regular, bold, light, thin and fill (MIT), [Tabler](https://tabler.io/icons) outline and filled (MIT) [Codicons](https://github.com/microsoft/vscode-codicons) (CC-BY-4.0), [Eva](https://akveo.github.io/eva-icons/), [Simple Line](https://simplelineicons.github.io) and [Bootstrap Icons](https://icons.getbootstrap.com) (MIT): `QIconPacks::icon("phosphor-fill", "heart", color)`. **They are not MIT** and are packaged on their own (`nt6-icon-packs`, CMake component `IconPacks`, left out of the snap; `-DNT_BUILD_ICON_PACKS=OFF` or `-DNT_ICON_PACKS="lucide;phosphor"` to take fewer); each pack loads when it is first used. [Where the fonts come from](third_party/icon-packs/README.md).
+
+```cmake
+find_package(Nt6 REQUIRED COMPONENTS Widgets Icons BrandIcons FontAwesome IconPacks)
+target_link_libraries(app PRIVATE Nt6::Widgets Nt6::Icons Nt6::BrandIcons Nt6::FontAwesome Nt6::IconPacks)
+```
+
 ### Additions to Qt classes
 
 | Class | Addition |

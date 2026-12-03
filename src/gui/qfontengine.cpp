@@ -9,6 +9,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_OUTLINE_H
+#include FT_TRUETYPE_TABLES_H
 #endif
 
 #include <QtGui/qpainterpath.h>
@@ -772,7 +773,13 @@ int QFontEngine::addApplicationFont(const QByteArray &data) {
                     font.families.append(name);
             }
             if (i == 0) {
-                font.weight = (face->style_flags & FT_STYLE_FLAG_BOLD) ? 700 : 400;
+                // The weight class of the OS/2 table, which tells a Black or Light face of a family from a Regular one
+                // (the style flags only know bold); a font without the table is regular, or bold if it says so.
+                const auto *os2 = static_cast<const TT_OS2 *>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
+                if (os2 && os2->usWeightClass >= 1 && os2->usWeightClass <= 1000)
+                    font.weight = os2->usWeightClass;
+                else
+                    font.weight = (face->style_flags & FT_STYLE_FLAG_BOLD) ? 700 : 400;
                 font.italic = (face->style_flags & FT_STYLE_FLAG_ITALIC) != 0;
             }
             FT_Done_Face(face);

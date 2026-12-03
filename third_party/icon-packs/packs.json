@@ -1,0 +1,132 @@
+{
+ "lucide": {
+  "title": "Lucide",
+  "source": "lucide",
+  "license": "ISC",
+  "version": "1.86.0",
+  "url": "https://lucide.dev",
+  "font": "lucide/lucide.ttf",
+  "names": "lucide/lucide.json",
+  "count": 2511
+ },
+ "material-design": {
+  "title": "Material Design Icons",
+  "source": "material-design-icons",
+  "license": "Apache-2.0",
+  "version": "7.4.47",
+  "url": "https://pictogrammers.com/library/mdi/",
+  "font": "material-design-icons/material-design.ttf",
+  "names": "material-design-icons/material-design.json",
+  "count": 7448
+ },
+ "phosphor": {
+  "title": "Phosphor",
+  "source": "phosphor",
+  "license": "MIT",
+  "version": "2.1.2",
+  "url": "https://phosphoricons.com",
+  "font": "phosphor/phosphor.ttf",
+  "names": "phosphor/phosphor.json",
+  "count": 1530
+ },
+ "phosphor-bold": {
+  "title": "Phosphor Bold",
+  "source": "phosphor",
+  "license": "MIT",
+  "version": "2.1.2",
+  "url": "https://phosphoricons.com",
+  "font": "phosphor/phosphor-bold.ttf",
+  "names": "phosphor/phosphor-bold.json",
+  "count": 1530
+ },
+ "phosphor-light": {
+  "title": "Phosphor Light",
+  "source": "phosphor",
+  "license": "MIT",
+  "version": "2.1.2",
+  "url": "https://phosphoricons.com",
+  "font": "phosphor/phosphor-light.ttf",
+  "names": "phosphor/phosphor-light.json",
+  "count": 1530
+ },
+ "phosphor-thin": {
+  "title": "Phosphor Thin",
+  "source": "phosphor",
+  "license": "MIT",
+  "version": "2.1.2",
+  "url": "https://phosphoricons.com",
+  "font": "phosphor/phosphor-thin.ttf",
+  "names": "phosphor/phosphor-thin.json",
+  "count": 1530
+ },
+ "phosphor-fill": {
+  "title": "Phosphor Fill",
+  "source": "phosphor",
+  "license": "MIT",
+  "version": "2.1.2",
+  "url": "https://phosphoricons.com",
+  "font": "phosphor/phosphor-fill.ttf",
+  "names": "phosphor/phosphor-fill.json",
+  "count": 1530
+ },
+ "tabler": {
+  "title": "Tabler",
+  "source": "tabler",
+  "license": "MIT",
+  "version": "3.55.0",
+  "url": "https://tabler.io/icons",
+  "font": "tabler/tabler.ttf",
+  "names": "tabler/tabler.json",
+  "count": 5589
+ },
+ "tabler-filled": {
+  "title": "Tabler Filled",
+  "source": "tabler",
+  "license": "MIT",
+  "version": "3.55.0",
+  "url": "https://tabler.io/icons",
+  "font": "tabler/tabler-filled.ttf",
+  "names": "tabler/tabler-filled.json",
+  "count": 1376
+ },
+ "codicons": {
+  "title": "Codicons",
+  "source": "codicons",
+  "license": "CC-BY-4.0 (icons), MIT (code)",
+  "version": "0.0.46-24",
+  "url": "https://github.com/microsoft/vscode-codicons",
+  "font": "codicons/codicons.ttf",
+  "names": "codicons/codicons.json",
+  "count": 746
+ },
+ "eva-icons": {
+  "title": "Eva Icons",
+  "source": "eva-icons",
+  "license": "MIT",
+  "version": "1.1.3",
+  "url": "https://akveo.github.io/eva-icons/",
+  "font": "eva-icons/eva-icons.ttf",
+  "names": "eva-icons/eva-icons.json",
+  "count": 490
+ },
+ "simple-line-icons": {
+  "title": "Simple Line Icons",
+  "source": "simple-line-icons",
+  "license": "MIT",
+  "version": "2.5.5",
+  "url": "https://simplelineicons.github.io",
+  "font": "simple-line-icons/simple-line-icons.ttf",
+  "names": "simple-line-icons/simple-line-icons.json",
+  "count": 189
+ },
+ "bootstrap-icons": {
+  "title": "Bootstrap Icons",
+  "source": "bootstrap-icons",
+  "license": "MIT",
+  "version": "1.13.2",
+  "url": "https://icons.getbootstrap.com",
+  "font": "bootstrap-icons/bootstrap-icons.ttf",
+  "names": "bootstrap-icons/bootstrap-icons.json",
+  "count": 2078
+ }
+}

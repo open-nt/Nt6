@@ -1599,6 +1599,27 @@ static void closeCipher(const QString &conn) {
     QSqlDatabase::removeDatabase(conn);
 }
 
+// The R*Tree module (GeoPackage spatial indexes): an rtree table answers a box query.
+static void testSqliteRtree(const QString &dir) {
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(s("QSQLITE"), s("rtree"));
+        db.setDatabaseName(dir + s("/rtree.db"));
+        CHECK(db.open());
+        QSqlQuery q(db);
+        CHECK(q.exec(s("CREATE VIRTUAL TABLE idx USING rtree(id, minx, maxx, miny, maxy)")));
+        CHECK(q.exec(s("INSERT INTO idx VALUES (1, 0, 1, 0, 1), (2, 10, 11, 10, 11), (3, 0.5, 2, 0.5, 2)")));
+        CHECK(q.exec(s("SELECT id FROM idx WHERE minx <= 1.5 AND maxx >= 0.8 AND miny <= 1.5 AND maxy >= 0.8 ORDER BY id")));
+        QList<int> ids;
+        while (q.next()) {
+            ids.append(q.value(0).toInt());
+        }
+        CHECK(ids == (QList<int>{1, 3}));
+        CHECK(q.exec(s("SELECT rtreecheck('idx')")) && q.next() && q.value(0).toString() == s("ok"));
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(s("rtree"));
+}
+
 static QByteArray firstBytes(const QString &file, int n = 16) {
     QFile f(file);
     return f.open(QIODevice::ReadOnly) ? f.read(n) : QByteArray();
@@ -1728,6 +1749,7 @@ int main(int argc, char **argv) {
         testSqliteConnections(dir.path());
         testSqliteExtras(dir.path());
         testSqliteCipher(dir.path());
+        testSqliteRtree(dir.path());
         testQueryModel();
         testTableModel();
         testRelationalModel();

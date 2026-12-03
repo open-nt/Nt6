@@ -551,8 +551,10 @@ if(NT_SQLITE_IS_BUNDLED)
     # An object library of its own, so that the C code does not get the C++ warning options of Nt.
     add_library(NtSqliteBundled OBJECT ${NT_SQLITE_SOURCE})
     set_target_properties(NtSqliteBundled PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+    # R*Tree: the spatial index GeoPackage files use (gpkg_rtree_index), as the system SQLite of the Linux
+    # distributions has it.
     target_compile_definitions(NtSqliteBundled PRIVATE
-        SQLITE_THREADSAFE=2 SQLITE_ENABLE_COLUMN_METADATA SQLITE_OMIT_LOAD_EXTENSION)
+        SQLITE_THREADSAFE=2 SQLITE_ENABLE_COLUMN_METADATA SQLITE_OMIT_LOAD_EXTENSION SQLITE_ENABLE_RTREE)
     if(NT_SQLITE_HAS_CIPHER)
         # The SQLCipher 4 compatible scheme, so that the files open with the standard sqlcipher tools.
         target_compile_definitions(NtSqliteBundled PRIVATE CODEC_TYPE=CODEC_TYPE_SQLCIPHER)

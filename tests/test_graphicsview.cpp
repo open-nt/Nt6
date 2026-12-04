@@ -116,6 +116,7 @@ private slots:
     void touchEvent();
     void destroyingItemIsNotMeasured();
     void translucentEmbeddedViewShowsWhatIsBehind();
+    void rotationIsAboutTheOriginBeforeTheTransform();
 };
 
 void TestGraphicsView::itemTreeAndTransforms() {
@@ -751,6 +752,25 @@ void TestGraphicsView::translucentEmbeddedViewShowsWhatIsBehind() {
     painter.end();
     QVERIFY(image.pixelColor(5, 5) != QColor(200, 0, 0));
     QCOMPARE(image.pixelColor(50, 50), QColor(0, 0, 200));
+}
+
+// As in Qt: rotation and scale about the transform origin come first, in the item's own coordinates, then
+// transform(), then pos(). An item drawn at twice its size by setTransform() turns about its own centre (the flight
+// instruments in gva-widgets scale their SVG items this way and rotate them about the SVG's centre).
+void TestGraphicsView::rotationIsAboutTheOriginBeforeTheTransform() {
+    QGraphicsRectItem item(0, 0, 100, 100);
+    item.setTransform(QTransform::fromScale(2, 2));
+    item.setTransformOriginPoint(50, 50);
+    item.setRotation(90);
+    QCOMPARE(item.mapToScene(QPointF(50, 50)), QPointF(100, 100));
+    // (100, 50) is 50 to the right of the centre: turned 90 degrees clockwise it is 50 below, then scaled by 2.
+    QCOMPARE(item.mapToScene(QPointF(100, 50)), QPointF(100, 200));
+    item.setPos(10, 20);
+    QCOMPARE(item.mapToScene(QPointF(50, 50)), QPointF(110, 120));
+    item.setRotation(0);
+    item.setScale(0.5);
+    QCOMPARE(item.mapToScene(QPointF(0, 0)), QPointF(10 + 50, 20 + 50));
+    QCOMPARE(item.mapRectToScene(item.rect()), QRectF(60, 70, 100, 100));
 }
 
 QTEST_MAIN(TestGraphicsView)

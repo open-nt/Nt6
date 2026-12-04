@@ -19,14 +19,10 @@
 
 using Access = QGraphicsItemAccess;
 
+// As in Qt, a point of the item is first scaled and rotated about the transform origin, in the item's own
+// coordinates, then mapped by transform(), then by the transformations() list, then moved by pos().
 QTransform QGraphicsItem::Private::localTransform() const {
-    QTransform t = transform;
-    if (!transformations.isEmpty()) {
-        QMatrix4x4 m;
-        for (const QGraphicsTransform *transformation : transformations)
-            transformation->applyTo(&m);
-        t *= m.toTransform();
-    }
+    QTransform t;
     if (rotation != 0.0 || scale != 1.0) {
         t *= QTransform::fromTranslate(-origin.x(), -origin.y());
         t *= QTransform::fromScale(scale, scale);
@@ -34,6 +30,13 @@ QTransform QGraphicsItem::Private::localTransform() const {
         r.rotate(rotation);
         t *= r;
         t *= QTransform::fromTranslate(origin.x(), origin.y());
+    }
+    t *= transform;
+    if (!transformations.isEmpty()) {
+        QMatrix4x4 m;
+        for (const QGraphicsTransform *transformation : transformations)
+            transformation->applyTo(&m);
+        t *= m.toTransform();
     }
     t *= QTransform::fromTranslate(pos.x(), pos.y());
     return t;
@@ -860,6 +863,10 @@ QTransform QGraphicsItem::itemTransform(const QGraphicsItem *other, bool *ok) co
 
 /*!
     Sets the transformation of the item to \a matrix, or combines it with the current one if \a combine.
+
+    As in Qt, the rotation() and scale() about transformOriginPoint() are applied to the item's coordinates before this
+    transformation, and pos() after it: an item scaled with setTransform() turns about an origin given in its own,
+    unscaled, coordinates.
 */
 void QGraphicsItem::setTransform(const QTransform &matrix, bool combine) {
     QTransform t = combine ? matrix * d_ptr->transform : matrix;

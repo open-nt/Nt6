@@ -1781,6 +1781,36 @@ static void testLcdNumber() {
     lcd.setEnabled(true);
 }
 
+// A widget that is hidden gives its room to the others, and takes it back when it is shown, as in Qt.
+static void testSplitterHiddenWidget() {
+    QWidget top;
+    top.resize(400, 100);
+    auto *layout = new QVBoxLayout(&top);
+    layout->setContentsMargins(0, 0, 0, 0);
+    QSplitter split(&top);
+    layout->addWidget(&split);
+    auto *a = new Box(QSize(0, 0)), *b = new Box(QSize(0, 0)), *c = new Box(QSize(0, 0));
+    split.addWidget(a);
+    split.addWidget(b);
+    split.addWidget(c);
+    split.setSizes({100, 100, 100});
+    top.show();
+    settle(&top);
+    const int handle = split.handleWidth();
+    a->hide();
+    c->hide();
+    settle(&top);
+    CHECK(b->width() == 400);                       // the only widget with room takes all of it
+    CHECK(split.handle(1) && !split.handle(1)->isVisible()); // and has no handle
+    a->show();
+    settle(&top);
+    CHECK(a->width() > 0 && b->width() > 0 && a->width() + b->width() + handle == 400);
+    CHECK(split.handle(1) && split.handle(1)->isVisible());
+    c->show();
+    settle(&top);
+    CHECK(a->width() > 0 && b->width() > 0 && c->width() > 0 && a->width() + b->width() + c->width() + 2 * handle == 400);
+}
+
 static void testSplitter() {
     std::vector<std::pair<int, int>> moves;
     QWidget top;
@@ -2238,6 +2268,7 @@ int main(int argc, char **argv) {
     testDial();
     testLcdNumber();
     testSplitter();
+    testSplitterHiddenWidget();
     testStatusBar();
     testHideTakesFocus();
     testEverythingPaints();

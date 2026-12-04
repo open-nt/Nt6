@@ -76,6 +76,7 @@ private:
     void init();
     void removeItem(QObject *widget);
     int available() const;
+    int shownCount() const;
     int minimumOf(const Item &item) const;
     bool canCollapse(const Item &item) const;
     void fit();

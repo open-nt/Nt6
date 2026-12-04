@@ -6,6 +6,9 @@
 #include <QtMultimedia/qmediaplayer.h>
 
 #include "qwavedecoder_p.h"
+#ifdef NT_HAVE_FFMPEG
+#include "qmediaplayer_ffmpeg_p.h"
+#endif
 
 #include <QtCore/qelapsedtimer.h>
 #include <QtCore/qfile.h>
@@ -71,6 +74,53 @@ public:
         rateReader.reset();
         reader.reset();
         clockRunning = false;
+#ifdef NT_HAVE_FFMPEG
+        if (engine)
+            engine->stop();
+#endif
+    }
+
+    bool usesEngine() const {
+#ifdef NT_HAVE_FFMPEG
+        return engine != nullptr;
+#else
+        return false;
+#endif
+    }
+
+    qint64 durationMs() const {
+#ifdef NT_HAVE_FFMPEG
+        if (engine)
+            return engine->durationMs();
+#endif
+        return info.durationMs();
+    }
+
+    bool hasVideo() const {
+#ifdef NT_HAVE_FFMPEG
+        return engine && engine->hasVideo();
+#else
+        return false;
+#endif
+    }
+
+    bool hasAudio() const {
+#ifdef NT_HAVE_FFMPEG
+        if (engine)
+            return engine->hasAudio();
+#endif
+        return loaded;
+    }
+
+    // The sink that frames go to: the video output itself, or the sink it keeps as a child (QVideoWidget,
+    // QGraphicsVideoItem).
+    QVideoSink *resolvedSink() const {
+        QObject *out = videoOutput.data();
+        if (!out)
+            return nullptr;
+        if (auto *videoSink = qobject_cast<QVideoSink *>(out))
+            return videoSink;
+        return out->findChild<QVideoSink *>(QString(), Qt::FindDirectChildrenOnly);
     }
 
     // The rate playback runs at: the requested one, within what sounds useful.
@@ -81,23 +131,29 @@ public:
 
     void unload() {
         teardown();
-        const bool hadAudio = loaded;
-        const qint64 oldDuration = info.durationMs();
+        const bool hadAudio = hasAudio();
+        const bool hadVideo = hasVideo();
+        const qint64 oldDuration = durationMs();
         const bool wasSeekable = seekable;
         const bool hadMetaData = loaded;
         loaded = false;
         seekable = false;
         info = WaveInfo();
+#ifdef NT_HAVE_FFMPEG
+        engine.reset();
+#endif
         file.reset();
         sourceDevice = nullptr;
         position = 0;
         setState(QMediaPlayer::StoppedState);
         if (oldDuration != 0)
             emit q->durationChanged(0);
-        if (hadAudio) {
+        if (hadAudio)
             emit q->hasAudioChanged(false);
+        if (hadVideo)
+            emit q->hasVideoChanged(false);
+        if (hadMetaData)
             emit q->bufferProgressChanged(0.0f);
-        }
         if (wasSeekable)
             emit q->seekableChanged(false);
         if (hadMetaData)
@@ -115,16 +171,37 @@ public:
         }
         if (!QtMultimediaPrivate::parseWave(device, &info, &message)) {
             info = WaveInfo();
+#ifdef NT_HAVE_FFMPEG
+            // Not WAV: FFmpeg reads it from the start.
+            QString ffmpegMessage;
+            if (!device->isSequential() && device->seek(0))
+                engine = QtMultimediaPrivate::MediaEngine::open(device, source.fileName(), &ffmpegMessage);
+            if (engine) {
+                engine->setVideoSink(resolvedSink());
+            } else {
+                setStatus(QMediaPlayer::InvalidMedia);
+                setError(QMediaPlayer::FormatError, ffmpegMessage.isEmpty() ? message : ffmpegMessage);
+                return;
+            }
+#else
             setStatus(QMediaPlayer::InvalidMedia);
             setError(QMediaPlayer::FormatError, message);
             return;
+#endif
         }
         loaded = true;
+#ifdef NT_HAVE_FFMPEG
+        seekable = engine ? engine->isSeekable() : !device->isSequential();
+#else
         seekable = !device->isSequential();
+#endif
         if (error != QMediaPlayer::NoError)
             setError(QMediaPlayer::NoError, QString());
-        emit q->durationChanged(info.durationMs());
-        emit q->hasAudioChanged(true);
+        emit q->durationChanged(durationMs());
+        if (hasAudio())
+            emit q->hasAudioChanged(true);
+        if (hasVideo())
+            emit q->hasVideoChanged(true);
         emit q->bufferProgressChanged(1.0f);
         if (seekable)
             emit q->seekableChanged(true);
@@ -154,6 +231,10 @@ public:
     }
 
     qint64 livePosition() const {
+#ifdef NT_HAVE_FFMPEG
+        if (engine)
+            return engine->position();
+#endif
         if (info.frames <= 0)
             return 0;
         const qint64 total = startFrame + playedFrames();
@@ -164,6 +245,15 @@ public:
 
     bool startPlayback(qint64 ms) {
         teardown();
+#ifdef NT_HAVE_FFMPEG
+        if (engine) {
+            const QAudioDevice device = output ? output->device() : QAudioDevice();
+            const qreal volume = output && !output->isMuted() ? qreal(output->volume()) : 0.0;
+            engine->start(ms, loops == QMediaPlayer::Infinite ? -1 : loops, effectiveRate(), device, volume, q);
+            timer.start();
+            return true;
+        }
+#endif
         startFrame = std::clamp<qint64>(msToFrames(ms), 0, info.frames);
         clockAccumulated = 0;
         playingRate = effectiveRate();
@@ -193,6 +283,10 @@ public:
     }
 
     void applyVolume() {
+#ifdef NT_HAVE_FFMPEG
+        if (engine && output)
+            engine->setVolume(output->isMuted() ? 0.0 : qreal(output->volume()));
+#endif
         if (sink && output)
             sink->setVolume(output->isMuted() ? 0.0 : qreal(output->volume()));
     }
@@ -220,7 +314,7 @@ public:
             s->deleteLater();
         }
         teardown();
-        setPositionValue(info.durationMs());
+        setPositionValue(durationMs());
         setState(QMediaPlayer::StoppedState);
         setStatus(QMediaPlayer::EndOfMedia);
     }
@@ -228,7 +322,13 @@ public:
     void tick() {
         if (state != QMediaPlayer::PlayingState)
             return;
-        if (!sink) {
+#ifdef NT_HAVE_FFMPEG
+        if (engine && engine->atEnd()) {
+            endOfMedia();
+            return;
+        }
+#endif
+        if (!usesEngine() && !sink) {
             const qint64 toPlay = framesToPlay();
             if (toPlay >= 0 && playedFrames() >= toPlay) {
                 endOfMedia();
@@ -256,6 +356,10 @@ public:
     }
 
     void pausePlayback() {
+#ifdef NT_HAVE_FFMPEG
+        if (engine)
+            engine->pause();
+#endif
         if (sink)
             sink->suspend();
         if (clockRunning) {
@@ -268,9 +372,13 @@ public:
     }
 
     void resumePlayback() {
-        if (sink)
+        if (usesEngine()) {
+#ifdef NT_HAVE_FFMPEG
+            engine->resume();
+#endif
+        } else if (sink) {
             sink->resume();
-        else {
+        } else {
             clock.start();
             clockRunning = true;
         }
@@ -302,12 +410,15 @@ public:
     bool clockRunning = false;
     qint64 clockAccumulated = 0;
     QTimer timer;
+#ifdef NT_HAVE_FFMPEG
+    std::unique_ptr<QtMultimediaPrivate::MediaEngine> engine;
+#endif
 };
 
 /*!
     \class QMediaPlayer
     \inmodule NtMultimedia
-    \brief The QMediaPlayer class plays audio files.
+    \brief The QMediaPlayer class plays audio and video files.
 
     Set a source and an audio output, then play():
 
@@ -334,13 +445,21 @@ public:
 
     Without an audio output the player plays silently: the position still moves in real time.
 
+    Set a QVideoSink, QVideoWidget or QGraphicsVideoItem with setVideoOutput() to show the video.
+
     \differences
-    Only WAV files can be played: 8, 16, 24 or 32-bit integer samples or 32 or 64-bit floating point
-    samples, up to 8 channels. Other formats give FormatError. There is no video: setVideoOutput()
-    stores the object but nothing is drawn, and hasVideo() is always \c false. The playback rate
-    changes the pitch with the speed, as a tape does. There are no tracks,
-    \c bufferedTimeRange() or \c setActiveAudioTrack(). Local files, resources (\c{qrc:/} or
-    \c{:/}) and devices given to setSourceDevice() can be played, not network URLs.
+    What can be played depends on how Nt was built. With FFmpeg (\c{-DNT_MULTIMEDIA_FFMPEG}, on by default
+    where FFmpeg's development files are found), the player plays what FFmpeg decodes: video goes to the video
+    output's QVideoSink as \c Format_YUV420P frames, decoded in software, and audio is resampled to the audio
+    output's device. The audio output is the clock that frames are shown by; without an audio output, or when its
+    device cannot be opened, the picture plays by the wall clock and nothing is heard. Late frames are dropped.
+    Without FFmpeg (and on Android) only WAV files play: 8, 16, 24 or 32-bit integer samples or 32 or 64-bit
+    floating point samples, up to 8 channels; other formats give FormatError and hasVideo() is always \c false.
+    WAV files are played by Nt itself in both builds. The playback rate changes the pitch with the speed, as a
+    tape does. setLoops() takes effect at the next play() or seek. There are no tracks, subtitles,
+    \c bufferedTimeRange() or \c setActiveAudioTrack(), and no hardware decoding. Local files, resources
+    (\c{qrc:/} or \c{:/}) and devices given to setSourceDevice() can be played, not network URLs or streams;
+    FFmpeg reads only devices that are not sequential.
     \enddifferences
 
     \sa QAudioOutput, QSoundEffect
@@ -439,12 +558,18 @@ void QMediaPlayer::setAudioOutput(QAudioOutput *output) {
 QObject *QMediaPlayer::videoOutput() const { return d->videoOutput.data(); }
 
 /*!
-    Stores \a output as the video output. Nt plays no video, so nothing is drawn on it.
+    Shows the video on \a output: a QVideoSink, or an object that keeps one as a direct child, such as
+    QVideoWidget and QGraphicsVideoItem. The player does not take ownership, and stops writing to the sink when
+    it is destroyed. With \c nullptr the video is not shown.
 */
 void QMediaPlayer::setVideoOutput(QObject *output) {
     if (output == d->videoOutput)
         return;
     d->videoOutput = output;
+#ifdef NT_HAVE_FFMPEG
+    if (d->engine)
+        d->engine->setVideoSink(d->resolvedSink());
+#endif
     emit videoOutputChanged();
 }
 
@@ -456,9 +581,10 @@ void QMediaPlayer::setVideoOutput(QObject *output) {
 void QMediaPlayer::setVideoSink(QVideoSink *sink) { setVideoOutput(sink); }
 
 /*!
-    Returns the video output if it is a QVideoSink, or \c nullptr.
+    Returns the sink the video goes to: the video output if it is a QVideoSink, the sink of a QVideoWidget or
+    QGraphicsVideoItem, or \c nullptr.
 */
-QVideoSink *QMediaPlayer::videoSink() const { return qobject_cast<QVideoSink *>(videoOutput()); }
+QVideoSink *QMediaPlayer::videoSink() const { return d->resolvedSink(); }
 
 /*!
     Returns whether the player is stopped, playing or paused.
@@ -473,7 +599,7 @@ QMediaPlayer::MediaStatus QMediaPlayer::mediaStatus() const { return d->status; 
 /*!
     Returns the length of the source in milliseconds, or 0 if none is loaded.
 */
-qint64 QMediaPlayer::duration() const { return d->info.durationMs(); }
+qint64 QMediaPlayer::duration() const { return d->durationMs(); }
 
 /*!
     Returns the playback position in milliseconds.
@@ -483,12 +609,13 @@ qint64 QMediaPlayer::position() const { return d->state == PlayingState ? d->liv
 /*!
     Returns \c true if the source has audio; otherwise returns \c false.
 */
-bool QMediaPlayer::hasAudio() const { return d->loaded; }
+bool QMediaPlayer::hasAudio() const { return d->hasAudio(); }
 
 /*!
-    Returns \c false: Nt plays no video.
+    Returns \c true if the source has video; otherwise returns \c false. Only a build of Nt with FFmpeg plays
+    video.
 */
-bool QMediaPlayer::hasVideo() const { return false; }
+bool QMediaPlayer::hasVideo() const { return d->hasVideo(); }
 
 /*!
     Returns 1.0 when a source is loaded, since the player reads it as it plays, and 0.0 otherwise.
@@ -548,6 +675,10 @@ bool QMediaPlayer::isAvailable() const { return true; }
 QMediaMetaData QMediaPlayer::metaData() const {
     if (!d->loaded)
         return QMediaMetaData();
+#ifdef NT_HAVE_FFMPEG
+    if (d->engine)
+        return d->engine->metaData();
+#endif
     QMediaMetaData data = d->info.metaData;
     data.insert(QMediaMetaData::Duration, duration());
     data.insert(QMediaMetaData::FileFormat, QVariant::fromValue(QMediaFormat::Wave));

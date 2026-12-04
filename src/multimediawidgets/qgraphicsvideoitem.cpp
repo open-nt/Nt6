@@ -21,8 +21,8 @@
     \endcode
 
     \differences
-    Frames are converted with QVideoFrame::toImage() and drawn with QPainter, without the GPU. Nt's
-    QMediaPlayer plays no video, so the item shows frames from a capture session or from a sink fed directly.
+    Frames are converted with QVideoFrame::toImage() and drawn with QPainter, without the GPU. QMediaPlayer
+    shows video on the item only in a build of Nt with FFmpeg.
     \enddifferences
 
     \sa QVideoWidget, QVideoSink

@@ -145,6 +145,43 @@ int main(int argc, char **argv) {
         CHECK(videoSession.videoSink() == item->videoSink());
     }
 
+#ifdef NT_HAVE_FFMPEG
+    // A player shows its video on the item, and the item can go first while it plays.
+    {
+        QTemporaryDir dir;
+        const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+        const QString clip = dir.filePath(QStringLiteral("clip.mkv"));
+        if (ffmpeg.isEmpty() ||
+            QProcess::execute(ffmpeg, {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"),
+                                       QStringLiteral("lavfi"), QStringLiteral("-i"),
+                                       QStringLiteral("testsrc=size=160x120:rate=25:duration=1"),
+                                       QStringLiteral("-c:v"), QStringLiteral("mpeg4"), clip}) != 0) {
+            std::printf("SKIP player on a video item: the ffmpeg program is not there to make a test clip\n");
+        } else {
+            QGraphicsScene scene;
+            auto *item = new QGraphicsVideoItem;
+            scene.addItem(item);
+            QMediaPlayer player;
+            player.setVideoOutput(item);
+            CHECK(player.videoSink() == item->videoSink());
+            player.setSource(QUrl::fromLocalFile(clip));
+            CHECK(player.hasVideo() && !player.hasAudio());
+            player.play();
+            QElapsedTimer timer;
+            timer.start();
+            while (item->nativeSize().isEmpty() && timer.elapsed() < 3000)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            CHECK(item->nativeSize() == QSizeF(160, 120));
+            delete item;
+            timer.restart();
+            while (timer.elapsed() < 100)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            CHECK(player.isPlaying());
+            CHECK(player.videoSink() == nullptr);
+        }
+    }
+#endif
+
     if (g_failures) {
         std::printf("%d failure(s)\n", g_failures);
         return 1;

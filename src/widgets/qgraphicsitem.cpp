@@ -559,7 +559,8 @@ bool QGraphicsItem::isSelected() const { return d_ptr->selected; }
     Selects the item if \a selected, or deselects it. Only an item with ItemIsSelectable can be selected.
 */
 void QGraphicsItem::setSelected(bool selected) {
-    if (selected && !(d_ptr->flags & ItemIsSelectable))
+    // Only a visible, enabled, selectable item can be selected, as in Qt.
+    if (selected && (!(d_ptr->flags & ItemIsSelectable) || !isVisible() || !isEnabled()))
         return;
     selected = itemChange(ItemSelectedChange, QVariant(selected)).toBool();
     if (selected == d_ptr->selected)

@@ -301,6 +301,13 @@ void TestGraphicsView::focusSelectionAndKeys() {
 
     b->hide(); // a hidden item loses the focus
     QCOMPARE(scene.focusItem(), nullptr);
+    b->setSelected(true); // and cannot be selected
+    QVERIFY(!b->isSelected());
+    b->show();
+    b->setEnabled(false); // nor can a disabled one
+    b->setSelected(true);
+    QVERIFY(!b->isSelected());
+    b->setEnabled(true);
 }
 
 void TestGraphicsView::viewDrawsScene() {

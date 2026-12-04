@@ -605,13 +605,14 @@ QImage QImage::scaled(const QSize &size, Qt::AspectRatioMode aspectMode, Qt::Tra
         return convertToFormat(Format_RGB32).scaled(target, Qt::IgnoreAspectRatio, mode).convertToFormat(d->format);
     const bool opaque = QtImageFormat::isOpaque(d->format);
     QImage out(target, opaque ? Format_RGB32 : Format_ARGB32_Premultiplied);
-    out.d->devicePixelRatio = d->devicePixelRatio;
     out.fill(opaque ? 0xff000000u : 0u);
     QPainter painter(&out);
     painter.setCompositionMode(QPainter::CompositionMode_Source);
     painter.setRenderHint(QPainter::SmoothPixmapTransform, mode == Qt::SmoothTransformation);
     painter.drawImage(QRectF(0, 0, target.width(), target.height()), *this, QRectF(0, 0, d->width, d->height));
     painter.end();
+    // The ratio is carried over only now: set before painting, it scaled the painter and cropped the result.
+    out.d->devicePixelRatio = d->devicePixelRatio;
     return out.format() == d->format ? out : out.convertToFormat(d->format);
 }
 

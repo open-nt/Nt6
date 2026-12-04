@@ -407,6 +407,17 @@ void TestGuiAdditions::imageScaled() {
     QCOMPARE(big.format(), QImage::Format_RGB32);
     QCOMPARE(big.pixel(5, 10), qRgb(0, 0, 0));
     QCOMPARE(big.pixel(35, 10), qRgb(255, 255, 255));
+
+    // At a device pixel ratio of 2 the whole image is scaled, not a doubled corner of it, and the ratio is kept.
+    QImage hiDpi = halves;
+    hiDpi.setDevicePixelRatio(2.0);
+    const QImage down = hiDpi.scaled(QSize(2, 1));
+    QCOMPARE(down.devicePixelRatio(), 2.0);
+    QCOMPARE(down.pixel(0, 0), qRgb(0, 0, 0));
+    QCOMPARE(down.pixel(1, 0), qRgb(255, 255, 255));
+    const QImage up = hiDpi.scaled(40, 20);
+    QCOMPARE(up.pixel(5, 10), qRgb(0, 0, 0));
+    QCOMPARE(up.pixel(35, 10), qRgb(255, 255, 255));
 }
 
 void TestGuiAdditions::pixmapScaled() {

@@ -1402,6 +1402,29 @@ private:
     QSize m_hint;
 };
 
+// A tool button draws its icon at iconSize() in the middle of the button, not as large as the button.
+static void testToolButtonIconSize() {
+    QWidget top;
+    top.resize(120, 80);
+    QPixmap big(64, 64);
+    big.fill(QColor(255, 0, 0));
+    QToolButton button(&top);
+    button.setGeometry(10, 10, 40, 40);
+    button.setAutoRaise(true);
+    button.setToolButtonStyle(Qt::ToolButtonIconOnly);
+    button.setIcon(QIcon(big));
+    button.setIconSize(QSize(16, 16));
+    top.show();
+    settle(&top);
+    hover(&top, QPoint(110, 70));
+    const QImage image = grab(&top);
+    const QPoint origin = inWindow(&button);
+    const auto isRed = [&](QPoint at) { return image.pixelColor(origin + at) == QColor(255, 0, 0); };
+    CHECK(isRed(QPoint(20, 20)));  // the middle of the button: inside the 16 px square (12 to 28)
+    CHECK(!isRed(QPoint(4, 4)));   // the corner: outside it
+    CHECK(!isRed(QPoint(35, 20))); // beside it: a 40 px icon would reach here
+}
+
 static void testToolButton() {
     int clicked = 0, toggles = 0;
     QWidget top;
@@ -2211,6 +2234,7 @@ int main(int argc, char **argv) {
     testTabWidget();
     testToolTips();
     testToolButton();
+    testToolButtonIconSize();
     testDial();
     testLcdNumber();
     testSplitter();

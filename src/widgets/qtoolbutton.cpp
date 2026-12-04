@@ -289,14 +289,14 @@ void QToolButton::paintEvent(QPaintEvent *event) {
         painter.setPen(ink);
         const int textWidth = showsText() ? fontMetrics().horizontalAdvance(text()) : 0;
         const auto paint = [&](const QRect &area) {
-            if (inked) {
-                // At its own size, in the middle of the room for it.
-                const QRect icons(area.left() + (area.width() - size.width()) / 2,
-                                  area.top() + (area.height() - size.height()) / 2, size.width(), size.height());
+            // At iconSize(), in the middle of the room for it: handing the whole room to the icon draws it as large
+            // as the button, whatever iconSize() says.
+            const QRect icons(area.left() + (area.width() - size.width()) / 2,
+                              area.top() + (area.height() - size.height()) / 2, size.width(), size.height());
+            if (inked)
                 QMaterialStyle::paintIcon(&painter, icons, icon(), mode, state, ink);
-            } else {
-                icon().paint(&painter, area, Qt::AlignCenter, mode, state);
-            }
+            else
+                icon().paint(&painter, icons, Qt::AlignCenter, mode, state);
         };
         if (!showsText()) {
             paint(content);

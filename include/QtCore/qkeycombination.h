@@ -18,10 +18,8 @@
     combination.keyboardModifiers(); // Qt::ControlModifier
     \endcode
 
-    \differences
-    There is no constructor from Qt::Modifiers, and \c{Qt::CTRL | Qt::Key_S} gives an \c int rather than a
-    QKeyCombination; both convert to one another.
-    \enddifferences
+    \c{Qt::CTRL | Qt::Key_S} and \c{Qt::ControlModifier | Qt::Key_S} both give a QKeyCombination, which
+    converts to and from the \c int that a key ORed with modifiers stands for.
 
     \sa QKeySequence
 */
@@ -36,6 +34,12 @@ public:
         Constructs a combination of \a key with \a modifiers.
     */
     constexpr explicit QKeyCombination(Qt::KeyboardModifiers modifiers, Qt::Key key = Qt::Key_unknown) noexcept
+        : m_combined(modifiers.toInt() | static_cast<int>(key)) {}
+    /*!
+        \overload
+        Constructs a combination of \a key with \a modifiers, given as Qt::Modifier values such as Qt::CTRL.
+    */
+    constexpr explicit QKeyCombination(Qt::Modifiers modifiers, Qt::Key key = Qt::Key_unknown) noexcept
         : m_combined(modifiers.toInt() | static_cast<int>(key)) {}
 
     /*!
@@ -101,3 +105,19 @@ private:
     static constexpr int kModifierMask = static_cast<int>(0xfe000000u);
     int m_combined;
 };
+
+// Modifier | Key gives a QKeyCombination, as in Qt 6: Qt::CTRL | Qt::Key_S, Qt::CTRL | Qt::SHIFT | Qt::Key_S,
+// Qt::ControlModifier | Qt::Key_S and Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_S. Without these the
+// expression falls back to enum arithmetic, which C++20 deprecates (-Wdeprecated-enum-enum-conversion).
+constexpr QKeyCombination operator|(Qt::Modifier modifier, Qt::Key key) noexcept {
+    return QKeyCombination(Qt::Modifiers(modifier), key);
+}
+constexpr QKeyCombination operator|(Qt::Modifiers modifiers, Qt::Key key) noexcept {
+    return QKeyCombination(modifiers, key);
+}
+constexpr QKeyCombination operator|(Qt::KeyboardModifier modifier, Qt::Key key) noexcept {
+    return QKeyCombination(Qt::KeyboardModifiers(modifier), key);
+}
+constexpr QKeyCombination operator|(Qt::KeyboardModifiers modifiers, Qt::Key key) noexcept {
+    return QKeyCombination(modifiers, key);
+}

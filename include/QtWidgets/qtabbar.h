@@ -181,6 +181,15 @@ private:
     QTransform tabTransform(const QRect &rect) const;
     QSize horizontalSize(int index, bool minimum) const;
     void autoHideChanged();
+    // A navigation rail of the Material style whose destinations do not fit scrolls them.
+    bool isRail() const;
+    int railRange() const;  // how far the rail scrolls: 0 when its destinations fit
+    int railScroll() const; // how far it is scrolled, within railRange()
+    int railHeader() const; // the bottom of the corner widget at the top of a rail, or 0
+    int railTop() const;    // the top of its first destination
+    int railShown() const;  // how far it is drawn scrolled, on its way to railScroll()
+    void scrollRailTo(int scroll, bool spring = false);
+    void showInRail(int index, bool spring = false);
 
     QRect closeRect(int index) const;
     bool valid(int index) const { return index >= 0 && index < count(); }
@@ -194,6 +203,7 @@ private:
     int m_pressedClose = -1;
     int m_dragging = -1;
     int m_dragOffset = 0; // how far the dragged tab is drawn from its place
+    bool m_keyboardFocus = false;
     int m_pressX = 0;
     bool m_closable = false;
     bool m_movable = false;
@@ -207,4 +217,11 @@ private:
     Qt::TextElideMode m_elideMode = Qt::ElideNone;
     bool m_autoHide = false;
     bool m_changeCurrentOnDrag = false;
+    int m_railScroll = 0;      // how far the destinations of a rail are scrolled up
+    int m_railPressScroll = 0; // and how far they were when it was pressed
+    int m_railPressed = -1;    // the destination pressed on a rail that scrolls, chosen at the release
+    bool m_railPressing = false;
+    bool m_railDragged = false; // the press has moved the destinations
+    bool m_railSprung = false;  // the destinations spring to m_railScroll rather than being there
+    int m_railPlaced = 0;       // where they were drawn when the buttons were last placed
 };

@@ -9,6 +9,8 @@
 #include <QtGui/qfont.h>
 #include <QtGui/qfontmetrics.h>
 #include <QtGui/qimage.h>
+#include <QtGui/qimagereader.h>
+#include <QtGui/qpixmap.h>
 #include <QtGui/qpaintengine.h>
 #include <QtGui/qpainter.h>
 #include <QtSvgWidgets/qgraphicssvgitem.h>
@@ -1395,6 +1397,60 @@ static void testGraphicsItem() {
     CHECK(shared->isValid());
 }
 
+// QImageReader, QImage::load() and QPixmap read SVG documents through Nt SVG, as Qt does with its SVG plugin.
+static void testImageReader() {
+    const QByteArray svg = "<?xml version=\"1.0\"?>\n<!-- a logo -->\n"
+                           "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\">"
+                           "<rect x=\"0\" y=\"0\" width=\"20\" height=\"20\" fill=\"#ff0000\"/>"
+                           "<rect x=\"20\" y=\"0\" width=\"20\" height=\"20\" fill=\"#0000ff\"/></svg>";
+    QDir tmp = QDir::temp();
+    const QString path = tmp.filePath(QStringLiteral("nt-test-reader.svg"));
+    {
+        QFile f(path);
+        CHECK(f.open(QIODevice::WriteOnly) && f.write(svg) == svg.size());
+    }
+    CHECK(QImageReader::supportedImageFormats().contains(QByteArray("svg")));
+    CHECK(QImageReader::imageFormat(path) == QByteArray("svg"));
+
+    QImageReader reader(path);
+    CHECK(reader.canRead());
+    CHECK(reader.format() == QByteArray("svg"));
+    CHECK(reader.size() == QSize(40, 20));
+    // Drawn again at the scaled size, not scaled from the small image: the edge between the halves stays sharp.
+    reader.setScaledSize(QSize(400, 200));
+    const QImage big = reader.read();
+    CHECK(big.size() == QSize(400, 200));
+    CHECK(big.pixelColor(195, 100) == QColor(255, 0, 0));
+    CHECK(big.pixelColor(205, 100) == QColor(0, 0, 255));
+
+    QImage image;
+    CHECK(image.load(path));
+    CHECK(image.size() == QSize(40, 20) && image.pixelColor(5, 5) == QColor(255, 0, 0));
+    CHECK(QImage::fromData(svg).pixelColor(35, 5) == QColor(0, 0, 255));
+    CHECK(QPixmap(path).size() == QSize(40, 20));
+
+    // A device, with the format sniffed from its contents.
+    QBuffer buffer;
+    buffer.setData(svg);
+    CHECK(buffer.open(QIODevice::ReadOnly));
+    CHECK(QImageReader::imageFormat(&buffer) == QByteArray("svg") && buffer.pos() == 0);
+    QImageReader fromDevice(&buffer);
+    CHECK(fromDevice.read().size() == QSize(40, 20));
+
+    // Not an image: text that is not SVG, and a broken SVG document.
+    QBuffer text;
+    text.setData("just some <b>text</b>, no svg here");
+    CHECK(text.open(QIODevice::ReadOnly));
+    QImageReader notSvg(&text);
+    CHECK(!notSvg.canRead() && notSvg.error() == QImageReader::UnsupportedFormatError);
+    QBuffer broken;
+    broken.setData("<svg width=\"10\" height=\"10\"><rect");
+    CHECK(broken.open(QIODevice::ReadOnly));
+    QImageReader brokenReader(&broken);
+    CHECK(brokenReader.read().isNull());
+    QFile::remove(path);
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     ::setenv("QT_SCALE_FACTOR", "1", 1);
@@ -1417,6 +1473,7 @@ int main(int argc, char **argv) {
     testGenerator();
     testWidget();
     testGraphicsItem();
+    testImageReader();
     if (g_failures == 0)
         std::puts("all svg tests passed");
     return g_failures == 0 ? 0 : 1;

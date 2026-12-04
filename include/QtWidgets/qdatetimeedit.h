@@ -10,6 +10,9 @@
 
 #include <vector>
 
+class QToolButton;
+class QDialogButtonBox;
+
 class QDateTimeEdit : public QAbstractSpinBox {
     Q_OBJECT
     Q_PROPERTY(QDateTime dateTime READ dateTime WRITE setDateTime NOTIFY dateTimeChanged USER true)
@@ -119,9 +122,15 @@ protected:
     virtual QString textFromDateTime(const QDateTime &dt) const;
     StepEnabled stepEnabled() const override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void changeEvent(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    friend class QMaterialStyle;
     struct Token {
         Section section;
         QString pattern; // the letters of the format, or the literal text
@@ -139,12 +148,18 @@ private:
     void changeValue(const QDateTime &value, bool rewrite);
     QDateTime clamped(const QDateTime &value) const;
     int sectionIndexAt(int position) const;
+    void advanceSection();
+    bool textSpans(const QString &text, std::vector<Span> *spans) const;
     void showPopup();
+    // The icon button of the Material style's time picker that switches between the dial and the input.
+    void layoutTimeToggle();
+    void toggleTimeForm();
 
     QString valueText() const override;
     QStringList sizeTexts() const override;
     void takeText(const QString &number, bool atMinimum, bool finished) override;
     bool acceptsCharacter(QChar c) const override;
+    bool typeCharacter(QChar c) override;
 
     QDateTime m_value;
     QDateTime m_minimum;
@@ -157,6 +172,11 @@ private:
     QTimeZone m_zone;
     int m_currentSection = 0;
     bool m_calendarPopup = false;
+    bool m_dialHeld = false; // the dial of the Material style's time picker is pressed, and a drag moves the time
+    bool m_dialDragged = false;          // and it has moved since the press, so that the selector follows it at once
+    QPointer<QToolButton> m_timeToggle;  // switches between the dial and the input, made when the style wants one
+    QPointer<QDialogButtonBox> m_timeToggleBox; // the dialog's buttons, at whose start the button is, if it is there
+    QString m_timeToggledFrom;           // the materialTimeInput from which it switched to the other form
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(QDateTimeEdit::Sections)

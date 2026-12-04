@@ -1,10 +1,16 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qdatetimeedit.h>
+#include "qmaterialstyle_p.h"
 
+#include "qpaintediconbutton_p.h"
 #include "qwidget_p.h"
 
 #include <QtGui/qevent.h>
+#include <QtGui/qguiapplication.h>
+#include <QtGui/qinputmethod.h>
 #include <QtWidgets/qcalendarwidget.h>
+#include <QtWidgets/qdialog.h>
+#include <QtWidgets/qdialogbuttonbox.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qmaterialstyle.h>
 #include <QtWidgets/qstyle.h>
@@ -37,10 +43,14 @@ QString padded(int value, int width) {
     return text;
 }
 
-// The calendar of a date edit as a popup: it closes when the mouse is pressed outside it.
+// The calendar of a date edit as a popup: it closes when the mouse is pressed outside it. Under QMaterialStyle it is
+// Material's docked date picker; the application may set materialDatePicker to something else.
 class CalendarPopup : public QCalendarWidget {
 public:
-    explicit CalendarPopup(QWidget *parent) : QCalendarWidget(parent) { hide(); }
+    explicit CalendarPopup(QWidget *parent) : QCalendarWidget(parent) {
+        hide();
+        setProperty("materialDatePicker", QStringLiteral("docked"));
+    }
 
 protected:
     void hideEvent(QHideEvent *event) override {
@@ -65,7 +75,10 @@ protected:
 
     A date time edit shows a date and a time in the displayFormat(), divided into sections such as the day, the month
     and the hour. The arrow keys, the mouse wheel and the buttons step the section that the cursor is in; typing
-    changes the text, which is taken when it is a valid date and time:
+    changes the text, which is taken when it is a valid date and time. A number that fills its section, such as two
+    digits of the hour, moves on to the next section and selects it, as does the separator that follows a section (a
+    colon typed after "3" of the hour writes "03" and selects the minute). In the AM/PM section, \c a and \c p choose
+    AM or PM and move on to the next section, if there is one:
 
     \code
     auto *start = new QDateTimeEdit(QDateTime::currentDateTime(), window);
@@ -147,7 +160,14 @@ QDateTimeEdit::QDateTimeEdit(QTime time, QWidget *parent) : QAbstractSpinBox(par
 /*!
     Destroys the edit.
 */
-QDateTimeEdit::~QDateTimeEdit() = default;
+QDateTimeEdit::~QDateTimeEdit() {
+    // The button of the time picker may be in the dialog's row of buttons, which then gives back its room.
+    if (m_timeToggleBox) {
+        m_timeToggleBox->removeEventFilter(this);
+        m_timeToggleBox->layout()->setContentsMargins(0, 0, 0, 0);
+        delete m_timeToggle;
+    }
+}
 
 void QDateTimeEdit::init(const QDateTime &value, const QString &format) {
     m_minimum = defaultMinimum();
@@ -159,6 +179,7 @@ void QDateTimeEdit::init(const QDateTime &value, const QString &format) {
     QObject::connect(lineEdit(), &QLineEdit::textChanged, this, repaint);
     QObject::connect(lineEdit(), &QLineEdit::cursorPositionChanged, this, repaint);
     QObject::connect(lineEdit(), &QLineEdit::selectionChanged, this, repaint);
+    QObject::connect(lineEdit(), &QLineEdit::textEdited, this, [this] { advanceSection(); });
 }
 
 /*!
@@ -546,6 +567,7 @@ void QDateTimeEdit::setDisplayFormat(const QString &format) {
     lineEdit()->setInputMethodHints(words ? Qt::ImhNone : Qt::ImhPreferNumbers);
     refreshText();
     updateGeometry();
+    layoutTimeToggle();
 }
 
 /*!
@@ -592,7 +614,9 @@ void QDateTimeEdit::setCalendar(QCalendar calendar) {
 */
 
 /*!
-    Returns the calendar of the popup, creating it if there is none yet.
+    Returns the calendar of the popup, creating it if there is none yet. Under QMaterialStyle the calendar that it
+    creates is Material's docked date picker (the Nt-only property \c materialDatePicker is \c "docked"); a calendar
+    given to setCalendarWidget() keeps its own.
 
     \sa setCalendarWidget()
 */
@@ -632,17 +656,26 @@ void QDateTimeEdit::showPopup() {
     if (calendar->parentWidget() != top)
         calendar->setParent(top);
     calendar->setSelectedDate(m_value.date());
+    // The calendar knows what opened it before it shows, so the style can draw it as a popup.
+    QtPrivate::WidgetAccess::data(calendar).popupAnchor = this;
     const QSize size = calendar->sizeHint();
+    // Below the field, or above it where there is no room below, inside the part of the window that the style keeps
+    // menus in (8 from its edges under QMaterialStyle) along a side where the calendar fits in it.
+    const QMargins margins = QMaterialStyle::menuWindowMargins(calendar);
+    QRect area = top->rect();
+    if (size.width() <= area.width() - margins.left() - margins.right())
+        area.adjust(margins.left(), 0, -margins.right(), 0);
+    if (size.height() <= area.height() - margins.top() - margins.bottom())
+        area.adjust(0, margins.top(), 0, -margins.bottom());
     QPoint at = mapTo(top, QPoint(0, height()));
-    if (at.y() + size.height() > top->height())
-        at.setY(std::max(0, mapTo(top, QPoint(0, 0)).y() - size.height()));
-    at.setX(std::clamp(at.x(), 0, std::max(0, top->width() - size.width())));
+    if (at.y() + size.height() > area.bottom() + 1)
+        at.setY(std::max(area.top(), mapTo(top, QPoint(0, 0)).y() - size.height()));
+    at.setX(std::clamp(at.x(), area.left(), std::max(area.left(), area.right() + 1 - size.width())));
     calendar->setGeometry(QRect(at, size));
     calendar->raise();
     calendar->show();
     calendar->setFocus();
     QtPrivate::WidgetAccess::setPopup(calendar, calendar);
-    QtPrivate::WidgetAccess::data(calendar).popupAnchor = this;
 }
 
 /*!
@@ -752,16 +785,29 @@ QAbstractSpinBox::StepEnabled QDateTimeEdit::stepEnabled() const {
 */
 void QDateTimeEdit::mousePressEvent(QMouseEvent *event) {
     // In the Material style's time input, a click chooses a box; in the choice of AM or PM, a half.
-    if (qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isTimeInput(this) &&
-        event->button() == Qt::LeftButton) {
+    if (QtPrivate::materialStyle(style()) && QMaterialStyle::isTimeInput(this) && event->button() == Qt::LeftButton) {
         const std::vector<QRect> rects = QMaterialStyle::timeInputRects(this);
+        // On the dial of the time picker, the number under the press is chosen, and a drag goes on choosing.
+        if (QMaterialStyle::isTimeDial(this) && QMaterialStyle::onTimeDial(this, event->pos())) {
+            const Section shown = QMaterialStyle::timeDialHours(this) ? HourSection : currentSection();
+            lineEdit()->setFocus();
+            if (!isReadOnly()) {
+                m_dialHeld = true;
+                m_dialDragged = false;
+                setTime(QMaterialStyle::timeDialTime(this, event->pos()));
+            }
+            setSelectedSection(shown);
+            update();
+            event->accept();
+            return;
+        }
         lineEdit()->setFocus();
         for (int i = 0; i < static_cast<int>(rects.size()); ++i) {
             const QRect &box = rects[static_cast<std::size_t>(i)];
             if (!box.contains(event->pos()))
                 continue;
             const Section section = sectionAt(i);
-            const bool after = event->pos().y() >= box.top() + box.height() / 2;
+            const bool after = QMaterialStyle::timePeriodAfter(box, event->pos());
             setSelectedSection(section);
             if (section == AmPmSection && !isReadOnly() && (time().hour() >= 12) != after)
                 stepBy(after ? 1 : -1);
@@ -781,6 +827,39 @@ void QDateTimeEdit::mousePressEvent(QMouseEvent *event) {
         }
     }
     QAbstractSpinBox::mousePressEvent(event);
+}
+
+/*!
+    \reimp
+*/
+void QDateTimeEdit::mouseMoveEvent(QMouseEvent *event) {
+    if (m_dialHeld) {
+        m_dialDragged = true;
+        const Section shown = QMaterialStyle::timeDialHours(this) ? HourSection : currentSection();
+        setTime(QMaterialStyle::timeDialTime(this, event->pos()));
+        setSelectedSection(shown);
+        update();
+        event->accept();
+        return;
+    }
+    QAbstractSpinBox::mouseMoveEvent(event);
+}
+
+/*!
+    \reimp
+*/
+void QDateTimeEdit::mouseReleaseEvent(QMouseEvent *event) {
+    // An hour chosen on the dial of the Material style's time picker goes on to the minutes, as Material's does.
+    if (m_dialHeld) {
+        m_dialHeld = false;
+        m_dialDragged = false;
+        if (QMaterialStyle::timeDialHours(this))
+            setSelectedSection(MinuteSection);
+        update();
+        event->accept();
+        return;
+    }
+    QAbstractSpinBox::mouseReleaseEvent(event);
 }
 
 /*!
@@ -817,6 +896,119 @@ void QDateTimeEdit::keyPressEvent(QKeyEvent *event) {
     if (stepEnabled().testFlag(steps > 0 ? StepUpEnabled : StepDownEnabled))
         stepBy(steps);
     event->accept();
+}
+
+/*!
+    \reimp
+*/
+void QDateTimeEdit::resizeEvent(QResizeEvent *event) {
+    QAbstractSpinBox::resizeEvent(event);
+    layoutTimeToggle();
+}
+
+/*!
+    \reimp
+*/
+void QDateTimeEdit::changeEvent(QEvent *event) {
+    QAbstractSpinBox::changeEvent(event);
+    if (event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange ||
+        event->type() == QEvent::ParentChange)
+        layoutTimeToggle();
+}
+
+/*!
+    \reimp
+
+    The button of the Material style's time picker that is at the start of a dialog's row of buttons follows that
+    row as it is resized, and comes back to the picker if the row is hidden.
+*/
+bool QDateTimeEdit::eventFilter(QObject *watched, QEvent *event) {
+    // A box that is being destroyed is a QDialogButtonBox no longer, and is not compared through that pointer.
+    if (auto *box = qobject_cast<QDialogButtonBox *>(watched);
+        box && box == m_timeToggleBox && (event->type() == QEvent::Resize || event->type() == QEvent::Hide))
+        layoutTimeToggle();
+    return QAbstractSpinBox::eventFilter(watched, event);
+}
+
+// The Material style's time picker has an icon button at its bottom start that switches between the dial and the
+// input. It is made the first time that the style wants one, after the line edit, so that Tab comes to it from the
+// keys, and goes where the style puts it: in a dialog, at the start of its row of buttons, which keeps room for it.
+void QDateTimeEdit::layoutTimeToggle() {
+    // The dial is set with the finger or the arrow keys: its line edit calls up no on-screen keyboard, which would
+    // cover the dial, and one that is shown goes as the dial takes the place of the input.
+    const bool dial = QtPrivate::materialStyle(style()) && QMaterialStyle::isTimeDial(this);
+    if (QLineEdit *edit = lineEdit(); edit && edit->testAttribute(Qt::WA_InputMethodEnabled) == dial) {
+        edit->setAttribute(Qt::WA_InputMethodEnabled, !dial);
+        if (edit->hasFocus())
+            QGuiApplication::inputMethod()->setVisible(!dial);
+    }
+    const bool materialStyle = QtPrivate::materialStyle(style());
+    QDialogButtonBox *box = materialStyle ? QMaterialStyle::timeToggleBox(this) : nullptr;
+    if (box != m_timeToggleBox) {
+        if (m_timeToggleBox) {
+            m_timeToggleBox->removeEventFilter(this);
+            m_timeToggleBox->layout()->setContentsMargins(0, 0, 0, 0);
+        }
+        m_timeToggleBox = box;
+        if (box) {
+            box->installEventFilter(this);
+            box->layout()->setContentsMargins(QMaterialStyle::timeToggleBoxMargins());
+        }
+        if (m_timeToggle) {
+            const bool shown = !m_timeToggle->isHidden();
+            m_timeToggle->setParent(box ? static_cast<QWidget *>(box) : this);
+            m_timeToggle->setVisible(shown);
+            if (QLineEdit *edit = lineEdit())
+                QWidget::setTabOrder(edit, m_timeToggle);
+        }
+        updateGeometry(); // the picker loses its row for the button, or gets it back
+    }
+    const QRect rect = box             ? QMaterialStyle::timeToggleInBox(box)
+                       : materialStyle ? QMaterialStyle::timeToggleRect(this)
+                                       : QRect();
+    if (!rect.isValid()) {
+        if (m_timeToggle)
+            m_timeToggle->hide();
+        return;
+    }
+    if (!m_timeToggle) {
+        m_timeToggle =
+            new QtPrivate::PaintedIconButton(box ? static_cast<QWidget *>(box) : this, [this](QPainter *painter) {
+                if (const auto *material = QtPrivate::materialStyle(style()))
+                    material->drawTimeToggleIcon(painter, m_timeToggle->rect(), m_timeToggle,
+                                                 QMaterialStyle::isTimeDial(this));
+            });
+        QObject::connect(m_timeToggle.data(), &QToolButton::clicked, this, [this] { toggleTimeForm(); });
+        if (QLineEdit *edit = lineEdit(); edit && box)
+            QWidget::setTabOrder(edit, m_timeToggle);
+    }
+    m_timeToggle->setAccessibleName(QMaterialStyle::isTimeDial(this)
+                                        ? QMaterialStyle::tr("Switch to text input mode for the time input")
+                                        : QMaterialStyle::tr("Switch to clock mode for the time input"));
+    m_timeToggle->setGeometry(rect);
+    m_timeToggle->show();
+    m_timeToggle->update();
+}
+
+// Switches the time picker from the form that materialTimeInput asks for to the other one, or back. The picker is of
+// another size, which a layout is told of. A dialog that it is in, which its layout grows but never shrinks, fits the
+// smaller form too, as Material's time picker dialog does; a sheet is left where the style keeps it.
+void QDateTimeEdit::toggleTimeForm() {
+    m_timeToggledFrom = QMaterialStyle::timeFormToggled(this) ? QString() : property("materialTimeInput").toString();
+    m_dialHeld = false;
+    m_dialDragged = false;
+    updateGeometry();
+    layoutEdit();
+    layoutTimeToggle();
+    update();
+    auto *dialog = qobject_cast<QDialog *>(window());
+    if (!dialog || !dialog->isVisible() || !dialog->layout() || dialog->property("materialSheet").isValid())
+        return;
+    dialog->layout()->activate();
+    const int width = dialog->width();
+    const int height = dialog->hasHeightForWidth() ? dialog->heightForWidth(width) : dialog->sizeHint().height();
+    if (height > 0 && height < dialog->height())
+        dialog->resize(width, std::max(height, dialog->minimumSizeHint().height()));
 }
 
 // The text of `dt` in the display format, with the span of each section.
@@ -999,6 +1191,196 @@ bool QDateTimeEdit::parse(const QString &text, QDateTime *result) const {
 }
 
 QDateTime QDateTimeEdit::clamped(const QDateTime &value) const { return std::clamp(value, m_minimum, m_maximum); }
+
+// As in Qt, a number typed into a section that fills it, with as many digits as the section has or with a first digit
+// that no second one could follow, moves on to the next section, which is selected so that it is typed over. The text
+// is written again in the display format, so that a single digit gets its zero.
+void QDateTimeEdit::advanceSection() {
+    QLineEdit *edit = lineEdit();
+    const QString text = edit->text();
+    const int cursor = edit->cursorPosition();
+    if (edit->hasSelectedText() || cursor <= 0 || cursor > text.size() || !text.at(cursor - 1).isDigit())
+        return;
+    const bool twelveHours = displayedSections().testFlag(AmPmSection);
+    qsizetype pos = 0;
+    int index = 0; // of the section that the walk is in
+    int filled = -1;
+    for (const Token &token : m_tokens) {
+        if (token.literal) {
+            if (text.mid(pos, token.pattern.size()) != token.pattern)
+                return;
+            pos += token.pattern.size();
+            continue;
+        }
+        const qsizetype start = pos;
+        const qsizetype n = token.pattern.size();
+        const bool named =
+            token.section == AmPmSection || ((token.section == DaySection || token.section == MonthSection) && n > 2);
+        if (named) {
+            while (pos < text.size() && text.at(pos).isLetter())
+                ++pos;
+        } else {
+            const qsizetype width = token.section == MSecSection ? 3 : token.section == YearSection && n == 4 ? 4 : 2;
+            int first = 0;
+            while (pos < text.size() && pos - start < width && text.at(pos).isDigit()) {
+                if (pos == start)
+                    first = text.at(pos).digitValue();
+                ++pos;
+            }
+            if (pos > start && pos == cursor) {
+                int largest = 0; // that the section can hold
+                switch (token.section) {
+                case DaySection:
+                    largest = 31;
+                    break;
+                case MonthSection:
+                    largest = 12;
+                    break;
+                case HourSection:
+                    largest = twelveHours ? 12 : 23;
+                    break;
+                case MinuteSection:
+                case SecondSection:
+                    largest = 59;
+                    break;
+                default:
+                    largest = 999;
+                    break;
+                }
+                if (pos - start == width || (pos - start == 1 && width == 2 && first * 10 > largest))
+                    filled = index;
+                break;
+            }
+        }
+        if (pos == start)
+            return;
+        ++index;
+    }
+    if (filled < 0)
+        return;
+    QDateTime value;
+    if (!parse(text, &value))
+        return;
+    std::vector<Span> spans;
+    const QString written = format(value, &spans);
+    const int following = filled + 1;
+    if (following >= static_cast<int>(spans.size()))
+        return;
+    m_sections = spans;
+    if (written != text)
+        edit->setText(written);
+    const Span &next = m_sections[static_cast<std::size_t>(following)];
+    m_currentSection = following;
+    edit->setSelection(next.start, next.length);
+}
+
+// The sections of `text` as the user has typed it, which may have fewer digits than the display format writes: a
+// number takes the digits that its section can hold, a name the letters. False when the text does not follow the
+// format.
+bool QDateTimeEdit::textSpans(const QString &text, std::vector<Span> *spans) const {
+    spans->clear();
+    qsizetype pos = 0;
+    for (const Token &token : m_tokens) {
+        if (token.literal) {
+            if (text.mid(pos, token.pattern.size()) != token.pattern)
+                return false;
+            pos += token.pattern.size();
+            continue;
+        }
+        const qsizetype start = pos;
+        const qsizetype n = token.pattern.size();
+        const bool named =
+            token.section == AmPmSection || ((token.section == DaySection || token.section == MonthSection) && n > 2);
+        if (named) {
+            while (pos < text.size() && text.at(pos).isLetter())
+                ++pos;
+        } else {
+            const qsizetype width = token.section == MSecSection ? 3 : token.section == YearSection && n == 4 ? 4 : 2;
+            while (pos < text.size() && pos - start < width && text.at(pos).isDigit())
+                ++pos;
+        }
+        if (pos == start)
+            return false;
+        spans->push_back({token.section, static_cast<int>(start), static_cast<int>(pos - start)});
+    }
+    return pos == text.size();
+}
+
+// As in Qt, the separator that follows a section, typed in that section, moves on to the next one, which is selected,
+// and writes the section as the format does ("3:" puts "03"); and 'a' or 'p' typed in the AM/PM section chooses it
+// and moves on if a section follows.
+bool QDateTimeEdit::typeCharacter(QChar c) {
+    QLineEdit *edit = lineEdit();
+    const QString text = edit->text();
+    std::vector<Span> spans;
+    if (!textSpans(text, &spans))
+        return false;
+    const int position = edit->hasSelectedText() ? edit->selectionStart() : edit->cursorPosition();
+    int index = -1; // the section that the cursor is in, or at the end of
+    for (int i = 0; i < static_cast<int>(spans.size()); ++i) {
+        const Span &span = spans[static_cast<std::size_t>(i)];
+        if (position >= span.start && position <= span.start + span.length) {
+            index = i;
+            break;
+        }
+    }
+    if (index < 0)
+        return false;
+    const auto selectSection = [this, edit](int at) {
+        const Span &span = m_sections[static_cast<std::size_t>(at)];
+        m_currentSection = at;
+        edit->setSelection(span.start, span.length);
+    };
+    const int last = static_cast<int>(spans.size()) - 1;
+    if (spans[static_cast<std::size_t>(index)].section == AmPmSection && c.isLetter()) {
+        const QChar letter = c.toLower();
+        if (letter != QLatin1Char('a') && letter != QLatin1Char('p')) {
+            // Another letter is refused where AM or PM is written in full, and typed where it is being written.
+            const Span &span = spans[static_cast<std::size_t>(index)];
+            const QString written = text.mid(span.start, span.length).toLower();
+            return written == QLatin1String("am") || written == QLatin1String("pm");
+        }
+        QDateTime value;
+        if (!parse(text, &value))
+            value = m_value;
+        QTime time = value.time();
+        const bool pm = letter == QLatin1Char('p');
+        if ((time.hour() >= 12) != pm)
+            time = QTime(pm ? time.hour() + 12 : time.hour() - 12, time.minute(), time.second(), time.msec());
+        const QDateTime chosen(value.date(), time);
+        changeValue(chosen >= m_minimum && chosen <= m_maximum ? chosen : m_value, true);
+        selectSection(std::min(index + 1, last));
+        return true;
+    }
+    if (index == last)
+        return false;
+    // The literal between this section and the next one.
+    int seen = -1;
+    const Token *following = nullptr;
+    for (std::size_t i = 0; i < m_tokens.size(); ++i) {
+        if (m_tokens[i].literal)
+            continue;
+        if (++seen == index) {
+            if (i + 1 < m_tokens.size() && m_tokens[i + 1].literal)
+                following = &m_tokens[i + 1];
+            break;
+        }
+    }
+    if (!following || !following->pattern.startsWith(c))
+        return false;
+    QDateTime value;
+    if (!parse(text, &value))
+        return true; // the separator would not make it any better
+    if (value >= m_minimum && value <= m_maximum)
+        changeValue(value, false);
+    std::vector<Span> written;
+    const QString rewritten = format(value, &written);
+    m_sections = written;
+    if (rewritten != text)
+        edit->setText(rewritten);
+    selectSection(index + 1);
+    return true;
+}
 
 int QDateTimeEdit::sectionIndexAt(int position) const {
     int index = 0;

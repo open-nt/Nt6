@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="60" height="40" viewBox="0 0 30 20">
+<title>Ghana</title>
+<rect x="0" y="0" width="30" height="20" fill="#cf0921"/>
+<rect x="0" y="6.6667" width="30" height="13.3333" fill="#fcd20f"/>
+<rect x="0" y="13.3333" width="30" height="6.6667" fill="#006b3d"/>
+<polygon points="15,6.6667 15.8274,9.2131 18.5049,9.2131 16.3387,10.7869 17.1661,13.3333 15,11.7595 12.8339,13.3333 13.6613,10.7869 11.4951,9.2131 14.1726,9.2131" fill-rule="evenodd" fill="#000000"/>
+</svg>

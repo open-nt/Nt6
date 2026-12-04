@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qproxystyle.h>
 
+#include "qwidget_p.h"
+
 #include <QtGui/qfontmetrics.h>
 #include <QtGui/qpixmap.h>
 #include <QtWidgets/qstylefactory.h>
@@ -76,11 +78,8 @@ void QProxyStyle::setBaseStyle(QStyle *style) {
         m_base->m_proxy = nullptr;
         delete m_base.data();
     }
-    if (!style) {
-        const QStringList keys = QStyleFactory::keys();
-        style = QStyleFactory::create(
-            keys.contains(QStringLiteral("Fusion")) || keys.isEmpty() ? QStringLiteral("Fusion") : keys.first());
-    }
+    if (!style)
+        style = QtPrivate::createDefaultStyle();
     m_base = style;
     if (m_base) {
         m_base->setParent(this);

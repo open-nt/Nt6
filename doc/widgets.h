@@ -640,6 +640,18 @@
     \c QT_SCALE_FACTOR environment variable. The default style follows the desktop's color scheme, which is read from the
     desktop portal; set your own palette with QApplication::setPalette(), or the scheme with QStyleHints::setColorScheme().
 
+    \section1 The Material 3 Expressive Style
+
+    QMaterialStyle draws the same widgets in the look of Material 3 Expressive, as an Android application has it, with
+    a color scheme made from one seed color. \l{Material 3 Expressive} shows each widget in it, with the code that
+    makes it.
+
+    \section1 The Fusion, NtAdwaita and Fluent Styles
+
+    Fusion is the default style, in the look of Qt's own. On GNOME the default is NtAdwaita, Nt's style in the manner of
+    Adwaita, with rounded controls and calm motion, and on Windows it is the Fluent style, the look of Windows 11.
+    \l{Fusion}, \l{NtAdwaita} and \l{Fluent (windows11)} show each widget in them, in the light and the dark scheme. A user chooses with \c{-style Fusion} or \c{QT_STYLE_OVERRIDE=Fusion}.
+
     \section1 Comparing with Qt
 
     The widget examples use only the API that Nt shares with Qt, so the same sources build against Qt 6: the \c qt

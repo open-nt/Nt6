@@ -100,11 +100,26 @@ endfunction()
 set(CPACK_EXTERNAL_BUILT_PACKAGES)
 # Nt Material Symbols, whose icons are under another license, goes in a package of its own.
 set(main_components ${CPACK_COMPONENTS_ALL})
-list(REMOVE_ITEM main_components MaterialSymbols)
+list(REMOVE_ITEM main_components MaterialSymbols BrandIcons FontAwesome IconPacks)
 nt_pacman_package("${CPACK_PACKAGE_NAME}" "${CPACK_PACKAGE_DESCRIPTION_SUMMARY}" "${main_components}" "MIT"
                   "${CPACK_NT_PACMAN_DEPENDS}" "${CPACK_NT_PACMAN_OPTDEPENDS}")
 if("MaterialSymbols" IN_LIST CPACK_COMPONENTS_ALL)
     nt_pacman_package("${CPACK_PACKAGE_NAME}-material-symbols"
                       "Material Symbols icons for Nt (icons under Apache-2.0, not MIT)" "MaterialSymbols"
                       "MIT;Apache-2.0" "${CPACK_PACKAGE_NAME}=${version}-${release}" "")
+endif()
+if("BrandIcons" IN_LIST CPACK_COMPONENTS_ALL)
+    nt_pacman_package("${CPACK_PACKAGE_NAME}-brand-icons"
+                      "Brand logos for Nt (Simple Icons, CC0; trademarks of their owners)" "BrandIcons"
+                      "MIT;CC0-1.0" "${CPACK_PACKAGE_NAME}=${version}-${release}" "")
+endif()
+if("FontAwesome" IN_LIST CPACK_COMPONENTS_ALL)
+    nt_pacman_package("${CPACK_PACKAGE_NAME}-fontawesome"
+                      "Font Awesome Free fonts for Nt (SIL OFL 1.1 and CC BY 4.0, not MIT)" "FontAwesome"
+                      "MIT;OFL-1.1;CC-BY-4.0" "${CPACK_PACKAGE_NAME}=${version}-${release}" "")
+endif()
+if("IconPacks" IN_LIST CPACK_COMPONENTS_ALL)
+    nt_pacman_package("${CPACK_PACKAGE_NAME}-icon-packs"
+                      "Lucide, Material Design Icons, Phosphor, Tabler and Codicons fonts for Nt (ISC, Apache-2.0, MIT, CC-BY-4.0)" "IconPacks"
+                      "MIT;ISC;Apache-2.0;CC-BY-4.0" "${CPACK_PACKAGE_NAME}=${version}-${release}" "")
 endif()

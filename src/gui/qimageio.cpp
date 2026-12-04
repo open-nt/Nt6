@@ -8,6 +8,7 @@
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qiodevice.h>
 
+#include <atomic>
 #include <cstring>
 
 namespace {
@@ -85,6 +86,31 @@ const char *NtImageCodecs::formatOf(const uchar *data, std::size_t size) {
 
 QImage NtImageCodecs::decodeAny(const uchar *data, std::size_t size) { return decode(data, size); }
 
+namespace {
+std::atomic<NtImageCodecs::VectorImageRenderer> g_vectorRenderer{nullptr};
+} // namespace
+
+void NtImageCodecs::setVectorImageRenderer(VectorImageRenderer renderer) { g_vectorRenderer.store(renderer); }
+
+bool NtImageCodecs::hasVectorImageRenderer() { return g_vectorRenderer.load() != nullptr; }
+
+bool NtImageCodecs::looksLikeSvg(const uchar *data, std::size_t size) {
+    const std::size_t n = size < 4096 ? size : 4096;
+    const char *text = reinterpret_cast<const char *>(data);
+    for (std::size_t i = 0; i + 4 <= n; ++i) {
+        if (text[i] == '<' && std::memcmp(text + i, "<svg", 4) == 0 &&
+            (i + 4 == n || text[i + 4] == ' ' || text[i + 4] == '>' || text[i + 4] == '\n' || text[i + 4] == '\r' ||
+             text[i + 4] == '\t'))
+            return true;
+    }
+    return false;
+}
+
+QImage NtImageCodecs::renderVectorImage(const QByteArray &data, const QSize &size) {
+    const VectorImageRenderer renderer = g_vectorRenderer.load();
+    return renderer ? renderer(data, size) : QImage();
+}
+
 const char *NtImageCodecs::writableFormat(const QByteArray &name) {
     switch (kindOfName(QString::fromLatin1(name))) {
     case Kind::Bmp:
@@ -119,8 +145,8 @@ QImage::QImage(const QString &fileName, const char *format) { load(fileName, for
 
 /*!
     Loads the image in the file \a fileName and returns \c true if it succeeded; otherwise returns \c false and leaves
-    the image null. The formats are PNG, BMP and JPEG. The format is found from the contents of the file, so the
-    \a format is ignored.
+    the image null. The formats are PNG, BMP and JPEG, and SVG (drawn at the document's own size) when the program
+    links Nt SVG. The format is found from the contents of the file, so the \a format is ignored.
 
     PNG files of every color type, bit depth and interlacing load, with transparency. BMP files of 1, 4, 8, 16, 24 and
     32 bits without compression load. JPEG files, including progressive and CMYK ones, load as opaque images. Images
@@ -166,7 +192,12 @@ bool QImage::loadFromData(const uchar *data, int len, const char *format) {
 */
 bool QImage::loadFromData(QByteArrayView data, const char *format) {
     (void)format;
-    QImage image = decode(reinterpret_cast<const uchar *>(data.constData()), static_cast<std::size_t>(data.size()));
+    const auto *bytes = reinterpret_cast<const uchar *>(data.constData());
+    const auto size = static_cast<std::size_t>(data.size());
+    QImage image = decode(bytes, size);
+    // An SVG document is drawn at its own size, when the program links Nt SVG.
+    if (image.isNull() && NtImageCodecs::looksLikeSvg(bytes, size))
+        image = NtImageCodecs::renderVectorImage(data.toByteArray(), QSize());
     *this = image;
     return !image.isNull();
 }

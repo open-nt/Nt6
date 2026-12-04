@@ -5,9 +5,21 @@
 // the keys that the keyboard produces go to the native code of Nt GUI.
 package org.nt;
 
+import android.app.Activity;
 import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Context;
+import android.content.Intent;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.os.Bundle;
+import android.os.Looper;
+import android.provider.DocumentsContract;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
@@ -17,6 +29,9 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
+
+import java.util.Locale;
+import java.util.Set;
 
 public class NtActivity extends NativeActivity {
     // Registered by Nt GUI when the application starts.
@@ -29,6 +44,19 @@ public class NtActivity extends NativeActivity {
 
     // The answer to requestNtPermissions(); registered by Nt Core the first time the application asks for a permission.
     private static native void nativePermissionResult(int requestCode, String[] permissions, int[] grantResults);
+
+    // A position from LocationManager for the Nt Positioning source with the given id; registered by Nt Positioning
+    // when a source starts. Optional values are NaN when the fix lacks them.
+    private static native void nativeLocation(long source, double latitude, double longitude, double altitude,
+            float accuracy, float verticalAccuracy, float bearing, float speed, long time, boolean satellite);
+
+    // What the text-to-speech engine with the given id of Nt TextToSpeech did (see NtTts); registered by Nt
+    // TextToSpeech when an engine is made.
+    private static native void nativeTtsEvent(long engine, int kind, String utterance, int start, int end);
+
+    // The answer to openNtDocuments(): the content URIs that the user chose, or null if the picker was canceled or could
+    // not be shown; registered by Nt GUI the first time a file dialog is shown.
+    private static native void nativeDocumentsResult(int requestCode, String[] uris);
 
     private InputView inputView;
 
@@ -64,6 +92,297 @@ public class NtActivity extends NativeActivity {
             nativePermissionResult(requestCode, permissions, grantResults);
         } catch (UnsatisfiedLinkError e) {
             // A request the application made itself, before Nt Core asked for anything: not Nt's to answer.
+        }
+    }
+
+    // Shows the document picker of the system (the Storage Access Framework) for QFileDialog; called from the
+    // application thread through JNI. mode 0 opens one document, 1 opens several and 2 creates one named fileName. An
+    // empty mimeTypes allows any type. mode 3 chooses a directory, as a tree URI to which the application keeps access.
+    // The answer comes to onActivityResult().
+    public void openNtDocuments(final int requestCode, final int mode, final String[] mimeTypes, final String fileName) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (mode == 3) {
+                    Intent tree = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    tree.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    try {
+                        startActivityForResult(tree, requestCode);
+                    } catch (ActivityNotFoundException e) {
+                        deliverNtDocuments(requestCode, null);
+                    }
+                    return;
+                }
+                Intent intent = new Intent(mode == 2 ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                if (mimeTypes == null || mimeTypes.length == 0) {
+                    intent.setType("*/*");
+                } else if (mimeTypes.length == 1) {
+                    intent.setType(mimeTypes[0]);
+                } else {
+                    intent.setType("*/*");
+                    intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
+                }
+                if (mode == 1)
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                if (mode == 2 && fileName != null && !fileName.isEmpty())
+                    intent.putExtra(Intent.EXTRA_TITLE, fileName);
+                try {
+                    startActivityForResult(intent, requestCode);
+                } catch (ActivityNotFoundException e) {
+                    deliverNtDocuments(requestCode, null);
+                }
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        String[] uris = null;
+        if (resultCode == Activity.RESULT_OK && data != null) {
+            ClipData clip = data.getClipData();
+            if (clip != null && clip.getItemCount() > 0) {
+                uris = new String[clip.getItemCount()];
+                for (int i = 0; i < uris.length; ++i)
+                    uris[i] = clip.getItemAt(i).getUri().toString();
+            } else if (data.getData() != null) {
+                uris = new String[] {data.getData().toString()};
+                if (DocumentsContract.isTreeUri(data.getData())) {
+                    // A directory: keep access to it after the application restarts, as a stored path would.
+                    try {
+                        getContentResolver().takePersistableUriPermission(data.getData(),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    } catch (SecurityException e) {
+                        // The provider grants no lasting access; the URI works until the application stops.
+                    }
+                }
+            }
+        }
+        deliverNtDocuments(requestCode, uris);
+    }
+
+    private static void deliverNtDocuments(int requestCode, String[] uris) {
+        try {
+            nativeDocumentsResult(requestCode, uris);
+        } catch (UnsatisfiedLinkError e) {
+            // A request the application made itself, before Nt GUI showed a file dialog: not Nt's to answer.
+        }
+    }
+
+    // Starts location updates from the GPS and network providers for the Nt Positioning source with the given id, at
+    // most every intervalMs, on the main looper; called from the application thread through JNI. Returns the listener
+    // to give to stopNtLocation(), or null when no provider asked for is enabled or the permission is missing.
+    public Object startNtLocation(final long source, long intervalMs, boolean satellite, boolean network) {
+        LocationManager manager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (manager == null)
+            return null;
+        LocationListener listener = new LocationListener() {
+            @Override
+            public void onLocationChanged(Location l) {
+                deliverNtLocation(source, l);
+            }
+
+            @Override
+            public void onStatusChanged(String provider, int status, Bundle extras) {
+            }
+
+            @Override
+            public void onProviderEnabled(String provider) {
+            }
+
+            @Override
+            public void onProviderDisabled(String provider) {
+            }
+        };
+        boolean started = false;
+        try {
+            if (satellite && manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, intervalMs, 0.0f, listener,
+                        Looper.getMainLooper());
+                started = true;
+            }
+            if (network && manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, intervalMs, 0.0f, listener,
+                        Looper.getMainLooper());
+                started = true;
+            }
+        } catch (SecurityException e) {
+            manager.removeUpdates(listener);
+            return null;
+        }
+        return started ? listener : null;
+    }
+
+    // Stops the updates of a listener that startNtLocation() returned.
+    public void stopNtLocation(Object listener) {
+        LocationManager manager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (manager != null && listener instanceof LocationListener)
+            manager.removeUpdates((LocationListener) listener);
+    }
+
+    // Hands the newest fix that a provider kept to the source, as if it had just come; false when there is none.
+    public boolean lastNtLocation(long source, boolean satelliteOnly) {
+        LocationManager manager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (manager == null)
+            return false;
+        Location best = null;
+        try {
+            for (String provider : manager.getProviders(true)) {
+                if (satelliteOnly && !LocationManager.GPS_PROVIDER.equals(provider))
+                    continue;
+                Location l = manager.getLastKnownLocation(provider);
+                if (l != null && (best == null || l.getTime() > best.getTime()))
+                    best = l;
+            }
+        } catch (SecurityException e) {
+            return false;
+        }
+        if (best == null)
+            return false;
+        deliverNtLocation(source, best);
+        return true;
+    }
+
+    private static void deliverNtLocation(long source, Location l) {
+        float verticalAccuracy = Float.NaN;
+        if (android.os.Build.VERSION.SDK_INT >= 26 && l.hasVerticalAccuracy())
+            verticalAccuracy = l.getVerticalAccuracyMeters();
+        try {
+            nativeLocation(source, l.getLatitude(), l.getLongitude(), l.hasAltitude() ? l.getAltitude() : Double.NaN,
+                    l.hasAccuracy() ? l.getAccuracy() : Float.NaN, verticalAccuracy,
+                    l.hasBearing() ? l.getBearing() : Float.NaN, l.hasSpeed() ? l.getSpeed() : Float.NaN, l.getTime(),
+                    LocationManager.GPS_PROVIDER.equals(l.getProvider()));
+        } catch (UnsatisfiedLinkError e) {
+            // Nt Positioning is not in the application.
+        }
+    }
+
+    // Makes the text-to-speech engine of Nt TextToSpeech with the given id; called from the application thread
+    // through JNI. The engine starts in the background and says when it is ready with nativeTtsEvent().
+    public Object createNtTts(long engine) {
+        return new NtTts(this, engine);
+    }
+
+    // android.speech.tts.TextToSpeech for one QTextToSpeech. Its methods are called from the application thread;
+    // the events come on threads of Android and go to nativeTtsEvent(): kind 0 when the engine is ready, 1 when it
+    // failed to start (start is the status), 2 when a word from start to end is spoken, 3 when an utterance is done
+    // and 4 when it failed (start is the error code).
+    static final class NtTts extends UtteranceProgressListener implements TextToSpeech.OnInitListener {
+        private final long engine;
+        private final TextToSpeech tts;
+
+        NtTts(Context context, long engine) {
+            this.engine = engine;
+            tts = new TextToSpeech(context, this);
+            tts.setOnUtteranceProgressListener(this);
+        }
+
+        @Override
+        public void onInit(int status) {
+            event(status == TextToSpeech.SUCCESS ? 0 : 1, null, status, 0);
+        }
+
+        // The installed voices, one a line: name, BCP 47 language tag, and "network" or "local", by tabs.
+        public String voices() {
+            StringBuilder lines = new StringBuilder();
+            try {
+                Set<Voice> voices = tts.getVoices();
+                if (voices == null)
+                    return "";
+                for (Voice v : voices) {
+                    Set<String> features = v.getFeatures();
+                    if (features != null && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))
+                        continue;
+                    lines.append(v.getName()).append('\t').append(v.getLocale().toLanguageTag()).append('\t')
+                            .append(v.isNetworkConnectionRequired() ? "network" : "local").append('\n');
+                }
+            } catch (RuntimeException e) {
+                // A broken engine: no voices.
+            }
+            return lines.toString();
+        }
+
+        // The name of the voice that speaks, or of the default voice, or "".
+        public String voice() {
+            try {
+                Voice v = tts.getVoice();
+                if (v == null)
+                    v = tts.getDefaultVoice();
+                return v == null ? "" : v.getName();
+            } catch (RuntimeException e) {
+                return "";
+            }
+        }
+
+        public boolean setVoice(String name) {
+            try {
+                Set<Voice> voices = tts.getVoices();
+                if (voices != null) {
+                    for (Voice v : voices) {
+                        if (v.getName().equals(name))
+                            return tts.setVoice(v) == TextToSpeech.SUCCESS;
+                    }
+                }
+            } catch (RuntimeException e) {
+                // A broken engine: the voice is not set.
+            }
+            return false;
+        }
+
+        public boolean setLanguage(String tag) {
+            return tts.setLanguage(Locale.forLanguageTag(tag)) >= TextToSpeech.LANG_AVAILABLE;
+        }
+
+        // Speaks text at once, dropping what was being spoken; rate and pitch are factors (1 is normal), volume is 0-1.
+        public boolean speak(String text, String utterance, float rate, float pitch, float volume) {
+            tts.setSpeechRate(rate);
+            tts.setPitch(pitch);
+            Bundle params = new Bundle();
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
+            return tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utterance) == TextToSpeech.SUCCESS;
+        }
+
+        public void stop() {
+            tts.stop();
+        }
+
+        public void shutdown() {
+            tts.shutdown();
+        }
+
+        @Override
+        public void onStart(String utterance) {
+        }
+
+        @Override
+        public void onDone(String utterance) {
+            event(3, utterance, 0, 0);
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onError(String utterance) {
+            event(4, utterance, TextToSpeech.ERROR, 0);
+        }
+
+        @Override
+        public void onError(String utterance, int errorCode) {
+            event(4, utterance, errorCode, 0);
+        }
+
+        @Override
+        public void onRangeStart(String utterance, int start, int end, int frame) {
+            event(2, utterance, start, end);
+        }
+
+        private void event(int kind, String utterance, int start, int end) {
+            try {
+                nativeTtsEvent(engine, kind, utterance, start, end);
+            } catch (UnsatisfiedLinkError e) {
+                // Nt TextToSpeech is not in the application.
+            }
         }
     }
 

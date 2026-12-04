@@ -180,6 +180,11 @@ bool toBytes(const QJsonValue &value, QByteArray *out);
 bool toMessage(const QJsonValue &value, QProtobufMessage *message, QString *error);
 // The value of the field named json or, failing that, proto in object; false if neither is there or it is null.
 bool find(const QJsonObject &object, const char *json, const char *proto, QJsonValue *value);
+// The same, but a null value is found too: for a field of type google.protobuf.Value, where null is a value.
+bool findValue(const QJsonObject &object, const char *json, const char *proto, QJsonValue *value);
+// The compact JSON text of value, which may be of any JSON type, and the value of such a text.
+QByteArray toText(const QJsonValue &value);
+bool fromText(QByteArrayView text, QJsonValue *value, QString *error);
 } // namespace Json
 
 struct MessageAccess {
@@ -188,6 +193,11 @@ struct MessageAccess {
     static bool decode(QProtobufMessage *m, Reader &r) { return m->ntDecode(r); }
     static void toJson(const QProtobufMessage &m, QJsonObject &o) { m.ntToJson(o); }
     static bool fromJson(QProtobufMessage *m, const QJsonObject &o, QString *e) { return m->ntFromJson(o, e); }
+    static bool toJsonValue(const QProtobufMessage &m, QJsonValue *v) { return m.ntToJsonValue(v); }
+    static bool fromJsonValue(QProtobufMessage *m, const QJsonValue &v, QString *e, bool *handled) {
+        return m->ntFromJsonValue(v, e, handled);
+    }
+    static QVariant property(const QProtobufMessage &m, QAnyStringView name) { return m.ntProperty(name); }
     static void addUnknown(QProtobufMessage *m, qint32 field, const QByteArray &raw) {
         m->m_unknown[field].append(raw);
     }

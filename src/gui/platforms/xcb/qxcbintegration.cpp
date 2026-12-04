@@ -42,11 +42,25 @@ void QXcbIntegration::initialize() {
     m_portal = std::make_unique<QDesktopPortalSettings>();
     QObject::connect(m_portal.get(), &QDesktopPortalSettings::colorSchemeChanged,
                      [](Qt::ColorScheme scheme) { QWindowSystemInterface::handleColorSchemeChange(scheme); });
+    QObject::connect(m_portal.get(), &QDesktopPortalSettings::settingsChanged,
+                     [] { QWindowSystemInterface::handleDesktopSettingsChange(); });
 }
 
 Qt::ColorScheme QXcbIntegration::colorScheme() const {
     return m_portal ? m_portal->colorScheme() : Qt::ColorScheme::Unknown;
 }
+
+QColor QXcbIntegration::accentColor() const { return m_portal ? m_portal->accentColor() : QColor(); }
+
+QString QXcbIntegration::interfaceFont() const { return m_portal ? m_portal->interfaceFont() : QString(); }
+
+QString QXcbIntegration::iconThemeName() const { return m_portal ? m_portal->iconThemeName() : QString(); }
+
+bool QXcbIntegration::highContrast() const { return m_portal && m_portal->highContrast(); }
+
+bool QXcbIntegration::reducedMotion() const { return m_portal && m_portal->reducedMotion(); }
+
+bool QXcbIntegration::animationsEnabled() const { return !m_portal || m_portal->animationsEnabled(); }
 
 QPoint QXcbIntegration::cursorPosition() const { return m_connection->pointerPosition(); }
 
@@ -64,6 +78,15 @@ QPlatformClipboard *QXcbIntegration::clipboard() const {
         m_connection->setClipboard(m_clipboard.get());
     }
     return m_clipboard.get();
+}
+
+// The file chooser of the desktop, through its portal; without one QFileDialog shows its own.
+bool QXcbIntegration::runFileDialog(const QPlatformFileDialogOptions &options, QPlatformFileDialogResult *result) {
+    QString parent;
+    if (options.parent && options.parent->handle())
+        parent = QStringLiteral("x11:") + QString::number(static_cast<qulonglong>(options.parent->winId()), 16);
+    QDesktopPortalFileChooser chooser;
+    return chooser.run(options, parent, result);
 }
 
 QEglNativePlatform QXcbIntegration::eglPlatform() const {

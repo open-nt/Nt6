@@ -23,8 +23,9 @@
     \endcode
 
     \differences
-    There is no \c rhi(): frames are always in memory. Nt has no QVideoWidget or video item to draw
-    frames; draw the result of QVideoFrame::toImage() with QPainter.
+    There is no \c rhi(): frames are always in memory. QVideoWidget and QGraphicsVideoItem (Nt Multimedia
+    Widgets) draw frames with QPainter; elsewhere draw the result of QVideoFrame::toImage(). A QMediaPlayer feeds a
+    sink only in a build of Nt with FFmpeg.
     \enddifferences
 
     \sa QVideoFrame, QMediaCaptureSession

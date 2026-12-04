@@ -27,8 +27,8 @@
 
     \differences
     Drivers are compiled in or registered with
-    QSqlDatabase::registerSqlDriver(); there are no driver plugins. The only
-    driver that comes with Nt is \c QSQLITE.
+    QSqlDatabase::registerSqlDriver(); there are no driver plugins. The
+    drivers that come with Nt are \c QSQLITE and \c QPSQL.
     \enddifferences
 
     \sa QSqlDatabase, QSqlResult

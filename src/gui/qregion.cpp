@@ -81,6 +81,76 @@ QRect QRegion::boundingRect() const noexcept {
 */
 
 /*!
+    \typedef QRegion::const_iterator
+
+    An iterator over the rectangles of the region (a \c{const QRect *}), as rects() lists them.
+*/
+
+/*!
+    \typedef QRegion::const_reverse_iterator
+
+    A reverse iterator over the rectangles of the region.
+*/
+
+/*!
+    \fn QRegion::const_iterator QRegion::begin() const
+
+    Returns an iterator to the first rectangle of the region, so that a region can be walked with a
+    range-based \c for loop: \c{for (const QRect &r : region)}. The rectangles are those rects()
+    returns, in the same order. Iterators are invalidated by any change to the region.
+
+    \sa end(), cbegin(), rects()
+*/
+
+/*!
+    \fn QRegion::const_iterator QRegion::cbegin() const
+
+    Same as begin().
+*/
+
+/*!
+    \fn QRegion::const_iterator QRegion::end() const
+
+    Returns an iterator past the last rectangle of the region.
+
+    \sa begin(), cend()
+*/
+
+/*!
+    \fn QRegion::const_iterator QRegion::cend() const
+
+    Same as end().
+*/
+
+/*!
+    \fn QRegion::const_reverse_iterator QRegion::rbegin() const
+
+    Returns a reverse iterator to the last rectangle of the region.
+
+    \sa rend(), crbegin()
+*/
+
+/*!
+    \fn QRegion::const_reverse_iterator QRegion::crbegin() const
+
+    Same as rbegin().
+*/
+
+/*!
+    \fn QRegion::const_reverse_iterator QRegion::rend() const
+
+    Returns a reverse iterator past the first rectangle of the region.
+
+    \sa rbegin(), crend()
+*/
+
+/*!
+    \fn QRegion::const_reverse_iterator QRegion::crend() const
+
+    Same as rend().
+*/
+
+/*!
     Returns \c true if \a point lies inside the region.
 */
 bool QRegion::contains(const QPoint &point) const noexcept {

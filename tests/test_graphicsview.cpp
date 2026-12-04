@@ -114,6 +114,9 @@ private slots:
     void dropShadowEffect();
     void blurColorizeOpacityEffects();
     void touchEvent();
+    void destroyingItemIsNotMeasured();
+    void translucentEmbeddedViewShowsWhatIsBehind();
+    void rotationIsAboutTheOriginBeforeTheTransform();
 };
 
 void TestGraphicsView::itemTreeAndTransforms() {
@@ -301,6 +304,13 @@ void TestGraphicsView::focusSelectionAndKeys() {
 
     b->hide(); // a hidden item loses the focus
     QCOMPARE(scene.focusItem(), nullptr);
+    b->setSelected(true); // and cannot be selected
+    QVERIFY(!b->isSelected());
+    b->show();
+    b->setEnabled(false); // nor can a disabled one
+    b->setSelected(true);
+    QVERIFY(!b->isSelected());
+    b->setEnabled(true);
 }
 
 void TestGraphicsView::viewDrawsScene() {
@@ -664,6 +674,103 @@ void TestGraphicsView::touchEvent() {
     QCOMPARE(event.touchPointStates(), Qt::TouchPointStates(Qt::TouchPointPressed));
     std::unique_ptr<QTouchEvent> copy(event.clone());
     QCOMPARE(copy->points().size(), 1);
+}
+
+// A view whose scene has no scene rect measures every item when the scene changes. An item being destroyed
+// has lost its subclass, so measuring it called a pure virtual boundingRect() and aborted (an item deleted
+// on its own, a child under a dying parent, and QGraphicsScene::clear()).
+namespace {
+class SizedItem : public QGraphicsItem {
+public:
+    explicit SizedItem(QGraphicsItem *parent = nullptr) : QGraphicsItem(parent) {}
+    QRectF boundingRect() const override { return QRectF(0, 0, 20, 20); }
+    void paint(QPainter *p, const QStyleOptionGraphicsItem *, QWidget *) override { p->drawRect(boundingRect()); }
+};
+} // namespace
+
+void TestGraphicsView::destroyingItemIsNotMeasured() {
+    QGraphicsScene scene;
+    QGraphicsView view(&scene);
+    view.resize(100, 100);
+    view.show();
+    auto *alone = new SizedItem;
+    auto *parent = new SizedItem;
+    new SizedItem(new SizedItem(parent));
+    auto *kept = new SizedItem;
+    kept->setPos(200, 0);
+    scene.addItem(alone);
+    scene.addItem(parent);
+    scene.addItem(kept);
+    QCoreApplication::processEvents();
+    delete alone;
+    delete parent;
+    QCOMPARE(scene.items().size(), 1);
+    QCOMPARE(scene.itemsBoundingRect(), QRectF(200, 0, 20, 20));
+    scene.addItem(new SizedItem(new SizedItem));
+    scene.clear();
+    QVERIFY(scene.items().isEmpty());
+    QCoreApplication::processEvents();
+}
+
+// A QGraphicsView embedded through a proxy, with a translucent background (as the flight instruments in
+// gva-widgets are): its window and viewport paint no background, so the scene item under the proxy shows.
+void TestGraphicsView::translucentEmbeddedViewShowsWhatIsBehind() {
+    QWidget probe;
+    probe.setAttribute(Qt::WA_TranslucentBackground);
+    QVERIFY(probe.testAttribute(Qt::WA_NoSystemBackground));
+
+    QGraphicsScene outer(0, 0, 100, 100);
+    auto *under = outer.addRect(0, 0, 100, 100, Qt::NoPen, QColor(200, 0, 0));
+    under->setZValue(-1);
+    QGraphicsScene innerScene(0, 0, 100, 100);
+    innerScene.addRect(40, 40, 20, 20, Qt::NoPen, QColor(0, 0, 200));
+    auto *inner = new QGraphicsView(&innerScene);
+    inner->setFrameShape(QFrame::NoFrame);
+    inner->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    inner->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    inner->setAttribute(Qt::WA_TranslucentBackground);
+    inner->viewport()->setAttribute(Qt::WA_TranslucentBackground);
+    auto *proxy = outer.addWidget(inner);
+    proxy->resize(100, 100);
+
+    QImage image(100, 100, QImage::Format_ARGB32);
+    image.fill(Qt::black);
+    QPainter painter(&image);
+    outer.render(&painter, QRectF(0, 0, 100, 100), QRectF(0, 0, 100, 100));
+    painter.end();
+    QCOMPARE(image.pixelColor(5, 5), QColor(200, 0, 0));
+    QCOMPARE(image.pixelColor(50, 50), QColor(0, 0, 200));
+
+    // Without the attribute the embedded view fills its background, as before, and hides what is behind it.
+    inner->setAttribute(Qt::WA_TranslucentBackground, false);
+    inner->setAttribute(Qt::WA_NoSystemBackground, false);
+    inner->viewport()->setAttribute(Qt::WA_TranslucentBackground, false);
+    inner->viewport()->setAttribute(Qt::WA_NoSystemBackground, false);
+    image.fill(Qt::black);
+    painter.begin(&image);
+    outer.render(&painter, QRectF(0, 0, 100, 100), QRectF(0, 0, 100, 100));
+    painter.end();
+    QVERIFY(image.pixelColor(5, 5) != QColor(200, 0, 0));
+    QCOMPARE(image.pixelColor(50, 50), QColor(0, 0, 200));
+}
+
+// As in Qt: rotation and scale about the transform origin come first, in the item's own coordinates, then
+// transform(), then pos(). An item drawn at twice its size by setTransform() turns about its own centre (the flight
+// instruments in gva-widgets scale their SVG items this way and rotate them about the SVG's centre).
+void TestGraphicsView::rotationIsAboutTheOriginBeforeTheTransform() {
+    QGraphicsRectItem item(0, 0, 100, 100);
+    item.setTransform(QTransform::fromScale(2, 2));
+    item.setTransformOriginPoint(50, 50);
+    item.setRotation(90);
+    QCOMPARE(item.mapToScene(QPointF(50, 50)), QPointF(100, 100));
+    // (100, 50) is 50 to the right of the centre: turned 90 degrees clockwise it is 50 below, then scaled by 2.
+    QCOMPARE(item.mapToScene(QPointF(100, 50)), QPointF(100, 200));
+    item.setPos(10, 20);
+    QCOMPARE(item.mapToScene(QPointF(50, 50)), QPointF(110, 120));
+    item.setRotation(0);
+    item.setScale(0.5);
+    QCOMPARE(item.mapToScene(QPointF(0, 0)), QPointF(10 + 50, 20 + 50));
+    QCOMPARE(item.mapRectToScene(item.rect()), QRectF(60, 70, 100, 100));
 }
 
 QTEST_MAIN(TestGraphicsView)

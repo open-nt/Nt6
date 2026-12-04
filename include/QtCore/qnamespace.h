@@ -348,6 +348,8 @@ enum Modifier {
     ALT = AltModifier,
     MODIFIER_MASK = -0x2000000
 };
+Q_DECLARE_FLAGS(Modifiers, Modifier)
+Q_DECLARE_OPERATORS_FOR_FLAGS(Modifiers)
 
 /*!
     \enum Qt::Key
@@ -1548,8 +1550,8 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(TouchPointStates)
     \value WindowMinMaxButtonsHint Both of the above.
     \value WindowContextHelpButtonHint A window with a help button.
     \value WindowStaysOnTopHint A window that is kept above the others.
-    \value WindowTransparentForInput A window that input passes through; accepted for compatibility, Nt does not
-           apply it yet.
+    \value WindowTransparentForInput A window that input passes through. Only the android platform applies it, to
+           touches; elsewhere it is accepted for compatibility.
     \value WindowDoesNotAcceptFocus A window that does not take the keyboard focus.
     \value WindowStaysOnBottomHint A window that is kept below the others.
     \value NoDropShadowWindowHint A window without a shadow; accepted for compatibility.
@@ -1720,7 +1722,7 @@ enum CursorShape {
     \value WA_ShowWithoutActivating Kept for the application: whether a window that is shown becomes active is up to the window system.
     \value WA_DontShowOnScreen A window that is shown is visible to the application, with its show events and
            layout, but gets no window on the screen: for rendering it with QWidget::render() or QWidget::grab().
-    \value WA_TranslucentBackground Kept for the application; windows of Nt are opaque.
+    \value WA_TranslucentBackground The window of a top-level widget has an alpha channel, so that what the widget does not paint shows what is behind the window. Set it before the window is shown. Supported by the xcb platform, when the X server has a 32 bit visual with alpha; elsewhere the window is opaque.
     \value WA_AcceptTouchEvents The widget takes touch events (QTouchEvent) in event(). Touch events that no widget accepts are delivered as mouse events for the first finger.
     \omitvalue WA_AttributeCount
 
@@ -2000,3 +2002,6 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(MatchFlags)
 using HANDLE = void *;
 
 } // namespace Qt
+
+// The key-combination operators (Qt::CTRL | Qt::Key_S) need Qt::Key and Qt::Modifiers, declared above.
+#include <QtCore/qkeycombination.h>

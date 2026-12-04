@@ -33,7 +33,7 @@
     \image widgets/qtextbrowser.png QTextBrowser in the light color scheme
 
     \differences
-    The HTML and Markdown (a source that ends in \c .md) are what QTextDocument reads; there are no images. A link to somewhere else than a
+    The HTML and Markdown (a source that ends in \c .md) are what QTextDocument reads, with inline images. A link to somewhere else than a
     file (\c http, \c mailto) is never opened: \c openExternalLinks() is recorded only, and anchorClicked() tells
     about the click. loadResource() reads local files; the fragment of a source is ignored, so a link does not
     scroll to a place in a document. Links are not reached with the keys.
@@ -75,19 +75,26 @@ QUrl QTextBrowser::source() const { return m_position >= 0 ? m_history[static_ca
 */
 
 /*!
-    Returns the contents of the resource \a name as a QString, or an invalid QVariant if it cannot be read. \a type
-    says what the resource is for; Nt reads the text of local files whatever it is. Reimplement it to show documents
-    from elsewhere.
+    Returns the contents of the resource \a name, or an invalid QVariant if it cannot be read. For an image
+    (\a type QTextDocument::ImageResource) these are the bytes of the file, which the document turns into an
+    image; for anything else its text, as a QString. A relative \a name is looked for next to source() and then in
+    searchPaths(); a \c qrc: URL in the resources of the application. The document of the browser calls this for
+    the images that it shows. Reimplement it to show documents and images from elsewhere.
 */
 QVariant QTextBrowser::loadResource(int type, const QUrl &name) {
-    (void)type;
-    QString path = name.isLocalFile() ? name.toLocalFile() : name.toString();
+    QString path;
+    if (name.scheme() == QStringLiteral("qrc"))
+        path = QLatin1Char(':') + name.path();
+    else
+        path = name.isLocalFile() ? name.toLocalFile() : name.toString();
     QStringList candidates;
-    if (QDir::isAbsolutePath(path)) {
+    if (QDir::isAbsolutePath(path) || path.startsWith(QLatin1Char(':'))) {
         candidates << path;
     } else {
         const QUrl current = source();
-        if (current.isLocalFile() || current.isRelative()) {
+        if (current.scheme() == QStringLiteral("qrc")) {
+            candidates << QFileInfo(QLatin1Char(':') + current.path()).path() + QLatin1Char('/') + path;
+        } else if (current.isLocalFile() || current.isRelative()) {
             const QString base = current.isLocalFile() ? current.toLocalFile() : current.toString();
             if (!base.isEmpty())
                 candidates << QFileInfo(base).absolutePath() + QLatin1Char('/') + path;
@@ -98,8 +105,11 @@ QVariant QTextBrowser::loadResource(int type, const QUrl &name) {
     }
     for (const QString &candidate : candidates) {
         QFile file(candidate);
-        if (file.open(QIODevice::ReadOnly))
+        if (file.open(QIODevice::ReadOnly)) {
+            if (type == QTextDocument::ImageResource)
+                return file.readAll();
             return QString::fromUtf8(file.readAll());
+        }
     }
     return QVariant();
 }

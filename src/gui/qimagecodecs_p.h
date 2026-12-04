@@ -24,6 +24,19 @@ const char *writableFormat(const QByteArray &name);
 // is null, the format has no writer or the writer fails.
 bool encode(const QImage &image, const QByteArray &name, int quality, QByteArray *out);
 
+// Vector images (SVG). Nt GUI cannot depend on Nt SVG, so Nt SVG installs the renderer when the program starts, as it
+// does the one QIcon uses; without Nt SVG there is none and SVG data is not an image.
+// Draws the vector image `data` into an image of exactly `size`, or of the document's own size if `size` is empty;
+// a null image if `data` is not a valid vector image.
+using VectorImageRenderer = QImage (*)(const QByteArray &data, const QSize &size);
+void setVectorImageRenderer(VectorImageRenderer renderer);
+// True if a vector image renderer is installed.
+bool hasVectorImageRenderer();
+// True if `data` starts like an SVG document: "<svg" within its first 4 KiB, after any XML declaration and comments.
+bool looksLikeSvg(const uchar *data, std::size_t size);
+// The vector image `data` drawn as setVectorImageRenderer() says; a null image if there is no renderer.
+QImage renderVectorImage(const QByteArray &data, const QSize &size);
+
 QImage readPng(const uchar *data, std::size_t size);
 bool writePng(const QImage &image, QByteArray *out, int quality);
 

@@ -1,0 +1,538 @@
+{
+ "almalinux": {
+  "hex": "000000",
+  "title": "AlmaLinux"
+ },
+ "alpinelinux": {
+  "hex": "0D597F",
+  "title": "Alpine Linux"
+ },
+ "android": {
+  "hex": "3DDC84",
+  "title": "Android"
+ },
+ "appimage": {
+  "hex": "739FB9",
+  "title": "AppImage"
+ },
+ "apple": {
+  "hex": "000000",
+  "title": "Apple"
+ },
+ "archlinux": {
+  "hex": "1793D1",
+  "title": "Arch Linux"
+ },
+ "artixlinux": {
+  "hex": "10A0CC",
+  "title": "Artix Linux"
+ },
+ "behance": {
+  "hex": "1769FF",
+  "title": "Behance"
+ },
+ "bitbucket": {
+  "hex": "0052CC",
+  "title": "Bitbucket"
+ },
+ "blender": {
+  "hex": "E87D0D",
+  "title": "Blender"
+ },
+ "bluesky": {
+  "hex": "1185FE",
+  "title": "Bluesky"
+ },
+ "brave": {
+  "hex": "FB542B",
+  "title": "Brave"
+ },
+ "buymeacoffee": {
+  "hex": "FFDD00",
+  "title": "Buy Me A Coffee"
+ },
+ "c": {
+  "hex": "A8B9CC",
+  "title": "C"
+ },
+ "centos": {
+  "hex": "262577",
+  "title": "CentOS"
+ },
+ "cinnamon": {
+  "hex": "DC682E",
+  "title": "Cinnamon"
+ },
+ "cmake": {
+  "hex": "064F8C",
+  "title": "CMake"
+ },
+ "codeberg": {
+  "hex": "2185D0",
+  "title": "Codeberg"
+ },
+ "cplusplus": {
+  "hex": "00599C",
+  "title": "C++"
+ },
+ "debian": {
+  "hex": "A81D33",
+  "title": "Debian"
+ },
+ "deepin": {
+  "hex": "007CFF",
+  "title": "deepin"
+ },
+ "discord": {
+  "hex": "5865F2",
+  "title": "Discord"
+ },
+ "docker": {
+  "hex": "6172FF",
+  "title": "Docker"
+ },
+ "dribbble": {
+  "hex": "EA4C89",
+  "title": "Dribbble"
+ },
+ "elementary": {
+  "hex": "64BAFF",
+  "title": "elementary"
+ },
+ "endeavouros": {
+  "hex": "7F7FFF",
+  "title": "EndeavourOS"
+ },
+ "facebook": {
+  "hex": "0866FF",
+  "title": "Facebook"
+ },
+ "fedora": {
+  "hex": "51A2DA",
+  "title": "Fedora"
+ },
+ "firefox": {
+  "hex": "FF7139",
+  "title": "Firefox"
+ },
+ "flathub": {
+  "hex": "000000",
+  "title": "Flathub"
+ },
+ "flatpak": {
+  "hex": "4A90D9",
+  "title": "Flatpak"
+ },
+ "flickr": {
+  "hex": "0063DC",
+  "title": "Flickr"
+ },
+ "forgejo": {
+  "hex": "FB923C",
+  "title": "Forgejo"
+ },
+ "freebsd": {
+  "hex": "AB2B28",
+  "title": "FreeBSD"
+ },
+ "garudalinux": {
+  "hex": "8839EF",
+  "title": "Garuda Linux"
+ },
+ "gentoo": {
+  "hex": "54487A",
+  "title": "Gentoo"
+ },
+ "gimp": {
+  "hex": "8C8073",
+  "title": "GIMP"
+ },
+ "git": {
+  "hex": "F03C2E",
+  "title": "Git"
+ },
+ "gitea": {
+  "hex": "609926",
+  "title": "Gitea"
+ },
+ "github": {
+  "hex": "181717",
+  "title": "GitHub"
+ },
+ "githubsponsors": {
+  "hex": "EA4AAA",
+  "title": "GitHub Sponsors"
+ },
+ "gitlab": {
+  "hex": "FC6D26",
+  "title": "GitLab"
+ },
+ "gmail": {
+  "hex": "EA4335",
+  "title": "Gmail"
+ },
+ "gnome": {
+  "hex": "4A86CF",
+  "title": "GNOME"
+ },
+ "gnu": {
+  "hex": "A42E2B",
+  "title": "GNU"
+ },
+ "googlechrome": {
+  "hex": "4285F4",
+  "title": "Google Chrome"
+ },
+ "inkscape": {
+  "hex": "000000",
+  "title": "Inkscape"
+ },
+ "instagram": {
+  "hex": "FF0069",
+  "title": "Instagram"
+ },
+ "ios": {
+  "hex": "000000",
+  "title": "iOS"
+ },
+ "kalilinux": {
+  "hex": "557C94",
+  "title": "Kali Linux"
+ },
+ "kde": {
+  "hex": "1D99F3",
+  "title": "KDE"
+ },
+ "kdeneon": {
+  "hex": "3DC08D",
+  "title": "KDE neon"
+ },
+ "kdeplasma": {
+  "hex": "1D99F3",
+  "title": "KDE Plasma"
+ },
+ "kofi": {
+  "hex": "FF6433",
+  "title": "Ko-fi"
+ },
+ "krita": {
+  "hex": "3BABFF",
+  "title": "Krita"
+ },
+ "kubernetes": {
+  "hex": "326CE5",
+  "title": "Kubernetes"
+ },
+ "lemmy": {
+  "hex": "000000",
+  "title": "Lemmy"
+ },
+ "liberapay": {
+  "hex": "F6C915",
+  "title": "Liberapay"
+ },
+ "libreoffice": {
+  "hex": "18A303",
+  "title": "LibreOffice"
+ },
+ "line": {
+  "hex": "00C300",
+  "title": "LINE"
+ },
+ "linux": {
+  "hex": "FCC624",
+  "title": "Linux"
+ },
+ "linuxmint": {
+  "hex": "86BE43",
+  "title": "Linux Mint"
+ },
+ "macos": {
+  "hex": "000000",
+  "title": "macOS"
+ },
+ "manjaro": {
+  "hex": "35BFA4",
+  "title": "Manjaro"
+ },
+ "mastodon": {
+  "hex": "6364FF",
+  "title": "Mastodon"
+ },
+ "matrix": {
+  "hex": "000000",
+  "title": "Matrix"
+ },
+ "mattermost": {
+  "hex": "0058CC",
+  "title": "Mattermost"
+ },
+ "medium": {
+  "hex": "000000",
+  "title": "Medium"
+ },
+ "mxlinux": {
+  "hex": "000000",
+  "title": "MX Linux"
+ },
+ "netbsd": {
+  "hex": "FF6600",
+  "title": "NetBSD"
+ },
+ "nixos": {
+  "hex": "5277C3",
+  "title": "NixOS"
+ },
+ "nobaralinux": {
+  "hex": "000000",
+  "title": "Nobara Linux"
+ },
+ "npm": {
+  "hex": "CB3837",
+  "title": "npm"
+ },
+ "obsstudio": {
+  "hex": "302E31",
+  "title": "OBS Studio"
+ },
+ "odysee": {
+  "hex": "EF1970",
+  "title": "Odysee"
+ },
+ "openbsd": {
+  "hex": "F2CA30",
+  "title": "OpenBSD"
+ },
+ "opencollective": {
+  "hex": "7FADF2",
+  "title": "Open Collective"
+ },
+ "opensuse": {
+  "hex": "73BA25",
+  "title": "openSUSE"
+ },
+ "opera": {
+  "hex": "FF1B2D",
+  "title": "Opera"
+ },
+ "parrotsecurity": {
+  "hex": "15E0ED",
+  "title": "Parrot Security"
+ },
+ "patreon": {
+  "hex": "000000",
+  "title": "Patreon"
+ },
+ "peertube": {
+  "hex": "F1680D",
+  "title": "PeerTube"
+ },
+ "pinterest": {
+  "hex": "BD081C",
+  "title": "Pinterest"
+ },
+ "pixelfed": {
+  "hex": "6366F1",
+  "title": "Pixelfed"
+ },
+ "podman": {
+  "hex": "892CA0",
+  "title": "Podman"
+ },
+ "popos": {
+  "hex": "48B9C7",
+  "title": "Pop!_OS"
+ },
+ "protonmail": {
+  "hex": "6D4AFF",
+  "title": "Proton Mail"
+ },
+ "pypi": {
+  "hex": "3775A9",
+  "title": "PyPI"
+ },
+ "python": {
+  "hex": "3776AB",
+  "title": "Python"
+ },
+ "qq": {
+  "hex": "1EBAFC",
+  "title": "QQ"
+ },
+ "qt": {
+  "hex": "41CD52",
+  "title": "Qt"
+ },
+ "qubesos": {
+  "hex": "3874D8",
+  "title": "Qubes OS"
+ },
+ "raspberrypi": {
+  "hex": "A22846",
+  "title": "Raspberry Pi"
+ },
+ "reactos": {
+  "hex": "0088CC",
+  "title": "ReactOS"
+ },
+ "reddit": {
+  "hex": "FF4500",
+  "title": "Reddit"
+ },
+ "redhat": {
+  "hex": "EE0000",
+  "title": "Red Hat"
+ },
+ "rocketdotchat": {
+  "hex": "F5455C",
+  "title": "Rocket.Chat"
+ },
+ "rockylinux": {
+  "hex": "10B981",
+  "title": "Rocky Linux"
+ },
+ "rss": {
+  "hex": "FFA500",
+  "title": "RSS"
+ },
+ "rumble": {
+  "hex": "85C742",
+  "title": "Rumble"
+ },
+ "rust": {
+  "hex": "000000",
+  "title": "Rust"
+ },
+ "signal": {
+  "hex": "3B45FD",
+  "title": "Signal"
+ },
+ "slackware": {
+  "hex": "000000",
+  "title": "Slackware"
+ },
+ "snapchat": {
+  "hex": "FFFC00",
+  "title": "Snapchat"
+ },
+ "snapcraft": {
+  "hex": "E95420",
+  "title": "Snapcraft"
+ },
+ "solus": {
+  "hex": "5294E2",
+  "title": "Solus"
+ },
+ "soundcloud": {
+  "hex": "FF5500",
+  "title": "SoundCloud"
+ },
+ "sourceforge": {
+  "hex": "FF6600",
+  "title": "SourceForge"
+ },
+ "sourcehut": {
+  "hex": "000000",
+  "title": "SourceHut"
+ },
+ "spotify": {
+  "hex": "1ED760",
+  "title": "Spotify"
+ },
+ "stackoverflow": {
+  "hex": "F58025",
+  "title": "Stack Overflow"
+ },
+ "steam": {
+  "hex": "000000",
+  "title": "Steam"
+ },
+ "substack": {
+  "hex": "FF6719",
+  "title": "Substack"
+ },
+ "suse": {
+  "hex": "0C322C",
+  "title": "SUSE"
+ },
+ "tails": {
+  "hex": "56347C",
+  "title": "Tails"
+ },
+ "telegram": {
+  "hex": "26A5E4",
+  "title": "Telegram"
+ },
+ "threads": {
+  "hex": "000000",
+  "title": "Threads"
+ },
+ "thunderbird": {
+  "hex": "0A84FF",
+  "title": "Thunderbird"
+ },
+ "tiktok": {
+  "hex": "000000",
+  "title": "TikTok"
+ },
+ "tumblr": {
+  "hex": "36465D",
+  "title": "Tumblr"
+ },
+ "twitch": {
+  "hex": "9146FF",
+  "title": "Twitch"
+ },
+ "ubuntu": {
+  "hex": "E95420",
+  "title": "Ubuntu"
+ },
+ "vimeo": {
+  "hex": "1AB7EA",
+  "title": "Vimeo"
+ },
+ "vivaldi": {
+  "hex": "EF3939",
+  "title": "Vivaldi"
+ },
+ "vk": {
+  "hex": "0077FF",
+  "title": "VK"
+ },
+ "voidlinux": {
+  "hex": "478061",
+  "title": "Void Linux"
+ },
+ "wayland": {
+  "hex": "FFBC00",
+  "title": "Wayland"
+ },
+ "wechat": {
+  "hex": "07C160",
+  "title": "WeChat"
+ },
+ "whatsapp": {
+  "hex": "25D366",
+  "title": "WhatsApp"
+ },
+ "x": {
+  "hex": "000000",
+  "title": "X"
+ },
+ "xfce": {
+  "hex": "2284F2",
+  "title": "XFCE"
+ },
+ "xing": {
+  "hex": "006567",
+  "title": "Xing"
+ },
+ "youtube": {
+  "hex": "FF0000",
+  "title": "YouTube"
+ },
+ "zorin": {
+  "hex": "15A6F0",
+  "title": "Zorin"
+ }
+}

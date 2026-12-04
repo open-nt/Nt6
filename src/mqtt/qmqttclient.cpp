@@ -11,8 +11,9 @@
 
     Nt Mqtt has the client of Qt MQTT: QMqttClient connects to a broker, publishes messages to
     QMqttTopicName topics and subscribes to QMqttTopicFilter patterns, whose messages arrive at a
-    QMqttSubscription as QMqttMessage objects. It speaks MQTT 3.1.1 and 3.1 over TCP, TLS or any
-    QIODevice, on every platform of Nt Network, Zephyr included.
+    QMqttSubscription as QMqttMessage objects. It speaks MQTT 5, 3.1.1 and 3.1 over TCP, TLS or any
+    QIODevice, on every platform of Nt Network, Zephyr included. The properties of MQTT 5 have
+    classes of their own, such as QMqttConnectionProperties and QMqttPublishProperties.
 
     See \l{Using Nt Mqtt} for a walk through.
 */
@@ -42,8 +43,8 @@
     \brief The QMqttClient class connects to an MQTT broker, publishes messages and subscribes to topics.
     \since 6.0
 
-    QMqttClient speaks MQTT 3.1.1 (or 3.1) to a broker such as Mosquitto over TCP, over TLS, or
-    over any QIODevice set with setTransport(). Set the host name and port, connect, and publish
+    QMqttClient speaks MQTT 3.1.1 (or 3.1, or 5) to a broker such as Mosquitto over TCP, over TLS,
+    or over any QIODevice set with setTransport(). Set the host name and port, connect, and publish
     or subscribe once connected() is emitted:
 
     \code
@@ -65,11 +66,17 @@
     client sends a ping every keepAlive() seconds and drops the connection, with
     \c ServerUnavailable, when the broker leaves one unanswered for a whole interval.
 
+    With setProtocolVersion(\c MQTT_5_0) the client speaks MQTT 5: setConnectionProperties()
+    and setLastWillProperties() add properties to CONNECT, serverConnectionProperties() holds what
+    the broker answered, the overloads of publish(), subscribe() and unsubscribe() take properties,
+    QMqttMessage::publishProperties() and messageStatusChanged() carry those that the broker sent,
+    and authenticate() takes part in enhanced authentication.
+
     \differences
-    MQTT 5 is not available: setting \c MQTT_5_0 makes connectToHost() fail with
-    \c InvalidProtocolVersion, and the classes of its properties (QMqttConnectionProperties,
-    QMqttPublishProperties, QMqttSubscriptionProperties and the like), authenticate() and the
-    overloads that take them are missing; messageStatusChanged() has no properties argument.
+    MQTT 5: the client cannot send a DISCONNECT with a reason code or properties, nor change the
+    Session Expiry Interval when it disconnects. The Receive Maximum that the client asks for is
+    not enforced on the broker. Topic aliases are only used when the properties of publish() name
+    one; the client does not pick them itself.
     Messages of QoS 1 and 2 that were in flight when the connection was lost are not sent again
     after a reconnect, even without a clean session. QMqtt::MessageStatus is not a meta-enum.
     WebSockets need a QIODevice adapter set with setTransport().
@@ -104,7 +111,7 @@
     Why a connection failed or ended.
 
     \value NoError No error occurred.
-    \value InvalidProtocolVersion The broker does not accept the protocol version, or it is \c MQTT_5_0.
+    \value InvalidProtocolVersion The broker does not accept the protocol version.
     \value IdRejected The broker rejected the client identifier.
     \value ServerUnavailable The broker is unavailable, or it did not answer a ping in time.
     \value BadUsernameOrPassword The broker rejected the user name or password.
@@ -112,7 +119,8 @@
     \value TransportInvalid The transport failed or closed unexpectedly.
     \value ProtocolViolation The broker sent something that breaks the protocol.
     \value UnknownError An unknown error occurred.
-    \value Mqtt5SpecificError An error of MQTT 5. Not reported by Nt.
+    \value Mqtt5SpecificError The broker refused or ended an MQTT 5 connection with a reason code that has no
+           error of its own; QMqttServerConnectionProperties::reasonCode() of serverConnectionProperties() holds it.
 */
 
 /*!
@@ -122,7 +130,7 @@
 
     \value MQTT_3_1 MQTT 3.1, with the protocol name \c MQIsdp.
     \value MQTT_3_1_1 MQTT 3.1.1, the default.
-    \value MQTT_5_0 MQTT 5.0, which Nt does not speak.
+    \value MQTT_5_0 MQTT 5.0, with properties and reason codes.
 */
 
 /*!
@@ -159,13 +167,35 @@ QIODevice *QMqttClient::transport() const { return d->transport; }
     or the filter or QoS is invalid.
 */
 QMqttSubscription *QMqttClient::subscribe(const QMqttTopicFilter &topic, quint8 qos) {
-    return d->subscribe(topic, qos);
+    return d->subscribe(topic, QMqttSubscriptionProperties(), qos);
+}
+
+/*!
+    \overload
+    \since 6.0
+
+    Subscribes to the topics that \a topic matches, at the given \a qos, with the MQTT 5 \a properties: user
+    properties, a subscription identifier and No Local. The properties are sent only with \c MQTT_5_0.
+*/
+QMqttSubscription *QMqttClient::subscribe(const QMqttTopicFilter &topic, const QMqttSubscriptionProperties &properties,
+                                          quint8 qos) {
+    return d->subscribe(topic, properties, qos);
 }
 
 /*!
     Unsubscribes from \a topic. The subscription goes to \c Unsubscribed when the broker acknowledges.
 */
-void QMqttClient::unsubscribe(const QMqttTopicFilter &topic) { d->unsubscribe(topic); }
+void QMqttClient::unsubscribe(const QMqttTopicFilter &topic) { d->unsubscribe(topic, QMqttUnsubscriptionProperties()); }
+
+/*!
+    \overload
+    \since 6.0
+
+    Unsubscribes from \a topic, sending the MQTT 5 user properties of \a properties with \c MQTT_5_0.
+*/
+void QMqttClient::unsubscribe(const QMqttTopicFilter &topic, const QMqttUnsubscriptionProperties &properties) {
+    d->unsubscribe(topic, properties);
+}
 
 /*!
     Publishes \a message to \a topic at the given \a qos, retained by the broker if \a retain is \c true. Returns the
@@ -173,7 +203,25 @@ void QMqttClient::unsubscribe(const QMqttTopicFilter &topic) { d->unsubscribe(to
     client is not connected or the topic or QoS is invalid.
 */
 qint32 QMqttClient::publish(const QMqttTopicName &topic, const QByteArray &message, quint8 qos, bool retain) {
-    return d->publish(topic, message, qos, retain);
+    return d->publish(topic, QMqttPublishProperties(), message, qos, retain);
+}
+
+/*!
+    \overload
+    \since 6.0
+
+    Publishes \a message to \a topic at the given \a qos, retained if \a retain is \c true, with the MQTT 5
+    \a properties, which are sent only with \c MQTT_5_0.
+
+    With MQTT 5 the limits that the broker gave in serverConnectionProperties() apply: the call returns -1 for a QoS
+    above maximumQoS(), a retained message when retainAvailable() is \c false, a packet larger than
+    maximumPacketSize(), and a message of QoS 1 or 2 when maximumReceive() of them already await their
+    acknowledgement. A topic alias up to the broker's maximumTopicAlias() is sent with the topic the first time and
+    instead of it afterwards; a larger one is left out and the topic is sent in full.
+*/
+qint32 QMqttClient::publish(const QMqttTopicName &topic, const QMqttPublishProperties &properties,
+                            const QByteArray &message, quint8 qos, bool retain) {
+    return d->publish(topic, properties, message, qos, retain);
 }
 
 /*!
@@ -490,6 +538,68 @@ void QMqttClient::setWillRetain(bool willRetain) {
 }
 
 /*!
+    \since 6.0
+
+    Sets the MQTT 5 properties that CONNECT sends to \a prop. They take effect at the next connectToHost(), and only
+    with \c MQTT_5_0.
+
+    \sa connectionProperties(), serverConnectionProperties()
+*/
+void QMqttClient::setConnectionProperties(const QMqttConnectionProperties &prop) { d->connectionProperties = prop; }
+
+/*!
+    \since 6.0
+
+    Returns the MQTT 5 properties that CONNECT sends.
+
+    \sa setConnectionProperties()
+*/
+QMqttConnectionProperties QMqttClient::connectionProperties() const { return d->connectionProperties; }
+
+/*!
+    \since 6.0
+
+    Sets the MQTT 5 properties of the last will to \a prop. They are sent with the will at the next connectToHost(),
+    and only with \c MQTT_5_0.
+
+    \sa lastWillProperties(), setWillTopic()
+*/
+void QMqttClient::setLastWillProperties(const QMqttLastWillProperties &prop) { d->lastWillProperties = prop; }
+
+/*!
+    \since 6.0
+
+    Returns the MQTT 5 properties of the last will.
+
+    \sa setLastWillProperties()
+*/
+QMqttLastWillProperties QMqttClient::lastWillProperties() const { return d->lastWillProperties; }
+
+/*!
+    \since 6.0
+
+    Returns the properties that the broker sent in the CONNACK of an MQTT 5 connection: its limits, an assigned client
+    identifier, and the reason code. When the broker refuses the connection, or later ends it with a DISCONNECT of its
+    own, reasonCode() and reason() say why. They are reset by connectToHost().
+
+    \sa connectionProperties()
+*/
+QMqttServerConnectionProperties QMqttClient::serverConnectionProperties() const { return d->serverProperties; }
+
+/*!
+    \since 6.0
+
+    Sends an MQTT 5 AUTH packet with \a prop. While the client connects, it answers authenticationRequested() and
+    continues the enhanced authentication that the authentication method of connectionProperties() started; once
+    connected, it starts a re-authentication, which ends with authenticationFinished(). If \a prop names no
+    authentication method, the one of connectionProperties() is used. Does nothing when disconnected, without an
+    authentication method, or without \c MQTT_5_0.
+
+    \sa authenticationRequested(), authenticationFinished()
+*/
+void QMqttClient::authenticate(const QMqttAuthenticationProperties &prop) { d->authenticate(prop); }
+
+/*!
     Sets whether the client sends the pings of the keep-alive itself to \a autoKeepAlive.
 
     \sa autoKeepAlive()
@@ -521,9 +631,11 @@ void QMqttClient::setAutoKeepAlive(bool autoKeepAlive) {
 */
 
 /*!
-    \fn void QMqttClient::messageStatusChanged(qint32 id, QMqtt::MessageStatus s)
+    \fn void QMqttClient::messageStatusChanged(qint32 id, QMqtt::MessageStatus s, const QMqttMessageStatusProperties &properties)
 
-    This signal is emitted when the message \a id that the client published reaches the status \a s.
+    This signal is emitted when the message \a id that the client published reaches the status \a s. With MQTT 5,
+    \a properties hold the reason code, reason string and user properties of the acknowledgement; a reason code of
+    0x80 or more means that the broker did not take the message, and messageSent() is then not emitted.
 */
 
 /*!
@@ -543,6 +655,23 @@ void QMqttClient::setAutoKeepAlive(bool autoKeepAlive) {
 
     This signal is emitted after connected() when the broker still had the session of an earlier connection, which
     it can only have without a clean session.
+*/
+
+/*!
+    \fn void QMqttClient::authenticationRequested(const QMqttAuthenticationProperties &p)
+    \since 6.0
+
+    This signal is emitted when the broker continues an MQTT 5 enhanced authentication (AUTH with reason code
+    \c ContinueAuthentication); \a p holds the authentication data of the broker. Answer with authenticate().
+*/
+
+/*!
+    \fn void QMqttClient::authenticationFinished(const QMqttAuthenticationProperties &p)
+    \since 6.0
+
+    This signal is emitted when an MQTT 5 enhanced authentication has ended: after connected() when
+    connectionProperties() named an authentication method, with the authentication data of CONNACK, and when the
+    broker accepts a re-authentication. \a p holds what the broker sent.
 */
 
 /*!

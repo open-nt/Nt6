@@ -14,6 +14,7 @@ class QTextCharFormat;
 class QTextListFormat;
 class QTextFrameFormat;
 class QTextTableFormat;
+class QTextImageFormat;
 
 class QTextFormat {
 public:
@@ -78,6 +79,12 @@ public:
         \value TableCellPadding The space inside the cells of a table.
         \value TableHeaderRowCount The number of rows at the top of a table that are its header.
         \value TableBorderCollapse Whether the borders of the cells of a table are drawn as one line.
+        \value ImageName The name of an image: the URL of its resource; see QTextImageFormat.
+        \value ImageTitle The title of an image, from the \c title attribute of its HTML.
+        \value ImageAltText The text that stands for an image, from the \c alt attribute of its HTML.
+        \value ImageWidth The width of an image, in pixels.
+        \value ImageHeight The height of an image, in pixels.
+        \value ImageQuality The quality of an image when it is saved, 0 to 100.
         \value FullWidthSelection Makes the background of an extra selection of an editor cover the width of the
                editor; see QPlainTextEdit::setExtraSelections().
         \value UserProperty The first number for properties of an application.
@@ -117,6 +124,12 @@ public:
         TableCellPadding = 0x4103,
         TableHeaderRowCount = 0x4104,
         TableBorderCollapse = 0x4105,
+        ImageName = 0x5000,
+        ImageTitle = 0x5001,
+        ImageAltText = 0x5002,
+        ImageWidth = 0x5010,
+        ImageHeight = 0x5011,
+        ImageQuality = 0x5014,
         FullWidthSelection = 0x06000,
         UserProperty = 0x100000
     };
@@ -146,6 +159,7 @@ public:
     bool isListFormat() const { return m_type == ListFormat; }
     bool isFrameFormat() const { return m_type == FrameFormat; }
     bool isTableFormat() const { return m_type == FrameFormat && intProperty(ObjectType) == TableObject; }
+    bool isImageFormat() const { return m_type == CharFormat && intProperty(ObjectType) == ImageObject; }
 
     /*!
         \enum QTextFormat::ObjectTypes
@@ -153,7 +167,7 @@ public:
         The kinds of objects that a frame format is for.
 
         \value NoObject A plain frame.
-        \value ImageObject An image; Nt has none.
+        \value ImageObject An image in the text; see QTextImageFormat.
         \value TableObject A table.
         \value TableCellObject A cell of a table; Nt has none.
         \value UserObject The first number for objects of an application.
@@ -167,6 +181,7 @@ public:
     QTextListFormat toListFormat() const;
     QTextFrameFormat toFrameFormat() const;
     QTextTableFormat toTableFormat() const;
+    QTextImageFormat toImageFormat() const;
 
     void setBackground(const QBrush &brush) { setProperty(BackgroundBrush, QVariant::fromValue(brush)); }
     QBrush background() const { return brushProperty(BackgroundBrush); }
@@ -213,6 +228,27 @@ public:
     bool isAnchor() const { return boolProperty(IsAnchor); }
     void setAnchorHref(const QString &value) { setProperty(AnchorHref, value); }
     QString anchorHref() const { return stringProperty(AnchorHref); }
+};
+
+class QTextImageFormat : public QTextCharFormat {
+public:
+    QTextImageFormat();
+
+    bool isValid() const { return isImageFormat(); }
+    void setName(const QString &name) { setProperty(ImageName, name); }
+    QString name() const { return stringProperty(ImageName); }
+    void setWidth(qreal width) { setProperty(ImageWidth, width); }
+    qreal width() const { return doubleProperty(ImageWidth); }
+    void setHeight(qreal height) { setProperty(ImageHeight, height); }
+    qreal height() const { return doubleProperty(ImageHeight); }
+    void setQuality(int quality) { setProperty(ImageQuality, quality); }
+    int quality() const { return hasProperty(ImageQuality) ? intProperty(ImageQuality) : 100; }
+
+protected:
+    explicit QTextImageFormat(const QTextFormat &format);
+
+private:
+    friend class QTextFormat;
 };
 
 class QTextBlockFormat : public QTextFormat {

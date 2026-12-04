@@ -19,14 +19,10 @@
 
 using Access = QGraphicsItemAccess;
 
+// As in Qt, a point of the item is first scaled and rotated about the transform origin, in the item's own
+// coordinates, then mapped by transform(), then by the transformations() list, then moved by pos().
 QTransform QGraphicsItem::Private::localTransform() const {
-    QTransform t = transform;
-    if (!transformations.isEmpty()) {
-        QMatrix4x4 m;
-        for (const QGraphicsTransform *transformation : transformations)
-            transformation->applyTo(&m);
-        t *= m.toTransform();
-    }
+    QTransform t;
     if (rotation != 0.0 || scale != 1.0) {
         t *= QTransform::fromTranslate(-origin.x(), -origin.y());
         t *= QTransform::fromScale(scale, scale);
@@ -34,6 +30,13 @@ QTransform QGraphicsItem::Private::localTransform() const {
         r.rotate(rotation);
         t *= r;
         t *= QTransform::fromTranslate(origin.x(), origin.y());
+    }
+    t *= transform;
+    if (!transformations.isEmpty()) {
+        QMatrix4x4 m;
+        for (const QGraphicsTransform *transformation : transformations)
+            transformation->applyTo(&m);
+        t *= m.toTransform();
     }
     t *= QTransform::fromTranslate(pos.x(), pos.y());
     return t;
@@ -47,7 +50,9 @@ QList<QGraphicsItem *> QGraphicsItemAccess::sortedChildren(const QList<QGraphics
 }
 
 QRectF QGraphicsItemAccess::subtreeSceneRect(const QGraphicsItem *item) {
-    if (!item->isVisible())
+    // An item being destroyed has lost its subclass: its boundingRect() is pure virtual by now. Its children
+    // are being deleted with it, so the whole subtree is left out.
+    if (d(item)->destroying || !item->isVisible())
         return QRectF();
     QRectF r = item->sceneBoundingRect();
     for (const QGraphicsItem *child : d(item)->children)
@@ -228,12 +233,14 @@ QGraphicsItem::~QGraphicsItem() {
     for (QGraphicsItem *child : QList<QGraphicsItem *>(d_ptr->children))
         delete child;
     if (d_ptr->scene) {
+        // Out of the scene first, then the redraw: marking the scene dirty can make a view measure every item
+        // (QGraphicsScene::itemsBoundingRect() for an unset scene rect), and this one must not be among them.
         QGraphicsScene::Private *sd = QGraphicsSceneAccess::d(d_ptr->scene);
         sd->pending.removeAll(this);
-        sd->markDirty(d_ptr->paintedRect); // boundingRect() cannot be called from here
         sd->forget(this);
         if (!d_ptr->parent)
             sd->topLevel.removeAll(this);
+        sd->markDirty(d_ptr->paintedRect); // boundingRect() cannot be called from here
     }
     if (d_ptr->parent)
         Access::d(d_ptr->parent)->children.removeAll(this);
@@ -559,7 +566,8 @@ bool QGraphicsItem::isSelected() const { return d_ptr->selected; }
     Selects the item if \a selected, or deselects it. Only an item with ItemIsSelectable can be selected.
 */
 void QGraphicsItem::setSelected(bool selected) {
-    if (selected && !(d_ptr->flags & ItemIsSelectable))
+    // Only a visible, enabled, selectable item can be selected, as in Qt.
+    if (selected && (!(d_ptr->flags & ItemIsSelectable) || !isVisible() || !isEnabled()))
         return;
     selected = itemChange(ItemSelectedChange, QVariant(selected)).toBool();
     if (selected == d_ptr->selected)
@@ -855,6 +863,10 @@ QTransform QGraphicsItem::itemTransform(const QGraphicsItem *other, bool *ok) co
 
 /*!
     Sets the transformation of the item to \a matrix, or combines it with the current one if \a combine.
+
+    As in Qt, the rotation() and scale() about transformOriginPoint() are applied to the item's coordinates before this
+    transformation, and pos() after it: an item scaled with setTransform() turns about an origin given in its own,
+    unscaled, coordinates.
 */
 void QGraphicsItem::setTransform(const QTransform &matrix, bool combine) {
     QTransform t = combine ? matrix * d_ptr->transform : matrix;

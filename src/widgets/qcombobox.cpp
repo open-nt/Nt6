@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qmaterialstyle.h>
+#include "qmaterialstyle_p.h"
 #include <QtWidgets/qcombobox.h>
 #include <QtCore/qcoreapplication.h>
 #include <QtWidgets/qlineedit.h>
@@ -27,7 +28,7 @@ public:
         hide();
     }
 
-    bool material() const { return qobject_cast<const QMaterialStyle *>(m_combo->style()) != nullptr; }
+    bool material() const { return QtPrivate::materialStyle(m_combo->style()) != nullptr; }
 
     int itemHeight() const {
         // Material's rows are high enough for a finger.
@@ -49,7 +50,7 @@ public:
             setParent(top);
         setFont(m_combo->font());
         QPalette colors = m_combo->palette();
-        if (const auto *style = qobject_cast<const QMaterialStyle *>(m_combo->style())) {
+        if (const auto *style = QtPrivate::materialStyle(m_combo->style())) {
             // Material marks the current row of a menu quietly; the rows and their delegate take it from the palette.
             colors.setColor(QPalette::Highlight, style->color(QMaterialStyle::Role::SecondaryContainer));
             colors.setColor(QPalette::HighlightedText, style->color(QMaterialStyle::Role::OnSecondaryContainer));

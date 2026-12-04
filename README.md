@@ -25,10 +25,10 @@
 
 - **MIT, all the way down.** The libraries and the tools (`ntmoc`, `ntrcc`, `ntprotobufgen`, `ndoc`, `ntgltfview`) are MIT licensed, so you can link Nt statically into any program, open or closed. There is one exception, which you have to ask for: [Nt Material Symbols](#material-symbols-not-mit), an optional icon library whose icons are Google's, under Apache 2.0. Nothing else in Nt uses it.
 - **Source compatible.** `#include <QTimer>`, `Q_OBJECT`, `signals:`, `connect()` and the `Qt6::` CMake targets work as they do in Qt.
-- **Built module by module.** `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test` so far; [Status](#status) lists what each one has and what is missing.
+- **Built module by module.** `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test` so far; [Status](#status) lists what each one has and what is missing.
 - **Checked on every commit.** Tests run under AddressSanitizer, UBSan and ThreadSanitizer, and release packages carry SLSA level 3 provenance.
 
-Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android) and, headless, [Zephyr](#zephyr-embedded-headless) are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
+Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android), [Windows](#windows) and, headless, [Zephyr](#zephyr-embedded-headless) are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
 
 **[Documentation](https://open-nt.github.io/Nt6/)** · **[Install](https://open-nt.github.io/Nt6/install.html)** · **[Examples](examples)** · **[Contributing](CONTRIBUTING.md)** · **[Discussions](https://github.com/open-nt/Nt6/discussions)**
 
@@ -42,6 +42,7 @@ Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linu
 | x86-64 and arm64 PCs and boards | Linux | All modules; audio through ALSA (and PipeWire or PulseAudio), cameras through Video4Linux2. |
 | x86-64 Android emulator (Android 15) | Android (NDK r25 or r30, API 26 or newer) | Qt 6 Widgets, OpenGL ES, Vulkan (in software) and multi-touch apps run. See [Android](#android). |
 | Motorola moto g04s (`arm64-v8a`, Mali-G57) | Android 14 (NDK r30) | Qt 6 Widgets, OpenGL ES and Vulkan apps run and survive the background; touch, the on-screen keyboard, the clipboard and the `QJniObject` tests work. Multi-touch and rotation have not been tried on it. |
+| x86-64 Linux with Wine 10 | Windows 64-bit (MinGW-w64 cross build) | The Core and platform tests, and Widgets programs with the Fluent style, run. **Not yet run on Windows itself.** See [Windows](#windows). |
 
 ## Quick start
 
@@ -184,7 +185,7 @@ Differences from Qt: `QAbstractSocket::connectToHost` resolves names synchronous
 
 ### Nt SQL: implemented
 
-Nt SQL gives access to SQL databases, with a built-in driver for SQLite on the system's `libsqlite3` (without it, the module is built without a driver).
+Nt SQL gives access to SQL databases, with built-in drivers for SQLite (on the system's `libsqlite3`, or on the SQLite amalgamation that comes with Nt in `third_party/sqlite`, always on Android) and for PostgreSQL (on `libpq`, built when it is found).
 
 | Class | Notes |
 |---|---|
@@ -194,11 +195,12 @@ Nt SQL gives access to SQL databases, with a built-in driver for SQLite on the s
 | `QSqlDriver`, `QSqlResult`, `QSqlDriverCreator` | the interface for drivers, with the SQL generation that the table model uses |
 | `QSqlQueryModel`, `QSqlTableModel` | a read-only model of any `SELECT`; an editable model of one table with filter, sort order and the three edit strategies, which reads a row again after writing it instead of resetting |
 | `QSqlRelationalTableModel`, `QSqlRelation` | foreign keys shown as a value of the row that they refer to, with inner or left joins |
-| `QSQLITE` driver | files, `:memory:` and temporary databases; the connection options `QSQLITE_BUSY_TIMEOUT`, `QSQLITE_OPEN_READONLY`, `QSQLITE_OPEN_URI`, `QSQLITE_OPEN_NOFOLLOW`, `QSQLITE_ENABLE_SHARED_CACHE`, `QSQLITE_ENABLE_REGEXP` and `QSQLITE_NO_USE_EXTENDED_RESULT_CODES`; notifications when a table changes; the `sqlite3 *` and `sqlite3_stmt *` handles |
+| `QSQLITE` driver | files, `:memory:` and temporary databases; the connection options `QSQLITE_BUSY_TIMEOUT`, `QSQLITE_OPEN_READONLY`, `QSQLITE_OPEN_URI`, `QSQLITE_OPEN_NOFOLLOW`, `QSQLITE_ENABLE_SHARED_CACHE`, `QSQLITE_ENABLE_REGEXP`, `QSQLITE_NO_USE_EXTENDED_RESULT_CODES` and `QSQLITE_PASSPHRASE` (an encrypted database, SQLCipher 4 compatible, with SQLite3 Multiple Ciphers; `NT_SQLITE_CIPHER`); notifications when a table changes; the `sqlite3 *` and `sqlite3_stmt *` handles |
+| `QPSQL` driver | PostgreSQL on libpq: the connection options of libpq (`sslmode`, `sslrootcert`, `connect_timeout`, `application_name` and so on), prepared statements with positional and named placeholders, `bytea`, `numeric` by the precision policy, dates and times, transactions, `lastInsertId()` from `RETURNING`, the `SQLSTATE` as the error code, `LISTEN`/`NOTIFY` notifications, `cancelQuery()`, the `PGconn *` handle |
 
 Guide: [Using Nt SQL](https://open-nt.github.io/Nt6/nt-sql.html). The [`contacts`](https://github.com/open-nt/nt6-examples/blob/main/sql/contacts.cpp) example keeps an address book in an SQLite file.
 
-Differences from Qt: SQLite is the only driver and there are no driver plugins; no `QSqlRelationalDelegate`; `QSqlQuery` can be moved but not copied.
+Differences from Qt: SQLite and PostgreSQL are the only drivers and there are no driver plugins; `QPSQL` has no batch operations, multiple result sets or out parameters; no `QSqlRelationalDelegate`; `QSqlQuery` can be moved but not copied.
 
 ### Nt D-Bus: implemented
 
@@ -277,7 +279,7 @@ Header names match Qt: `#include <QObject>`, `#include <QtCore/QTimer>`, `#inclu
 
 ### Nt GUI: implemented
 
-Nt GUI is layered like Qt GUI: a `QGuiApplication` loads a platform integration (QPA), which creates the windows and delivers input. The platforms are `xcb` (X11, including XWayland), `android` (see [Android](#android)) and `offscreen` (no display, for tests); pick one with `-platform` or `QT_QPA_PLATFORM`.
+Nt GUI is layered like Qt GUI: a `QGuiApplication` loads a platform integration (QPA), which creates the windows and delivers input. The platforms are `xcb` (X11, including XWayland), `android` (see [Android](#android)), `windows` (see [Windows](#windows)) and `offscreen` (no display, for tests); pick one with `-platform` or `QT_QPA_PLATFORM`.
 
 | Class | Notes |
 |---|---|
@@ -364,6 +366,8 @@ Nt follows Qt's API, but it also has a few things Qt does not. Code that uses th
 |---|---|---|
 | Nt Comms | `Nt::Comms` | multiplayer sessions on the local network, on Nt Core and Nt Network alone: `QtComms::SessionBrowser` lists the sessions hosts announce by multicast (UDP 47800), `QtComms::Session` hosts or joins one with admission checks, reliable ordered messages over UDP, multicast datagrams (UDP 47801), heartbeats, a shared session clock, host migration and an optional HMAC session key (no encryption), and `QtComms::Chat` is text chat as Cursor on Target GeoChat events, with receipts, a backlog for joiners and an optional bridge to TAK devices (TAK protocol version 0). Guide: [Multiplayer Sessions](https://open-nt.github.io/Nt6/nt-multiplayer.html) |
 | Nt Barcode | `Nt::Barcode` | `QBarcode`: encodes QR Code (versions 1–40, levels L/M/Q/H), Data Matrix ECC 200 (square and rectangular, ASCII/C40/Text/X12/Base 256 mixed for the smallest symbol) and GS1 DataMatrix, Aztec Code (compact and full-range), Code 128, GS1-128, Code 39, Interleaved 2 of 5, ITF-14, EAN-13/EAN-8 and UPC-A/UPC-E with check digits, and draws them as a `QImage`, SVG or with a `QPainter`, with optional human-readable text. Guide: [Using Nt Barcode](https://open-nt.github.io/Nt6/nt-barcode.html) |
+| Nt Cast | `Nt::Cast` | a sender for Google Cast devices (Chromecasts, Google and Nest speakers and displays, TVs with Cast), on Nt Network alone, built only when Nt Network has TLS: `QtCast::Discovery` finds them with multicast DNS, `QtCast::Device` connects over TLS and follows their volume and applications, and `QtCast::MediaController` plays a URL on the Default Media Receiver or a receiver of your own; see [Using Nt Cast](https://open-nt.github.io/Nt6/nt-cast.html) |
+| Nt Flags | `Nt::Flags` | `QCountryFlag`: draws national flags from stripes, crosses, triangles, discs, stars and crescents in the units of each official construction sheet, looked up by ISO 3166-1 code or `QLocale::Territory`, as a `QImage`, SVG or with a `QPainter` (246 of the 249 entries of ISO 3166-1 and the European Union, 230 distinct flags: 60 constructed from their official specifications, the other 170, such as Mexico's, SVG files from Wikimedia Commons in `third_party/flag-emblems`, all public domain except Oman's (Open Government Licence - Oman 1.0, see that folder), with the Union Flag in the cantons of Australia and New Zealand, the flags of England, Scotland and Wales by ISO 3166-2 code, and other official flags such as the Australian Aboriginal Flag). Guide: [Using Nt Flags](https://open-nt.github.io/Nt6/nt-flags.html) |
 | Nt FM | `Nt::FM` | FM synthesis of game sound effects from small JSON patches; see [Nt FM](#nt-fm-fm-synthesis-for-game-audio) and the [`fmplay`](https://github.com/open-nt/nt6-examples/blob/main/fm/fmplay.cpp) example |
 | Nt FM QML | `Nt::FMQml` | the QML types of Nt FM (`import QtFM`); see the [`fmqml`](https://github.com/open-nt/nt6-examples/blob/main/fm/fmqml.cpp) example |
 | Nt Gamepad | `Nt::Gamepad` | Qt Gamepad from Qt 5, brought back: `QGamepad`, `QGamepadManager` and `QGamepadKeyNavigation`, plus SDL GameControllerDB mappings, stable ids across replugging, generic button and axis signals, dead zones and rumble. Reads evdev on Linux, event-driven, with hot plugging. Guide: [Using Nt Gamepad](https://open-nt.github.io/Nt6/nt-gamepad.html); example: [`gamepadinfo`](https://github.com/open-nt/nt6-examples/blob/main/gamepad/gamepadinfo.cpp) |
@@ -392,6 +396,28 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::MaterialSymbols)
 
 **The icons are licensed under the [Apache License 2.0](third_party/material-symbols/LICENSE), not MIT.** A program that links with this library distributes them, so it has to follow section 4 of that license, which among other things means giving its users a copy of it. The library's own code is MIT. It is kept apart so that you only take the icons on if you want them: no other Nt library or tool uses it, it is installed as its own CMake component (`MaterialSymbols`) and packaged on its own (`nt6-material-symbols`), the snap leaves it out, and `-DNT_BUILD_MATERIAL_SYMBOLS=OFF` leaves it out of a build. [Where the icons come from](third_party/material-symbols/README.md).
 
+### Icon fonts: Nt Icons and Nt Brand Icons (Nt only)
+
+`Nt::Icons` is an icon font drawn for Nt (MIT) in the look of the GNOME symbolic icons, with the freedesktop icon names (`list-add`, `go-next`, `dialog-warning`). It comes in three styles, regular and light outlines and solid, as glyphs for any text, or as a `QIcon` or `QPixmap`:
+
+```cpp
+#include <QIconFont>
+label->setText(QIconFont::glyph("dialog-warning"));
+label->setFont(QIconFont::font(24, QIconFont::Solid));
+button->setIcon(QIconFont::icon("edit-find", button->palette().color(QPalette::ButtonText)));
+```
+
+`Nt::BrandIcons` holds the logos of social networks, operating systems, some thirty Linux distributions, desktops and well known programs, from [Simple Icons](https://simpleicons.org) (about 130, as `QIcon`, `QPixmap`, SVG or glyph, in the text colour or the brand's own: `QBrandIcons::icon("debian", QBrandIcons::brandColor("debian"))`). The SVG files are CC0, **the logos are trademarks of their owners** ([third_party/simple-icons](third_party/simple-icons/README.md)); the library is installed as its own CMake component (`BrandIcons`), packaged on its own (`nt6-brand-icons`), and `-DNT_BUILD_BRAND_ICONS=OFF` leaves it out. `tools/nticons` builds both fonts.
+
+Both answer to Font Awesome's names (`QIconFont::icon("magnifying-glass")`, `QBrandIcons::icon("x-twitter")`) and draw at its code points. `Nt::FontAwesome` (`QFontAwesome`) packages the [Font Awesome Free](https://fontawesome.com) 7 fonts themselves, about 1,400 solid icons, 170 regular outlines and 570 brands, for 1:1 compatibility; **they are not MIT** (SIL OFL 1.1 for the fonts, CC BY 4.0 for the icons, which asks for attribution to Fonticons, Inc.), so the library is its own CMake component (`FontAwesome`), its own package (`nt6-fontawesome`), left out of the snap, and `-DNT_BUILD_FONTAWESOME=OFF` leaves it out of a build. [Where the fonts come from](third_party/fontawesome-free/README.md).
+
+`Nt::IconPacks` (`QIconPacks`) holds the icon fonts of eight more open projects, some 21,000 icons: [Lucide](https://lucide.dev) (ISC), [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache-2.0), [Phosphor](https://phosphoricons.com) in regular, bold, light, thin and fill (MIT), [Tabler](https://tabler.io/icons) outline and filled (MIT) [Codicons](https://github.com/microsoft/vscode-codicons) (CC-BY-4.0), [Eva](https://akveo.github.io/eva-icons/), [Simple Line](https://simplelineicons.github.io) and [Bootstrap Icons](https://icons.getbootstrap.com) (MIT): `QIconPacks::icon("phosphor-fill", "heart", color)`. **They are not MIT** and are packaged on their own (`nt6-icon-packs`, CMake component `IconPacks`, left out of the snap; `-DNT_BUILD_ICON_PACKS=OFF` or `-DNT_ICON_PACKS="lucide;phosphor"` to take fewer); each pack loads when it is first used. [Where the fonts come from](third_party/icon-packs/README.md).
+
+```cmake
+find_package(Nt6 REQUIRED COMPONENTS Widgets Icons BrandIcons FontAwesome IconPacks)
+target_link_libraries(app PRIVATE Nt6::Widgets Nt6::Icons Nt6::BrandIcons Nt6::FontAwesome Nt6::IconPacks)
+```
+
 ### Additions to Qt classes
 
 | Class | Addition |
@@ -403,6 +429,7 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::MaterialSymbols)
 ### Platforms and tools
 
 - **Zephyr.** Nt Core, Nt Network, Nt HTTP Server, Nt Mqtt, Nt GPIO, Nt Serial Port, Nt Sensors, Nt SerialBus (CAN), the audio part of Nt Multimedia and Nt FM build as a Zephyr module for microcontrollers, headless; see [Zephyr](#zephyr-embedded-headless).
+- **Windows.** Nt Core, GUI, Widgets, Svg, Xml, Concurrent and Test cross build with MinGW-w64, with a `windows` platform for Nt GUI and the Fluent style (`windows11`), the look of Windows 11, which is the default there; run under Wine only so far; see [Windows](#windows).
 - **Android.** Projects written for Qt 6 build with the NDK into APKs with their `CMakeLists.txt` unchanged (`find_package(Qt6)`, `qt_add_executable()`); see [Android](#android).
 - **Headset microphones.** `QAudioHeadset` matches the codec's input to a headset microphone by its impedance, and reports the microphone and the headset's button; see [Nt Multimedia](#nt-multimedia-audio-and-cameras).
 - **MIT tools.** `ntmoc`, `ntrcc`, `ntprotobufgen` and `ndoc` replace moc, rcc, qtprotobufgen and qdoc; `ntprotobufgen` parses `.proto` files itself, so it needs no `protoc`. Their command lines and CMake functions match Qt's, but the `.rcc` format is Nt's own; see [ntmoc](#ntmoc-mit-moc-replacement), [ntrcc](#ntrcc-mit-rcc-replacement) and [NDoc](#ndoc-mit-documentation-generator). `ntgltfview FILE` shows a glTF 2.0 scene with hardware ray tracing in a `QVulkanWindow`: the metallic-roughness materials with their textures, normal maps and alpha cut-outs, under a camera that orbits, walks inside (`--view`) and is moved with the mouse, keyboard and a gamepad via Nt Gamepad, with ray traced shadows, reflections and glass (`--raytrace on|off`, `--environment FILE.hdr` for the background and what the glass and metal reflect) and optional NVIDIA DLSS Super Resolution (`--dlss`, a build with `-DNT_DLSS_SDK_DIR=<a checkout of NVIDIA/DLSS>`) (`--grab FILE.png` saves a frame, `--devices` lists the GPUs); it is built when Vulkan is found. The driving simulation (`ntsim`) is part of ntmapgen.
@@ -577,7 +604,7 @@ Nt Multimedia has the audio and camera parts of Qt Multimedia. Link with `Nt::Mu
 | `QMediaDevices`, `QAudioDevice`, `QCameraDevice`, `QCameraFormat` | the audio inputs and outputs and the cameras, the default ones first, with each camera's formats, sizes and frame rates; `audioInputsChanged`/`audioOutputsChanged`/`videoInputsChanged` when a device is plugged in or out |
 | `QAudioSink`, `QAudioSource` | raw samples played or recorded in pull mode (from or to a `QIODevice`) or push mode, with suspend and resume, buffer size, volume, processed and elapsed time; a worker thread does the blocking I/O |
 | `QSoundEffect` | a WAV file held in memory and played with low latency, with loops (or `Infinite`), volume and mute |
-| `QMediaPlayer`, `QAudioOutput` | WAV files played from disk, a resource or a `QIODevice`: play, pause, stop, seeking, loops, playback rate (pitch follows speed), position and duration, metadata, status and errors; the output sets the device, volume and mute |
+| `QMediaPlayer`, `QAudioOutput` | WAV files, and with FFmpeg (`-DNT_MULTIMEDIA_FFMPEG=AUTO`, the default, `ON` or `OFF`; linked dynamically, LGPL) video and compressed audio, played from disk, a resource or a `QIODevice`: video to a `QVideoSink`, `QVideoWidget` or `QGraphicsVideoItem`, synchronised to the audio, decoded with VA-API where the GPU can (`NT_MEDIA_HWDECODE=auto|vaapi|none`, `NT_MEDIA_VAAPI_DEVICE`) and in software otherwise; play, pause, stop, seeking, loops, playback rate (pitch follows speed), position and duration, metadata, status and errors; the output sets the device, volume and mute |
 | `QAudioDecoder`, `QAudioBuffer`, `QAudioFrame` | WAV files decoded into buffers, converted to another sample format, channel count or (by linear interpolation) sample rate; buffers that share their samples, read as typed frames (`S16S`, `F32M`, ...) |
 | `QMediaCaptureSession`, `QCamera`, `QVideoSink` | a camera streaming to a sink from a thread of its own, in a chosen or automatic format, with errors when it fails or is unplugged; the microphone played back on an audio output |
 | `QVideoWidget` (`Nt::MultimediaWidgets`) | a widget that shows a camera, scaled with the aspect ratio kept, stretched or cropped, drawn with `QPainter`; full screen |
@@ -618,6 +645,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 |---|---|---|
 | Qt Active Qt | Nt Active Qt |  |
 | (none, [Nt Only](#nt-only)) | Nt Barcode | ✔ |
+| (none, [Nt Only](#nt-only)) | Nt Flags | ✔ (partial) |
 | Qt Bluetooth | Nt Bluetooth |  |
 | Qt Canvas Painter | Nt Canvas Painter |  |
 | Qt CoAP | Nt CoAP |  |
@@ -640,7 +668,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt OpenGL Widgets | Nt OpenGL Widgets | ✔ (`QOpenGLWidget`; see Nt OpenGL in Status) |
 | Qt Positioning | Nt Positioning | ✔ (`QGeoCoordinate`, `QGeoRectangle`, `QGeoCircle`, `QGeoPositionInfo`, `QGeoSatelliteInfo`, `QGeoPositionInfoSource`, `QNmeaPositionInfoSource`, `QGeoSatelliteInfoSource`, `QNmeaSatelliteInfoSource`; no paths or polygons. Guide: [Using Nt Positioning](https://open-nt.github.io/Nt6/nt-positioning.html)) |
 | Qt Print Support | Nt Print Support |  |
-| Qt Protobuf | Nt Protobuf | ✔ (`QProtobufMessage`, `QProtobufSerializer` (binary, byte-compatible with `protoc`, unknown fields kept), `QProtobufJsonSerializer` (proto3 JSON mapping), the `QtProtobuf` scalar types, and `ntprotobufgen` with `qt_add_protobuf()` generating Qt-style message classes from proto2 and proto3 files without needing `protoc`: nested types, enums, repeated, packed, maps, oneof, optional, imports; no well-known types, gRPC or QML yet. Guide: [Using Nt Protobuf](https://open-nt.github.io/Nt6/nt-protobuf.html)) |
+| Qt Protobuf | Nt Protobuf | ✔ (`QProtobufMessage`, `QProtobufSerializer` (binary, byte-compatible with `protoc`, unknown fields kept), `QProtobufJsonSerializer` (proto3 JSON mapping), the `QtProtobuf` scalar types, and `ntprotobufgen` with `qt_add_protobuf()` generating Qt-style message classes from proto2 and proto3 files without needing `protoc`: nested types, enums, repeated, packed, maps, oneof, optional, imports; the well-known types built in (`Nt Protobuf Well-Known Types`: `Timestamp`, `Duration`, `QtProtobuf::Any`, `Struct`/`Value`, `FieldMask`, wrappers, with their JSON forms), `property()` on every field and `QProtobufRepeatedIterator`; no gRPC or QML yet. Guide: [Using Nt Protobuf](https://open-nt.github.io/Nt6/nt-protobuf.html)) |
 | Qt Qml Compiler | Nt Qml Compiler |  |
 | Qt Qml Design Support | Nt Qml Design Support |  |
 | Qt Qml Network | Nt Qml Network |  |
@@ -655,15 +683,16 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt SCXML | Nt SCXML |  |
 | Qt Sensors | Nt Sensors | ✔ (all 18 sensor types of Qt 6 with their readings and filters, `QSensorManager` and `QSensorBackend` for sensors of your own; Linux Industrial I/O devices and the ACPI lid, Android sensors and Zephyr sensor drivers; orientation, tilt, rotation, compass, altimeter and light level computed from the base sensors where the platform has none; polled at the data rate, no gestures, plugins or QML. Guide: [Using Nt Sensors](https://open-nt.github.io/Nt6/nt-sensors.html)) |
 | Qt Serial Bus | Nt SerialBus | ✔ (CAN: `QCanBus`, `QCanBusDevice`, `QCanBusDeviceInfo`, `QCanBusFrame`, `QCanBusFactory`; backends `socketcan` (Linux, CAN FD, filters, error frames, kernel time stamps), `zephyrcan` (Zephyr CAN drivers, bit rates, loopback, bus status, reset) and `virtualcan` (in-process bus); no Modbus, DBC parser or vendor backends. Guide: [Using Nt SerialBus](https://open-nt.github.io/Nt6/nt-serialbus.html)) |
-| Qt MQTT | Nt Mqtt | ✔ (`QMqttClient`, `QMqttSubscription`, `QMqttMessage`, `QMqttTopicName`, `QMqttTopicFilter`: MQTT 3.1.1 and 3.1 over TCP, TLS or any `QIODevice`, QoS 0/1/2 both ways, retained messages, last will, keep-alive; also on Zephyr. No MQTT 5 or resending after a reconnect. Guide: [Using Nt Mqtt](https://open-nt.github.io/Nt6/nt-mqtt.html)) |
+| Qt MQTT | Nt Mqtt | ✔ (`QMqttClient`, `QMqttSubscription`, `QMqttMessage`, `QMqttTopicName`, `QMqttTopicFilter`: MQTT 5, 3.1.1 and 3.1 over TCP, TLS or any `QIODevice`, QoS 0/1/2 both ways, retained messages, last will, keep-alive; MQTT 5 properties (`QMqttConnectionProperties`, `QMqttPublishProperties`, `QMqttSubscriptionProperties` and the rest), reason codes, topic aliases and enhanced authentication; also on Zephyr. No resending after a reconnect. Guide: [Using Nt Mqtt](https://open-nt.github.io/Nt6/nt-mqtt.html)) |
 | — (Nt only) | Nt Device | `QWatchdog` (Linux `/dev/watchdog`, Zephyr watchdog drivers; auto-feed from the event loop, reset cause) and `QFirmwareUpdate` (MCUboot images into `slot1_partition` on Zephyr with test boot and confirm; a file or partition on Linux). Guide: [Using Nt Device](https://open-nt.github.io/Nt6/nt-device.html) |
+| — (Nt only) | Nt Cast | `QtCast::Discovery`, `QtCast::Device`, `QtCast::MediaController`: finds Cast devices (mDNS, IPv4), connects over TLS (devices are not authenticated), volume, launching and stopping applications, messages of custom receivers, and loading, playing, pausing, seeking and stopping media on the Default Media Receiver. No queues, text tracks or IPv6. Guide: [Using Nt Cast](https://open-nt.github.io/Nt6/nt-cast.html) |
 | Qt Serial Port | Nt Serial Port | ✔ (POSIX terminals on Linux; the UARTs of Zephyr with `CONFIG_NT_SERIALPORT`) |
 | Qt Shader Tools | Nt Shader Tools |  |
 | Qt Spatial Audio | Nt Spatial Audio |  |
 | Qt SQL | Nt SQL | ✔ |
 | Qt State Machine | Nt State Machine |  |
 | Qt SVG | Nt SVG | ✔ (see Status) |
-| Qt TextToSpeech | Nt TextToSpeech |  |
+| Qt TextToSpeech | Nt TextToSpeech | ✔ (`QTextToSpeech`, `QVoice`; engines `android` (`android.speech.tts`), `speechd` (speech-dispatcher on Linux, over its socket, no libspeechd), both with word-by-word progress, `piper` (Piper neural voices on Linux, run as a process, sentence by sentence) and `flite` (CMU Flite on Linux, loaded with `dlopen`, with word-by-word progress), all with pause and resume; no `synthesize()`. Guide: [Using Nt TextToSpeech](https://open-nt.github.io/Nt6/nt-texttospeech.html)) |
 | (none, [Nt Only](#nt-only)) | Nt Twin | ✔ (geodesy, entities, DIS) |
 | (none, [Nt Only](#nt-only)) | Nt Twin Network | ✔ |
 | (none, [Nt Only](#nt-only)) | Nt Comms | ✔ |
@@ -780,7 +809,7 @@ cmake --build build --target docs      # writes build/doc/html
 
 The documentation is published to <https://open-nt.github.io/Nt6/> on every push to `main`.
 
-The class pages of the widgets show how each widget is drawn, in its states, in the light color scheme. The pictures in `doc/images/widgets` come from the real widgets: `render_widgets doc/images`, from [nt6-examples](https://github.com/open-nt/nt6-examples), renders them with `QWidget::render()` on the offscreen platform (no display needed), so run it again after changing how a widget or the style draws, and commit the result; `render_charts doc/images` and `painting --write doc/images` do the same for the charts and the painter pictures. The `docs` target fails on any broken link or bad parameter name. `coverage.txt` in the output lists public API that has no documentation yet. See [tools/ndoc/README.md](tools/ndoc/README.md) for the comment syntax. Write documentation from Nt's behaviour: Qt's documentation text is not MIT licensed, so it must not be copied or reworded.
+The class pages of the widgets show how each widget is drawn, in its states, in the light color scheme. The pictures in `doc/images/widgets` come from the real widgets: `render_widgets doc/images`, from [nt6-examples](https://github.com/open-nt/nt6-examples), renders them with `QWidget::render()` on the offscreen platform (no display needed), so run it again after changing how a widget or the style draws, and commit the result; `render_material doc/images` writes those of the Material 3 Expressive page to `doc/images/material3`, and `render_charts doc/images` and `painting --write doc/images` do the same for the charts and the painter pictures. The `docs` target fails on any broken link or bad parameter name. `coverage.txt` in the output lists public API that has no documentation yet. See [tools/ndoc/README.md](tools/ndoc/README.md) for the comment syntax. Write documentation from Nt's behaviour: Qt's documentation text is not MIT licensed, so it must not be copied or reworded.
 
 ## Build
 
@@ -815,12 +844,24 @@ cmake --build build        # build/<target>.apk, signed with the debug key
 adb install build/<target>.apk
 ```
 
-- **Works:** Nt Widgets and Nt GUI (raster, OpenGL ES with `QOpenGLWindow` and `QOpenGLWidget`, and `QVulkanWindow`), multi-touch (`QTouchEvent`), the on-screen keyboard, the system clipboard (plain text), rotation and returning from the background, and calls into Java with `QJniObject`, `QJniEnvironment` and `QNativeInterface::QAndroidApplication`. Programs without a GUI can run from `adb shell`.
-- **No TLS and no SQLite yet:** the NDK has neither OpenSSL nor SQLite, so the build described here has no `QSslSocket` or `https:` and Nt SQL has no `QSQLITE` driver.
-- **Not yet:** the permissions API (`requestPermission()`), Java sources of your own in the APK, assets, gestures and composing text. Nt Serial Port, Gamepad, Gltf, Barcode, Multimedia and the Wayland compositor are not built; other modules build, but only some have been run on Android.
+- **Works:** Nt Widgets and Nt GUI (raster, OpenGL ES with `QOpenGLWindow` and `QOpenGLWidget`, and `QVulkanWindow`), multi-touch (`QTouchEvent`), the on-screen keyboard, the system clipboard (plain text), rotation and returning from the background, and calls into Java with `QJniObject`, `QJniEnvironment` and `QNativeInterface::QAndroidApplication`. An application can bring its own activity, Java sources, services and prebuilt libraries, declare permissions and ask for them with `QCoreApplication::requestPermission()`, and read its APK's assets as `assets:/<path>` (the `nt_android_add_apk()` options). Nt Multimedia has the cameras, Nt Positioning the system's position source, Nt TextToSpeech the system's speech engine and Nt Sensors the device's sensors. Programs without a GUI can run from `adb shell`.
+- **No TLS yet:** the NDK has no OpenSSL, so the build described here has no `QSslSocket` or `https:`. Nt SQL has the `QSQLITE` driver on the SQLite amalgamation that comes with Nt (`third_party/sqlite`); there is no `QPSQL` driver.
+- **Not yet:** gestures (`QGesture`, `QPinchGesture`), composing text and suggestions in the on-screen keyboard, and audio devices in Nt Multimedia. Nt Serial Port, Gamepad, Gltf, Barcode, Flags and the Wayland compositor are not built; other modules build, but only some have been run on Android.
 - **Different from Qt:** a top-level window fills the screen (a dialog is a card over the dimmed window below), there are no title bars, and OpenGL and Vulkan windows draw behind the system bars. `QSharedMemory` is not built and `QThread::terminate()` only warns.
 
 The guide [Nt on Android](https://open-nt.github.io/Nt6/nt-android.html) has the details. CI (`android.yml`) builds Nt and an application for `arm64-v8a` and `x86_64`.
+
+### Windows
+
+Nt Core, GUI, Widgets, Svg, Svg Widgets, Xml, Concurrent and Test cross build for 64-bit Windows with MinGW-w64, and Nt GUI has a `windows` platform (Win32 windows, per-monitor DPI, mouse, keyboard, clipboard, dark mode) with the Fluent style, `windows11`, as its default style. The port is at its first stage: it has only been run under Wine, there is no MSVC build, installation or CI for it yet, and Mica, motion, OpenGL/Vulkan, sockets and `QProcess` are not there. The pages [Nt on Windows](https://open-nt.github.io/Nt6/nt-windows.html) and [Fluent (windows11)](https://open-nt.github.io/Nt6/nt-fluent.html) say what works and show the widgets.
+
+```sh
+sudo apt install g++-mingw-w64-x86-64-posix
+cmake -S Nt -B build-windows -DCMAKE_TOOLCHAIN_FILE=$PWD/Nt/cmake/nt-mingw-w64.toolchain.cmake
+cmake --build build-windows
+```
+
+`tests/windows` has the test programs to run on Windows or under Wine.
 
 ### Zephyr (embedded, headless)
 

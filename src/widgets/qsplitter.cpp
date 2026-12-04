@@ -12,6 +12,8 @@
 #include <QtWidgets/qstyle.h>
 #include <QtWidgets/qstyleoption.h>
 
+#include "qwidget_p.h"
+
 #include <algorithm>
 
 /*!
@@ -56,7 +58,14 @@ QSplitter::QSplitter(Qt::Orientation orientation, QWidget *parent) : QFrame(pare
     init();
 }
 
-void QSplitter::init() { setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding); }
+void QSplitter::init() {
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    // A widget that is hidden or shown gives its room to the others, or takes it back.
+    QtPrivate::WidgetAccess::data(this).childChanged = [this](QWidget *child) {
+        if (indexOf(child) >= 0)
+            layoutChildren();
+    };
+}
 
 /*!
     Destroys the splitter, and the widgets in it.
@@ -250,7 +259,16 @@ void QSplitter::setStretchFactor(int index, int stretch) {
 // The room for the widgets: the length of the splitter, less the handles.
 int QSplitter::available() const {
     const int length = m_orientation == Qt::Horizontal ? width() : height();
-    return std::max(0, length - std::max(0, count() - 1) * handleWidth());
+    return std::max(0, length - std::max(0, shownCount() - 1) * handleWidth());
+}
+
+// The widgets that have room: the hidden ones have none, as in Qt.
+int QSplitter::shownCount() const {
+    int n = 0;
+    for (const Item &item : m_items)
+        if (!item.widget->isHidden())
+            ++n;
+    return n;
 }
 
 int QSplitter::minimumOf(const Item &item) const {
@@ -286,25 +304,30 @@ void QSplitter::setSizes(const QList<int> &list) {
 // Brings the sizes to the room that there is: by the stretch factors if there are any, and else in proportion.
 void QSplitter::fit() {
     const int room = available();
-    if (m_items.empty())
+    std::vector<Item *> shown;
+    for (Item &item : m_items)
+        if (!item.widget->isHidden())
+            shown.push_back(&item);
+    if (shown.empty())
         return;
     if (!m_sized) {
         // Without sizes yet, the size hints say what each widget wants; widgets with none share equally.
         int total = 0;
-        for (Item &item : m_items) {
+        for (Item *itemPtr : shown) {
+            Item &item = *itemPtr;
             const QSize hint = item.widget->sizeHint();
             item.size = std::max(0, m_orientation == Qt::Horizontal ? hint.width() : hint.height());
             total += item.size;
         }
         if (total <= 0)
-            for (Item &item : m_items)
-                item.size = 1;
+            for (Item *item : shown)
+                item->size = 1;
         m_sized = true;
     }
     int sum = 0, stretchSum = 0;
-    for (const Item &item : m_items) {
-        sum += item.size;
-        stretchSum += item.stretch;
+    for (const Item *item : shown) {
+        sum += item->size;
+        stretchSum += item->stretch;
     }
     if (sum == room)
         return;
@@ -312,17 +335,18 @@ void QSplitter::fit() {
     if (stretchSum > 0 && sum > 0) {
         // The widgets with a stretch factor take the change.
         int fixedTotal = 0;
-        for (const Item &item : m_items)
-            if (item.stretch == 0)
-                fixedTotal += item.size;
+        for (const Item *item : shown)
+            if (item->stretch == 0)
+                fixedTotal += item->size;
         const int flexible = std::max(0, room - fixedTotal);
         int distributed = 0;
         int lastFlexible = -1;
-        for (int i = 0; i < count(); ++i)
-            if (m_items[static_cast<std::size_t>(i)].stretch > 0)
+        const int n = static_cast<int>(shown.size());
+        for (int i = 0; i < n; ++i)
+            if (shown[static_cast<std::size_t>(i)]->stretch > 0)
                 lastFlexible = i;
-        for (int i = 0; i < count(); ++i) {
-            Item &item = m_items[static_cast<std::size_t>(i)];
+        for (int i = 0; i < n; ++i) {
+            Item &item = *shown[static_cast<std::size_t>(i)];
             if (item.stretch == 0)
                 continue;
             item.size = i == lastFlexible ? flexible - distributed : flexible * item.stretch / stretchSum;
@@ -330,11 +354,12 @@ void QSplitter::fit() {
         }
     } else {
         int assigned = 0;
-        for (int i = 0; i < count(); ++i) {
-            Item &item = m_items[static_cast<std::size_t>(i)];
-            const int size = i + 1 == count() ? room - assigned
+        const int n = static_cast<int>(shown.size());
+        for (int i = 0; i < n; ++i) {
+            Item &item = *shown[static_cast<std::size_t>(i)];
+            const int size = i + 1 == n ? room - assigned
                              : sum > 0 ? static_cast<int>(std::lround(static_cast<double>(item.size) * room / sum))
-                                       : room / count();
+                                       : room / n;
             item.size = std::max(0, size);
             assigned += item.size;
         }
@@ -342,20 +367,20 @@ void QSplitter::fit() {
     // The sizes of the widgets stay above their minimum, with what they need taken from the largest.
     for (int pass = 0; pass < 8; ++pass) {
         int deficit = 0;
-        for (const Item &item : m_items)
-            deficit += std::max(0, minimumOf(item) - item.size);
+        for (const Item *item : shown)
+            deficit += std::max(0, minimumOf(*item) - item->size);
         if (deficit == 0)
             break;
-        for (Item &item : m_items)
-            item.size = std::max(item.size, minimumOf(item));
+        for (Item *item : shown)
+            item->size = std::max(item->size, minimumOf(*item));
         while (deficit > 0) {
-            auto largest = std::max_element(m_items.begin(), m_items.end(), [this](const Item &a, const Item &b) {
-                return a.size - minimumOf(a) < b.size - minimumOf(b);
+            auto largest = std::max_element(shown.begin(), shown.end(), [this](const Item *a, const Item *b) {
+                return a->size - minimumOf(*a) < b->size - minimumOf(*b);
             });
-            const int give = std::min(deficit, largest->size - minimumOf(*largest));
+            const int give = std::min(deficit, (*largest)->size - minimumOf(**largest));
             if (give <= 0)
                 break;
-            largest->size -= give;
+            (*largest)->size -= give;
             deficit -= give;
         }
     }
@@ -373,15 +398,31 @@ void QSplitter::layoutChildren() {
     const bool horizontal = m_orientation == Qt::Horizontal;
     const int hw = handleWidth();
     int pos = 0;
+    // Hidden widgets have no room, and no handle: the handle that follows each widget that has room is shown when
+    // another one comes after it.
+    int lastShown = -1;
+    for (std::size_t i = 0; i < m_items.size(); ++i)
+        if (!m_items[i].widget->isHidden())
+            lastShown = static_cast<int>(i);
     for (std::size_t i = 0; i < m_items.size(); ++i) {
         const Item &item = m_items[i];
-        item.widget->setGeometry(horizontal ? QRect(pos, 0, item.size, height()) : QRect(0, pos, width(), item.size));
-        pos += item.size;
+        const bool shown = !item.widget->isHidden();
+        if (shown) {
+            item.widget->setGeometry(horizontal ? QRect(pos, 0, item.size, height())
+                                                : QRect(0, pos, width(), item.size));
+            pos += item.size;
+        }
         if (i + 1 < m_items.size()) {
             QSplitterHandle *handle = m_handles[i];
-            handle->setGeometry(horizontal ? QRect(pos, 0, hw, height()) : QRect(0, pos, width(), hw));
-            handle->update();
-            pos += hw;
+            const bool handleShown = shown && static_cast<int>(i) < lastShown;
+            if (handleShown) {
+                handle->setGeometry(horizontal ? QRect(pos, 0, hw, height()) : QRect(0, pos, width(), hw));
+                pos += hw;
+            }
+            if (handle->isHidden() == handleShown)
+                handle->setVisible(handleShown);
+            if (handleShown)
+                handle->update();
         }
     }
     m_laying = false;
@@ -421,8 +462,10 @@ void QSplitter::moveHandle(int index, int pos) {
     \reimp
 */
 QSize QSplitter::sizeHint() const {
-    int along = std::max(0, count() - 1) * handleWidth(), across = 0;
+    int along = std::max(0, shownCount() - 1) * handleWidth(), across = 0;
     for (const Item &item : m_items) {
+        if (item.widget->isHidden())
+            continue;
         const QSize hint = item.widget->sizeHint().expandedTo(QSize(0, 0));
         along += m_orientation == Qt::Horizontal ? hint.width() : hint.height();
         across = std::max(across, m_orientation == Qt::Horizontal ? hint.height() : hint.width());
@@ -434,8 +477,10 @@ QSize QSplitter::sizeHint() const {
     \reimp
 */
 QSize QSplitter::minimumSizeHint() const {
-    int along = std::max(0, count() - 1) * handleWidth(), across = 0;
+    int along = std::max(0, shownCount() - 1) * handleWidth(), across = 0;
     for (const Item &item : m_items) {
+        if (item.widget->isHidden())
+            continue;
         const QSize mn = QWidgetItem(item.widget).minimumSize();
         along += m_orientation == Qt::Horizontal ? mn.width() : mn.height();
         across = std::max(across, m_orientation == Qt::Horizontal ? mn.height() : mn.width());

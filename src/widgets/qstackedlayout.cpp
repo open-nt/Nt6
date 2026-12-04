@@ -3,6 +3,7 @@
 
 #include "qlayoutcalc_p.h"
 #include "qwidgetutil_p.h"
+#include "qlayoutmemo_p.h"
 
 #include <QtCore/qdebug.h>
 #include <QtWidgets/qwidget.h>
@@ -194,6 +195,7 @@ QLayoutItem *QStackedLayout::takeAt(int index) {
     \reimp
 */
 QSize QStackedLayout::sizeHint() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     QSize size(0, 0);
     for (const QLayoutItem *item : m_items)
         size = QtPrivate::expandedTo(size, item->sizeHint());
@@ -205,6 +207,7 @@ QSize QStackedLayout::sizeHint() const {
     \reimp
 */
 QSize QStackedLayout::minimumSize() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     QSize size(0, 0);
     for (const QLayoutItem *item : m_items)
         size = QtPrivate::expandedTo(size, item->minimumSize());
@@ -218,12 +221,14 @@ QSize QStackedLayout::minimumSize() const {
     Returns \c true if the height of any page depends on its width.
 */
 bool QStackedLayout::hasHeightForWidth() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     return std::any_of(m_items.begin(), m_items.end(),
                        [](const QLayoutItem *item) { return item->hasHeightForWidth(); });
 }
 
 // The tallest of the pages, as for the size hint: the stack does not change its height with the page.
 int QStackedLayout::heightAtWidth(int w, bool minimum) const {
+    const QtPrivate::LayoutMemo::Scope pass;
     if (!hasHeightForWidth())
         return -1;
     const QMargins m = contentsMargins();
@@ -263,6 +268,7 @@ Qt::Orientations QStackedLayout::expandingDirections() const { return Qt::Horizo
     Gives the current widget the whole rectangle, within the margins.
 */
 void QStackedLayout::setGeometry(const QRect &rect) {
+    const QtPrivate::LayoutMemo::Scope pass;
     QLayout::setGeometry(rect);
     if (m_current >= 0)
         m_items[static_cast<std::size_t>(m_current)]->setGeometry(rect.marginsRemoved(contentsMargins()));

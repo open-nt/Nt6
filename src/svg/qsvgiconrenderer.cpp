@@ -1,9 +1,10 @@
 // MIT License - see LICENSE
 //
-// Draws SVG files for QIcon. Nt GUI cannot depend on Nt SVG, so Nt SVG installs this renderer when the program
-// starts. The linker keeps this file in a static link through nt_svg_icon_renderer, which Nt::Svg asks for.
+// Draws SVG files for QIcon, and SVG data for QImageReader and QImage::load(). Nt GUI cannot depend on Nt SVG, so Nt
+// SVG installs these renderers when the program starts. The linker keeps this file in a static link through nt_svg_icon_renderer, which Nt::Svg asks for.
 
 #include "qicon_p.h"
+#include "qimagecodecs_p.h"
 
 #include <QtGui/qpainter.h>
 #include <QtSvg/qsvgrenderer.h>
@@ -25,8 +26,28 @@ QImage renderSvgIcon(const QString &fileName, const QSize &size) {
     return image;
 }
 
+// For QImageReader and QImage::load(): the document drawn into exactly `size`, or at its own size if `size` is empty,
+// as Qt's SVG image format plugin does.
+QImage renderSvgImage(const QByteArray &data, const QSize &size) {
+    QSvgRenderer renderer(data);
+    if (!renderer.isValid())
+        return QImage();
+    const QSize out = size.isEmpty() ? renderer.defaultSize() : size;
+    if (out.isEmpty())
+        return QImage();
+    QImage image(out, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    renderer.render(&painter, QRectF(QPointF(0, 0), QSizeF(out)));
+    return image;
+}
+
 struct Installer {
-    Installer() { QtPrivate::setScalableIconRenderer(renderSvgIcon); }
+    Installer() {
+        QtPrivate::setScalableIconRenderer(renderSvgIcon);
+        NtImageCodecs::setVectorImageRenderer(renderSvgImage);
+    }
 };
 
 const Installer installer;

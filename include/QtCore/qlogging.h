@@ -9,7 +9,10 @@
 #define Q_FUNC_INFO __PRETTY_FUNCTION__
 #endif
 
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(__MINGW32__) && !defined(__clang__)
+// "printf" means the format of the old C runtime of Windows to MinGW, which has no "%zu".
+#define NT_PRINTF_FORMAT(fmt, args) __attribute__((format(gnu_printf, fmt, args)))
+#elif defined(__GNUC__) || defined(__clang__)
 #define NT_PRINTF_FORMAT(fmt, args) __attribute__((format(printf, fmt, args)))
 #else
 #define NT_PRINTF_FORMAT(fmt, args)
@@ -70,8 +73,8 @@ void qSetMessagePattern(const QString &messagePattern);
 QString qt_error_string(int errorCode = -1);
 // Logs a critical message that ends with the text of an error number, in parentheses: of errno, or of code.
 #if defined(__GNUC__) || defined(__clang__)
-void qErrnoWarning(const char *msg, ...) __attribute__((format(printf, 1, 2)));
-void qErrnoWarning(int code, const char *msg, ...) __attribute__((format(printf, 2, 3)));
+void qErrnoWarning(const char *msg, ...) NT_PRINTF_FORMAT(1, 2);
+void qErrnoWarning(int code, const char *msg, ...) NT_PRINTF_FORMAT(2, 3);
 #else
 void qErrnoWarning(const char *msg, ...);
 void qErrnoWarning(int code, const char *msg, ...);

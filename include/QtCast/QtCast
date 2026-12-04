@@ -1,0 +1,6 @@
+// MIT License - see LICENSE
+#pragma once
+
+#include <QtCast/qcastdevice.h>
+#include <QtCast/qcastdiscovery.h>
+#include <QtCast/qcastmedia.h>

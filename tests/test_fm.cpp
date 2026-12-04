@@ -1094,6 +1094,131 @@ static void testSequence() {
     CHECK(engine.play(seq).isEmpty());
 }
 
+// The power of `x` at `hz` over `n` samples from `from`, by the Goertzel algorithm, through a Hann window so that
+// the power of nearby frequencies does not leak in.
+static double powerAt(const std::vector<float> &x, std::size_t from, std::size_t n, double hz, int sampleRate) {
+    const double k = 2.0 * std::cos(2.0 * M_PI * hz / sampleRate);
+    double s1 = 0;
+    double s2 = 0;
+    for (std::size_t i = from; i < from + n && i < x.size(); ++i) {
+        const double window = 0.5 - 0.5 * std::cos(2.0 * M_PI * double(i - from) / double(n - 1));
+        const double s0 = window * double(x[i]) + k * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    return (s1 * s1 + s2 * s2 - k * s1 * s2) / double(n * n);
+}
+
+// The keys of the telephone keypad: the frequencies of each, the patch that sounds them, measured in its spectrum, its
+// length and level, and a dialled number as a sequence whose tones start on their samples.
+static void testDtmf() {
+    const float rowHz[4] = {697, 770, 852, 941};
+    const float columnHz[4] = {1209, 1336, 1477, 1633};
+    const char *keypad[4] = {"123A", "456B", "789C", "*0#D"};
+
+    // 1. The frequencies of every key, in either case; anything else is no key.
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            float low = 0;
+            float high = 0;
+            CHECK(Dtmf::frequencies(QLatin1Char(keypad[r][c]), &low, &high));
+            CHECK(low == rowHz[r] && high == columnHz[c]);
+        }
+    }
+    float low = 0;
+    float high = 0;
+    CHECK(Dtmf::frequencies(QLatin1Char('b'), &low, &high) && low == 770 && high == 1633);
+    CHECK(Dtmf::frequencies(QLatin1Char('5'), nullptr, nullptr));
+    low = high = -1;
+    CHECK(!Dtmf::frequencies(QLatin1Char('x'), &low, &high) && low == -1 && high == -1);
+    CHECK(!Dtmf::frequencies(QLatin1Char(' '), &low, &high));
+    CHECK(!Dtmf::tone(QLatin1Char('x')).isValid());
+
+    // 2. Each key sounds its two frequencies and none of the other six: at least 30 dB above them.
+    const int rate = 8000;
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            const QChar key = QLatin1Char(keypad[r][c]);
+            const Patch patch = Dtmf::tone(key);
+            CHECK(patch.isValid() && patch.operatorCount() == 2);
+            CHECK(patch.name() == QStringLiteral("dtmf-") + key);
+            const std::vector<float> x = leftChannel(Engine::renderToWav(patch, rate));
+            // 60 ms from the middle of the tone, clear of its rise and fall.
+            const std::size_t from = std::size_t(0.02 * rate), n = std::size_t(0.06 * rate);
+            double weakest = 1e9;
+            double strongest = 0;
+            // The weaker of the key's two frequencies, and the strongest of the other six.
+            const auto measure = [&](float hz, bool ofKey) {
+                const double power = powerAt(x, from, n, double(hz), rate);
+                if (ofKey)
+                    weakest = std::min(weakest, power);
+                else
+                    strongest = std::max(strongest, power);
+            };
+            for (int i = 0; i < 4; ++i) {
+                measure(rowHz[i], i == r);
+                measure(columnHz[i], i == c);
+            }
+            CHECK(weakest > 1000 * strongest);
+        }
+    }
+
+    // 3. The high tone is a little louder than the low one, the whole is not clipped, and the tone lasts as long as
+    // it was asked to, its pitch fixed whatever the play says.
+    {
+        const std::vector<float> x = leftChannel(Engine::renderToWav(Dtmf::tone(QLatin1Char('5')), rate));
+        const std::size_t from = std::size_t(0.02 * rate), n = std::size_t(0.06 * rate);
+        const double lowPower = powerAt(x, from, n, 770, rate);
+        const double highPower = powerAt(x, from, n, 1336, rate);
+        const double twist = 10 * std::log10(highPower / lowPower);
+        CHECK(twist > 1.0 && twist < 3.0);
+        CHECK(peak(x) > 0.4f && peak(x) < 0.75f);
+        std::size_t last = 0;
+        for (std::size_t i = 0; i < x.size(); ++i)
+            if (std::fabs(x[i]) > 0.01f)
+                last = i;
+        CHECK(std::abs(int(last) - int(0.1 * rate)) <= int(0.006 * rate));
+        const std::vector<float> longer = leftChannel(Engine::renderToWav(Dtmf::tone(QLatin1Char('5'), 0.25f), rate));
+        last = 0;
+        for (std::size_t i = 0; i < longer.size(); ++i)
+            if (std::fabs(longer[i]) > 0.01f)
+                last = i;
+        CHECK(std::abs(int(last) - int(0.25 * rate)) <= int(0.006 * rate));
+        PlayOptions up;
+        up.pitch = 12;
+        const std::vector<float> raised = leftChannel(Engine::renderToWav(Dtmf::tone(QLatin1Char('5')), rate, up));
+        CHECK(powerAt(raised, from, n, 770, rate) > 0.5 * lowPower);
+    }
+
+    // 4. A number: its keys, the rest skipped, each tone and gap long as asked; played, each starts on its sample.
+    const Sequence number = Dtmf::dial(QStringLiteral("(1) 2-3x"), 0.05f, 0.15f);
+    CHECK(number.noteCount() == 3);
+    CHECK(number.tempo() == 60.0f);
+    if (number.noteCount() == 3) {
+        CHECK(number.notes().at(0).patch == Dtmf::tone(QLatin1Char('1'), 0.05f));
+        CHECK(number.notes().at(2).patch == Dtmf::tone(QLatin1Char('3'), 0.05f));
+        CHECK(std::fabs(number.secondsAt(number.notes().at(1).beat) - 0.2) < 1e-6);
+        CHECK(std::fabs(number.secondsAt(number.notes().at(2).beat) - 0.4) < 1e-6);
+    }
+    CHECK(Dtmf::dial(QStringLiteral("no keys here")).noteCount() == 0);
+    CHECK(Dtmf::dial(QStringLiteral("123"), std::nanf(""), -1).noteCount() == 3);
+
+    Engine engine;
+    renderEngine(engine, 1000);
+    CHECK(engine.play(number).size() == 3);
+    const std::vector<float> out = renderEngine(engine, 48000);
+    std::vector<int> onsets;
+    for (int i = 1; i < 48000; ++i) {
+        const bool on = out[std::size_t(2 * i)] != 0.0f;
+        const bool before = out[std::size_t(2 * i - 2)] != 0.0f;
+        if (on && !before && (onsets.empty() || i - onsets.back() > 2400)) // a zero crossing is no onset
+            onsets.push_back(i);
+    }
+    CHECK(onsets.size() == 3);
+    if (onsets.size() == 3)
+        CHECK(onsets[1] - onsets[0] == 9600 && onsets[2] - onsets[1] == 9600);
+}
+
 // An output with a real audio thread, pulling as fast as it can, while the control thread sends
 // every kind of command: under ThreadSanitizer this checks the hand-over between the threads.
 class ThreadedOutput : public AudioOutput {
@@ -1153,6 +1278,10 @@ static void testThreadedEngine() {
         spinEvents(1);
         ++round;
     }
+    // The output thread goes on pulling while nothing else is asked of the engine. Under a sanitizer it may not have
+    // had a second of audio by now; it only has to get there.
+    while (output.frames.load() <= 48000 && timer.elapsed() < 20000)
+        spinEvents(1);
     engine.stop();
     CHECK(output.frames.load() > 48000);
     CHECK(finished > 0);
@@ -1617,6 +1746,7 @@ int main(int argc, char **argv) {
     testBanks();
     testMusic();
     testSequence();
+    testDtmf();
     testMidiFile();
     testMidiPlayer();
     testMidiControls();

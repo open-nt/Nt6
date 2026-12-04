@@ -50,7 +50,20 @@ QString QMediaRecorderPrivate::resolveLocation(QString *message) const {
     return QString();
 }
 
-qint64 QMediaRecorderPrivate::liveDuration() const { return source ? source->processedUSecs() / 1000 : duration; }
+namespace {
+// The milliseconds of audio in `bytes` of `format`.
+qint64 durationOf(const QAudioFormat &format, qint64 bytes) {
+    return format.isValid() && format.bytesPerFrame() > 0 && format.sampleRate() > 0
+               ? std::max<qint64>(bytes, 0) / format.bytesPerFrame() * 1000 / format.sampleRate()
+               : 0;
+}
+} // namespace
+
+// What is in the file so far. The source counts samples it has had to drop when its buffer filled before they were
+// handed over, which the file never gets, so counting the file keeps the duration from falling back at stop().
+qint64 QMediaRecorderPrivate::liveDuration() const {
+    return source && file ? durationOf(format, file->pos() - headerSize) : duration;
+}
 
 void QMediaRecorderPrivate::applyVolume() {
     if (!source)
@@ -70,9 +83,7 @@ void QMediaRecorderPrivate::finish() {
     if (file) {
         file->flush();
         const qint64 bytes = std::max<qint64>(file->size() - headerSize, 0);
-        duration = format.isValid() && format.bytesPerFrame() > 0
-                       ? bytes / format.bytesPerFrame() * 1000 / format.sampleRate()
-                       : 0;
+        duration = durationOf(format, bytes);
         file->seek(0);
         file->write(QtMultimediaPrivate::waveHeader(format, bytes, recordingMetaData));
         file->close();
@@ -210,7 +221,7 @@ QMediaRecorder::Error QMediaRecorder::error() const { return d->error; }
 QString QMediaRecorder::errorString() const { return d->errorString; }
 
 /*!
-    Returns how much has been recorded, in milliseconds.
+    Returns how much has been recorded, in milliseconds: how much is in the file so far.
 */
 qint64 QMediaRecorder::duration() const { return d->state == StoppedState ? d->duration : d->liveDuration(); }
 

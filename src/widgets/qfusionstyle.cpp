@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include "qfusionstyle_p.h"
 
+#include "../gui/qpa/qplatformintegration_p.h"
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qpainter.h>
 #include <QtGui/qstylehints.h>
@@ -11,7 +12,41 @@
 #include <algorithm>
 #include <cmath>
 
+namespace QtPrivate {
+
+// Draws `text` with the character after the first '&' underlined; `flags` are the alignment flags.
+void drawMnemonicText(QPainter *p, const QRect &rect, int flags, const QString &text, bool underline) {
+    QString plain;
+    qsizetype mnemonic = -1;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        if (text.at(i) == '&' && i + 1 < text.size()) {
+            ++i;
+            if (text.at(i) != '&' && mnemonic < 0)
+                mnemonic = plain.size();
+        }
+        plain += text.at(i);
+    }
+    p->drawText(rect, flags | Qt::TextSingleLine, plain);
+    if (mnemonic < 0 || !underline)
+        return;
+    const QFontMetrics fm(p->font());
+    const int total = fm.horizontalAdvance(plain);
+    int x = rect.left();
+    if (flags & Qt::AlignRight)
+        x = rect.right() + 1 - total;
+    else if (flags & Qt::AlignHCenter)
+        x = rect.left() + (rect.width() - total) / 2;
+    const int before = fm.horizontalAdvance(plain.left(mnemonic));
+    const int width = fm.horizontalAdvance(plain.at(mnemonic));
+    const int baseline = rect.top() + (rect.height() - fm.height()) / 2 + fm.ascent();
+    p->drawLine(x + before, baseline + 2, x + before + width - 1, baseline + 2);
+}
+
+} // namespace QtPrivate
+
 namespace {
+
+using QtPrivate::drawMnemonicText;
 
 QPalette::ColorGroup groupOf(const QStyleOption *option) {
     return (option->state & QStyle::State_Enabled) ? QPalette::Active : QPalette::Disabled;
@@ -20,10 +55,32 @@ QPalette::ColorGroup groupOf(const QStyleOption *option) {
 // Whether a color is dark, as the window of a dark color scheme is.
 bool isDark(const QColor &color) { return color.red() + color.green() + color.blue() < 3 * 128; }
 
-// The color of the outlines: darker than the window, or lighter if the window is dark.
+// The color of the outlines of controls and frames: darker than the window, in a dark color scheme too.
 QColor outlineOf(const QStyleOption *option) {
-    const QColor window = option->palette.color(groupOf(option), QPalette::Window);
-    return isDark(window) ? window.lighter(185) : window.darker(150);
+    return option->palette.color(groupOf(option), QPalette::Window).darker(140);
+}
+
+// The faint light line inside the outline of a raised control, tab or pane.
+QColor sheenOf(const QStyleOption *option) {
+    const bool dark = isDark(option->palette.color(groupOf(option), QPalette::Window));
+    return QColor(255, 255, 255, dark ? 30 : 110);
+}
+
+// The two ends of the vertical shading of a raised control of color `button`: lifted off a dark window.
+std::pair<QColor, QColor> shadesOf(const QStyleOption *option, const QColor &button) {
+    if (!isDark(option->palette.color(groupOf(option), QPalette::Window)))
+        return {button.lighter(107), button.darker(101)};
+    // A button that is already much lighter than a dark window needs little lifting.
+    const bool deep = button.red() + button.green() + button.blue() < 3 * 56;
+    return deep ? std::pair<QColor, QColor>{button.lighter(145), button.lighter(121)}
+                : std::pair<QColor, QColor>{button.lighter(108), button.darker(110)};
+}
+
+QBrush verticalShade(const QRect &r, const QColor &top, const QColor &bottom) {
+    QLinearGradient gradient(r.left(), r.top(), r.left(), r.bottom() + 1);
+    gradient.setColorAt(0, top);
+    gradient.setColorAt(1, bottom);
+    return QBrush(gradient);
 }
 
 // The color of the pages of a tab widget and of the current tab: a little lighter than the window.
@@ -43,36 +100,8 @@ QColor mix(const QColor &a, const QColor &b, int percentOfA) {
     return QColor(m(a.red(), b.red()), m(a.green(), b.green()), m(a.blue(), b.blue()));
 }
 
-// Draws `text` with the character after the first '&' underlined; `flags` are the alignment flags.
-void drawMnemonicText(QPainter *p, const QRect &rect, int flags, const QString &text) {
-    QString plain;
-    qsizetype mnemonic = -1;
-    for (qsizetype i = 0; i < text.size(); ++i) {
-        if (text.at(i) == '&' && i + 1 < text.size()) {
-            ++i;
-            if (text.at(i) != '&' && mnemonic < 0)
-                mnemonic = plain.size();
-        }
-        plain += text.at(i);
-    }
-    p->drawText(rect, flags | Qt::TextSingleLine, plain);
-    if (mnemonic < 0)
-        return;
-    const QFontMetrics fm(p->font());
-    const int total = fm.horizontalAdvance(plain);
-    int x = rect.left();
-    if (flags & Qt::AlignRight)
-        x = rect.right() + 1 - total;
-    else if (flags & Qt::AlignHCenter)
-        x = rect.left() + (rect.width() - total) / 2;
-    const int before = fm.horizontalAdvance(plain.left(mnemonic));
-    const int width = fm.horizontalAdvance(plain.at(mnemonic));
-    const int baseline = rect.top() + (rect.height() - fm.height()) / 2 + fm.ascent();
-    p->drawLine(x + before, baseline + 2, x + before + width - 1, baseline + 2);
-}
-
 // A box with a one pixel border whose corners are cut, which looks rounded without antialiasing.
-void drawBox(QPainter *p, const QRect &r, const QColor &fill, const QColor &border, const QColor &behind) {
+void drawBox(QPainter *p, const QRect &r, const QBrush &fill, const QColor &border, const QColor &behind) {
     p->fillRect(r.adjusted(1, 1, -1, -1), fill);
     p->setPen(border);
     p->drawLine(r.left() + 1, r.top(), r.right() - 1, r.top());
@@ -84,6 +113,14 @@ void drawBox(QPainter *p, const QRect &r, const QColor &fill, const QColor &bord
     p->drawPoint(r.right(), r.top());
     p->drawPoint(r.left(), r.bottom());
     p->drawPoint(r.right(), r.bottom());
+}
+
+// The length of each of the two arrow buttons of a scroll bar; 0 if it is too short to have them.
+int scrollButtonLength(const QStyleOptionSlider *bar) {
+    const bool horizontal = bar->orientation == Qt::Horizontal;
+    const int extent = horizontal ? bar->rect.height() : bar->rect.width();
+    const int length = horizontal ? bar->rect.width() : bar->rect.height();
+    return length >= 5 * extent ? extent : 0;
 }
 
 // A triangle that is wide at the top (pointing down) or at the bottom (pointing up), 7 by 4 pixels around `center`.
@@ -204,10 +241,12 @@ void QFusionStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *o
                 painter->drawRect(r.adjusted(0, 0, -1, -1));
             }
         } else {
-            drawBox(painter, r, fill, border, window);
+            const auto shades = shadesOf(option, fill);
+            drawBox(painter, r, down ? QBrush(fill) : verticalShade(r, shades.first, shades.second), border, window);
             if (!down) {
-                painter->setPen(option->palette.color(group, QPalette::Light));
-                painter->drawLine(r.left() + 2, r.top() + 1, r.right() - 2, r.top() + 1);
+                painter->setPen(sheenOf(option));
+                painter->setBrush(Qt::NoBrush);
+                painter->drawRect(r.adjusted(1, 1, -2, -2));
             }
         }
         break;
@@ -278,11 +317,10 @@ void QFusionStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *o
         break;
     case PE_PanelStatusBar:
         painter->fillRect(r, option->palette.color(group, QPalette::Window));
-        painter->setPen(outlineOf(option));
-        painter->drawLine(r.left(), r.top(), r.right(), r.top());
         break;
     case PE_FrameGroupBox:
-        painter->setPen(mix(outlineOf(option), option->palette.color(group, QPalette::Window), 45));
+        painter->setPen(isDark(option->palette.color(group, QPalette::Window)) ? QColor(255, 255, 255, 12)
+                                                                               : QColor(0, 0, 0, 20));
         painter->setBrush(Qt::NoBrush);
         painter->drawRect(r.adjusted(0, 0, -1, -1));
         break;
@@ -294,8 +332,10 @@ void QFusionStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *o
         break;
     case PE_FrameTabWidget:
         painter->fillRect(r, tabFrameColor(option));
-        painter->setPen(outlineOf(option));
         painter->setBrush(Qt::NoBrush);
+        painter->setPen(sheenOf(option));
+        painter->drawRect(r.adjusted(1, 1, -2, -2));
+        painter->setPen(outlineOf(option));
         painter->drawRect(r.adjusted(0, 0, -1, -1));
         break;
     case PE_PanelLineEdit:
@@ -323,6 +363,11 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
     case CE_HeaderSection:
     case CE_HeaderEmptyArea:
         if (const auto *header = qstyleoption_cast<const QStyleOptionHeader *>(option)) {
+            // Below the last row there is nothing to head: the column of row numbers ends with the rows.
+            if (element == CE_HeaderEmptyArea && header->orientation == Qt::Vertical) {
+                painter->fillRect(header->rect, header->palette.color(group, QPalette::Base));
+                break;
+            }
             QStyleOptionHeader section = *header;
             section.text.clear();
             section.sortIndicator = QStyleOptionHeader::None;
@@ -348,7 +393,7 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
     case CE_TabBarTabLabel:
         if (const auto *tab = qstyleoption_cast<const QStyleOptionTab *>(option))
             proxy()->drawItemText(painter, tab->rect, Qt::AlignCenter, tab->palette, tab->state & State_Enabled,
-                                  tab->text, QPalette::WindowText);
+                                  QtPrivate::withoutMnemonics(tab->text), QPalette::WindowText);
         break;
     case CE_ComboBoxLabel:
         if (const auto *combo = qstyleoption_cast<const QStyleOptionComboBox *>(option)) {
@@ -599,16 +644,15 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
         break;
     }
     case CE_Splitter: {
-        const QColor window = option->palette.color(group, QPalette::Window);
         painter->save();
-        painter->fillRect(option->rect, window);
-        // Three dots in the middle of the handle, along it
+        // Six small dots in the middle of the handle, along it, over whatever the splitter is on.
         const bool horizontal = option->state & State_Horizontal;
-        const QColor dot = mix(outlineOf(option), window, 70);
+        const bool dark = isDark(option->palette.color(group, QPalette::Window));
+        const QColor dot = dark ? QColor(255, 255, 255, 90) : QColor(0, 0, 0, 45);
         const QPoint c = option->rect.center();
-        for (int i = -1; i <= 1; ++i) {
-            const QRect d =
-                horizontal ? QRect(c.x() - 1, c.y() + i * 4 - 1, 2, 2) : QRect(c.x() + i * 4 - 1, c.y() - 1, 2, 2);
+        for (int i = 0; i < 6; ++i) {
+            const int along = i * 3 - 8;
+            const QRect d = horizontal ? QRect(c.x() - 1, c.y() + along, 2, 2) : QRect(c.x() + along, c.y() - 1, 2, 2);
             painter->fillRect(d, dot);
         }
         painter->restore();
@@ -753,14 +797,31 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
                 fill = fill.darker(112);
             else if (option->state & State_MouseOver)
                 fill = fill.lighter(106);
-            drawBox(painter, handle, fill, outlineOf(option), window);
+            const auto shades = shadesOf(option, fill);
+            QLinearGradient across(handle.topLeft(), horizontal ? handle.bottomLeft() : handle.topRight());
+            across.setColorAt(0, shades.first);
+            across.setColorAt(1, shades.second);
+            drawBox(painter, handle, QBrush(across), outlineOf(option), window);
             if (!(option->state & State_Sunken)) {
-                painter->setPen(option->palette.color(group, QPalette::Light));
-                if (horizontal)
-                    painter->drawLine(handle.left() + 2, handle.top() + 1, handle.right() - 2, handle.top() + 1);
-                else
-                    painter->drawLine(handle.left() + 1, handle.top() + 2, handle.left() + 1, handle.bottom() - 2);
+                painter->setPen(sheenOf(option));
+                painter->setBrush(Qt::NoBrush);
+                painter->drawRect(handle.adjusted(1, 1, -2, -2));
             }
+        }
+        for (const SubControl end : {SC_ScrollBarSubLine, SC_ScrollBarAddLine}) {
+            const QRect button = proxy()->subControlRect(CC_ScrollBar, bar, end, widget);
+            if (button.isEmpty())
+                continue;
+            const auto shades = shadesOf(option, option->palette.color(group, QPalette::Button));
+            drawBox(painter, button, verticalShade(button, shades.first, shades.second), outlineOf(option), window);
+            QStyleOption arrow = *option;
+            arrow.rect = button;
+            if (bar->maximum <= bar->minimum)
+                arrow.state &= ~State(State_Enabled);
+            const bool back = end == SC_ScrollBarSubLine;
+            proxy()->drawPrimitive(horizontal ? (back ? PE_IndicatorArrowLeft : PE_IndicatorArrowRight)
+                                              : (back ? PE_IndicatorArrowUp : PE_IndicatorArrowDown),
+                                   &arrow, painter, widget);
         }
         painter->restore();
         break;
@@ -775,16 +836,19 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
             fill = fill.darker(108);
         else if (option->state & State_MouseOver)
             fill = fill.lighter(104);
-        painter->fillRect(r, fill);
+        const bool dark = isDark(option->palette.color(group, QPalette::Window));
+        painter->fillRect(r, verticalShade(r, fill.lighter(dark ? 130 : 105), fill.lighter(dark ? 117 : 97)));
+        painter->setPen(sheenOf(option));
+        painter->drawLine(r.left(), r.top(), r.right() - 1, r.top());
         painter->setPen(outlineOf(option));
         if (horizontal) {
             painter->drawLine(r.left(), r.bottom(), r.right(), r.bottom());
             if (!header->lastSection)
-                painter->drawLine(r.right(), r.top() + 3, r.right(), r.bottom() - 3);
+                painter->drawLine(r.right(), r.top(), r.right(), r.bottom());
         } else {
             painter->drawLine(r.right(), r.top(), r.right(), r.bottom());
             if (!header->lastSection)
-                painter->drawLine(r.left() + 3, r.bottom(), r.right() - 3, r.bottom());
+                painter->drawLine(r.left(), r.bottom(), r.right(), r.bottom());
         }
         const int margin = proxy()->pixelMetric(PM_HeaderMargin, option, widget);
         QRect text = r.adjusted(margin, 0, -margin, -1);
@@ -805,30 +869,46 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
         const auto *tab = static_cast<const QStyleOptionTab *>(option);
         const bool selected = option->state & State_Selected;
         const QColor window = option->palette.color(group, QPalette::Window);
+        const bool dark = isDark(window);
         QRect r = option->rect;
         painter->save();
+        const QColor border = outlineOf(option);
         if (selected) {
-            const QColor border = outlineOf(option);
-            painter->fillRect(r.adjusted(1, 1, -1, 0), tabFrameColor(option));
-            painter->setPen(border);
-            painter->drawLine(r.left() + 1, r.top(), r.right() - 1, r.top());
-            painter->drawLine(r.left(), r.top() + 1, r.left(), r.bottom());
-            painter->drawLine(r.right(), r.top() + 1, r.right(), r.bottom());
-            painter->setPen(mix(border, window, 35));
-            painter->drawPoint(r.left(), r.top());
-            painter->drawPoint(r.right(), r.top());
-            if (option->state & State_HasFocus)
-                painter->fillRect(r.left() + 1, r.top() + 1, r.width() - 2, 2,
-                                  option->palette.color(group, QPalette::Highlight));
+            // Open at the bottom, where it runs into the page.
+            const QColor page = tabFrameColor(option);
+            const QRect inside = r.adjusted(1, 1, -1, 0);
+            painter->fillRect(inside, verticalShade(inside, dark ? page.lighter(105) : page, page));
         } else {
-            r.setTop(r.top() + 3);
-            QColor fill = window.darker(106);
-            if ((option->state & State_MouseOver) && (option->state & State_Enabled))
-                fill = window.darker(102);
-            drawBox(painter, r, fill, outlineOf(option), window);
+            r.setTop(r.top() + 2);
+            const bool hover = (option->state & State_MouseOver) && (option->state & State_Enabled);
+            QColor top = dark ? window.lighter(119) : window.darker(102);
+            QColor bottom = dark ? window.lighter(115) : window.darker(106);
+            if (hover) {
+                top = top.lighter(106);
+                bottom = bottom.lighter(106);
+            }
+            const QRect inside = r.adjusted(1, 1, -1, -1);
+            painter->fillRect(inside, verticalShade(inside, top, bottom));
+            painter->setPen(border);
+            painter->drawLine(r.left() + 1, r.bottom(), r.right() - 1, r.bottom());
         }
+        const int foot = selected ? r.bottom() : r.bottom() - 1;
+        painter->setPen(sheenOf(option));
+        painter->drawLine(r.left() + 1, r.top() + 1, r.right() - 1, r.top() + 1);
+        painter->drawLine(r.left() + 1, r.top() + 2, r.left() + 1, foot);
+        painter->setPen(border);
+        painter->drawLine(r.left() + 1, r.top(), r.right() - 1, r.top());
+        painter->drawLine(r.left(), r.top() + 1, r.left(), foot);
+        painter->drawLine(r.right(), r.top() + 1, r.right(), foot);
+        painter->setPen(mix(border, window, 35));
+        painter->drawPoint(r.left(), r.top());
+        painter->drawPoint(r.right(), r.top());
+        // Only for someone who is using the keyboard: a click needs no mark.
+        if (selected && (option->state & State_HasFocus) && (option->state & State_KeyboardFocusChange))
+            painter->fillRect(r.left() + 2, r.bottom() - 2, r.width() - 4, 1,
+                              option->palette.color(group, QPalette::Highlight));
         painter->setPen(option->palette.color(group, QPalette::WindowText));
-        painter->drawText(r, static_cast<int>(Qt::AlignCenter) | Qt::TextSingleLine, tab->text);
+        drawMnemonicText(painter, r, Qt::AlignCenter, tab->text, false);
         painter->restore();
         break;
     }
@@ -1062,8 +1142,10 @@ QRect QFusionStyle::subElementRect(SubElement element, const QStyleOption *optio
         const auto *bar = static_cast<const QStyleOptionSlider *>(option);
         const bool horizontal = bar->orientation == Qt::Horizontal;
         const qint64 range = static_cast<qint64>(bar->maximum) - bar->minimum;
-        // The groove is the bar without the line that separates it from the contents.
-        const QRect groove = horizontal ? r.adjusted(0, 1, 0, 0) : r.adjusted(1, 0, 0, 0);
+        // The groove is what the style in use leaves between its buttons, if it has any, without the line that
+        // separates the bar from the contents.
+        const QRect between = proxy()->subControlRect(CC_ScrollBar, bar, SC_ScrollBarGroove, widget);
+        const QRect groove = horizontal ? between.adjusted(0, 1, 0, 0) : between.adjusted(1, 0, 0, 0);
         const int length = horizontal ? groove.width() : groove.height();
         if (range <= 0)
             return groove;
@@ -1112,6 +1194,41 @@ QRect QFusionStyle::subElementRect(SubElement element, const QStyleOption *optio
     }
     }
     return r;
+}
+
+QRect QFusionStyle::subControlRect(ComplexControl control, const QStyleOptionComplex *option, SubControl subControl,
+                                   const QWidget *widget) const {
+    const auto *bar = control == CC_ScrollBar ? qstyleoption_cast<const QStyleOptionSlider *>(option) : nullptr;
+    if (!bar)
+        return QStyle::subControlRect(control, option, subControl, widget);
+    const QRect r = bar->rect;
+    const bool horizontal = bar->orientation == Qt::Horizontal;
+    const int button = scrollButtonLength(bar);
+    const QRect groove = horizontal ? r.adjusted(button, 0, -button, 0) : r.adjusted(0, button, 0, -button);
+    // The slider is placed in the groove, so only the parts beside it ask where it is.
+    const auto slider = [&] { return proxy()->subElementRect(SE_ScrollBarSlider, option, widget); };
+    switch (subControl) {
+    case SC_ScrollBarSubLine:
+        if (button == 0)
+            return QRect();
+        return horizontal ? QRect(r.left(), r.top() + 1, button, r.height() - 1)
+                          : QRect(r.left() + 1, r.top(), r.width() - 1, button);
+    case SC_ScrollBarAddLine:
+        if (button == 0)
+            return QRect();
+        return horizontal ? QRect(r.right() + 1 - button, r.top() + 1, button, r.height() - 1)
+                          : QRect(r.left() + 1, r.bottom() + 1 - button, r.width() - 1, button);
+    case SC_ScrollBarGroove:
+        return groove;
+    case SC_ScrollBarSubPage:
+        return horizontal ? QRect(groove.left(), r.top(), slider().left() - groove.left(), r.height())
+                          : QRect(r.left(), groove.top(), r.width(), slider().top() - groove.top());
+    case SC_ScrollBarAddPage:
+        return horizontal ? QRect(slider().right() + 1, r.top(), groove.right() - slider().right(), r.height())
+                          : QRect(r.left(), slider().bottom() + 1, r.width(), groove.bottom() - slider().bottom());
+    default:
+        return QStyle::subControlRect(control, option, subControl, widget);
+    }
 }
 
 int QFusionStyle::pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const {
@@ -1279,7 +1396,7 @@ QSize QFusionStyle::sizeFromContents(ContentsType type, const QStyleOption *opti
     case CT_ProgressBar:
         return QSize(contentsSize.width() + 8, contentsSize.height() + 8);
     case CT_TabBarTab:
-        return QSize(contentsSize.width() + 20, contentsSize.height() + 10);
+        return QSize(contentsSize.width() + 26, contentsSize.height() + 12);
     case CT_ComboBox: {
         const int m = proxy()->pixelMetric(PM_ButtonMargin, option, widget);
         return QSize(contentsSize.width() + 8 + proxy()->pixelMetric(PM_ComboBoxArrowWidth, option, widget),
@@ -1312,26 +1429,24 @@ QSize QFusionStyle::sizeFromContents(ContentsType type, const QStyleOption *opti
 
 QPalette QFusionStyle::standardPalette() const {
     const QStyleHints *hints = QGuiApplication::styleHints();
+    const QColor accent = QtPrivate::platformAccentColor();
     QPalette palette;
+    if (accent.isValid())
+        palette.setColor(QPalette::Highlight, accent);
     if (!hints || hints->colorScheme() != Qt::ColorScheme::Dark)
         return palette;
-    // The neutral grays that Qt's Fusion style uses for its dark scheme.
-    palette.setColor(QPalette::Window, QColor(0x2a, 0x2a, 0x2a));
-    palette.setColor(QPalette::WindowText, Qt::white);
-    palette.setColor(QPalette::Base, QColor(0x1e, 0x1e, 0x1e));
-    palette.setColor(QPalette::AlternateBase, QColor(0x2a, 0x2a, 0x2a));
-    palette.setColor(QPalette::Text, Qt::white);
-    palette.setColor(QPalette::Button, QColor(0x3b, 0x3b, 0x3b));
-    palette.setColor(QPalette::ButtonText, Qt::white);
-    // The shades around the button color are made from it, as QPalette(button, window) does.
-    const QColor button(0x3b, 0x3b, 0x3b);
-    palette.setColor(QPalette::Light, button.lighter(150));
-    palette.setColor(QPalette::Midlight, button.lighter(115));
-    palette.setColor(QPalette::Mid, button.darker(125));
-    palette.setColor(QPalette::Dark, button.darker(150));
-    palette.setColor(QPalette::Highlight, QColor(0x3d, 0x8e, 0xc9));
-    palette.setColor(QPalette::HighlightedText, Qt::white);
-    palette.setColor(QPalette::PlaceholderText, QColor(0x8a, 0x8a, 0x8a));
+    // The neutral grays that Qt's Fusion style shows with a dark GNOME desktop.
+    const std::pair<QPalette::ColorRole, QRgb> dark[] = {
+        {QPalette::Window, 0x2a2a2a},       {QPalette::WindowText, 0xffffff},      {QPalette::Base, 0x2a2a2a},
+        {QPalette::AlternateBase, 0x272727}, {QPalette::Text, 0xffffff},            {QPalette::Button, 0x2a2a2a},
+        {QPalette::ButtonText, 0xffffff},    {QPalette::Light, 0x343434},           {QPalette::Midlight, 0x2f2f2f},
+        {QPalette::Mid, 0x2f2f2f},           {QPalette::Dark, 0x252525},            {QPalette::Shadow, 0x020202},
+        {QPalette::Highlight, 0x308cc6},     {QPalette::HighlightedText, 0xffffff}, {QPalette::Link, 0x308cc6},
+        {QPalette::PlaceholderText, 0x9b9b9b}};
+    for (const auto &[role, rgb] : dark)
+        palette.setColor(role, QColor::fromRgb(rgb));
+    if (accent.isValid())
+        palette.setColor(QPalette::Highlight, accent);
     for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::ButtonText, QPalette::Text})
         palette.setColor(QPalette::Disabled, role, QColor(0x7f, 0x7f, 0x7f));
     return palette;

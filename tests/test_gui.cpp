@@ -25,11 +25,13 @@
 #include <QtGui/qwindow.h>
 
 #include "image_fixtures.h"
+#include "qfont_p.h"
 #include "qpa/qdesktopportal_p.h"
 #include "qpa/qplatformintegration_p.h"
 #include "qpa/qwindowsysteminterface_p.h"
 #include "qwindow_p.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -60,6 +62,11 @@ static void testColor() {
     QColor invalid;
     CHECK(!invalid.isValid());
     CHECK(invalid.name().isEmpty());
+
+    // Streamed as Qt does (it once recursed through QVariant until the stack ran out).
+    QString text;
+    QDebug(&text) << QColor(255, 0, 0) << invalid << QVariant(QColor(0, 0, 255));
+    CHECK(text == QString("QColor(ARGB 1, 1, 0, 0) QColor(Invalid) QVariant(QColor, QColor(ARGB 1, 0, 0, 1)) "));
 
     QColor c(255, 128, 0);
     CHECK(c.isValid() && c.red() == 255 && c.green() == 128 && c.blue() == 0 && c.alpha() == 255);
@@ -124,6 +131,18 @@ static void testRegion() {
     CHECK(c.boundingRect() == QRect(0, 0, 15, 15));
     CHECK(a == QRegion(QRect(0, 0, 10, 10)) && a != c);
     CHECK(a.intersected(QRegion(QRect(5, 5, 10, 10))).boundingRect() == QRect(5, 5, 5, 5));
+
+    // Iteration (Qt 6): range-for walks the same rectangles as rects(), in order.
+    CHECK(empty.begin() == empty.end() && empty.cbegin() == empty.cend() && empty.rbegin() == empty.rend());
+    const std::vector<QRect> listed = b.rects();
+    std::vector<QRect> walked;
+    for (const QRect &r : b)
+        walked.push_back(r);
+    CHECK(walked == listed && b.end() - b.begin() == b.rectCount());
+    std::vector<QRect> backwards(b.rbegin(), b.rend());
+    CHECK(backwards.size() == listed.size() && backwards.front() == listed.back() &&
+          backwards.back() == listed.front());
+    CHECK(std::distance(b.cbegin(), b.cend()) == 2 && std::distance(b.crbegin(), b.crend()) == 2);
 }
 
 static void testPenBrush() {
@@ -565,6 +584,111 @@ static void testPainterShapes() {
     CHECK(img.pixel(10, 10) == 0xff0000ffu && img.pixel(14, 14) == 0xffffffffu && img.pixel(17, 17) == 0xff00ff00u);
     CHECK(img.pixel(0, 0) == 0xffffff00u && img.pixel(0, 19) == 0xff00ffffu);
 
+    // A rectangle on fractional pixels under a scale (a QGraphicsView fitted to its window) is filled straight from
+    // the overlap of each row and column; it matches the general polygon fill, here forced by a fifth corner.
+    for (const bool antialias : {true, false}) {
+        QImage direct = newImage(40, 30), general = newImage(40, 30);
+        const QRectF rect(3.3, 2.6, 10.1, 7.7);
+        {
+            QPainter p(&direct);
+            p.setRenderHint(QPainter::Antialiasing, antialias);
+            p.scale(1.5, 1.5);
+            p.fillRect(rect, QColor(200, 0, 0));
+        }
+        {
+            QPainter p(&general);
+            p.setRenderHint(QPainter::Antialiasing, antialias);
+            p.scale(1.5, 1.5);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(200, 0, 0));
+            const QPointF corners[] = {rect.topLeft(), QPointF(rect.center().x(), rect.top()), rect.topRight(),
+                                       rect.bottomRight(), rect.bottomLeft()};
+            p.drawPolygon(corners, 5);
+        }
+        int worst = 0;
+        for (int y = 0; y < 30; ++y)
+            for (int x = 0; x < 40; ++x) {
+                const QRgb a = direct.pixel(x, y), b = general.pixel(x, y);
+                worst = std::max({worst, std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)),
+                                  std::abs(qBlue(a) - qBlue(b))});
+            }
+        CHECK(worst <= 1);
+        CHECK(direct.pixel(10, 8) == 0xffc80000u && direct.pixel(30, 25) == 0xffffffffu);
+    }
+
+    // setClipRect() under a scale clips to fractional pixels, with a mask made straight from the rectangle; it
+    // matches the same rectangle given as a path with a fifth corner, whose mask is filled the general way.
+    for (const bool antialias : {true, false}) {
+        QImage direct = newImage(40, 30), general = newImage(40, 30);
+        const QRectF rect(3.3, 2.6, 10.1, 7.7);
+        {
+            QPainter p(&direct);
+            p.setRenderHint(QPainter::Antialiasing, antialias);
+            p.scale(1.5, 1.5);
+            p.setClipRect(rect);
+            p.fillRect(QRect(0, 0, 40, 30), QColor(200, 0, 0));
+        }
+        {
+            QPainter p(&general);
+            p.setRenderHint(QPainter::Antialiasing, antialias);
+            p.scale(1.5, 1.5);
+            QPainterPath path;
+            path.moveTo(rect.topLeft());
+            path.lineTo(rect.center().x(), rect.top());
+            path.lineTo(rect.topRight());
+            path.lineTo(rect.bottomRight());
+            path.lineTo(rect.bottomLeft());
+            path.closeSubpath();
+            p.setClipPath(path);
+            p.fillRect(QRect(0, 0, 40, 30), QColor(200, 0, 0));
+        }
+        int worst = 0;
+        for (int y = 0; y < 30; ++y)
+            for (int x = 0; x < 40; ++x) {
+                const QRgb a = direct.pixel(x, y), b = general.pixel(x, y);
+                worst = std::max({worst, std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)),
+                                  std::abs(qBlue(a) - qBlue(b))});
+            }
+        CHECK(worst <= 1);
+        CHECK(direct.pixel(10, 8) == 0xffc80000u && direct.pixel(30, 25) == 0xffffffffu);
+    }
+
+    // A shape painted through a clip of separate rectangles (the parts of a window that changed) is the shape
+    // painted whole, inside them, and nothing outside them; so is the outline of a rectangle.
+    for (const bool outline : {false, true}) {
+        QImage whole = newImage(60, 40), parts = newImage(60, 40);
+        const QRect first(4, 3, 14, 12), second(35, 20, 20, 15);
+        const auto draw = [outline](QPainter &p) {
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(outline ? QPen(QColor(0, 0, 200), 1.5) : QPen(Qt::NoPen));
+            p.setBrush(outline ? QBrush(Qt::NoBrush) : QBrush(QColor(200, 0, 0)));
+            if (outline)
+                p.drawRect(QRectF(2.5, 2.5, 54.0, 34.0));
+            else
+                p.drawEllipse(QRectF(2.5, 1.5, 54.0, 36.0));
+        };
+        {
+            QPainter p(&whole);
+            draw(p);
+        }
+        {
+            QPainter p(&parts);
+            p.setClipRegion(QRegion(first) + second);
+            draw(p);
+        }
+        bool same = true, untouched = true;
+        for (int y = 0; y < 40; ++y)
+            for (int x = 0; x < 60; ++x) {
+                if (first.contains(x, y) || second.contains(x, y))
+                    same = same && parts.pixel(x, y) == whole.pixel(x, y);
+                else
+                    untouched = untouched && parts.pixel(x, y) == 0xffffffffu;
+            }
+        CHECK(same);
+        CHECK(untouched);
+        CHECK(whole.pixel(30, 20) == (outline ? 0xffffffffu : 0xffc80000u));
+    }
+
     // drawRect with a one pixel pen outlines w+1 by h+1 pixels; the brush fills the inside.
     img = newImage(20, 20);
     {
@@ -1002,6 +1126,93 @@ static void testStyleHints() {
     CHECK(QDesktopPortalSettings::schemeFromValue(2) == Qt::ColorScheme::Light);
     CHECK(QDesktopPortalSettings::schemeFromValue(0) == Qt::ColorScheme::Unknown);
     CHECK(QDesktopPortalSettings::schemeFromValue(7) == Qt::ColorScheme::Unknown);
+
+    // The desktop's interface font, as GTK describes it
+    QFont described;
+    CHECK(QtPrivate::fontFromDescription(QStringLiteral("Ubuntu Sans 11"), &described));
+    CHECK(described.family() == QStringLiteral("Ubuntu Sans") && described.pointSizeF() == 11 && !described.bold());
+    CHECK(QtPrivate::fontFromDescription(QStringLiteral("Cantarell Bold Italic 10.5"), &described));
+    CHECK(described.family() == QStringLiteral("Cantarell") && described.pointSizeF() == 10.5 && described.bold() &&
+          described.italic());
+    for (const char *bad : {"", "Sans", "11", "Sans zero", "Sans -3"})
+        CHECK(!QtPrivate::fontFromDescription(QString::fromLatin1(bad), &described));
+    CHECK(QtPrivate::withoutMnemonics(QStringLiteral("&File && more &")) == QStringLiteral("File & more &"));
+}
+
+// The settings that the portal gives besides the color scheme.
+static void testPortalSettings() {
+    QDesktopPortalSettings portal; // reads the portal of the desktop, where there is one, so each value is set twice
+    int changes = 0;
+    QObject::connect(&portal, &QDesktopPortalSettings::settingsChanged, [&] { ++changes; });
+    const QString appearance = QStringLiteral("org.freedesktop.appearance");
+    const QString gnome = QStringLiteral("org.gnome.desktop.interface");
+    // Sets `key` to `first` and then to `second`, which must be told of once.
+    const auto change = [&](const QString &nameSpace, const char *key, const QVariant &first, const QVariant &second) {
+        portal.apply(nameSpace, QString::fromLatin1(key), first);
+        const int before = changes;
+        portal.apply(nameSpace, QString::fromLatin1(key), second);
+        const bool once = changes == before + 1;
+        portal.apply(nameSpace, QString::fromLatin1(key), second); // the same again: nothing changed
+        return once && changes == before + 1;
+    };
+
+    CHECK(change(appearance, "accent-color", QVariantList{0.0, 0.0, 1.0}, QVariantList{1.0, 0.0, 0.0}));
+    CHECK(portal.accentColor() == QColor(255, 0, 0));
+    portal.apply(appearance, QStringLiteral("accent-color"), QVariantList{-1.0, -1.0, -1.0}); // none is set
+    CHECK(!portal.accentColor().isValid());
+    CHECK(change(appearance, "contrast", 0U, 1U) && portal.highContrast());
+    CHECK(change(appearance, "reduced-motion", 0U, 1U) && portal.reducedMotion());
+    CHECK(change(gnome, "enable-animations", true, false) && !portal.animationsEnabled());
+    CHECK(change(gnome, "font-name", QStringLiteral("Sans 9"), QStringLiteral("Sans 12")));
+    CHECK(portal.interfaceFont() == QStringLiteral("Sans 12"));
+    CHECK(change(gnome, "icon-theme", QStringLiteral("one"), QStringLiteral("two")));
+    CHECK(portal.iconThemeName() == QStringLiteral("two"));
+
+    const int before = changes;
+    portal.apply(gnome, QStringLiteral("cursor-theme"), QStringLiteral("x"));
+    portal.apply(QStringLiteral("org.example"), QStringLiteral("font-name"), QStringLiteral("Sans 20"));
+    CHECK(changes == before && portal.interfaceFont() == QStringLiteral("Sans 12"));
+
+    // The color scheme has a signal of its own.
+    portal.apply(appearance, QStringLiteral("color-scheme"), 2U);
+    int schemes = 0;
+    QObject::connect(&portal, &QDesktopPortalSettings::colorSchemeChanged, [&](Qt::ColorScheme) { ++schemes; });
+    portal.apply(appearance, QStringLiteral("color-scheme"), 1U);
+    CHECK(schemes == 1 && changes == before && portal.colorScheme() == Qt::ColorScheme::Dark);
+}
+
+static void testFileChooserHelpers() {
+    // The patterns of a name filter, and "*" for a filter without any
+    CHECK(QtPrivate::nameFilterPatterns("Images (*.png *.jpg)") == QStringList({"*.png", "*.jpg"}));
+    CHECK(QtPrivate::nameFilterPatterns("*.txt *.md") == QStringList({"*.txt", "*.md"})); // no name: all patterns
+    CHECK(QtPrivate::nameFilterPatterns("Empty ()") == QStringList({"*"}));
+
+    // MIME types for a picker that filters by type; anything it cannot type allows every file
+    CHECK(QtPrivate::nameFilterMimeTypes("JSON Files (*.json)") == QStringList({"application/json"}));
+    CHECK(QtPrivate::nameFilterMimeTypes("Images (*.png *.PNG)") == QStringList({"image/png"}));
+    CHECK(QtPrivate::nameFilterMimeTypes("All Files (*)") == QStringList({"*/*"}));
+    CHECK(QtPrivate::nameFilterMimeTypes("Logs (log-*.txt)") == QStringList({"*/*"}));
+    CHECK(QtPrivate::nameFilterMimeTypes("Odd (*.nt-no-such-type)") == QStringList({"*/*"}));
+
+    // The portal's filters keep the whole name filter as their name, so that the answer maps back
+    const QList<QtPrivate::PortalFilter> filters =
+        QDesktopPortalFileChooser::filtersFor({"JSON Files (*.json)", "All (*)"});
+    CHECK(filters.size() == 2 && filters.at(0).name == "JSON Files (*.json)" && filters.at(0).rules.size() == 1 &&
+          filters.at(0).rules.at(0).type == 0 && filters.at(0).rules.at(0).pattern == "*.json");
+    CHECK(filters.at(1).rules.size() == 1 && filters.at(1).rules.at(0).pattern == "*");
+
+    // The request object that the Response signal comes on, from the unique name and the token
+    CHECK(QDesktopPortalFileChooser::requestPath(":1.42", "nt7_1") ==
+          "/org/freedesktop/portal/desktop/request/1_42/nt7_1");
+
+    // Only file: URIs become files
+    CHECK(QDesktopPortalFileChooser::filesOf({"file:///home/u/a%20b.json", "https://example.com/x", "file:///tmp/c"}) ==
+          QStringList({"/home/u/a b.json", "/tmp/c"}));
+
+    // The offscreen platform has no file chooser: QFileDialog shows its own
+    QPlatformFileDialogResult result;
+    CHECK(!QtPrivate::GuiAccess::integration()->runFileDialog(QPlatformFileDialogOptions(), &result));
+    CHECK(!result.accepted && result.files.isEmpty());
 }
 
 static void testScreens() {
@@ -1618,6 +1829,9 @@ static void testFontMetrics() {
     CHECK(fm.ascent() > 0 && fm.descent() >= 0 && fm.height() == fm.ascent() + fm.descent());
     CHECK(fm.leading() >= 0 && fm.lineSpacing() == fm.height() + fm.leading());
     CHECK(fm.xHeight() > 0 && fm.xHeight() < fm.ascent() && fm.averageCharWidth() > 0);
+    // Capitals stand taller than the x and no taller than the ascent; QFontMetricsF agrees.
+    CHECK(fm.capHeight() > fm.xHeight() && fm.capHeight() <= fm.ascent());
+    CHECK(QFontMetricsF(font).capHeight() == fm.capHeight());
     CHECK(fm.inFont(QChar('A')) && !fm.inFont(QChar(0xfdd0)));
     CHECK(fm.height() > 12 && fm.height() < 30); // 12 points are 16 pixels
 
@@ -1951,6 +2165,8 @@ int main(int argc, char **argv) {
     testPainterImages();
     testEvents();
     testScreens();
+    testFileChooserHelpers();
+    testPortalSettings();
     testStyleHints();
     testWindowLifecycle();
     testInput();

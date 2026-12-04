@@ -87,8 +87,9 @@ struct QImage::Data {
     a QPainter cannot paint on; Format_RGB888 data is
     converted to Format_RGB32 when an image is made from it; files with other pixel formats are
     converted when they load. Image files are PNG, BMP and JPEG (JPEG only if Nt
-    was built with libjpeg), found by their contents; there are no plugins for other
-    formats (QImageReader reads and QImageWriter writes the same formats). There is no
+    was built with libjpeg), found by their contents, and SVG documents, which load (drawn at their own size) when
+    the program links Nt SVG; there are no plugins for other
+    formats (QImageReader reads the same formats; QImageWriter writes the raster ones). There is no
     \c transformed(), \c mirrored(), \c rgbSwapped(), no color tables and no
     metadata.
     The paint engine of an image is not shared between copies. Implicit sharing
@@ -605,13 +606,14 @@ QImage QImage::scaled(const QSize &size, Qt::AspectRatioMode aspectMode, Qt::Tra
         return convertToFormat(Format_RGB32).scaled(target, Qt::IgnoreAspectRatio, mode).convertToFormat(d->format);
     const bool opaque = QtImageFormat::isOpaque(d->format);
     QImage out(target, opaque ? Format_RGB32 : Format_ARGB32_Premultiplied);
-    out.d->devicePixelRatio = d->devicePixelRatio;
     out.fill(opaque ? 0xff000000u : 0u);
     QPainter painter(&out);
     painter.setCompositionMode(QPainter::CompositionMode_Source);
     painter.setRenderHint(QPainter::SmoothPixmapTransform, mode == Qt::SmoothTransformation);
     painter.drawImage(QRectF(0, 0, target.width(), target.height()), *this, QRectF(0, 0, d->width, d->height));
     painter.end();
+    // The ratio is carried over only now: set before painting, it scaled the painter and cropped the result.
+    out.d->devicePixelRatio = d->devicePixelRatio;
     return out.format() == d->format ? out : out.convertToFormat(d->format);
 }
 

@@ -10,7 +10,7 @@ project(nt_android_smoke LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Network)
+find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Network TextToSpeech)
 qt_standard_project_setup()
 # Both spellings of the found variables are set, as by Qt's packages.
 foreach(_module Widgets OpenGLWidgets Network)
@@ -25,6 +25,10 @@ target_link_libraries(nt_android_smoke PRIVATE Qt6::Widgets Qt6::OpenGLWidgets Q
 # QJniObject and friends, checked on a device (see jni.cpp).
 qt_add_executable(nt_android_jni jni.cpp)
 target_link_libraries(nt_android_jni PRIVATE Qt6::Gui)
+
+# QTextToSpeech with the android engine, checked on a device (see tts.cpp); it speaks aloud.
+qt_add_executable(nt_android_tts tts.cpp)
+target_link_libraries(nt_android_tts PRIVATE Qt6::Gui Qt6::TextToSpeech)
 
 # An application that adds its own activity (a subclass of NtActivity), a service, Java sources and permissions to the
 # APK, and its adaptive launcher icon from a res directory (nt_android_add_apk() options), as an application with

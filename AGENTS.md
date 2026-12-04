@@ -14,7 +14,7 @@ Everything in the libraries and tools is MIT licensed, with one exception that i
 material under other licenses, as published, with its `LICENSE` and a `README.md` that says where it comes from.
 `third_party/material-symbols` (Google's icons, Apache-2.0) is compiled only into `NtMaterialSymbols`. Do not make
 another library or tool use it, do not copy its files into `src/` or `include/` (whose files say they are MIT), and
-keep it in its own CMake component and packages (`nt6-material-symbols`). New third-party material needs the user's
+keep it in its own CMake component and packages (`nt6-material-symbols`). `third_party/sqlite` (the SQLite amalgamation, public domain) is compiled into `NtSql` as the SQLite of `QSQLITE` when the system has none and always on Android; see its `README.md`. `third_party/simple-icons` (Simple Icons logos, CC0; the logos are trademarks of their owners, approved 2026-12-03) is compiled only into `NtBrandIcons` (`nt6-brand-icons`) and its font `NtBrands.ttf`; the same rules as for Material Symbols. `third_party/fontawesome-free` (Font Awesome Free 7, fonts SIL OFL 1.1, icons CC BY 4.0, approved 2026-12-03) is compiled only into `NtFontAwesome` (`nt6-fontawesome`); keep the fonts unmodified. `assets/icons` (Nt Icons, MIT) is drawn for Nt, except the icons that follow Lucide's strokes (ISC, about 240, listed in `assets/icons/NOTICE.md`); `assets/icons/NOTICE.md` has the notice and is installed with the development files. `third_party/icon-packs` (Lucide ISC, Material Design Icons Apache-2.0, Phosphor, Tabler, Eva, Simple Line and Bootstrap Icons MIT, Codicons CC-BY-4.0; approved 2026-12-03 with "add more high value fonts") is compiled only into `NtIconPacks` (`nt6-icon-packs`). New third-party material needs the user's
 approval first.
 
 ## Platform support
@@ -31,6 +31,34 @@ Nt should be cross-platform, targeting:
 add other-platform support prematurely, but avoid design choices that make it
 hard later (e.g. keep platform-specific code isolated and prefer portable
 C++/CMake constructs over Linux-only APIs where it costs little).
+
+## Look and feel
+
+**On Linux, Nt's Fusion style must follow the Linux Fusion style of Qt 6.** A Qt application built against Nt and
+drawn with Fusion should look like the same
+application built against Qt on the same desktop: metrics, spacing and control drawing, the light and
+dark palettes, the desktop's interface font and accent colour, mnemonics and style sheets. A visible difference is a
+bug. Do not give Fusion on Linux a look of its own. Fusion is the default style on Linux, with one decided exception
+(2026-12-01): on GNOME (the `xcb` platform, `XDG_CURRENT_DESKTOP` listing `GNOME`) the NtAdwaita style
+(`doc/internal/gnome-style-plan.md`) is the default, since 2026-12-02, from 6.2.0. Users go back with
+`-style Fusion` or `QT_STYLE_OVERRIDE=Fusion`. Tests that look for Fusion's colors set it themselves.
+
+- Compare with real Qt: build one small program against both, render both on the same platform plugin
+  (`QT_QPA_PLATFORM=xcb`, so that the scale is the same) with `QWidget::grab()`, and compare the pictures. Check a
+  dark and a light desktop.
+- Nt stays clean-room: take colours and sizes from what Qt draws and from its public documentation, never from Qt's
+  source.
+- This is about Fusion on Linux. Other styles (`QMaterialStyle`, and those planned in `doc/internal/`) have their
+  own specifications. Compare with Qt with Fusion selected in both.
+
+## Windows
+
+The Windows port (Core, GUI, Widgets and a few more; see `doc/windows.h`) is cross built with
+`cmake/nt-mingw-w64.toolchain.cmake`. Windows-only code lives in `src/windows/` and
+`src/gui/platforms/windows/`; keep `<windows.h>` out of everything else. Core sources that need POSIX calls
+include `src/windows/ntposix_windows_p.h` after all other headers (it renames `stat`). `./check.sh` does not
+build for Windows: after touching Core, the platform layer or that code, build and run `tests/windows`
+(see its `CMakeLists.txt`).
 
 ## Zephyr
 

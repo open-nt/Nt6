@@ -2260,6 +2260,15 @@ public:
                 out += "<strong>" + autolink(argument(), ctx) + "</strong>";
             } else if (cmd == "br") {
                 out += "<br>";
+            } else if (cmd == "inlineimage") {
+                // \inlineimage file {alt text}: an image within text or a table cell.
+                const std::string name = argument();
+                std::string alt;
+                while (i < text.size() && text[i] == ' ')
+                    ++i;
+                if (i < text.size() && text[i] == '{')
+                    alt = braced(text, i);
+                out += inlineImage(name, alt, doc, offset);
             } else if (cmd == "l") {
                 const std::string target = argument();
                 std::string label = target;
@@ -2549,6 +2558,21 @@ private:
                escapeHtml(alt) + "\"></p>\n";
     }
 
+    std::string inlineImage(const std::string &name, const std::string &alt, const Doc &doc, int offset) const {
+        if (name.empty()) {
+            S.warn(doc, offset, "\\inlineimage needs a file");
+            return {};
+        }
+        bool found = false;
+        for (const fs::path &dir : S.cfg.images)
+            found = found || fs::exists(dir / name);
+        if (!found) {
+            S.warn(doc, offset, "can't find image file '" + name + "'");
+            return {};
+        }
+        return "<img class=\"inline\" src=\"images/" + escapeHtml(name) + "\" alt=\"" + escapeHtml(alt) + "\">";
+    }
+
     std::string snippet(const std::string &arguments, const Doc &doc, int offset) const {
         const std::vector<std::string> words = splitWords(arguments);
         if (words.empty()) {
@@ -2710,6 +2734,8 @@ table.data th { background: var(--surface); font-weight: 600; }
 .note { background: var(--note); border-left: 3px solid var(--accent); }
 .warning { background: var(--warn); border-left: 3px solid var(--warn-line); }
 .figure img { max-width: 100%; height: auto; }
+img.inline { vertical-align: middle; max-width: 100%; height: auto; }
+table.data img.inline { box-shadow: 0 0 0 1px rgba(127, 127, 127, 0.35); }
 .differences { background: var(--surface); border-left: 3px solid var(--accent);
   padding: 4px 16px; border-radius: 2px; }
 td p, li p { margin: 0; }

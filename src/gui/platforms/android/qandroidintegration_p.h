@@ -74,6 +74,9 @@ public:
     // Every visible top-level window, the topmost last.
     static std::vector<QAndroidWindow *> &stack();
     static QAndroidWindow *top();
+    // The window that a finger coming down at `at` (in dp) goes to, or null; `dismiss` says that it closes that window
+    // instead (a tap beside a modal sheet). See routeTouch().
+    static QAndroidWindow *touchTarget(const QPointF &at, bool *dismiss);
 
 private:
     bool isDialog() const;
@@ -87,6 +90,9 @@ private:
     bool m_topLevel;
     int m_minimumHeight = 0;
     QRect m_inputItem;
+    // The size the application last asked a dialog to have. Where the screen leaves less room, as with the keyboard
+    // up, the dialog is made smaller, and it takes this size again when the room comes back.
+    QSize m_wantedSize;
 };
 
 class QAndroidBackingStore : public QPlatformBackingStore {
@@ -131,6 +137,8 @@ public:
     const char *vulkanSurfaceExtension() const override { return "VK_KHR_android_surface"; }
     quint64 createVulkanSurface(QWindow *window, void *instance,
                                 QVulkanGetInstanceProcAddr getInstanceProcAddr) const override;
+    // The document picker of the system; see qandroidfiledialog.cpp.
+    bool runFileDialog(const QPlatformFileDialogOptions &options, QPlatformFileDialogResult *result) override;
 
 private:
     explicit QAndroidIntegration(ANativeWindow *window);
@@ -144,6 +152,8 @@ private:
     mutable std::unique_ptr<QPlatformClipboard> m_clipboard;
     std::unique_ptr<QSocketNotifier> m_notifier;
     bool m_surfaceLost = false;
+    bool m_backTaken = false; // whether the application took the press of Back, so that its release closes nothing
     int m_touchPan = 0; // how far the window was slid when the first finger came down; kept until the last is up
     bool m_dismissingTouch = false; // the fingers that dismissed a sheet are still down
+    QPointer<QWindow> m_touchWindow; // the window that the first finger went to; the gesture stays with it
 };

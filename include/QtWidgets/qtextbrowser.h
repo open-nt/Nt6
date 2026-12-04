@@ -21,7 +21,7 @@ public:
     QUrl source() const;
     QStringList searchPaths() const { return m_searchPaths; }
     void setSearchPaths(const QStringList &paths) { m_searchPaths = paths; }
-    QVariant loadResource(int type, const QUrl &name) override;
+    Q_INVOKABLE QVariant loadResource(int type, const QUrl &name) override;
     bool isBackwardAvailable() const { return m_position > 0; }
     bool isForwardAvailable() const { return m_position + 1 < static_cast<int>(m_history.size()); }
     void clearHistory();

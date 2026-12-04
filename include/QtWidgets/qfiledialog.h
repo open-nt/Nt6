@@ -124,6 +124,8 @@ public:
     static QString getExistingDirectory(QWidget *parent = nullptr, const QString &caption = QString(),
                                         const QString &dir = QString(), Options options = ShowDirsOnly);
 
+    int exec() override;
+
 public slots:
     void accept() override;
 
@@ -174,6 +176,7 @@ private:
     QString resolve(const QString &name) const;
     void itemActivated(QListWidgetItem *item);
     void selectionChanged();
+    bool runPlatformDialog(int *result);
 
     QLabel *m_lookInLabel = nullptr;
     QLineEdit *m_lookIn = nullptr;

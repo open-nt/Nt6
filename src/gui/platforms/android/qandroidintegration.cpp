@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include "qandroidintegration_p.h"
+#include "qandroidtouchroute_p.h"
 
 #include "qpa/qwindowsysteminterface_p.h"
 #include "qwindow_p.h"
@@ -20,6 +21,7 @@
 #include <android/keycodes.h>
 
 #include <algorithm>
+#include <utility>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -69,6 +71,27 @@ std::vector<QAndroidWindow *> &QAndroidWindow::stack() {
 
 QAndroidWindow *QAndroidWindow::top() { return stack().empty() ? nullptr : stack().back(); }
 
+QAndroidWindow *QAndroidWindow::touchTarget(const QPointF &at, bool *dismiss) {
+    const auto &windows = stack();
+    std::vector<QtAndroidPrivate::TouchLayer> layers;
+    layers.reserve(windows.size());
+    for (const QAndroidWindow *w : windows) {
+        QtAndroidPrivate::TouchLayer layer;
+        layer.geometry = w->geometry();
+        layer.fillsScreen = !w->isOverlay();
+        // Nt Widgets says whether a window that it shows is modal (QWidget::windowModality()); a window that does not
+        // say blocks what is below it, as every window on top did before.
+        const QVariant modal = w->window()->property("_nt_modal");
+        layer.modal = !modal.isValid() || modal.toBool();
+        layer.sheet = !w->window()->property("_nt_sheet").toString().isEmpty();
+        layer.transparent = w->window()->flags().testFlag(Qt::WindowTransparentForInput);
+        layers.push_back(layer);
+    }
+    const QtAndroidPrivate::TouchRoute route = QtAndroidPrivate::routeTouch(layers, at);
+    *dismiss = route.dismiss;
+    return route.index < 0 ? nullptr : windows[static_cast<std::size_t>(route.index)];
+}
+
 QAndroidWindow::QAndroidWindow(QWindow *window, QAndroidScreen *screen)
     : QPlatformWindow(window), m_screen(screen), m_topLevel(window->parent() == nullptr) {
     static std::atomic<quintptr> counter{1};
@@ -113,9 +136,15 @@ QRect QAndroidWindow::dialogGeometry(const QRect &wanted) const {
     const int away = std::max(0, window()->property("_nt_sheetOffset").toInt());
     if (sheet == QLatin1String("bottom")) {
         const int width = std::max(1, std::min(640, screen.width()));
-        const int height = std::clamp(wanted.height(), 1, std::max(1, screen.height() - 72));
-        return QRect(screen.x() + (screen.width() - width) / 2,
-                     screen.y() + screen.height() - height + std::min(away, height), width, height);
+        // It leaves a gap above it. Where the keyboard leaves less room than it needs, as in landscape, it is not
+        // squeezed: its top goes to the top of the room and the rest of it behind the keyboard.
+        const int whole = std::max(screen.height(), m_screen->unobstructedGeometry().height());
+        const int height = std::clamp(wanted.height(), 1, std::max(1, whole - 72));
+        const int top = std::max(screen.y(), screen.y() + screen.height() - height);
+        // A sheet that is made shorter than it asked keeps as much of it showing as the style meant (the peek of a
+        // standard sheet that is collapsed).
+        const int lower = std::clamp(away - std::max(0, wanted.height() - height), 0, height);
+        return QRect(screen.x() + (screen.width() - width) / 2, top + lower, width, height);
     }
     if (sheet == QLatin1String("drawer")) {
         const int width = std::max(1, std::min(360, screen.width() - 56));
@@ -160,7 +189,10 @@ void QAndroidWindow::setGeometry(const QRect &rect) {
         QPlatformWindow::setGeometry(rect);
         return;
     }
-    const QRect screenRect = isOverlay() ? dialogGeometry(rect) : baseGeometry();
+    // A size other than the one the window has is the application's; the same size is the window being placed again.
+    if (rect.size() != geometry().size() || m_wantedSize.isEmpty())
+        m_wantedSize = rect.size();
+    const QRect screenRect = isOverlay() ? dialogGeometry(QRect(rect.topLeft(), m_wantedSize)) : baseGeometry();
     const QPoint before = geometry().topLeft();
     QPlatformWindow::setGeometry(screenRect);
     if (rect != screenRect)
@@ -312,6 +344,9 @@ void QAndroidBackingStore::flush(QWindow *window, const QRegion &region, const Q
     const QPoint origin = m_screen->pixelOrigin();
     const QRect inside(origin, QSize(buffer.width - origin.x(), buffer.height - origin.y()));
     const qreal ratio = m_screen->ratio();
+    // A dialog that reaches below the room, as a sheet that rests half open or collapsed, stops at the bar at the
+    // bottom; it may go behind the keyboard, which hides it.
+    const int floor = origin.y() + qRound(m_screen->unobstructedGeometry().height() * ratio);
     // Black where the window that fills the screen is not: under the system bars. Every time: the buffers take turns,
     // and one may still hold a frame that was painted before the sizes of the bars were known. The whole frame is made
     // each time: to keep what has not changed, the system would copy it from the frame before, which takes longer.
@@ -337,11 +372,15 @@ void QAndroidBackingStore::flush(QWindow *window, const QRegion &region, const Q
         if (i == base)
             at.ry() -= slid;
         if (i > base) {
-            // The scrim of Material: black at 32 percent over what is below the dialog.
-            for (int y = std::max(0, inside.top()); y < buffer.height; ++y) {
+            // The scrim of Material: black at 32 percent over what is below the dialog, or as much as a style says
+            // while it fades in or out (QMaterialStyle does).
+            const QVariant scrim = windows[i]->window()->property("_nt_scrimOpacity");
+            const double opacity = scrim.isValid() ? std::clamp(scrim.toDouble(), 0.0, 1.0) : 0.32;
+            const auto weight = static_cast<std::uint32_t>(std::lround(opacity * 256));
+            for (int y = std::max(0, inside.top()); weight > 0 && y < buffer.height; ++y) {
                 std::uint32_t *row = line(y);
                 for (int x = std::max(0, inside.left()); x < buffer.width; ++x)
-                    row[x] = mixPixels(row[x], 0xff000000u, 82);
+                    row[x] = mixPixels(row[x], 0xff000000u, weight);
             }
             const QPoint corner = windows[i]->geometry().topLeft() - m_screen->availableGeometry().topLeft();
             at += QPoint(qRound(corner.x() * ratio), qRound(corner.y() * ratio));
@@ -354,7 +393,9 @@ void QAndroidBackingStore::flush(QWindow *window, const QRegion &region, const Q
         const int right = std::min(image.width(), buffer.width - at.x());
         // What is slid up does not go over the bar at the top.
         const int first = std::max({0, -at.y(), i == base ? origin.y() - at.y() : 0});
-        for (int y = first; y < std::min(image.height(), buffer.height - at.y()); ++y) {
+        const int last =
+            std::min(image.height(), (i == base ? buffer.height : std::min(buffer.height, floor)) - at.y());
+        for (int y = first; y < last; ++y) {
             const auto *source = reinterpret_cast<const std::uint32_t *>(image.constScanLine(y));
             std::uint32_t *row = line(at.y() + y) + at.x();
             // How far into a rounded corner this row and a column are.
@@ -449,6 +490,11 @@ public:
     bool ownsMode(QClipboard::Mode mode) const override { return mode == QClipboard::Clipboard && m_data[mode]; }
 };
 
+// Tells the application that the system's theme may have changed, after this round of the platform's events.
+void themeChanged() {
+    if (QCoreApplication *app = QCoreApplication::instance())
+        QCoreApplication::postEvent(app, new QEvent(QEvent::ThemeChange));
+}
 } // namespace
 
 QPlatformClipboard *QAndroidIntegration::clipboard() const {
@@ -561,8 +607,10 @@ void QAndroidIntegration::processEvents() {
         case Event::WindowCreated:
         case Event::WindowResized:
         case Event::ConfigChanged:
-            if (event.kind == Event::ConfigChanged)
+            if (event.kind == Event::ConfigChanged) {
                 QWindowSystemInterface::handleColorSchemeChange(colorScheme());
+                themeChanged();
+            }
             windowChanged();
             break;
         case Event::WindowDestroyed:
@@ -588,6 +636,8 @@ void QAndroidIntegration::processEvents() {
             break;
         case Event::Resume:
             QtPrivate::GuiAccess::setApplicationState(Qt::ApplicationActive);
+            // The user may have changed the wallpaper or the theme's colors while the application was away.
+            themeChanged();
             break;
         case Event::Close:
             if (QGuiApplication::instance())
@@ -617,37 +667,47 @@ void QAndroidIntegration::windowChanged() {
     }
 }
 
-// Every finger goes to the window on top as a touch event; a window that does not take touch events gets the first
-// finger as the mouse.
+// Every finger goes, as a touch event, to the window that the first one came down on: the topmost that it is in, or
+// the first modal one above that (see routeTouch()), so that what is beside a standard sheet, which is not modal, can
+// still be used. A window that does not take touch events gets the first finger as the mouse.
 void QAndroidIntegration::touch(const Event &event) {
-    QAndroidWindow *top = QAndroidWindow::top();
-    if (!top)
-        return;
-    QWindow *window = top->window();
-    // A tap beside a sheet dismisses it, and is not for what is below.
+    // A tap beside a modal sheet dismisses it, and is not for what is below.
     if (m_dismissingTouch) {
         if (event.action == AMOTION_EVENT_ACTION_UP || event.action == AMOTION_EVENT_ACTION_CANCEL)
             m_dismissingTouch = false;
         return;
     }
-    if (event.action == AMOTION_EVENT_ACTION_DOWN && !event.points.empty() && top->isOverlay() &&
-        !window->property("_nt_sheet").toString().isEmpty()) {
+    if (event.action == AMOTION_EVENT_ACTION_DOWN) {
+        m_touchWindow = nullptr;
+        if (event.points.empty())
+            return;
         const auto &first = event.points.front();
         const QPointF at(static_cast<qreal>(first.x) / m_screen->ratio(),
                          static_cast<qreal>(first.y) / m_screen->ratio());
-        if (!QRectF(window->geometry()).contains(at)) {
+        bool dismiss = false;
+        QAndroidWindow *target = QAndroidWindow::touchTarget(at, &dismiss);
+        if (!target)
+            return;
+        if (dismiss) {
             m_dismissingTouch = true;
-            QWindowSystemInterface::handleCloseEvent(window);
+            QWindowSystemInterface::handleCloseEvent(target->window());
             return;
         }
+        m_touchWindow = target->window();
+        // A press may move the focus and with it how far the window is slid: a gesture keeps the one it began with.
+        m_touchPan = target->pan();
+        // A window below a window that is not modal becomes the active one when it is touched, as with a click on a
+        // desktop, so that the keys go to it.
+        if (QGuiApplication::focusWindow() != m_touchWindow)
+            QWindowSystemInterface::handleWindowActivated(m_touchWindow);
     }
+    QWindow *window = m_touchWindow.data();
+    if (!window)
+        return;
     if (event.action == AMOTION_EVENT_ACTION_CANCEL) {
         QWindowSystemInterface::handleTouchCancel(window);
         return;
     }
-    // A press may move the focus and with it how far the window is slid: a gesture keeps the one it began with.
-    if (event.action == AMOTION_EVENT_ACTION_DOWN)
-        m_touchPan = top->pan();
     QList<QEventPoint> points;
     for (const Event::TouchPoint &p : event.points) {
         const QPointF global(static_cast<qreal>(p.x) / m_screen->ratio(), static_cast<qreal>(p.y) / m_screen->ratio());
@@ -775,8 +835,12 @@ void QAndroidIntegration::key(const Event &event) {
     if (key == Qt::Key_unknown)
         return;
     const bool press = event.action == AKEY_EVENT_ACTION_DOWN;
-    QWindowSystemInterface::handleKeyEvent(window, press ? QEvent::KeyPress : QEvent::KeyRelease, key, modifiers, text);
-    // Back closes the window on top, as it does in a Qt application whose window does not take the key.
-    if (key == Qt::Key_Back && !press)
+    const bool taken = QWindowSystemInterface::handleKeyEvent(window, press ? QEvent::KeyPress : QEvent::KeyRelease,
+                                                              key, modifiers, text);
+    // Back closes the window on top, as it does in a Qt application whose window does not take the key; a widget
+    // that took the press (a search view that closes, say) keeps the window.
+    if (key == Qt::Key_Back && press)
+        m_backTaken = taken;
+    if (key == Qt::Key_Back && !press && !std::exchange(m_backTaken, false))
         QWindowSystemInterface::handleCloseEvent(top->window());
 }

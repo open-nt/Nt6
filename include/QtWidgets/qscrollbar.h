@@ -28,6 +28,7 @@ protected:
 
 private:
     QRect handleRect() const;
+    QRect grooveRect() const;
     int valueAt(const QPoint &pos) const;
 
     int m_grabOffset = 0;

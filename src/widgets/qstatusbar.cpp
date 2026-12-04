@@ -1,11 +1,13 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qstatusbar.h>
+#include "qmaterialstyle_p.h"
 #include <QtWidgets/qmaterialstyle.h>
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
 #include <QtWidgets/qabstractbutton.h>
 #include <QtWidgets/qlayoutitem.h>
+#include <QtWidgets/qsizegrip.h>
 #include <QtWidgets/qstyle.h>
 #include <QtWidgets/qstyleoption.h>
 
@@ -18,16 +20,34 @@ constexpr int kBottomMargin = 2;
 constexpr int kSpacing = 4;
 constexpr int kCloseSize = 48; // the close button of a snackbar, against its end
 
-// The button that closes a snackbar. It draws nothing: the snackbar draws its cross, where it is.
+// The button that closes a snackbar. It draws nothing: the snackbar draws its cross, where it is, with the layer that
+// shows the pointer on it and the ring of the keyboard focus, so the snackbar is repainted when either changes. Tab
+// reaches it; a click does not take the focus from where it is.
 class SnackbarClose : public QAbstractButton {
 public:
     explicit SnackbarClose(QWidget *parent) : QAbstractButton(parent) {
         setObjectName(QStringLiteral("_nt_snackbarClose"));
-        setFocusPolicy(Qt::NoFocus);
+        setFocusPolicy(Qt::TabFocus);
+        setAttribute(Qt::WA_Hover);
     }
     QSize sizeHint() const override { return QSize(kCloseSize, kCloseSize); }
 
 protected:
+    bool event(QEvent *event) override {
+        const bool handled = QAbstractButton::event(event);
+        switch (event->type()) {
+        case QEvent::Enter:
+        case QEvent::Leave:
+        case QEvent::FocusIn:
+        case QEvent::FocusOut:
+            if (QWidget *bar = parentWidget())
+                bar->update();
+            break;
+        default:
+            break;
+        }
+        return handled;
+    }
     void paintEvent(QPaintEvent *event) override { (void)event; }
 };
 } // namespace
@@ -52,7 +72,7 @@ protected:
 
     \differences
     There is no \c QMainWindow to have a status bar, so put it at the bottom of a layout. The size grip is not drawn:
-    \c setSizeGripEnabled() is only a property. There is no \c reformat() and no \c hideOrShow(), and a message cannot be
+    The size grip, which is on unless setSizeGripEnabled() turns it off, is not shown by the Material style. There is no \c reformat() and no \c hideOrShow(), and a message cannot be
     set by a \c QWidget::statusTip.
     \enddifferences
 
@@ -175,13 +195,13 @@ void QStatusBar::removeWidget(QWidget *widget) {
 /*!
     \fn bool QStatusBar::isSizeGripEnabled() const
 
-    Returns the size grip property, \c false by default. It has no effect.
+    Returns whether the status bar has a QSizeGrip at its end, \c true by default.
 */
 
 /*!
     \fn void QStatusBar::setSizeGripEnabled(bool enabled)
 
-    Sets the size grip property to \a enabled. It has no effect.
+    Puts a QSizeGrip at the end of the status bar if \a enabled is \c true, and takes it away otherwise.
 */
 
 /*!
@@ -199,7 +219,7 @@ void QStatusBar::showMessage(const QString &text, int timeout) {
         clearMessage();
         return;
     }
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     const bool snackbar = material && QMaterialStyle::isSnackbar(this);
     if (snackbar && m_message != text)
         material->snackbarLeaves(this);
@@ -237,8 +257,7 @@ void QStatusBar::clearMessage() {
     }
     if (m_message.isEmpty())
         return;
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style());
-        material && QMaterialStyle::isSnackbar(this))
+    if (const auto *material = QtPrivate::materialStyle(style()); material && QMaterialStyle::isSnackbar(this))
         material->snackbarLeaves(this);
     m_message.clear();
     for (Entry &e : m_entries) {
@@ -263,6 +282,15 @@ void QStatusBar::timerEvent(QTimerEvent *event) {
         QWidget::timerEvent(event);
 }
 
+void QStatusBar::setSizeGripEnabled(bool enabled) {
+    if (m_sizeGrip == enabled)
+        return;
+    m_sizeGrip = enabled;
+    if (m_grip && !enabled)
+        m_grip->hide();
+    layoutEntries();
+}
+
 /*!
     \reimp
 */
@@ -285,7 +313,7 @@ QSize QStatusBar::sizeHint() const {
 QSize QStatusBar::minimumSizeHint() const { return QSize(0, sizeHint().height()); }
 
 QWidget *QStatusBar::closeButton() {
-    const bool wanted = qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isSnackbar(this) &&
+    const bool wanted = QtPrivate::materialStyle(style()) && QMaterialStyle::isSnackbar(this) &&
                         property("materialCloseButton").toBool();
     auto *button = findChild<SnackbarClose *>(QStringLiteral("_nt_snackbarClose"), Qt::FindDirectChildrenOnly);
     if (!wanted) {
@@ -304,11 +332,21 @@ QWidget *QStatusBar::closeButton() {
 
 void QStatusBar::layoutEntries() {
     // The actions of a snackbar are 40 high, in the middle of what shows above its shadow.
-    const bool snackbar = qobject_cast<const QMaterialStyle *>(style()) && QMaterialStyle::isSnackbar(this);
+    const bool snackbar = QtPrivate::materialStyle(style()) && QMaterialStyle::isSnackbar(this);
     const int top = snackbar ? std::max(0, (this->height() - 2 - 40) / 2) : kTopMargin;
     const int height =
         snackbar ? std::min(40, this->height()) : std::max(0, this->height() - kTopMargin - kBottomMargin);
+    // Material's windows are not resized by a grip, so its status bars have none.
+    if (m_sizeGrip && !m_grip && !QtPrivate::materialStyle(style()))
+        m_grip = new QSizeGrip(this);
     int right = width() - kSideMargin;
+    if (m_grip) {
+        m_grip->setVisible(m_sizeGrip && !QtPrivate::materialStyle(style()));
+        const QSize size = m_grip->sizeHint();
+        m_grip->setGeometry(width() - size.width(), this->height() - size.height(), size.width(), size.height());
+        if (!m_grip->isHidden())
+            right = width() - size.width() - kSpacing;
+    }
     // A snackbar's close button is at its very end, and its actions before it.
     if (QWidget *close = closeButton(); close && !close->isHidden()) {
         close->setGeometry(width() - kCloseSize, std::max(0, (this->height() - 2 - kCloseSize) / 2), kCloseSize,
@@ -371,8 +409,7 @@ void QStatusBar::changeEvent(QEvent *event) {
 void QStatusBar::paintEvent(QPaintEvent *event) {
     (void)event;
     QPainter painter(this);
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style());
-        material && QMaterialStyle::isSnackbar(this)) {
+    if (const auto *material = QtPrivate::materialStyle(style()); material && QMaterialStyle::isSnackbar(this)) {
         material->drawSnackbar(&painter, this);
         const auto *close = findChild<SnackbarClose *>(QStringLiteral("_nt_snackbarClose"), Qt::FindDirectChildrenOnly);
         if (close && !close->isHidden() && !m_message.isEmpty()) {

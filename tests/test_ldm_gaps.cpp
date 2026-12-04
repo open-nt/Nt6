@@ -14,6 +14,7 @@
 #include "qpa/qwindowsysteminterface_p.h"
 
 #include <cstdio>
+#include <type_traits>
 
 static int g_failures = 0;
 #define CHECK(cond)                                                                                                    \
@@ -50,6 +51,18 @@ static void testKeys() {
     CHECK(c == (Qt::CTRL | Qt::Key_C) && c.toCombined() == (Qt::CTRL | Qt::Key_C));
     CHECK(QKeyCombination::fromCombined(c.toCombined()) == c);
     CHECK(QKeySequence(QKeyCombination(Qt::ShiftModifier, Qt::Key_F13)).toString().contains("F13"));
+    // Modifier | Key gives a QKeyCombination, as in Qt 6, for both Qt::Modifier and Qt::KeyboardModifier.
+    static_assert(std::is_same_v<decltype(Qt::CTRL | Qt::Key_S), QKeyCombination>);
+    static_assert(std::is_same_v<decltype(Qt::CTRL | Qt::SHIFT | Qt::Key_S), QKeyCombination>);
+    static_assert(std::is_same_v<decltype(Qt::ControlModifier | Qt::Key_S), QKeyCombination>);
+    static_assert(std::is_same_v<decltype(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_S), QKeyCombination>);
+    static_assert((Qt::CTRL | Qt::SHIFT | Qt::Key_S).toCombined() ==
+                  (static_cast<int>(Qt::ControlModifier) | static_cast<int>(Qt::ShiftModifier) | Qt::Key_S));
+    CHECK((Qt::CTRL | Qt::Key_S) == (Qt::ControlModifier | Qt::Key_S));
+    CHECK((Qt::CTRL | Qt::ALT | Qt::Key_N).keyboardModifiers() == (Qt::ControlModifier | Qt::AltModifier));
+    CHECK(QKeyCombination(Qt::CTRL | Qt::META, Qt::Key_X) == (Qt::ControlModifier | Qt::MetaModifier | Qt::Key_X));
+    CHECK(QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_Z) ==
+          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z));
     QSet<QKeySequence> set{copy, QKeySequence(Qt::Key_F35)};
     CHECK(set.contains(QKeySequence(Qt::CTRL | Qt::Key_C)) && set.size() == 2);
     const QKeyEvent event(QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier);

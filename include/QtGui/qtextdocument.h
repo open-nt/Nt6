@@ -27,8 +27,113 @@ bool mightBeRichText(const QString &text);
 QString convertFromPlainText(const QString &plain, WhiteSpaceMode mode = WhiteSpacePre);
 } // namespace Qt
 
+class QTextFragment {
+public:
+    /*!
+        Constructs an invalid fragment. Valid fragments come from QTextBlock::iterator::fragment().
+    */
+    QTextFragment() = default;
+
+    /*!
+        Returns \c true if this is a fragment of a block of a document; otherwise returns \c false.
+    */
+    bool isValid() const { return m_document != nullptr && m_length > 0; }
+    int position() const;
+    /*!
+        Returns the number of characters of the fragment.
+    */
+    int length() const { return m_length; }
+    bool contains(int position) const;
+    QTextCharFormat charFormat() const;
+    /*!
+        Returns -1: Nt keeps no collection of formats that an index could refer to.
+    */
+    int charFormatIndex() const { return -1; }
+    QString text() const;
+
+    /*!
+        Returns \c true if \a a and \a b are the same fragment of the same block; otherwise returns \c false.
+    */
+    friend bool operator==(const QTextFragment &a, const QTextFragment &b) {
+        return a.m_document == b.m_document && a.m_block == b.m_block && a.m_start == b.m_start &&
+               a.m_length == b.m_length;
+    }
+    /*!
+        Returns \c true if \a a and \a b are different fragments; otherwise returns \c false.
+    */
+    friend bool operator!=(const QTextFragment &a, const QTextFragment &b) { return !(a == b); }
+    /*!
+        Returns \c true if \a a comes before \a b in their document; otherwise returns \c false.
+    */
+    friend bool operator<(const QTextFragment &a, const QTextFragment &b) {
+        return a.m_block < b.m_block || (a.m_block == b.m_block && a.m_start < b.m_start);
+    }
+
+private:
+    friend class QTextBlock;
+    QTextFragment(const QTextDocument *document, int block, int start, int length)
+        : m_document(document), m_block(block), m_start(start), m_length(length) {}
+    const QTextDocument *m_document = nullptr;
+    int m_block = -1;
+    int m_start = 0; // in the block
+    int m_length = 0;
+};
+
 class QTextBlock {
 public:
+    class iterator {
+    public:
+        /*!
+            Constructs an iterator that is at the end of no block.
+        */
+        iterator() = default;
+
+        QTextFragment fragment() const;
+        /*!
+            Returns \c true if the iterator is past the last fragment of its block; otherwise returns \c false.
+        */
+        bool atEnd() const { return m_start >= m_size; }
+        iterator &operator++();
+        /*!
+            Moves the iterator to the next fragment and returns what it was before.
+        */
+        iterator operator++(int) {
+            iterator before = *this;
+            ++*this;
+            return before;
+        }
+        iterator &operator--();
+        /*!
+            Moves the iterator to the fragment before and returns what it was before.
+        */
+        iterator operator--(int) {
+            iterator before = *this;
+            --*this;
+            return before;
+        }
+        /*!
+            Returns \c true if \a a and \a b are at the same fragment of the same block; otherwise returns
+            \c false.
+        */
+        friend bool operator==(const iterator &a, const iterator &b) {
+            return a.m_document == b.m_document && a.m_block == b.m_block && a.m_start == b.m_start;
+        }
+        /*!
+            Returns \c true if \a a and \a b are at different places; otherwise returns \c false.
+        */
+        friend bool operator!=(const iterator &a, const iterator &b) { return !(a == b); }
+
+    private:
+        friend class QTextBlock;
+        iterator(const QTextDocument *document, int block, int start, int size)
+            : m_document(document), m_block(block), m_start(start), m_size(size) {}
+        const QTextDocument *m_document = nullptr;
+        int m_block = -1;
+        int m_start = 0; // the first character of the fragment, in the block
+        int m_size = 0;  // the length of the text of the block
+    };
+    using Iterator = iterator;
+
     /*!
         Constructs an invalid block. Valid blocks come from a document.
     */
@@ -48,6 +153,8 @@ public:
     const QTextDocument *document() const { return m_document; }
     QTextBlock next() const;
     QTextBlock previous() const;
+    iterator begin() const;
+    iterator end() const;
 
     /*!
         Returns \c true if \a a and \a b are the same block of the same
@@ -96,6 +203,7 @@ class QTextDocument : public QObject {
     Q_PROPERTY(qreal textWidth READ textWidth WRITE setTextWidth)
     Q_PROPERTY(int blockCount READ blockCount)
     Q_PROPERTY(qreal documentMargin READ documentMargin WRITE setDocumentMargin)
+    Q_PROPERTY(QUrl baseUrl READ baseUrl WRITE setBaseUrl)
 public:
     /*!
         \enum QTextDocument::MetaInformation
@@ -106,6 +214,28 @@ public:
         \value DocumentUrl The URL that the document came from, for the application to set.
     */
     enum MetaInformation { DocumentTitle, DocumentUrl };
+
+    /*!
+        \enum QTextDocument::ResourceType
+        \since 6.0
+
+        The kinds of resources that a document loads with loadResource().
+
+        \value UnknownResource Not known.
+        \value HtmlResource HTML, such as a page of a QTextBrowser.
+        \value ImageResource An image, which the document shows inline; see QTextImageFormat.
+        \value StyleSheetResource A style sheet.
+        \value MarkdownResource Markdown.
+        \value UserResource The first number for resources of an application.
+    */
+    enum ResourceType {
+        UnknownResource = 0,
+        HtmlResource = 1,
+        ImageResource = 2,
+        StyleSheetResource = 3,
+        MarkdownResource = 4,
+        UserResource = 100
+    };
 
     /*!
         \enum QTextDocument::FindFlag
@@ -187,7 +317,14 @@ public:
     // A function that gives the resources of the document, such as its images, by their URL.
     using ResourceProvider = std::function<QVariant(const QUrl &)>;
     ResourceProvider resourceProvider() const { return m_resourceProvider; }
-    void setResourceProvider(const ResourceProvider &provider) { m_resourceProvider = provider; }
+    void setResourceProvider(const ResourceProvider &provider);
+    QVariant resource(int type, const QUrl &name) const;
+    void addResource(int type, const QUrl &name, const QVariant &resource);
+    QUrl baseUrl() const;
+    void setBaseUrl(const QUrl &url);
+
+protected:
+    virtual QVariant loadResource(int type, const QUrl &name);
 
 public slots:
     void setModified(bool m = true);
@@ -210,6 +347,7 @@ private:
     // Returns the position after it.
     int replaceRange(int from, int to, const QString &fragment, bool isHtml);
     friend class QTextBlock;
+    friend class QTextFragment;
     friend class QAbstractTextDocumentLayout;
     friend class QTextDocumentPrivate;
     std::unique_ptr<QTextDocumentPrivate> d;

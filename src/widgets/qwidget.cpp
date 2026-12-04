@@ -3,6 +3,7 @@
 
 #include "gui/qpa/qplatformintegration_p.h"
 #include "gui/qwindow_p.h"
+#include "qlayoutmemo_p.h"
 #include "qwidget_p.h"
 #include "qwidgetutil_p.h"
 
@@ -106,22 +107,49 @@ void WidgetAccess::paintRecursive(QWidget *w, const QPoint &origin, const QRect 
         {
             QPainter painter(w);
             painter.setOpacity(effect->opacity());
+            // The Material style grows a snackbar that arrives from a smaller size, about its middle (private).
+            if (const double scale = w->property("_nt_effectScale").toDouble(); scale > 0 && scale != 1.0) {
+                painter.translate(QPointF(w->width(), w->height()) / 2);
+                painter.scale(scale, scale);
+                painter.translate(-QPointF(w->width(), w->height()) / 2);
+            }
             painter.drawImage(QPointF(0, 0), image);
         }
         d.painting = false;
         d.paintClip = QRegion();
         return;
     }
-    if (!region.isEmpty()) {
+    // A child that paints every one of its pixels hides what is under it, so the widget leaves that part out, as
+    // Qt does: a QOpenGLWidget redrawing 30 times a second then repaints only itself, and the viewport of a
+    // scroll area is not painted three times over (window, scroll area, viewport). Such a child either says so
+    // (WA_OpaquePaintEvent) or fills its background with an opaque color; one with a mask or an effect does not.
+    QRegion own = region;
+    for (QWidget *child : childWidgets(w)) {
+        if (own.isEmpty())
+            break;
+        const QWidget::Data &cd = data(child);
+        if (child->isWindow() || !shownSelf(child) || !cd.mask.isEmpty() ||
+            (cd.graphicsEffect && cd.graphicsEffect->isEnabled()))
+            continue;
+        const bool fills =
+            cd.autoFill && !cd.attributes.test(Qt::WA_NoSystemBackground) && !cd.updatesDisabled &&
+            child->palette()
+                    .color(child->isEnabled() ? QPalette::Active : QPalette::Disabled, child->backgroundRole())
+                    .alpha() == 255;
+        if (cd.attributes.test(Qt::WA_OpaquePaintEvent) || fills)
+            own -= QRegion(QRect(origin + child->pos(), child->size()));
+    }
+    if (!own.isEmpty()) {
         d.painting = true;
-        d.paintClip = region;
+        d.paintClip = own;
         if ((w->isWindow() || d.autoFill) && !d.attributes.test(Qt::WA_NoSystemBackground) &&
             !d.attributes.test(Qt::WA_OpaquePaintEvent)) {
             QPainter painter(w);
             painter.fillRect(w->rect(), w->palette().color(w->isEnabled() ? QPalette::Active : QPalette::Disabled,
                                                            w->backgroundRole()));
         }
-        QPaintEvent event(region.translated(-origin));
+        QtPrivate::paintStyleSheetBox(w);
+        QPaintEvent event(own.translated(-origin));
         QCoreApplication::sendEvent(w, &event);
         d.painting = false;
         d.paintClip = QRegion();
@@ -145,6 +173,7 @@ void WidgetAccess::renderRecursive(QWidget *w, const QPoint &origin, const QRect
             painter.fillRect(w->rect(), w->palette().color(w->isEnabled() ? QPalette::Active : QPalette::Disabled,
                                                            w->backgroundRole()));
         }
+        QtPrivate::paintStyleSheetBox(w);
         QPaintEvent event(region.translated(-origin));
         QCoreApplication::sendEvent(w, &event);
         d.painting = false;
@@ -415,6 +444,10 @@ void ensureWindow(QWidget *w) {
     if (!d.icon.isNull())
         d.window->setIcon(d.icon);
     d.window->setFlags(d.windowFlags);
+    // Read by the platform when it makes the native window: an alpha channel, so that what the widget does not
+    // paint shows what is behind the window.
+    if (w->testAttribute(Qt::WA_TranslucentBackground))
+        d.window->setProperty("_nt_translucent", true);
     if (d.screen)
         d.window->setScreen(d.screen);
     QtPrivate::GuiAccess::setQuitOnClose(d.window.get(), w->testAttribute(Qt::WA_QuitOnClose));
@@ -453,7 +486,7 @@ void ensureWindow(QWidget *w) {
     \differences
     The widget has no window flags (\c Qt::Window, \c Qt::Dialog, \c Qt::Tool and so on), no widget
     attributes (\c setAttribute()), no \c windowIcon(), cursor, tool tip, context menu, actions,
-    style sheets (setStyleSheet() only keeps the text), shortcuts, \c grab(), \c setFocusProxy(), \c toolTipDuration(), \c statusTip(), \c whatsThis(), \c setTabOrder(), \c stackUnder(),
+    all of Qt's style sheets (see setStyleSheet()), shortcuts, \c grab(), \c setFocusProxy(), \c toolTipDuration(), \c statusTip(), \c whatsThis(), \c setTabOrder(), \c stackUnder(),
     \c setWindowOpacity() or transparent windows. Only top-level widgets, and the windows that
     createWindowContainer() puts in a widget, are native windows, and
     a widget that is a window has its geometry set on the QWindow without a window frame, so
@@ -858,11 +891,10 @@ QRect QWidget::contentsRect() const { return rect().marginsRemoved(m_d->contents
     Renders the widget, as render() does on a device, with \a painter: through its transformation, at
     \a targetOffset, the part \a sourceRegion of the widget or all of it if that is empty. The widget is
     painted into an image first, at the device pixel ratio of the painter's device, which the painter then draws.
-    The \a renderFlags are not used.
+    The \a renderFlags are passed on to render() on a device, which does not use them.
 */
 void QWidget::render(QPainter *painter, const QPoint &targetOffset, const QRegion &sourceRegion,
                      RenderFlags renderFlags) {
-    (void)renderFlags;
     if (!painter || !painter->isActive() || size().isEmpty())
         return;
     const QPaintDevice *device = painter->device();
@@ -872,7 +904,7 @@ void QWidget::render(QPainter *painter, const QPoint &targetOffset, const QRegio
         return;
     image.setDevicePixelRatio(ratio);
     image.fill(Qt::transparent);
-    render(&image, QPoint(), sourceRegion);
+    render(&image, QPoint(), sourceRegion, renderFlags);
     painter->drawImage(QPointF(targetOffset), image);
 }
 
@@ -891,9 +923,14 @@ void QWidget::render(QPainter *painter, const QPoint &targetOffset, const QRegio
     widget->render(&image);
     \endcode
 
+    The \a renderFlags are accepted for Qt code and not used: the background of a window and the visible
+    children are always painted.
+
     \sa QPainter, QImage::setDevicePixelRatio()
 */
-void QWidget::render(QPaintDevice *target, const QPoint &targetOffset, const QRegion &sourceRegion) {
+void QWidget::render(QPaintDevice *target, const QPoint &targetOffset, const QRegion &sourceRegion,
+                     RenderFlags renderFlags) {
+    (void)renderFlags;
     if (!target || target->paintingActive() || g_render.target)
         return;
     WidgetAccess::activateLayout(this);
@@ -1265,6 +1302,7 @@ void QWidget::adjustSize() {
     changed, so that the layout does its work again.
 */
 void QWidget::updateGeometry() {
+    QtPrivate::LayoutMemo::forget(); // a layout pass under way asked for hints that this changes
     if (QWidget *p = WidgetAccess::up(this)) {
         if (p->m_d->layout)
             p->m_d->layout->invalidate();
@@ -1409,6 +1447,8 @@ void QWidget::setParent(QWidget *parent, Qt::WindowFlags f) {
         update();
     if (!isWindow() && parent->m_d->layout)
         parent->m_d->layout->invalidate();
+    if (QtPrivate::styleSheetsInUse() && m_d->polished)
+        WidgetAccess::polishStyleSheetTree(this);
     QEvent change(QEvent::ParentChange);
     QCoreApplication::sendEvent(this, &change);
 }
@@ -1489,9 +1529,21 @@ void QWidget::setWindowFlags(Qt::WindowFlags type) {
 QString QWidget::styleSheet() const { return m_d->styleSheet; }
 
 /*!
-    Sets the style sheet of the widget to \a styleSheet. Nt has no style sheets: the text is kept and returned by
-    styleSheet(), and a StyleChange event is sent, but the widget does not change how it looks. Set the palette, the
-    font or the properties of the widget instead.
+    Sets the style sheet of the widget to \a styleSheet and sends a StyleChange event. Declarations without a
+    selector apply to the widget and everything in it; rules choose by class, \c{#objectName}, ancestor and the
+    states \c :hover, \c :pressed, \c :checked, \c :disabled, \c :enabled and \c :focus.
+
+    \code
+    label->setStyleSheet("QLabel { color: white; background-color: #DC3545;"
+                         " padding: 3px 8px; border-radius: 3px; font-weight: bold; }");
+    \endcode
+
+    Nt understands \c color, \c background and \c background-color (a color), \c border, \c border-color,
+    \c border-width, \c border-radius, \c padding, \c font-family, \c font-size, \c font-style and
+    \c font-weight, and ignores other properties, sub-controls (\c ::item) and attribute selectors. Backgrounds and
+    borders are drawn for plain widgets, frames and labels, push buttons, dialogs, main windows, status bars and
+    widgets with Qt::WA_StyledBackground. Colors, fonts and margins are given to a widget when its sheet or parent
+    changes, or when it is first shown, so a later change of its object name does not count.
 
     \sa styleSheet()
 */
@@ -1499,6 +1551,9 @@ void QWidget::setStyleSheet(const QString &styleSheet) {
     if (m_d->styleSheet == styleSheet)
         return;
     m_d->styleSheet = styleSheet;
+    QtPrivate::noteStyleSheet(styleSheet);
+    if (QtPrivate::styleSheetsInUse())
+        WidgetAccess::polishStyleSheetTree(this);
     QEvent event(QEvent::StyleChange);
     QCoreApplication::sendEvent(this, &event);
 }
@@ -1533,6 +1588,8 @@ void QWidget::setWindowModality(Qt::WindowModality windowModality) {
     if (shown && m_d->modality != Qt::NonModal)
         WidgetAccess::modalHidden(this);
     m_d->modality = windowModality;
+    if (shown && m_d->window)
+        m_d->window->setProperty("_nt_modal", windowModality != Qt::NonModal);
     if (shown && windowModality != Qt::NonModal)
         WidgetAccess::modalShown(this);
 }
@@ -1820,6 +1877,8 @@ void QWidget::ensurePolished() const {
     if (!m_d->polished) {
         m_d->polished = true;
         style()->polish(self);
+        if (QtPrivate::styleSheetsInUse())
+            WidgetAccess::polishStyleSheet(self);
         QEvent polish(QEvent::Polish);
         QCoreApplication::sendEvent(self, &polish);
     }
@@ -2361,6 +2420,13 @@ void QWidget::setAttribute(Qt::WidgetAttribute attribute, bool on) {
     case Qt::WA_SetStyle:
         if (!on)
             setStyle(nullptr);
+        return;
+    case Qt::WA_TranslucentBackground:
+        // As in Qt: a translucent widget paints no background of its own, so what is behind it shows.
+        m_d->attributes.set(attribute, on);
+        if (on)
+            setAttribute(Qt::WA_NoSystemBackground);
+        update();
         return;
     case Qt::WA_QuitOnClose:
         m_d->quitOnClose = on ? 1 : 0;

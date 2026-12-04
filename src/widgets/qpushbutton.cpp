@@ -1,5 +1,8 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qpushbutton.h>
+#include "qmaterialstyle_p.h"
+#include "qstylesheet_p.h"
+#include "../gui/qpa/qplatformintegration_p.h"
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
@@ -63,6 +66,13 @@ QPushButton::QPushButton(QWidget *parent) : QAbstractButton(parent) {
 QPushButton::QPushButton(const QString &text, QWidget *parent) : QAbstractButton(parent) {
     setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
     setText(text);
+}
+
+/*!
+    Constructs a button that shows \a icon and \a text, with the given \a parent.
+*/
+QPushButton::QPushButton(const QIcon &icon, const QString &text, QWidget *parent) : QPushButton(text, parent) {
+    setIcon(icon);
 }
 
 /*!
@@ -153,8 +163,15 @@ QSize QPushButton::sizeHint() const {
     option.text = this->text();
     option.icon = icon();
     option.iconSize = iconSize();
-    return style()->sizeFromContents(QStyle::CT_PushButton, &option,
-                                     this->text().isEmpty() ? QSize(0, fm.height()) : text, this);
+    const QSize contents = this->text().isEmpty() ? QSize(0, fm.height()) : text;
+    // A style sheet that gives the button its padding or border sizes it too.
+    if (const QMargins box = QtPrivate::styleSheetRule(this, false).boxMargins(); !box.isNull()) {
+        const int picture = icon().isNull() ? 0 : iconSize().width() + 4;
+        return QSize(contents.width() + picture + box.left() + box.right(),
+                     std::max(contents.height(), icon().isNull() ? 0 : iconSize().height()) + box.top() +
+                         box.bottom());
+    }
+    return style()->sizeFromContents(QStyle::CT_PushButton, &option, contents, this);
 }
 
 /*!
@@ -166,12 +183,27 @@ void QPushButton::paintEvent(QPaintEvent *event) {
     painter.setFont(font());
     QStyleOptionButton option;
     initStyleOption(&option);
-    style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style()))
+    if (const QtPrivate::StyleSheetRule sheet = QtPrivate::styleSheetRule(this, true); sheet.hasBox()) {
+        // The sheet drew the box before this; only the label is left.
+        QRect area = rect();
+        if (!option.icon.isNull()) {
+            const QSize size = option.iconSize;
+            const int words = option.text.isEmpty() ? 0 : fontMetrics().horizontalAdvance(option.text) + 4;
+            const int x = area.left() + (area.width() - size.width() - words) / 2;
+            option.icon.paint(&painter, QRect(x, (height() - size.height()) / 2, size.width(), size.height()),
+                              Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled);
+            if (words > 0)
+                area = QRect(x + size.width() + 4, 0, words, height());
+        }
+        style()->drawItemText(&painter, area, Qt::AlignCenter, option.palette, isEnabled(),
+                              QtPrivate::withoutMnemonics(option.text), QPalette::ButtonText);
+    } else {
+        style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
+    }
+    if (const auto *material = QtPrivate::materialStyle(style()))
         material->drawButtonBadge(&painter, this);
     // A floating action button of the Material style shows its menu without an arrow.
-    const bool fab =
-        qobject_cast<const QMaterialStyle *>(style()) && property("materialButton").toString() == QLatin1String("fab");
+    const bool fab = QtPrivate::materialStyle(style()) && property("materialButton").toString() == QLatin1String("fab");
     if (m_menu && !fab) {
         // The arrow that tells the button opens a menu.
         QStyleOption arrow = option;
@@ -244,6 +276,9 @@ void QPushButton::initStyleOption(QStyleOptionButton *option) const {
     if (!option)
         return;
     option->initFrom(this);
+    // The color a style sheet asks for in the state the button is in now.
+    if (const QtPrivate::StyleSheetRule sheet = QtPrivate::styleSheetRule(this, true); sheet.color)
+        option->palette.setColor(QPalette::ButtonText, *sheet.color);
     option->text = text();
     option->icon = icon();
     option->iconSize = iconSize();
@@ -307,7 +342,7 @@ void QPushButton::showMenu() {
                 guard->setDown(false);
         },
         Qt::SingleShotConnection);
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     if (!material || !material->popupFabMenu(this, m))
         m->popup(mapToGlobal(QPoint(0, height())));
 }

@@ -28,6 +28,8 @@ public:
         \value FontChange The font of a widget changed.
         \value PaletteChange The palette of a widget changed.
         \value StyleChange The style of a widget changed.
+        \value ThemeChange The theme of the system may have changed (its colors, on Android 12 and later); the
+        platform sends it to the application object. QMaterialStyle follows it.
         \value WindowTitleChange The window title of a widget changed.
         \value ParentChange The parent of a widget changed.
         \value WindowActivate The window of a widget became the active window.
@@ -128,6 +130,7 @@ public:
         FontChange = 97,
         PaletteChange = 39,
         StyleChange = 100,
+        ThemeChange = 210,
         WindowTitleChange = 33,
         ParentChange = 21,
         WindowActivate = 24,

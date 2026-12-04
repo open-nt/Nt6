@@ -2,6 +2,7 @@
 #include <QtWidgets/qgridlayout.h>
 
 #include "qlayoutcalc_p.h"
+#include "qlayoutmemo_p.h"
 
 #include <QtCore/qdebug.h>
 #include <QtWidgets/qwidget.h>
@@ -370,11 +371,13 @@ int QGridLayout::spanSize(const std::vector<Cell> &cells, int start, int span) c
     Returns \c true if the height of any item of the grid depends on its width.
 */
 bool QGridLayout::hasHeightForWidth() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     return std::any_of(m_items.begin(), m_items.end(),
                        [](const Entry &e) { return !e.item->isEmpty() && e.item->hasHeightForWidth(); });
 }
 
 int QGridLayout::heightAtWidth(int w, bool minimum) const {
+    const QtPrivate::LayoutMemo::Scope pass;
     if (!hasHeightForWidth())
         return -1;
     const QMargins m = contentsMargins();
@@ -494,6 +497,7 @@ std::vector<Cell> QGridLayout::axisCells(bool columns, const std::vector<Cell> *
     \reimp
 */
 QSize QGridLayout::sizeHint() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     int width = 0, height = 0, columnsUsed = 0, rowsUsed = 0;
     for (const Cell &c : axisCells(true)) {
         width += c.hint;
@@ -513,6 +517,7 @@ QSize QGridLayout::sizeHint() const {
     \reimp
 */
 QSize QGridLayout::minimumSize() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     int width = 0, height = 0, columnsUsed = 0, rowsUsed = 0;
     for (const Cell &c : axisCells(true)) {
         width += c.min;
@@ -532,6 +537,7 @@ QSize QGridLayout::minimumSize() const {
     \reimp
 */
 Qt::Orientations QGridLayout::expandingDirections() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     Qt::Orientations directions;
     for (const Cell &c : axisCells(true))
         if (c.expansive)
@@ -546,6 +552,7 @@ Qt::Orientations QGridLayout::expandingDirections() const {
     \reimp
 */
 void QGridLayout::setGeometry(const QRect &rect) {
+    const QtPrivate::LayoutMemo::Scope pass;
     QLayout::setGeometry(rect);
     if (m_items.empty())
         return;

@@ -908,17 +908,22 @@ void Surface::fill(const Polygons &polygons, FillRule rule, const Shader &shader
         std::uint32_t *dst = pixels.data() + static_cast<std::size_t>(y + y0) * static_cast<std::size_t>(width) +
                              static_cast<std::size_t>(x0);
         float sum = 0.0f;
+        unsigned c = 0u;
         for (int x = 0; x < w; ++x) {
-            sum += row[x];
-            float cover = std::fabs(sum);
-            if (rule == FillRule::EvenOdd) {
-                cover = std::fmod(cover, 2.0f);
-                if (cover > 1.0f)
-                    cover = 2.0f - cover;
-            } else if (cover > 1.0f) {
-                cover = 1.0f;
+            // The coverage changes only where an edge added to the row: between edges (the inside of a shape, or
+            // the hole of an outline) the last value stands, and is not worked out again for every pixel.
+            if (row[x] != 0.0f) {
+                sum += row[x];
+                float cover = std::fabs(sum);
+                if (rule == FillRule::EvenOdd) {
+                    cover = std::fmod(cover, 2.0f);
+                    if (cover > 1.0f)
+                        cover = 2.0f - cover;
+                } else if (cover > 1.0f) {
+                    cover = 1.0f;
+                }
+                c = static_cast<unsigned>(std::lround(cover * 255.0f));
             }
-            const unsigned c = static_cast<unsigned>(std::lround(cover * 255.0f));
             if (c == 0u)
                 continue;
             const std::uint32_t src = solid ? shader.color : shader.at(x + x0 + 0.5, y + y0 + 0.5);

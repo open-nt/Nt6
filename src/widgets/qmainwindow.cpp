@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qmainwindow.h>
+#include "qmaterialstyle_p.h"
 #include <QtWidgets/qmaterialstyle.h>
 #include <QtWidgets/qstyle.h>
 
@@ -866,7 +867,7 @@ void QMainWindow::unmanage(QWidget *widget) { m_layout->removeWidget(widget); }
 
 QStatusBar *QMainWindow::floatingStatus() const {
     auto *status = qobject_cast<QStatusBar *>(m_status.data());
-    if (!status || status->isHidden() || !qobject_cast<const QMaterialStyle *>(status->style()) ||
+    if (!status || status->isHidden() || !QtPrivate::materialStyle(status->style()) ||
         !QMaterialStyle::isSnackbar(status))
         return nullptr;
     return status;
@@ -894,6 +895,16 @@ void QMainWindow::placeSnackbar(QStatusBar *status, const QRect &area) const {
                 continue;
             }
             if (!QMaterialStyle::isNavigationBar(bar) || bar->isHidden())
+                continue;
+            const int top = bar->mapTo(this, QPoint(0, 0)).y();
+            if (top + bar->height() >= bottom - 4)
+                bottom = top;
+        }
+        // So does a docked toolbar at the bottom of the central widget. One in the bottom tool bar area is below the
+        // room already.
+        const QList<QToolBar *> toolBars = central->findChildren<QToolBar *>();
+        for (const QToolBar *bar : toolBars) {
+            if (!QMaterialStyle::isDockedToolBar(bar) || !bar->isVisibleTo(this))
                 continue;
             const int top = bar->mapTo(this, QPoint(0, 0)).y();
             if (top + bar->height() >= bottom - 4)

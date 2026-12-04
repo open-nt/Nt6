@@ -8,6 +8,7 @@
 #include <QtWidgets/qstyleoption.h>
 
 #include <algorithm>
+#include <utility>
 
 /*!
     \class QScrollBar
@@ -83,15 +84,24 @@ QRect QScrollBar::handleRect() const {
     return style()->subElementRect(QStyle::SE_ScrollBarSlider, &option, this);
 }
 
+// The part of the bar that the handle moves in: all of it, or what the arrow buttons of the style leave.
+QRect QScrollBar::grooveRect() const {
+    QStyleOptionSlider option;
+    initStyleOption(&option);
+    const QRect groove = style()->subControlRect(QStyle::CC_ScrollBar, &option, QStyle::SC_ScrollBarGroove, this);
+    return groove.isEmpty() ? rect() : groove;
+}
+
 // The value for the handle to be dragged to `pos`, which is a point in the scroll bar.
 int QScrollBar::valueAt(const QPoint &pos) const {
     const bool horizontal = orientation() == Qt::Horizontal;
     const QRect handle = handleRect();
-    const int length = horizontal ? width() : height();
+    const QRect groove = grooveRect();
+    const int length = horizontal ? groove.width() : groove.height();
     const int handleLength = horizontal ? handle.width() : handle.height();
     // The groove is one pixel shorter at the start than the bar is, but the handle always spans whole pixels.
     const int span = std::max(1, length - handleLength);
-    const int offset = (horizontal ? pos.x() : pos.y()) - m_grabOffset;
+    const int offset = (horizontal ? pos.x() - groove.left() : pos.y() - groove.top()) - m_grabOffset;
     const qint64 range = static_cast<qint64>(maximum()) - minimum();
     const qint64 clamped = std::clamp<qint64>(offset, 0, span);
     return minimum() + static_cast<int>((clamped * range + span / 2) / span);
@@ -115,6 +125,18 @@ void QScrollBar::mousePressEvent(QMouseEvent *event) {
     if (event->button() != Qt::LeftButton || maximum() == minimum()) {
         event->ignore();
         return;
+    }
+    QStyleOptionSlider option;
+    initStyleOption(&option);
+    for (const auto &[part, action] : {std::pair{QStyle::SC_ScrollBarSubLine, SliderSingleStepSub},
+                                       std::pair{QStyle::SC_ScrollBarAddLine, SliderSingleStepAdd}}) {
+        if (style()->subControlRect(QStyle::CC_ScrollBar, &option, part, this).contains(event->pos())) {
+            // A step now, and more while the button is held.
+            triggerAction(action);
+            setRepeatAction(action);
+            event->accept();
+            return;
+        }
     }
     const QRect handle = handleRect();
     const bool horizontal = orientation() == Qt::Horizontal;
@@ -144,6 +166,11 @@ void QScrollBar::mouseMoveEvent(QMouseEvent *event) {
     \reimp
 */
 void QScrollBar::mouseReleaseEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton && repeatAction() != SliderNoAction) {
+        setRepeatAction(SliderNoAction);
+        event->accept();
+        return;
+    }
     if (event->button() != Qt::LeftButton || !isSliderDown()) {
         event->ignore();
         return;

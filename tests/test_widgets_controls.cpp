@@ -10,6 +10,7 @@
 #include <QtGui/qpainter.h>
 #include <QtGui/qstylehints.h>
 #include <QtGui/qwindow.h>
+#include <QtWidgets/qsizegrip.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qcheckbox.h>
@@ -1401,6 +1402,29 @@ private:
     QSize m_hint;
 };
 
+// A tool button draws its icon at iconSize() in the middle of the button, not as large as the button.
+static void testToolButtonIconSize() {
+    QWidget top;
+    top.resize(120, 80);
+    QPixmap big(64, 64);
+    big.fill(QColor(255, 0, 0));
+    QToolButton button(&top);
+    button.setGeometry(10, 10, 40, 40);
+    button.setAutoRaise(true);
+    button.setToolButtonStyle(Qt::ToolButtonIconOnly);
+    button.setIcon(QIcon(big));
+    button.setIconSize(QSize(16, 16));
+    top.show();
+    settle(&top);
+    hover(&top, QPoint(110, 70));
+    const QImage image = grab(&top);
+    const QPoint origin = inWindow(&button);
+    const auto isRed = [&](QPoint at) { return image.pixelColor(origin + at) == QColor(255, 0, 0); };
+    CHECK(isRed(QPoint(20, 20)));  // the middle of the button: inside the 16 px square (12 to 28)
+    CHECK(!isRed(QPoint(4, 4)));   // the corner: outside it
+    CHECK(!isRed(QPoint(35, 20))); // beside it: a 40 px icon would reach here
+}
+
 static void testToolButton() {
     int clicked = 0, toggles = 0;
     QWidget top;
@@ -1757,6 +1781,36 @@ static void testLcdNumber() {
     lcd.setEnabled(true);
 }
 
+// A widget that is hidden gives its room to the others, and takes it back when it is shown, as in Qt.
+static void testSplitterHiddenWidget() {
+    QWidget top;
+    top.resize(400, 100);
+    auto *layout = new QVBoxLayout(&top);
+    layout->setContentsMargins(0, 0, 0, 0);
+    QSplitter split(&top);
+    layout->addWidget(&split);
+    auto *a = new Box(QSize(0, 0)), *b = new Box(QSize(0, 0)), *c = new Box(QSize(0, 0));
+    split.addWidget(a);
+    split.addWidget(b);
+    split.addWidget(c);
+    split.setSizes({100, 100, 100});
+    top.show();
+    settle(&top);
+    const int handle = split.handleWidth();
+    a->hide();
+    c->hide();
+    settle(&top);
+    CHECK(b->width() == 400);                       // the only widget with room takes all of it
+    CHECK(split.handle(1) && !split.handle(1)->isVisible()); // and has no handle
+    a->show();
+    settle(&top);
+    CHECK(a->width() > 0 && b->width() > 0 && a->width() + b->width() + handle == 400);
+    CHECK(split.handle(1) && split.handle(1)->isVisible());
+    c->show();
+    settle(&top);
+    CHECK(a->width() > 0 && b->width() > 0 && c->width() > 0 && a->width() + b->width() + c->width() + 2 * handle == 400);
+}
+
 static void testSplitter() {
     std::vector<std::pair<int, int>> moves;
     QWidget top;
@@ -1885,8 +1939,12 @@ static void testSplitter() {
     QImage image = grab(&top);
     const QPoint grip = inWindow(&split, QPoint(102, 50));
     const QRgb window = split.palette().color(QPalette::Window).rgb();
-    CHECK(image.pixel(inWindow(&split, QPoint(100, 48))) != window &&
-          image.pixel(inWindow(&split, QPoint(101, 49))) != window);
+    int marked = 0;
+    for (int y = 40; y < 60; ++y) {
+        for (int x = 100; x < 104; ++x)
+            marked += image.pixel(inWindow(&split, QPoint(x, y))) != window;
+    }
+    CHECK(marked == 6 * 2 * 2); // six dots of two pixels by two
     CHECK(image.pixel(inWindow(&split, QPoint(100, 5))) == window);
     (void)grip;
 
@@ -1931,13 +1989,15 @@ static void testStatusBar() {
     top.show();
     settle(&top);
     const int lh = bar.fontMetrics().height();
-    CHECK(bar.currentMessage().isEmpty() && !bar.isSizeGripEnabled() &&
+    CHECK(bar.currentMessage().isEmpty() && bar.isSizeGripEnabled() &&
           bar.sizePolicy().verticalPolicy() == QSizePolicy::Fixed);
     CHECK(bar.sizeHint().height() == lh + 5 && bar.height() == lh + 5 && bar.width() == 300 &&
           bar.minimumSizeHint().height() == lh + 5);
-    bar.setSizeGripEnabled(true);
-    CHECK(bar.isSizeGripEnabled());
+    // The size grip is in the bottom right corner, until it is turned off
+    auto *grip = bar.findChild<QSizeGrip *>();
+    CHECK(grip && !grip->isHidden() && grip->geometry().bottomRight() == bar.rect().bottomRight());
     bar.setSizeGripEnabled(false);
+    CHECK(!bar.isSizeGripEnabled() && grip && grip->isHidden());
 
     // The widgets on the left, and on the right
     QLabel left("Left", &top), second("Second", &top), perm("Right", &top), perm2("Far", &top);
@@ -2022,9 +2082,9 @@ static void testStatusBar() {
     delete doomed;
     CHECK(bar.sizeHint().width() < hintWidth);
 
-    // The look: a line at the top
+    // The look: the window's color to the top, with no line
     image = grab(&top);
-    CHECK(image.pixel(origin + QPoint(150, 0)) != window && image.pixel(origin + QPoint(150, 1)) == window);
+    CHECK(image.pixel(origin + QPoint(150, 0)) == window && image.pixel(origin + QPoint(150, 1)) == window);
     bar.setEnabled(false);
     bar.showMessage("Disabled");
     image = grab(&top);
@@ -2204,9 +2264,11 @@ int main(int argc, char **argv) {
     testTabWidget();
     testToolTips();
     testToolButton();
+    testToolButtonIconSize();
     testDial();
     testLcdNumber();
     testSplitter();
+    testSplitterHiddenWidget();
     testStatusBar();
     testHideTakesFocus();
     testEverythingPaints();

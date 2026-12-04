@@ -11,5 +11,8 @@ namespace QtPrivate {
 // installs one, so that QIcon can show SVG files without Nt GUI depending on Nt SVG.
 using ScalableIconRenderer = QImage (*)(const QString &fileName, const QSize &size);
 void setScalableIconRenderer(ScalableIconRenderer renderer);
+// Makes the desktop's icon theme the one that QIcon::fromTheme() looks in, if it is installed and the program has not
+// chosen one with QIcon::setThemeName(); an empty name takes it back.
+void setPlatformIconTheme(const QString &name);
 
 } // namespace QtPrivate

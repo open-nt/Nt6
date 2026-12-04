@@ -16,8 +16,12 @@
 #ifdef __ANDROID__
 #include "platforms/android/qandroidintegration_p.h"
 #endif
+#ifdef _WIN32
+#include "platforms/windows/qwindowsintegration_p.h"
+#endif
 
 #include <QtCore/qdebug.h>
+#include <QtCore/qmimedatabase.h>
 
 QPlatformScreen::~QPlatformScreen() = default;
 
@@ -44,8 +48,45 @@ quint64 QPlatformIntegration::createVulkanSurface(QWindow *window, void *instanc
 
 namespace QtPrivate {
 
+QStringList nameFilterPatterns(const QString &filter) {
+    QString inner = filter;
+    const qsizetype open = filter.lastIndexOf(QLatin1Char('('));
+    const qsizetype close = filter.lastIndexOf(QLatin1Char(')'));
+    if (open >= 0 && close > open)
+        inner = filter.mid(open + 1, close - open - 1);
+    QStringList patterns;
+    for (const QString &part : inner.split(QLatin1Char(' ')))
+        if (!part.trimmed().isEmpty())
+            patterns.append(part.trimmed());
+    if (patterns.isEmpty())
+        patterns.append(QStringLiteral("*"));
+    return patterns;
+}
+
+QStringList nameFilterMimeTypes(const QString &filter) {
+    const auto anyType = [] { return QStringList{QStringLiteral("*/*")}; };
+    const QMimeDatabase database;
+    QStringList types;
+    for (const QString &pattern : nameFilterPatterns(filter)) {
+        // "*.json" names the files "<anything>.json"; any other wildcard has no single type.
+        QString name = pattern.startsWith(QLatin1String("*.")) ? QStringLiteral("x") + pattern.mid(1) : pattern;
+        if (name.contains(QLatin1Char('*')) || name.contains(QLatin1Char('?')) || name.contains(QLatin1Char('[')))
+            return anyType();
+        const QList<QMimeType> found = database.mimeTypesForFileName(name);
+        if (found.isEmpty())
+            return anyType();
+        const QString type = found.constFirst().name();
+        if (!types.contains(type))
+            types.append(type);
+    }
+    return types;
+}
+
 QStringList availablePlatforms() {
     QStringList names;
+#ifdef _WIN32
+    names.append(QString::fromLatin1("windows"));
+#endif
 #ifdef NT_HAVE_XCB
     names.append(QString::fromLatin1("xcb"));
 #endif
@@ -65,7 +106,11 @@ QPlatformIntegration *createPlatformIntegration(const QString &name, int &argc, 
     (void)options;
     const QString key = name.toLower();
     if (key == QString::fromLatin1("offscreen"))
-        return new QOffscreenIntegration;
+        return new QOffscreenIntegration(options);
+#ifdef _WIN32
+    if (key == QString::fromLatin1("windows"))
+        return new QWindowsIntegration;
+#endif
 #ifdef NT_HAVE_SSD1322
     if (key == QString::fromLatin1("ssd1322"))
         return QSsd1322Integration::create(options);

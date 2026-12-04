@@ -74,6 +74,18 @@ set(CPACK_COMPONENTS_ALL Development Tools)
 if(TARGET NtMaterialSymbols)
     list(APPEND CPACK_COMPONENTS_ALL MaterialSymbols)
 endif()
+# So is Nt Brand Icons: the logos of Simple Icons are CC0, and the logos themselves are trademarks of their owners.
+if(TARGET NtBrandIcons)
+    list(APPEND CPACK_COMPONENTS_ALL BrandIcons)
+endif()
+# And Nt Font Awesome: the fonts are Font Awesome Free (SIL OFL 1.1, icons CC BY 4.0).
+if(TARGET NtFontAwesome)
+    list(APPEND CPACK_COMPONENTS_ALL FontAwesome)
+endif()
+# And Nt Icon Packs: fonts of Lucide (ISC), Material Design Icons (Apache-2.0), Phosphor and Tabler (MIT) and Codicons (CC-BY-4.0).
+if(TARGET NtIconPacks)
+    list(APPEND CPACK_COMPONENTS_ALL IconPacks)
+endif()
 
 # Debian and Ubuntu: libnt6-dev and nt6-tools.
 set(CPACK_DEB_COMPONENT_INSTALL ON)
@@ -101,6 +113,27 @@ set(CPACK_DEBIAN_MATERIALSYMBOLS_PACKAGE_DEPENDS
 set(CPACK_DEBIAN_MATERIALSYMBOLS_PACKAGE_DESCRIPTION
     "Nt Material Symbols: Google's Material Symbols icons for Nt (icons under Apache-2.0, not MIT)")
 
+set(CPACK_DEBIAN_BRANDICONS_PACKAGE_NAME nt6-brand-icons)
+set(CPACK_DEBIAN_BRANDICONS_PACKAGE_SECTION libdevel)
+set(CPACK_DEBIAN_BRANDICONS_PACKAGE_DEPENDS
+    "libnt6-dev (= ${CPACK_DEBIAN_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_RELEASE})")
+set(CPACK_DEBIAN_BRANDICONS_PACKAGE_DESCRIPTION
+    "Nt Brand Icons: logos of social networks, operating systems and Linux distributions for Nt (Simple Icons, CC0; trademarks of their owners)")
+
+set(CPACK_DEBIAN_FONTAWESOME_PACKAGE_NAME nt6-fontawesome)
+set(CPACK_DEBIAN_FONTAWESOME_PACKAGE_SECTION libdevel)
+set(CPACK_DEBIAN_FONTAWESOME_PACKAGE_DEPENDS
+    "libnt6-dev (= ${CPACK_DEBIAN_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_RELEASE})")
+set(CPACK_DEBIAN_FONTAWESOME_PACKAGE_DESCRIPTION
+    "Nt Font Awesome: the Font Awesome Free icon fonts for Nt (SIL OFL 1.1 and CC BY 4.0, not MIT)")
+
+set(CPACK_DEBIAN_ICONPACKS_PACKAGE_NAME nt6-icon-packs)
+set(CPACK_DEBIAN_ICONPACKS_PACKAGE_SECTION libdevel)
+set(CPACK_DEBIAN_ICONPACKS_PACKAGE_DEPENDS
+    "libnt6-dev (= ${CPACK_DEBIAN_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_RELEASE})")
+set(CPACK_DEBIAN_ICONPACKS_PACKAGE_DESCRIPTION
+    "Nt Icon Packs: Lucide, Material Design, Phosphor, Tabler, Codicons, Eva, Simple Line and Bootstrap icon fonts for Nt (ISC, Apache-2.0, MIT and CC-BY-4.0, not MIT only)")
+
 # Enterprise Linux and Fedora: nt6-devel, nt6-tools and nt6-material-symbols.
 set(CPACK_RPM_COMPONENT_INSTALL ON)
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
@@ -108,7 +141,7 @@ set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 # it: nt6-material-symbols holds Google's icons under Apache 2.0, and every other package is MIT. (Single quotes only:
 # CPack does not escape double quotes in the values that it writes to its configuration.)
 set(CPACK_RPM_PACKAGE_LICENSE
-    "%{lua: if rpm.expand('%{name}') == 'nt6-material-symbols' then print('MIT AND Apache-2.0') else print('MIT') end}")
+    "%{lua: if rpm.expand('%{name}') == 'nt6-material-symbols' then print('MIT AND Apache-2.0') elseif rpm.expand('%{name}') == 'nt6-brand-icons' then print('MIT AND CC0-1.0') elseif rpm.expand('%{name}') == 'nt6-fontawesome' then print('MIT AND OFL-1.1 AND CC-BY-4.0') elseif rpm.expand('%{name}') == 'nt6-icon-packs' then print('MIT AND ISC AND Apache-2.0 AND CC-BY-4.0') else print('MIT') end}")
 set(CPACK_RPM_PACKAGE_RELEASE "1")
 set(CPACK_RPM_PACKAGE_RELEASE_DIST ON)
 set(CPACK_RPM_PACKAGE_URL "${CPACK_PACKAGE_HOMEPAGE_URL}")
@@ -123,6 +156,18 @@ set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_NAME nt6-material-symbols)
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_GROUP "Development/Libraries")
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_SUMMARY "Material Symbols icons for Nt (icons under Apache-2.0, not MIT)")
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_REQUIRES "nt6-devel = ${CPACK_RPM_PACKAGE_VERSION}")
+set(CPACK_RPM_BRANDICONS_PACKAGE_NAME nt6-brand-icons)
+set(CPACK_RPM_BRANDICONS_PACKAGE_GROUP "Development/Libraries")
+set(CPACK_RPM_BRANDICONS_PACKAGE_SUMMARY "Brand logos for Nt (Simple Icons, CC0; trademarks of their owners)")
+set(CPACK_RPM_BRANDICONS_PACKAGE_REQUIRES "nt6-devel = ${CPACK_RPM_PACKAGE_VERSION}")
+set(CPACK_RPM_FONTAWESOME_PACKAGE_NAME nt6-fontawesome)
+set(CPACK_RPM_FONTAWESOME_PACKAGE_GROUP "Development/Libraries")
+set(CPACK_RPM_FONTAWESOME_PACKAGE_SUMMARY "Font Awesome Free fonts for Nt (SIL OFL 1.1 and CC BY 4.0, not MIT)")
+set(CPACK_RPM_FONTAWESOME_PACKAGE_REQUIRES "nt6-devel = ${CPACK_RPM_PACKAGE_VERSION}")
+set(CPACK_RPM_ICONPACKS_PACKAGE_NAME nt6-icon-packs)
+set(CPACK_RPM_ICONPACKS_PACKAGE_GROUP "Development/Libraries")
+set(CPACK_RPM_ICONPACKS_PACKAGE_SUMMARY "Lucide, Material Design Icons, Phosphor, Tabler and Codicons fonts for Nt (ISC, Apache-2.0, MIT, CC-BY-4.0)")
+set(CPACK_RPM_ICONPACKS_PACKAGE_REQUIRES "nt6-devel = ${CPACK_RPM_PACKAGE_VERSION}")
 # Directories that belong to the system or to other packages.
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
     ${CPACK_PACKAGING_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/cmake

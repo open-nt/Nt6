@@ -140,6 +140,7 @@ void QLocalSocket::receive() {
         const ssize_t n = ::recv(m_fd, chunk, static_cast<std::size_t>(room), 0);
         if (n > 0) {
             m_rbuf.append(chunk, n);
+            m_received += n;
             got = true;
         } else if (n == 0) {
             peerClosed = true;
@@ -474,30 +475,45 @@ bool QLocalSocket::waitForDisconnected(int msecs) {
 }
 
 /*!
-    Waits up to \a msecs milliseconds for data to read, handling it as the
-    event loop would. A negative value waits forever. Returns \c true if data
-    arrived.
+    Waits up to \a msecs milliseconds for new data to read, handling it as the
+    event loop would (readyRead() is emitted). Data written and not yet sent
+    is sent meanwhile, so a request written just before can be answered. Data
+    that was already in the buffer does not count. A negative value waits
+    forever. Returns \c true if new data arrived.
 
     \sa readyRead()
 */
 bool QLocalSocket::waitForReadyRead(int msecs) {
-    if (bytesAvailable() > 0)
-        return true;
-    if (m_fd < 0)
-        return false;
-    pollfd p = {m_fd, POLLIN, 0};
-    int rc;
-    do {
-        rc = ::poll(&p, 1, msecs);
-    } while (rc < 0 && errno == EINTR);
-    if (rc <= 0) {
-        if (rc == 0)
+    QElapsedTimer t;
+    t.start();
+    QPointer<QLocalSocket> guard(this); // a slot of readyRead() may delete the socket
+    while (guard && m_fd >= 0) {
+        if (m_readLimit > 0 && m_rbuf.size() - m_rpos >= m_readLimit)
+            return false; // the buffer is full: nothing more can be read
+        const qint64 left = msecs < 0 ? -1 : msecs - t.elapsed();
+        if (msecs >= 0 && left <= 0) {
             setError(SocketTimeoutError, QString("Socket operation timed out"));
-        return false;
+            return false;
+        }
+        const short events = static_cast<short>(m_wbuf.isEmpty() ? POLLIN : POLLIN | POLLOUT);
+        pollfd p = {m_fd, events, 0};
+        const int rc = ::poll(&p, 1, static_cast<int>(left));
+        if (rc < 0 && errno != EINTR)
+            return false;
+        if (rc <= 0)
+            continue;
+        if (p.revents & POLLOUT)
+            send();
+        if (guard && m_fd >= 0 && (p.revents & (POLLIN | POLLHUP | POLLERR))) {
+            const qint64 before = m_received;
+            receive();
+            if (!guard || m_received > before)
+                return true;
+            if (p.revents & (POLLHUP | POLLERR))
+                return false; // closed without new data
+        }
     }
-    const qint64 before = m_rbuf.size();
-    receive();
-    return m_rbuf.size() > before;
+    return false;
 }
 
 /*!

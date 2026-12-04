@@ -6,6 +6,7 @@
 #include <QtCore/qpointer.h>
 #include <QtCore/qstring.h>
 
+class QImage;
 class QPlainTextEdit;
 
 class QTextCursor {
@@ -61,6 +62,9 @@ public:
 
     void insertText(const QString &text);
     void insertHtml(const QString &html);
+    void insertImage(const QTextImageFormat &format);
+    void insertImage(const QString &name);
+    void insertImage(const QImage &image, const QString &name = QString());
     void insertBlock();
     void removeSelectedText();
     void deleteChar();

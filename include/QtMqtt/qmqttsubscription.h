@@ -2,6 +2,8 @@
 #pragma once
 
 #include <QtCore/qobject.h>
+#include <QtMqtt/qmqttconnectionproperties.h>
+#include <QtMqtt/qmqttglobal.h>
 #include <QtMqtt/qmqttmessage.h>
 #include <QtMqtt/qmqtttopicfilter.h>
 
@@ -26,6 +28,9 @@ public:
     quint8 qos() const;
     bool isSharedSubscription() const;
     QString sharedSubscriptionName() const;
+    QMqtt::ReasonCode reasonCode() const;
+    QString reason() const;
+    QMqttUserProperties userProperties() const;
 
 Q_SIGNALS:
     void stateChanged(QMqttSubscription::SubscriptionState state);
@@ -43,6 +48,9 @@ private:
 
     QMqttClient *m_client = nullptr;
     QMqttTopicFilter m_topic;
+    QString m_reason;
+    QMqttUserProperties m_userProperties;
+    QMqtt::ReasonCode m_reasonCode = QMqtt::ReasonCode::Success;
     SubscriptionState m_state = Unsubscribed;
     quint8 m_qos = 0;
 };

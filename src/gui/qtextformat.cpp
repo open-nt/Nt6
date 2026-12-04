@@ -297,6 +297,24 @@ QTextTableFormat QTextFormat::toTableFormat() const {
 }
 
 /*!
+    \since 6.0
+
+    Returns this format as an image format. If it is not one (see isImageFormat()), the result has the properties
+    of this format but is not valid.
+*/
+QTextImageFormat QTextFormat::toImageFormat() const { return QTextImageFormat(*this); }
+
+/*!
+    \fn bool QTextFormat::isImageFormat() const
+    \since 6.0
+
+    Returns \c true if this is the format of an image in the text: a character format whose objectType() is
+    ImageObject; otherwise returns \c false.
+
+    \sa toImageFormat(), QTextImageFormat
+*/
+
+/*!
     \fn void QTextFormat::setBackground(const QBrush &brush)
 
     Sets the brush behind the text to \a brush.
@@ -852,4 +870,104 @@ QTextTableFormat::QTextTableFormat() {
     \fn bool QTextTableFormat::borderCollapse() const
 
     Returns whether the borders of the cells are drawn as one line.
+*/
+
+/*!
+    \class QTextImageFormat
+    \inmodule NtGui
+    \since 6.0
+    \brief The QTextImageFormat class provides formatting information for images in a QTextDocument.
+
+    An image in a document is one character, QChar::ObjectReplacementCharacter (U+FFFC), with an image format.
+    name() is the URL of the image: the document looks it up with QTextDocument::resource() as an
+    QTextDocument::ImageResource. width() and height() give the size that the image is shown at; without them it
+    is shown at its own size. HTML \c img elements and Markdown images become such characters:
+
+    \code
+    document.setHtml("<p>Status <img src=\"qrc:/icons/ok.png\" width=\"16\" height=\"16\"> online</p>");
+    \endcode
+
+    \differences
+    quality() is kept but nothing uses it. There is no \c verticalAlignment of an image: it sits on the baseline.
+    \enddifferences
+
+    \sa QTextCharFormat, QTextDocument::resource()
+*/
+
+/*!
+    Constructs a valid image format, without a name or a size.
+*/
+QTextImageFormat::QTextImageFormat() { setObjectType(ImageObject); }
+
+/*!
+    Constructs an image format with the type and properties of \a format; it is valid only if \a format is an
+    image format.
+*/
+QTextImageFormat::QTextImageFormat(const QTextFormat &format) { QTextFormat::operator=(format); }
+
+/*!
+    \fn bool QTextImageFormat::isValid() const
+
+    Returns \c true if this is an image format; otherwise returns \c false.
+*/
+
+/*!
+    \fn void QTextImageFormat::setName(const QString &name)
+
+    Sets the name of the image to \a name: the URL that the document loads it from.
+
+    \sa name(), QTextDocument::resource()
+*/
+
+/*!
+    \fn QString QTextImageFormat::name() const
+
+    Returns the name of the image: the URL of its resource.
+
+    \sa setName()
+*/
+
+/*!
+    \fn void QTextImageFormat::setWidth(qreal width)
+
+    Sets the width that the image is shown at to \a width pixels.
+
+    \sa width(), setHeight()
+*/
+
+/*!
+    \fn qreal QTextImageFormat::width() const
+
+    Returns the width that the image is shown at, or 0 if none was set: then the image has its own width, or the
+    width that keeps its proportions for height().
+
+    \sa setWidth()
+*/
+
+/*!
+    \fn void QTextImageFormat::setHeight(qreal height)
+
+    Sets the height that the image is shown at to \a height pixels.
+
+    \sa height(), setWidth()
+*/
+
+/*!
+    \fn qreal QTextImageFormat::height() const
+
+    Returns the height that the image is shown at, or 0 if none was set.
+
+    \sa setHeight()
+*/
+
+/*!
+    \fn void QTextImageFormat::setQuality(int quality)
+
+    Sets the quality that the image is saved with to \a quality, from 0 to 100.
+*/
+
+/*!
+    \fn int QTextImageFormat::quality() const
+
+    Returns the quality that the image is saved with; 100 if none was set.
 */

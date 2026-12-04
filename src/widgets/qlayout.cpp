@@ -7,6 +7,7 @@
 
 #include "qwidget_p.h"
 #include "qwidgetutil_p.h"
+#include "qlayoutmemo_p.h"
 
 #include <QtCore/qcoreapplication.h>
 #include <QtWidgets/qapplication.h>
@@ -326,6 +327,7 @@ void QLayout::setSizeConstraint(SizeConstraint constraint) {
     \sa invalidate()
 */
 bool QLayout::activate() {
+    const QtPrivate::LayoutMemo::Scope pass;
     QLayout *top = this;
     while (auto *parentLayout = dynamic_cast<QLayout *>(top->parent()))
         top = parentLayout;
@@ -393,6 +395,7 @@ void QLayout::update() { invalidate(); }
     Tells the layout that its size hint changed, so that it does its work again from the event loop.
 */
 void QLayout::invalidate() {
+    QtPrivate::LayoutMemo::forget();
     if (auto *parentLayout = dynamic_cast<QLayout *>(parent())) {
         parentLayout->invalidate();
         return;
@@ -443,6 +446,7 @@ QSize QLayout::maximumSize() const { return QSize(QLAYOUTSIZE_MAX, QLAYOUTSIZE_M
     \reimp
 */
 Qt::Orientations QLayout::expandingDirections() const {
+    const QtPrivate::LayoutMemo::Scope pass;
     Qt::Orientations o;
     for (int i = 0; i < count(); ++i)
         if (!itemAt(i)->isEmpty() || itemAt(i)->spacerItem()) // a stretch expands, though it is empty

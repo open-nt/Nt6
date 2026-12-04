@@ -22,7 +22,7 @@
 
     \differences
     There is no \c tightBoundingRect(), \c leftBearing(),
-    \c maxWidth(), \c underlinePos() or \c capHeight(). Text is measured as a
+    \c maxWidth() or \c underlinePos(). Text is measured as a
     run of characters without shaping or kerning, so complex scripts such as Arabic
     are measured wrongly. The metrics are those of the font at 96 dots per inch, not of
     a paint device.
@@ -110,6 +110,14 @@ int QFontMetrics::lineSpacing() const { return height() + leading(); }
     Returns the height of the lower case letter x, in pixels.
 */
 int QFontMetrics::xHeight() const { return m_engine->xHeight(); }
+
+/*!
+    Returns the height of the capital letters above the baseline, in pixels: the height of the letter H,
+    or the ascent if the font has no H.
+
+    \sa xHeight(), ascent()
+*/
+int QFontMetrics::capHeight() const { return m_engine->capHeight(); }
 
 /*!
     Returns the width of a digit, which is a fair guess at the average width of a character.
@@ -236,7 +244,7 @@ QString QFontMetrics::elidedText(const QString &text, Qt::TextElideMode mode, in
     The bounding rectangles and sizes are those of QFontMetrics converted to \c qreal, since the layout places
     glyphs on whole pixels. There is no \c tightBoundingRect(), \c leftBearing(), \c rightBearing(),
     \c minLeftBearing(), \c minRightBearing(), \c maxWidth(), \c underlinePos(), \c overlinePos(),
-    \c strikeOutPos(), \c lineWidth(), \c capHeight(), \c fontDpi() or \c swap(), and no shaping or kerning.
+    \c strikeOutPos(), \c lineWidth(), \c fontDpi() or \c swap(), and no shaping or kerning.
     \enddifferences
 
     \sa QFontMetrics
@@ -315,6 +323,14 @@ qreal QFontMetricsF::lineSpacing() const { return height() + leading(); }
     Returns the height of the lower case letter x.
 */
 qreal QFontMetricsF::xHeight() const { return m_engine->xHeight(); }
+
+/*!
+    Returns the height of the capital letters above the baseline: the height of the letter H, or the
+    ascent if the font has no H.
+
+    \sa xHeight(), ascent()
+*/
+qreal QFontMetricsF::capHeight() const { return m_engine->capHeight(); }
 
 /*!
     Returns the width of a digit, which is a fair guess at the average width of a character.

@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtoolbutton.h>
+#include "qmaterialstyle_p.h"
 #include <QtWidgets/qmaterialstyle.h>
 
 #include <QtGui/qevent.h>
@@ -228,7 +229,7 @@ void QToolButton::paintEvent(QPaintEvent *event) {
     const bool split = activeMenu() && m_popupMode == MenuButtonPopup;
     // The Material style draws a split button whole, and says what color its label has; so it does for the buttons of
     // a floating toolbar.
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     bool inked = false; // the style gave the color of the label, and of an icon of one color
     if (material && split) {
         option.rect = content;
@@ -288,14 +289,14 @@ void QToolButton::paintEvent(QPaintEvent *event) {
         painter.setPen(ink);
         const int textWidth = showsText() ? fontMetrics().horizontalAdvance(text()) : 0;
         const auto paint = [&](const QRect &area) {
-            if (inked) {
-                // At its own size, in the middle of the room for it.
-                const QRect icons(area.left() + (area.width() - size.width()) / 2,
-                                  area.top() + (area.height() - size.height()) / 2, size.width(), size.height());
+            // At iconSize(), in the middle of the room for it: handing the whole room to the icon draws it as large
+            // as the button, whatever iconSize() says.
+            const QRect icons(area.left() + (area.width() - size.width()) / 2,
+                              area.top() + (area.height() - size.height()) / 2, size.width(), size.height());
+            if (inked)
                 QMaterialStyle::paintIcon(&painter, icons, icon(), mode, state, ink);
-            } else {
-                icon().paint(&painter, area, Qt::AlignCenter, mode, state);
-            }
+            else
+                icon().paint(&painter, icons, Qt::AlignCenter, mode, state);
         };
         if (!showsText()) {
             paint(content);
@@ -339,7 +340,7 @@ QMenu *QToolButton::activeMenu() const {
 
 QRect QToolButton::menuArrowRect() const {
     // Wide enough for a finger in the Material style.
-    const int wanted = qobject_cast<const QMaterialStyle *>(style()) ? 48 : 14;
+    const int wanted = QtPrivate::materialStyle(style()) ? 48 : 14;
     const int width = std::min(wanted, this->width() / 2);
     return QRect(this->width() - width, 0, width, height());
 }

@@ -4,9 +4,13 @@
 #include <QtCore/qiodevice.h>
 #include <QtCore/qobject.h>
 #include <QtCore/qstring.h>
+#include <QtMqtt/qmqttauthenticationproperties.h>
+#include <QtMqtt/qmqttconnectionproperties.h>
 #include <QtMqtt/qmqttglobal.h>
 #include <QtMqtt/qmqttmessage.h>
+#include <QtMqtt/qmqttpublishproperties.h>
 #include <QtMqtt/qmqttsubscription.h>
+#include <QtMqtt/qmqttsubscriptionproperties.h>
 #include <QtMqtt/qmqtttopicfilter.h>
 #include <QtMqtt/qmqtttopicname.h>
 
@@ -67,10 +71,15 @@ public:
     QIODevice *transport() const;
 
     QMqttSubscription *subscribe(const QMqttTopicFilter &topic, quint8 qos = 0);
+    QMqttSubscription *subscribe(const QMqttTopicFilter &topic, const QMqttSubscriptionProperties &properties,
+                                 quint8 qos = 0);
     void unsubscribe(const QMqttTopicFilter &topic);
+    void unsubscribe(const QMqttTopicFilter &topic, const QMqttUnsubscriptionProperties &properties);
 
     qint32 publish(const QMqttTopicName &topic, const QByteArray &message = QByteArray(), quint8 qos = 0,
                    bool retain = false);
+    qint32 publish(const QMqttTopicName &topic, const QMqttPublishProperties &properties,
+                   const QByteArray &message = QByteArray(), quint8 qos = 0, bool retain = false);
 
     bool requestPing();
 
@@ -100,14 +109,26 @@ public:
 
     bool autoKeepAlive() const;
 
+    void setConnectionProperties(const QMqttConnectionProperties &prop);
+    QMqttConnectionProperties connectionProperties() const;
+
+    void setLastWillProperties(const QMqttLastWillProperties &prop);
+    QMqttLastWillProperties lastWillProperties() const;
+
+    QMqttServerConnectionProperties serverConnectionProperties() const;
+
+    void authenticate(const QMqttAuthenticationProperties &prop);
+
 Q_SIGNALS:
     void connected();
     void disconnected();
     void messageReceived(const QByteArray &message, const QMqttTopicName &topic = QMqttTopicName());
-    void messageStatusChanged(qint32 id, QMqtt::MessageStatus s);
+    void messageStatusChanged(qint32 id, QMqtt::MessageStatus s, const QMqttMessageStatusProperties &properties);
     void messageSent(qint32 id);
     void pingResponseReceived();
     void brokerSessionRestored();
+    void authenticationRequested(const QMqttAuthenticationProperties &p);
+    void authenticationFinished(const QMqttAuthenticationProperties &p);
 
     void hostnameChanged(QString hostname);
     void portChanged(quint16 port);

@@ -7,6 +7,7 @@
 #include <QtGui/qpainter.h>
 #include <QtGui/qstylehints.h>
 #include <QtGui/qwindow.h>
+#include <QtWidgets/qstatusbar.h>
 #include <QtWidgets/qabstractbutton.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
@@ -20,6 +21,7 @@
 #include <QtWidgets/qspinbox.h>
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlayout.h>
+#include <QtWidgets/qlayoutitem.h>
 #include <QtWidgets/qproxystyle.h>
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qsizepolicy.h>
@@ -36,6 +38,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 static int g_failures = 0;
 #define CHECK(cond)                                                                                                    \
@@ -426,6 +429,12 @@ static void testRender() {
             differing += shown.pixel(x, y) != again.pixel(x, y);
     CHECK(shown.size() == again.size());
     CHECK(differing == 0);
+
+    // Qt code passes render flags to the device overload; the picture is the same
+    QImage flagged(top.size(), QImage::Format_ARGB32_Premultiplied);
+    flagged.fill(0u);
+    top.render(&flagged, QPoint(), QRegion(), QWidget::DrawChildren);
+    CHECK(flagged == again);
 
     // A target offset, and a device with twice the pixels
     QImage bigger(160, 100, QImage::Format_ARGB32_Premultiplied);
@@ -1374,6 +1383,39 @@ static void testPainting() {
     CHECK(!painter.isActive());
 }
 
+static void testOpaqueChildren() {
+    // A child that paints all of its pixels (WA_OpaquePaintEvent) hides what is under it: updating it does not
+    // repaint the parent, as in Qt, and the picture is the same.
+    Probe top;
+    top.fill = QColor(10, 20, 30);
+    top.resize(100, 80);
+    Probe opaque(&top);
+    opaque.fill = QColor(200, 0, 0);
+    opaque.setAttribute(Qt::WA_OpaquePaintEvent);
+    opaque.setGeometry(20, 20, 40, 30);
+    top.show();
+    settle(&top);
+    top.paints = opaque.paints = 0;
+    opaque.update();
+    settle(&top);
+    CHECK(opaque.paints == 1 && top.paints == 0);
+    QImage img = grab(&top);
+    CHECK(img.pixel(30, 30) == 0xffc80000u && img.pixel(5, 5) == 0xff0a141eu);
+    // The parent's own update still paints around the child, and the child over it
+    top.paints = opaque.paints = 0;
+    top.update();
+    settle(&top);
+    CHECK(top.paints == 1 && opaque.paints == 1);
+    img = grab(&top);
+    CHECK(img.pixel(30, 30) == 0xffc80000u && img.pixel(70, 70) == 0xff0a141eu);
+    // Without the attribute the parent is painted under the child again
+    opaque.setAttribute(Qt::WA_OpaquePaintEvent, false);
+    top.paints = 0;
+    opaque.update();
+    settle(&top);
+    CHECK(top.paints == 1);
+}
+
 static void testMouse() {
     Probe top;
     top.resize(200, 150);
@@ -1968,6 +2010,87 @@ static void testLayouts() {
     loose.invalidate();
 }
 
+// A layout asks its items for several hints, and an item that holds a widget with a layout asks that layout's items in turn.
+// Nested forms must still be laid out in time that grows with their size, not with the number of paths through them, and
+// the answers must not outlive the pass that asked for them.
+static void testLayoutHintMemo() {
+    struct Counted : QWidget {
+        explicit Counted(QWidget *parent) : QWidget(parent) {}
+        mutable int sizeHints = 0;
+        mutable int minimumHints = 0;
+        QSize hint{40, 20};
+        QSize sizeHint() const override {
+            ++sizeHints;
+            return hint;
+        }
+        QSize minimumSizeHint() const override {
+            ++minimumHints;
+            return QSize(10, 10);
+        }
+    };
+    const int depth = 12;
+    QWidget top;
+    std::vector<Counted *> leaves;
+    QWidget *level = &top;
+    for (int i = 0; i < depth; ++i) {
+        auto *grid = new QGridLayout(level);
+        auto *a = new Counted(level);
+        auto *b = new Counted(level);
+        leaves.push_back(a);
+        leaves.push_back(b);
+        grid->addWidget(a, 0, 0);
+        grid->addWidget(b, 0, 1);
+        if (i + 1 < depth) {
+            auto *next = new QWidget(level);
+            grid->addWidget(next, 1, 0, 1, 2);
+            level = next;
+        }
+    }
+    const auto reset = [&] {
+        for (Counted *leaf : leaves)
+            leaf->sizeHints = leaf->minimumHints = 0;
+    };
+    const auto mostHints = [&] {
+        int most = 0;
+        for (const Counted *leaf : leaves)
+            most = std::max({most, leaf->sizeHints, leaf->minimumHints});
+        return most;
+    };
+
+    // One query of the whole form asks each widget once, however deeply it is nested.
+    reset();
+    const QSize hint = top.sizeHint();
+    CHECK(hint.isValid() && hint.width() >= 40 + 40);
+    CHECK(mostHints() == 1);
+    reset();
+    const QSize least = top.minimumSizeHint();
+    CHECK(least.isValid() && least.width() >= 10 + 10);
+    CHECK(mostHints() == 1);
+
+    // Laying it out is one pass too, give or take the passes that sizing a window and the layout request make.
+    reset();
+    top.resize(400, 600);
+    top.show();
+    settle(&top);
+    CHECK(top.layout()->geometry().isValid());
+    CHECK(mostHints() <= 4);
+
+    // Nothing is kept between passes: a hint that changes, with or without updateGeometry(), is seen by the next one.
+    const QSize before = top.sizeHint();
+    leaves[0]->hint = QSize(300, 20);
+    CHECK(top.sizeHint().width() > before.width());
+    leaves[0]->hint = QSize(40, 20);
+    leaves[0]->updateGeometry();
+    CHECK(top.sizeHint() == before);
+
+    // An item asked outside a layout pass asks the widget each time.
+    QWidgetItem item(leaves[1]);
+    reset();
+    item.sizeHint();
+    item.sizeHint();
+    CHECK(leaves[1]->sizeHints == 2);
+}
+
 static void testFrameLines() {
     QWidget window;
     auto *layout = new QVBoxLayout(&window);
@@ -2001,6 +2124,88 @@ static void testFrameLines() {
     own.setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     own.setFrameShape(QFrame::HLine);
     CHECK(own.sizePolicy() == QSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding));
+}
+
+// The color a button gives its style for its text, which a style sheet may set for the state it is in.
+static QColor buttonInk(const QPushButton *button) {
+    struct Open : QPushButton {
+        using QPushButton::initStyleOption;
+    };
+    QStyleOptionButton option;
+    (button->*(&Open::initStyleOption))(&option);
+    return option.palette.color(QPalette::ButtonText);
+}
+
+static void testStyleSheets() {
+    QWidget top;
+    top.resize(300, 120);
+    auto *label = new QLabel(QStringLiteral("Warnings: 0"), &top);
+    const QSize plain = label->sizeHint();
+    const QColor ink = label->palette().color(QPalette::WindowText);
+    label->setStyleSheet(QStringLiteral("QLabel { color: white; background-color: #DC3545; /* red */"
+                                        " padding: 3px 8px; border-radius: 3px; font-weight: bold; }"));
+    CHECK(label->palette().color(QPalette::WindowText) == QColor(Qt::white) && label->font().bold());
+    CHECK(label->contentsMargins() == QMargins(8, 3, 8, 3));
+    CHECK(label->sizeHint().height() == plain.height() + 6 && label->sizeHint().width() >= plain.width() + 16);
+    label->setGeometry(10, 10, 150, 30);
+    top.show();
+    QCoreApplication::processEvents();
+    const QImage drawn = top.grab().toImage();
+    CHECK(drawn.pixelColor(14, 25) == QColor(0xDC, 0x35, 0x45));
+    CHECK(drawn.pixelColor(10, 10) != QColor(0xDC, 0x35, 0x45)); // the corner is round
+
+    // An empty sheet puts everything back
+    label->setStyleSheet(QString());
+    CHECK(label->palette().color(QPalette::WindowText) == ink && !label->font().bold());
+    CHECK(label->contentsMargins() == QMargins() && label->sizeHint() == plain);
+
+    // A parent's declarations reach its children, also ones made later; the child's own sheet and a more specific
+    // rule win, and what Nt does not know is left alone
+    top.setStyleSheet(QStringLiteral("QLabel { color: #010203 } #special { color: rgb(4, 5, 6) }"
+                                     " QLabel::item { color: red } QPushButton:checked { color: #070809 }"));
+    CHECK(label->palette().color(QPalette::WindowText) == QColor(1, 2, 3));
+    auto *special = new QLabel(QStringLiteral("Special"), &top);
+    special->setObjectName(QStringLiteral("special"));
+    special->show();
+    CHECK(special->palette().color(QPalette::WindowText) == QColor(4, 5, 6));
+    auto *later = new QLabel(QStringLiteral("Later"), &top);
+    later->show();
+    CHECK(later->palette().color(QPalette::WindowText) == QColor(1, 2, 3));
+    later->setStyleSheet(QStringLiteral("color: #0a0b0c"));
+    CHECK(later->palette().color(QPalette::WindowText) == QColor(10, 11, 12));
+
+    // A state takes effect when the widget is in it
+    auto *button = new QPushButton(QStringLiteral("Toggle"), &top);
+    button->setCheckable(true);
+    CHECK(buttonInk(button) != QColor(7, 8, 9));
+    button->setChecked(true);
+    CHECK(buttonInk(button) == QColor(7, 8, 9));
+    top.setStyleSheet(QString());
+}
+
+static void testStatusBarWidths() {
+    // Each widget of a status bar has its own width, also when a layout around the bar places it
+    QWidget top;
+    auto *layout = new QVBoxLayout(&top);
+    auto *bar = new QStatusBar;
+    layout->addWidget(bar);
+    auto *narrow = new QLabel(QStringLiteral("One"));
+    auto *wide = new QLabel(QStringLiteral("A much longer message"));
+    bar->addPermanentWidget(narrow);
+    bar->addPermanentWidget(wide);
+    top.resize(500, 60);
+    top.show();
+    QCoreApplication::processEvents();
+    CHECK(narrow->width() == narrow->sizeHint().width() && wide->width() == wide->sizeHint().width());
+}
+
+static void testTabMnemonics() {
+    // As in Qt, an '&' in a tab's text marks the mnemonic and is not shown
+    QTabBar marked, plain;
+    marked.addTab(QStringLiteral("Displays & Controls"));
+    plain.addTab(QStringLiteral("Displays  Controls"));
+    CHECK(marked.sizeHint() == plain.sizeHint());
+    CHECK(marked.tabText(0) == QStringLiteral("Displays & Controls"));
 }
 
 static void testLabel() {
@@ -2086,6 +2291,33 @@ static void testLabel() {
         for (int x = 0; x < img.width(); ++x)
             darkest = std::min(darkest, qRed(img.pixel(x, y)));
     CHECK(darkest >= 170); // the disabled color
+    // A pixmap with a device pixel ratio is shown at its device-independent size, and the alignment places it by that
+    // size: 200 x 100 pixels at a ratio of 2 are 100 x 50, centred in a 300 x 100 label at x 100 to 199.
+    {
+        QWidget host;
+        host.resize(300, 100);
+        QPalette hostPalette;
+        hostPalette.setColor(QPalette::Window, Qt::white);
+        host.setPalette(hostPalette);
+        QPixmap sharp(200, 100);
+        sharp.fill(Qt::red);
+        sharp.setDevicePixelRatio(2.0);
+        QLabel logo(&host);
+        logo.setGeometry(0, 0, 300, 100);
+        logo.setAlignment(Qt::AlignCenter);
+        logo.setPixmap(sharp);
+        CHECK(logo.sizeHint() == QSize(100, 50) && logo.minimumSizeHint() == QSize(100, 50));
+        logo.setMargin(3);
+        CHECK(logo.sizeHint() == QSize(106, 56));
+        logo.setMargin(0);
+        host.show();
+        const QImage shown = grab(&host);
+        const QRgb red = qRgb(255, 0, 0);
+        CHECK(shown.pixel(99, 50) != red && shown.pixel(100, 50) == red && shown.pixel(199, 50) == red &&
+              shown.pixel(200, 50) != red);
+        CHECK(shown.pixel(150, 24) != red && shown.pixel(150, 25) == red && shown.pixel(150, 74) == red &&
+              shown.pixel(150, 75) != red);
+    }
     text.setEnabled(true);
     top.resize(200, 140);
     text.setWordWrap(true);
@@ -2118,6 +2350,11 @@ static void testButtons() {
     CHECK(!button.isDown() && !button.isFlat() &&
           button.sizePolicy() == QSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed));
     CHECK(button.sizeHint().width() >= 80 && button.sizeHint().height() >= button.fontMetrics().height() + 8);
+    QPixmap red(16, 16);
+    red.fill(Qt::red);
+    QWidget other;
+    const QPushButton withIcon(QIcon(red), "Icon", &other);
+    CHECK(withIcon.text() == QString("Icon") && !withIcon.icon().isNull() && withIcon.parentWidget() == &other);
     const QSize before = button.sizeHint();
     button.setText("A button with a long text");
     CHECK(button.sizeHint().width() > before.width());
@@ -2560,10 +2797,16 @@ static void testAttributes() {
     child.setPalette(red);
     QImage image = grab(&top);
     CHECK(image.pixelColor(25, 25) == QColor(200, 0, 0));
+    // An opaque widget promises to paint every pixel itself: neither it nor its parent paints a background
+    // there (this one paints nothing, so what was there stays, as in Qt).
     child.setAttribute(Qt::WA_OpaquePaintEvent);
+    QPalette green = child.palette();
+    green.setColor(QPalette::Window, QColor(0, 200, 0));
+    child.setPalette(green);
     top.update();
     image = grab(&top);
-    CHECK(image.pixelColor(25, 25) != QColor(200, 0, 0));
+    CHECK(image.pixelColor(25, 25) != QColor(0, 200, 0));
+    child.setPalette(red);
     child.setAttribute(Qt::WA_OpaquePaintEvent, false);
     child.setAttribute(Qt::WA_NoSystemBackground);
     top.update();
@@ -2645,7 +2888,7 @@ static void testAttributes() {
 }
 
 static void testStyleFactory() {
-    CHECK((QStyleFactory::keys() == QStringList{"Fusion", "Material3"}));
+    CHECK((QStyleFactory::keys() == QStringList{"Fusion", "Material3", "NtAdwaita", "windows11"}));
     QStyle *fusion = QStyleFactory::create("fusion");
     QStyle *second = QStyleFactory::create("Fusion");
     CHECK(fusion != nullptr && second != nullptr && second != fusion);
@@ -2883,8 +3126,10 @@ static void testStyleHintsAndComplexControls() {
     const QRect above = style->subControlRect(QStyle::CC_ScrollBar, &bar, QStyle::SC_ScrollBarSubPage);
     const QRect below = style->subControlRect(QStyle::CC_ScrollBar, &bar, QStyle::SC_ScrollBarAddPage);
     CHECK(thumb.isValid() && above.bottom() + 1 == thumb.top() && below.top() == thumb.bottom() + 1 &&
-          above.top() == 0);
-    CHECK(style->hitTestComplexControl(QStyle::CC_ScrollBar, &bar, QPoint(8, 2)) == QStyle::SC_ScrollBarSubPage);
+          above.top() == 16);
+    CHECK(style->hitTestComplexControl(QStyle::CC_ScrollBar, &bar, QPoint(8, 2)) == QStyle::SC_ScrollBarSubLine);
+    CHECK(style->hitTestComplexControl(QStyle::CC_ScrollBar, &bar, QPoint(8, 197)) == QStyle::SC_ScrollBarAddLine);
+    CHECK(style->hitTestComplexControl(QStyle::CC_ScrollBar, &bar, QPoint(8, 20)) == QStyle::SC_ScrollBarSubPage);
     QStyleOptionSpinBox spin;
     spin.rect = QRect(0, 0, 100, 26);
     const QRect up = style->subControlRect(QStyle::CC_SpinBox, &spin, QStyle::SC_SpinBoxUp);
@@ -3048,6 +3293,7 @@ int main(int argc, char **argv) {
     testVisibilityAndEnabled();
     testGeometryOfWindows();
     testPainting();
+    testOpaqueChildren();
     testMouse();
     testCursors();
     testAttributes();
@@ -3062,6 +3308,10 @@ int main(int argc, char **argv) {
     testFormLayout();
     testStackedLayout();
     testStackedWidget();
+    testLayoutHintMemo();
+    testStyleSheets();
+    testTabMnemonics();
+    testStatusBarWidths();
     testFrameLines();
     testLabel();
     testButtons();

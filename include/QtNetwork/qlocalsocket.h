@@ -99,6 +99,7 @@ private:
     qint64 m_rpos = 0;
     QByteArray m_wbuf;
     qint64 m_readLimit = 0;
+    qint64 m_received = 0; // bytes received since the socket was made, for waitForReadyRead()
     QSocketNotifier *m_rn = nullptr;
     QSocketNotifier *m_wn = nullptr;
 };

@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include <fcntl.h>
+#ifndef _WIN32
 #include <sys/mman.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -9,6 +11,9 @@
 
 #include "qdir_p.h"
 #include "qresource_p.h"
+#ifdef __ANDROID__
+#include "android/qcontent_android_p.h"
+#endif
 
 #include <algorithm>
 #include <climits>
@@ -20,6 +25,9 @@
 #include <memory>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include "windows/ntposix_windows_p.h"
+#endif
 
 // The contents of a resource opened by a file device. Resources are read from memory.
 struct QFileDevice::ResourceData {
@@ -30,6 +38,17 @@ struct QFileDevice::ResourceData {
 namespace {
 
 mode_t toMode(QFileDevice::Permissions p);
+
+// How much one call of read() or write() is asked for. The C runtime of Windows counts in an unsigned int.
+#ifdef _WIN32
+using IoSize = unsigned int;
+#else
+using IoSize = std::size_t;
+#endif
+IoSize ioSize(qint64 wanted) {
+    constexpr qint64 kMost = 1 << 30;
+    return static_cast<IoSize>(wanted < kMost ? wanted : kMost);
+}
 
 QString resourceError(const char *text) { return QString::fromUtf8(text); }
 
@@ -153,6 +172,22 @@ bool QFileDevice::openPath(const QString &path, OpenMode mode, Permissions creat
         QIODevice::open(mode);
         return true;
     }
+#ifdef __ANDROID__
+    if (QtAndroidPrivate::isContentUri(resolved)) {
+        QString reason;
+        const int fd = QtAndroidPrivate::openContentUri(resolved, mode, &reason);
+        if (fd < 0) {
+            setFileError(OpenError, reason);
+            return false;
+        }
+        m_fd = fd;
+        m_closeHandle = true;
+        m_stdio = nullptr;
+        m_error = NoError;
+        QIODevice::open(mode);
+        return true;
+    }
+#endif
     int flags = mode.testFlag(ReadOnly) ? (mode.testFlag(WriteOnly) ? O_RDWR : O_RDONLY) : O_WRONLY;
     if (mode.testFlag(WriteOnly)) {
         if (!mode.testFlag(ExistingOnly))
@@ -216,9 +251,30 @@ bool QFileDevice::openHandle(int fd, std::FILE *fh, OpenMode mode, FileHandleFla
     stays valid after close() until unmap() is called or the object is
     destroyed.
 
+    A resource (and an Android asset) is mapped too, read-only and without
+    \c MapPrivateOption: the address points at its data, which must not be
+    written.
+
     \sa unmap()
 */
 uchar *QFileDevice::map(qint64 offset, qint64 size, MemoryMapFlags flags) {
+    if (m_resource) {
+        const NtResource::Entry &entry = m_resource->entry;
+        if (flags.testFlag(MapPrivateOption)) {
+            setFileError(PermissionsError, QString::fromUtf8("Resources cannot be mapped privately"));
+            return nullptr;
+        }
+        if (offset < 0 || size <= 0 || offset > entry.size - size) {
+            setFileError(UnspecifiedError, QString::fromUtf8("the range is not in the file"));
+            return nullptr;
+        }
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): QFileDevice::map() returns uchar *, as in Qt
+        uchar *address = const_cast<uchar *>(entry.data) + offset;
+        // The data stays alive with the mapping, after close() too; a compiled-in resource has no owner to keep.
+        m_resourceMaps[address] = entry.keepAlive ? entry.keepAlive : std::make_shared<int>(0);
+        m_error = NoError;
+        return address;
+    }
     if (m_fd < 0) {
         setFileError(PermissionsError, QString::fromUtf8("the file is not open"));
         return nullptr;
@@ -254,6 +310,8 @@ uchar *QFileDevice::map(qint64 offset, qint64 size, MemoryMapFlags flags) {
     \sa map()
 */
 bool QFileDevice::unmap(uchar *address) {
+    if (m_resourceMaps.erase(address) > 0)
+        return true;
     const auto it = m_maps.find(address);
     if (it == m_maps.end()) {
         setFileError(PermissionsError, QString::fromUtf8("the address was not mapped by this file"));
@@ -479,7 +537,7 @@ QFileDevice::Permissions QFileDevice::permissions() const {
     if (NtResource::isResourcePath(name))
         return NtResource::find(name).exists ? fromMode(kResourceMode) : Permissions();
     struct stat st;
-    return statFile(m_fd, name, &st) ? fromMode(st.st_mode) : Permissions();
+    return statFile(m_fd, name, &st) ? fromMode(static_cast<mode_t>(st.st_mode)) : Permissions();
 }
 
 /*!
@@ -593,7 +651,7 @@ qint64 QFileDevice::readData(char *data, qint64 maxSize) {
         return -1;
     ssize_t n;
     do {
-        n = ::read(m_fd, data, static_cast<std::size_t>(maxSize));
+        n = ::read(m_fd, data, ioSize(maxSize));
     } while (n < 0 && errno == EINTR);
     if (n < 0) {
         setFileError(ReadError, QString::fromUtf8(std::strerror(errno)));
@@ -615,7 +673,7 @@ qint64 QFileDevice::writeData(const char *data, qint64 maxSize) {
         return -1;
     qint64 done = 0;
     while (done < maxSize) {
-        const ssize_t n = ::write(m_fd, data + done, static_cast<std::size_t>(maxSize - done));
+        const ssize_t n = ::write(m_fd, data + done, ioSize(maxSize - done));
         if (n < 0) {
             if (errno == EINTR)
                 continue;
@@ -820,6 +878,15 @@ bool QFile::exists(const QString &fileName) {
     const QString name = ntResolveSearchPath(fileName);
     if (NtResource::isResourcePath(name))
         return NtResource::find(name).exists;
+#ifdef __ANDROID__
+    if (QtAndroidPrivate::isContentUri(name)) {
+        QString reason;
+        const int fd = QtAndroidPrivate::openContentUri(name, ReadOnly, &reason);
+        if (fd >= 0)
+            ::close(fd);
+        return fd >= 0;
+    }
+#endif
     struct stat st;
     return ::stat(name.toUtf8().constData(), &st) == 0;
 }
@@ -884,7 +951,7 @@ QFile::Permissions QFile::permissions(const QString &fileName) {
     if (NtResource::isResourcePath(name))
         return NtResource::find(name).exists ? fromMode(kResourceMode) : Permissions();
     struct stat st;
-    return statFile(-1, name, &st) ? fromMode(st.st_mode) : Permissions();
+    return statFile(-1, name, &st) ? fromMode(static_cast<mode_t>(st.st_mode)) : Permissions();
 }
 
 /*!
@@ -969,7 +1036,11 @@ bool QFile::rename(const QString &oldName, const QString &newName) {
         errno = EROFS;
         return false;
     }
+#ifdef _WIN32
+    return ::nt_replace(from.toUtf8().constData(), to.toUtf8().constData()) == 0;
+#else
     return ::rename(from.toUtf8().constData(), to.toUtf8().constData()) == 0;
+#endif
 }
 
 /*!
@@ -1042,6 +1113,14 @@ namespace {
 // it: the home trash if the file is on the same file system as it, or $topdir/.Trash-$uid on the
 // top directory of the file's mount. Returns false if neither can be created.
 bool trashFor(const std::string &path, std::string &trash, bool &relativePaths) {
+#ifdef _WIN32
+    // The freedesktop.org trash is not the Recycle Bin of Windows, which Nt does not use yet.
+    Q_UNUSED(path)
+    Q_UNUSED(trash)
+    Q_UNUSED(relativePaths)
+    errno = ENOSYS;
+    return false;
+#else
     auto ensureDir = [](const std::string &dir) {
         if (::mkdir(dir.c_str(), 0700) == 0)
             return true;
@@ -1084,6 +1163,7 @@ bool trashFor(const std::string &path, std::string &trash, bool &relativePaths) 
     trash = (top.empty() ? std::string() : top) + "/.Trash-" + std::to_string(::getuid());
     relativePaths = true;
     return ensureDir(trash) && ensureDir(trash + "/files") && ensureDir(trash + "/info");
+#endif
 }
 
 } // namespace
@@ -1148,7 +1228,8 @@ bool QFile::moveToTrash(const QString &fileName, QString *pathInTrash) {
                 continue;
             return false;
         }
-        const bool written = ::write(fd, info.data(), info.size()) == static_cast<ssize_t>(info.size());
+        const bool written =
+            ::write(fd, info.data(), ioSize(static_cast<qint64>(info.size()))) == static_cast<ssize_t>(info.size());
         ::close(fd);
         std::string target = trash;
         target.append("/files/").append(name);

@@ -135,7 +135,11 @@ void QWidgetWindow::moveEvent(QMoveEvent *event) {
 
 void QWidgetWindow::showEvent(QShowEvent *event) {
     (void)event;
-    if (m_widget && m_widget->isModal())
+    if (!m_widget)
+        return;
+    // The android platform routes a touch beside a window that is not modal to the window below it.
+    setProperty("_nt_modal", m_widget->isModal());
+    if (m_widget->isModal())
         WidgetAccess::modalShown(m_widget);
 }
 
@@ -163,6 +167,15 @@ void QWidgetWindow::closeEvent(QCloseEvent *event) {
         return;
     // A window that a modal window blocks cannot be closed.
     if (WidgetAccess::blockedByModal(m_widget)) {
+        event->ignore();
+        return;
+    }
+    // A popup that is open, as a menu, is closed instead, and the window stays: Android's Back key asks the window
+    // on top to close, and a popup is part of its window in Nt.
+    if (m_popup && m_popup->isVisible()) {
+        QWidget *popup = m_popup;
+        m_popup = nullptr;
+        popup->hide();
         event->ignore();
         return;
     }

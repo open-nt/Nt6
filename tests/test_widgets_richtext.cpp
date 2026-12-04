@@ -13,6 +13,7 @@
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qscrollbar.h>
 #include <QtWidgets/qtextbrowser.h>
+#include <QtWidgets/qtextcursor.h>
 #include <QtWidgets/qtextedit.h>
 
 #include "platforms/offscreen/qoffscreenintegration_p.h"
@@ -396,6 +397,111 @@ void testTextBrowser() {
     CHECK(count(grab(&browser), isBlue) == 0);
 }
 
+// A browser that gives images of its own, under "mem:" URLs.
+class MemoryBrowser : public QTextBrowser {
+public:
+    QVariant loadResource(int type, const QUrl &name) override {
+        if (type == QTextDocument::ImageResource && name.scheme() == QStringLiteral("mem")) {
+            QImage image(10, 10, QImage::Format_RGB32);
+            image.fill(QColor(0, 0, 255));
+            ++loads;
+            return QVariant::fromValue(image);
+        }
+        return QTextBrowser::loadResource(type, name);
+    }
+    int loads = 0;
+};
+
+// The bounding rectangle of the pixels of `image` that pass `test`.
+QRect areaOf(const QImage &image, bool (*test)(QRgb)) {
+    QRect area;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x)
+            if (test(image.pixel(x, y)))
+                area |= QRect(x, y, 1, 1);
+    return area;
+}
+
+int imageCount(const QTextDocument *document) {
+    int images = 0;
+    for (QTextBlock block = document->begin(); block.isValid(); block = block.next())
+        for (auto it = block.begin(); !it.atEnd(); ++it)
+            if (it.fragment().charFormat().toImageFormat().isValid())
+                ++images;
+    return images;
+}
+
+void testImages() {
+    QTemporaryDir temp;
+    QDir(temp.path()).mkdir(QStringLiteral("pics"));
+    QImage blue(8, 6, QImage::Format_RGB32);
+    blue.fill(QColor(0, 0, 255));
+    CHECK(blue.save(temp.path() + QStringLiteral("/pics/blue.png")));
+
+    // A relative image is found in the search paths, and drawn where it is laid out.
+    QTextBrowser browser;
+    whiten(&browser);
+    browser.resize(320, 200);
+    browser.setSearchPaths({temp.path() + QStringLiteral("/pics")});
+    browser.setHtml(QStringLiteral("<p><img src=\"blue.png\" width=\"40\" height=\"30\"></p>"));
+    browser.show();
+    settle(&browser);
+    QTextDocument *document = browser.document();
+    CHECK(imageCount(document) == 1);
+    CHECK(document->resource(QTextDocument::ImageResource, QUrl(QStringLiteral("blue.png"))).isValid());
+    const QPoint origin = browser.viewport()->mapTo(browser.window(), QPoint(0, 0));
+    // The paragraph starts below its top margin; the image stands at its top left corner, as it is the tallest.
+    const QRectF paragraph = document->documentLayout()->blockBoundingRect(document->begin());
+    CHECK(areaOf(grab(&browser), isBlue) == QRect(origin + paragraph.topLeft().toPoint(), QSize(40, 30)));
+    CHECK(qRound(paragraph.left()) == qRound(document->documentMargin()));
+    CHECK(!browser.document()->resource(QTextDocument::ImageResource, QUrl(QStringLiteral("nothere.png"))).isValid());
+
+    // Markdown with a qrc image, as a help page has.
+    browser.setMarkdown(QStringLiteral("# Red\n\n![a red dot](qrc:/images/red-4x3.png)\n"));
+    settle(&browser);
+    CHECK(imageCount(document) == 1);
+    CHECK(document->resource(QTextDocument::ImageResource, QUrl(QStringLiteral("qrc:/images/red-4x3.png"))).isValid());
+    CHECK(count(grab(&browser), isRed) == 12);
+    CHECK(!browser.toPlainText().contains(QStringLiteral("a red dot")));
+
+    // loadResource() of a subclass is what the document asks, and once: the image is kept.
+    MemoryBrowser memory;
+    whiten(&memory);
+    memory.resize(200, 120);
+    memory.setHtml(QStringLiteral("<p><img src=\"mem:square\"></p>"));
+    memory.show();
+    settle(&memory);
+    CHECK(memory.loads == 1);
+    CHECK(count(grab(&memory), isBlue) == 100);
+    memory.viewport()->update();
+    grab(&memory);
+    CHECK(memory.loads == 1);
+
+    // A QTextCursor inserts images, into the document of a QTextEdit.
+    QTextEdit edit;
+    edit.setHtml(QStringLiteral("<p>ab</p>"));
+    QTextCursor cursor = edit.textCursor();
+    cursor.setPosition(1);
+    cursor.insertImage(blue, QStringLiteral("mem:blue"));
+    CHECK(edit.document()->toPlainText() ==
+          QStringLiteral("a") + QChar(QChar::ObjectReplacementCharacter) + QStringLiteral("b"));
+    CHECK(imageCount(edit.document()) == 1);
+    CHECK(edit.document()
+              ->resource(QTextDocument::ImageResource, QUrl(QStringLiteral("mem:blue")))
+              .value<QImage>()
+              .size() == QSize(8, 6));
+    QTextDocument standalone;
+    standalone.setPlainText(QStringLiteral("xy"));
+    QTextCursor inDocument(&standalone);
+    inDocument.setPosition(1);
+    QTextImageFormat format;
+    format.setName(QStringLiteral("qrc:/images/red-4x3.png"));
+    format.setWidth(12);
+    inDocument.insertImage(format);
+    CHECK(imageCount(&standalone) == 1);
+    CHECK(standalone.toHtml().contains(QStringLiteral("width=\"12\"")));
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -403,6 +509,7 @@ int main(int argc, char **argv) {
     testLabel();
     testTextEdit();
     testTextBrowser();
+    testImages();
     if (g_failures == 0)
         std::printf("all widget rich text tests passed\n");
     return g_failures == 0 ? 0 : 1;

@@ -6,6 +6,7 @@
 #include <QtCore/qrect.h>
 #include <QtCore/qstring.h>
 #include <QtCore/qstringlist.h>
+#include <QtGui/qcolor.h>
 
 class QPlatformBackingStore;
 
@@ -26,6 +27,36 @@ class QWindow;
 using QVulkanVoidFunction = void (*)();
 using QVulkanGetInstanceProcAddr = QVulkanVoidFunction (*)(void *instance, const char *name);
 
+// What QFileDialog asks the file chooser of a platform for.
+struct QPlatformFileDialogOptions {
+    enum Mode { OpenFile, OpenFiles, SaveFile, Directory };
+    Mode mode = OpenFile;
+    QString title;
+    QString acceptLabel;        // empty for the platform's own
+    QStringList nameFilters;    // such as "Images (*.png *.jpg)"; never empty
+    QString selectedNameFilter; // one of nameFilters
+    QString directory;          // the absolute directory to start in
+    QString fileName;           // the name to suggest when saving
+    QWindow *parent = nullptr;  // the window that the chooser belongs to, or null
+};
+
+// What the user chose in the file chooser of a platform.
+struct QPlatformFileDialogResult {
+    bool accepted = false;
+    QStringList files;          // local paths, or content: URIs on Android
+    QString selectedNameFilter; // one of the options' nameFilters, or empty if the platform does not say
+};
+
+// The colors of a high contrast theme, as Windows names them (COLOR_WINDOW and so on): every program that is drawn in
+// such a theme uses these and no others. Invalid (a default constructed QColor) where the platform has none.
+struct QHighContrastColors {
+    QColor window, text, disabledText; // the surface, the text on it and the text of what is disabled
+    QColor hotlight;                   // links, and what the pointer is over
+    QColor highlight, highlightedText; // a selection, and the text on it
+    QColor buttonFace, buttonText;     // controls, and the text on them
+    bool isValid() const { return window.isValid() && text.isValid() && highlight.isValid(); }
+};
+
 // Entry point of a platform plugin ("offscreen", "xcb"). QGuiApplication creates one and asks it
 // for the pieces of the window system.
 class QPlatformIntegration {
@@ -40,6 +71,24 @@ public:
     // The color scheme of the desktop when the application starts. Later changes go through
     // QWindowSystemInterface::handleColorSchemeChange().
     virtual Qt::ColorScheme colorScheme() const { return Qt::ColorScheme::Unknown; }
+    // The accent color the user chose for the desktop, which styles highlight with. Invalid if there is none.
+    // Changes to it and to the settings below go through QWindowSystemInterface::handleDesktopSettingsChange().
+    virtual QColor accentColor() const { return QColor(); }
+    // The font of the desktop's interface, as GTK describes one ("Ubuntu Sans 11"). Empty if there is none.
+    virtual QString interfaceFont() const { return QString(); }
+    // The name of the desktop's icon theme. Empty if there is none.
+    virtual QString iconThemeName() const { return QString(); }
+    // Whether the user asks for more contrast or less motion, and whether the desktop animates.
+    virtual bool highContrast() const { return false; }
+    // The colors of the theme while highContrast() is true; invalid if the platform does not say.
+    virtual QHighContrastColors highContrastColors() const { return {}; }
+    virtual bool reducedMotion() const { return false; }
+    virtual bool animationsEnabled() const { return true; }
+    // How much larger than usual the user asked text to be (1 is the usual size, 1.5 is 150 percent), which a style
+    // with a type ramp applies to it. Windows' "Text size" setting; 1 where the platform has none.
+    virtual qreal textScaleFactor() const { return 1.0; }
+    // Whether the user allows translucent surfaces that show what is behind them (Windows' "Transparency effects").
+    virtual bool transparencyEnabled() const { return true; }
     // Where the mouse cursor is on the desktop. The default is where the last mouse event or the last
     // setCursorPosition() put it.
     virtual QPoint cursorPosition() const;
@@ -82,9 +131,42 @@ public:
     // integer (see QtPrivate::Vulkan::handleFromU64()), or 0 when the platform cannot make one.
     virtual quint64 createVulkanSurface(QWindow *window, void *instance,
                                         QVulkanGetInstanceProcAddr getInstanceProcAddr) const;
+    // Shows the file chooser of the platform for `options` and waits for the user, running the events of the
+    // application meanwhile. Returns false, having shown nothing, when the platform has no file chooser it can show
+    // now; QFileDialog then shows its own. The default has none.
+    virtual bool runFileDialog(const QPlatformFileDialogOptions &options, QPlatformFileDialogResult *result) {
+        (void)options;
+        (void)result;
+        return false;
+    }
 };
 
 namespace QtPrivate {
+
+// The accentColor() of the platform in use; invalid without an application.
+QColor platformAccentColor();
+// The same of highContrast(), reducedMotion() and animationsEnabled(), for the styles.
+bool platformHighContrast();
+// highContrastColors() of the platform in use; invalid without an application.
+QHighContrastColors platformHighContrastColors();
+bool platformReducedMotion();
+bool platformAnimationsEnabled();
+// textScaleFactor() of the platform in use; 1 without an application.
+qreal platformTextScaleFactor();
+// transparencyEnabled() of the platform in use; true without an application.
+bool platformTransparencyEnabled();
+// Calls `handler` after the application took changed desktop settings, saying whether its font changed. Nt Widgets
+// installs one, which tells the widgets; null removes it.
+using DesktopSettingsHandler = void (*)(bool fontChanged);
+void setDesktopSettingsHandler(DesktopSettingsHandler handler);
+// `text` as it reads: without the '&' that marks a mnemonic, and with "&&" as one '&'.
+QString withoutMnemonics(const QString &text);
+
+// The patterns of a name filter such as "Images (*.png *.jpg)", or "*" for one without any.
+QStringList nameFilterPatterns(const QString &filter);
+// The MIME types of the patterns of a name filter, for a file chooser that filters by type: {"*/*"} when a pattern
+// matches any file or has no MIME type, so that no file the filter allows is hidden.
+QStringList nameFilterMimeTypes(const QString &filter);
 
 // Names of the platforms built into this library.
 QStringList availablePlatforms();

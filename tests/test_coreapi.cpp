@@ -168,6 +168,8 @@ static void testLatin1() {
     CHECK(QLatin1StringView("5").toULongLong(&ok) == 5U && ok);
     CHECK(QLatin1StringView("0.5").toDouble(&ok) == 0.5 && ok && QLatin1StringView("0.25").toFloat(&ok) == 0.25F && ok);
     CHECK(QLatin1StringView("x").toDouble(&ok) == 0.0 && !ok);
+    CHECK((QLatin1StringView("ab") + QLatin1StringView("cd")) == QString("abcd"));
+    CHECK((QLatin1StringView("") + QLatin1StringView("x")) == QString("x"));
 }
 
 static void testArg() {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="60" height="40" viewBox="0 0 120 80">
+<title>Türkiye</title>
+<rect x="0" y="0" width="120" height="80" fill="#e30a17"/>
+<circle cx="40" cy="40" r="20" fill="#ffffff"/>
+<circle cx="45" cy="40" r="16" fill="#e30a17"/>
+<polygon points="55.6667,40 62.5765,37.7549 62.5765,30.4894 66.847,36.3673 73.7568,34.1221 69.4863,40 73.7568,45.8779 66.847,43.6327 62.5765,49.5106 62.5765,42.2451" fill-rule="evenodd" fill="#ffffff"/>
+</svg>

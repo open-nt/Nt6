@@ -4,6 +4,7 @@
 #include <QtGui/qicon.h>
 
 #include "qfont_p.h"
+#include "qicon_p.h"
 #include "qpa/qplatformintegration_p.h"
 #include "qpa/qplatformwindow_p.h"
 #include "qpa/qplatformscreen_p.h"
@@ -52,6 +53,8 @@ struct GuiState {
 };
 
 GuiState *g_state = nullptr;
+// What Nt Widgets does about changed desktop settings; it outlives g_state.
+QtPrivate::DesktopSettingsHandler g_desktopSettingsHandler = nullptr;
 QGuiApplication *g_app = nullptr;
 
 // "-platform name", "-platform=name" or "--platform name"; empty when absent.
@@ -75,6 +78,8 @@ QString chooseDefaultPlatform() {
     const QStringList names = QtPrivate::availablePlatforms();
     if (names.contains(QString::fromLatin1("android")))
         return QString::fromLatin1("android");
+    if (names.contains(QString::fromLatin1("windows")))
+        return QString::fromLatin1("windows");
     const bool haveDisplay = envSet("DISPLAY");
     if (haveDisplay && names.contains(QString::fromLatin1("xcb")))
         return QString::fromLatin1("xcb");
@@ -153,6 +158,7 @@ QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc
     }
     g_state->integration->initialize();
     QtPrivate::GuiAccess::setPlatformColorScheme(g_state->integration->colorScheme());
+    QtPrivate::GuiAccess::applyDesktopSettings();
 }
 
 /*!
@@ -581,6 +587,70 @@ void GuiAccess::setPlatformColorScheme(Qt::ColorScheme scheme) {
         g_state->styleHints->setPlatformColorScheme(scheme);
 }
 
+bool GuiAccess::applyDesktopSettings() {
+    if (!g_state || !g_state->integration)
+        return false;
+    const QFont before = applicationFont();
+    QFont interfaceFont;
+    if (fontFromDescription(g_state->integration->interfaceFont(), &interfaceFont))
+        setPlatformFont(interfaceFont);
+    else
+        resetPlatformFont();
+    setPlatformIconTheme(g_state->integration->iconThemeName());
+    return applicationFont() != before;
+}
+
+void GuiAccess::desktopSettingsChanged() {
+    const bool fontChanged = applyDesktopSettings();
+    if (g_desktopSettingsHandler)
+        g_desktopSettingsHandler(fontChanged);
+    if (QCoreApplication *app = QCoreApplication::instance()) {
+        QEvent change(QEvent::ThemeChange);
+        QCoreApplication::sendEvent(app, &change);
+    }
+    if (g_state) {
+        for (QWindow *window : g_state->windows)
+            window->requestUpdate();
+    }
+}
+
+QColor platformAccentColor() {
+    return g_state && g_state->integration ? g_state->integration->accentColor() : QColor();
+}
+
+bool platformHighContrast() { return g_state && g_state->integration && g_state->integration->highContrast(); }
+
+QHighContrastColors platformHighContrastColors() {
+    return g_state && g_state->integration ? g_state->integration->highContrastColors() : QHighContrastColors();
+}
+
+bool platformReducedMotion() { return g_state && g_state->integration && g_state->integration->reducedMotion(); }
+
+bool platformTransparencyEnabled() {
+    return !g_state || !g_state->integration || g_state->integration->transparencyEnabled();
+}
+
+qreal platformTextScaleFactor() {
+    return g_state && g_state->integration ? g_state->integration->textScaleFactor() : 1.0;
+}
+
+bool platformAnimationsEnabled() {
+    return !g_state || !g_state->integration || g_state->integration->animationsEnabled();
+}
+
+void setDesktopSettingsHandler(DesktopSettingsHandler handler) { g_desktopSettingsHandler = handler; }
+
+QString withoutMnemonics(const QString &text) {
+    QString plain;
+    plain.reserve(text.size());
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        if (text.at(i) == QChar('&') && i + 1 < text.size())
+            ++i;
+        plain += text.at(i);
+    }
+    return plain;
+}
+
 void GuiAccess::setFocusWindow(QWindow *window) { g_state->focus = window; }
 
 void GuiAccess::setInput(Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers) {
@@ -610,6 +680,8 @@ void GuiAccess::shutdown() {
     for (QScreen *s : screens)
         removeScreen(s->m_platform);
     g_state->integration.reset();
+    resetPlatformFont();
+    setPlatformIconTheme(QString());
     delete g_state->styleHints;
     delete g_state;
     g_state = nullptr;

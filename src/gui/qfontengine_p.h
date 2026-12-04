@@ -37,6 +37,7 @@ public:
     int descent() const { return m_descent; }
     int leading() const { return m_leading; }
     int xHeight() const { return m_xHeight; }
+    int capHeight() const { return m_capHeight; }
     int averageCharWidth() const { return m_averageCharWidth; }
     // Whether the font has a glyph for `codePoint`.
     bool hasGlyph(char32_t codePoint);
@@ -73,6 +74,7 @@ private:
     int m_descent = 0;
     int m_leading = 0;
     int m_xHeight = 0;
+    int m_capHeight = 0;
     int m_averageCharWidth = 0;
     bool m_fixedPitch = false;
     double m_letterPercent = 100.0; // QFont::PercentageSpacing

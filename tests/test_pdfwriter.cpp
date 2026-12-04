@@ -329,6 +329,41 @@ static void testWriter(const QString &dir) {
     }
 }
 
+// A clip path is written as the path and the clip operator of its fill rule, and a reader paints only inside it.
+static void testClipPath(const QString &dir) {
+    const QString file = dir + QStringLiteral("/clip.pdf");
+    QPdfWriter writer(file);
+    writer.setResolution(72);
+    {
+        QPainter painter(&writer);
+        QPainterPath circle; // odd-even by default
+        circle.addEllipse(QRectF(100, 100, 200, 200));
+        painter.setClipPath(circle);
+        painter.fillRect(QRect(0, 0, 400, 400), QColor(0, 0, 200));
+    }
+    QFile in(file);
+    CHECK(in.open(QIODevice::ReadOnly));
+    const QByteArray bytes = in.readAll();
+    const std::string pdf(bytes.constData(), static_cast<std::size_t>(bytes.size()));
+    CHECK(xrefValid(pdf));
+#ifdef NT_HAVE_ZLIB
+    const std::string streams = allStreams(pdf);
+    const std::size_t clip = streams.find("W* n");
+    CHECK(clip != std::string::npos);
+    CHECK(clip != std::string::npos && streams.rfind(" c\n", clip) != std::string::npos); // the curves of the circle
+#endif
+    const QImage page = render(file, 1, 72);
+    if (page.isNull()) {
+        std::puts("SKIP: pdftoppm is not installed; the clipped PDF was not rendered");
+        return;
+    }
+    const QPoint origin = writer.pageLayout().paintRectPixels(72).topLeft();
+    CHECK(color(page.pixel(origin + QPoint(200, 200)), 0, 0, 200));
+    // Inside the bounding rectangle of the circle, outside the circle.
+    CHECK(color(page.pixel(origin + QPoint(110, 110)), 255, 255, 255));
+    CHECK(color(page.pixel(origin + QPoint(50, 200)), 255, 255, 255));
+}
+
 static void testDevice() {
     QBuffer buffer;
     QPdfWriter writer(&buffer);
@@ -356,6 +391,7 @@ int main(int argc, char *argv[]) {
     CHECK(dir.isValid());
     const QString keep = qEnvironmentVariable("NT_PDF_TEST_DIR");
     testWriter(keep.isEmpty() ? dir.path() : keep);
+    testClipPath(keep.isEmpty() ? dir.path() : keep);
     testDevice();
     std::printf("%s\n", g_failures ? "FAILED" : "PASSED");
     return g_failures ? 1 : 0;

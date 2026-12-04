@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 
 namespace {
@@ -68,6 +69,8 @@ bool QRasterPaintEngine::begin(QPaintDevice *device) {
     setPaintDevice(device);
     m_state = QPaintEngineState();
     m_clip.assign(1, image->rect());
+    m_masked = false;
+    m_maskId = 0;
     setActive(true);
     return true;
 }
@@ -84,9 +87,122 @@ void QRasterPaintEngine::updateState(const QPaintEngineState &state) {
     const QRect bounds = m_image->rect();
     if (!state.hasClipping()) {
         m_clip.assign(1, bounds);
+        m_masked = false;
         return;
     }
     m_clip = makeDisjoint(state.clipRegion().intersected(bounds).rects());
+    updateClipMask(state);
+}
+
+namespace {
+
+// Whether `polygons` is one rectangle with its edges along the axes (four corners, possibly closed by a fifth),
+// and if so its left, top, right and bottom. Either fill rule fills it the same way.
+bool axisAlignedRect(const QtRasterPrivate::Polygons &polygons, double *x0, double *y0, double *x1, double *y1) {
+    if (polygons.ends.size() != 1)
+        return false;
+    std::size_t n = polygons.ends.front();
+    if (n == 5 && polygons.points[4].x == polygons.points[0].x && polygons.points[4].y == polygons.points[0].y)
+        n = 4;
+    if (n != 4)
+        return false;
+    const QtRasterPrivate::Pt *p = polygons.points.data();
+    for (std::size_t i = 0; i < 4; ++i) {
+        const QtRasterPrivate::Pt &a = p[i], &b = p[(i + 1) % 4];
+        // Each side runs along one axis, and the sides turn: horizontal, vertical, horizontal, vertical.
+        const bool horizontal = a.y == b.y && a.x != b.x;
+        const bool vertical = a.x == b.x && a.y != b.y;
+        if (!(horizontal || vertical) || horizontal == (p[(i + 1) % 4].y == p[(i + 2) % 4].y))
+            return false;
+    }
+    *x0 = std::min({p[0].x, p[1].x, p[2].x});
+    *x1 = std::max({p[0].x, p[1].x, p[2].x});
+    *y0 = std::min({p[0].y, p[1].y, p[2].y});
+    *y1 = std::max({p[0].y, p[1].y, p[2].y});
+    return true;
+}
+
+// How much of the pixel `pixel` (one unit wide) lies between `a` and `b`.
+double pixelOverlap(int pixel, double a, double b) {
+    return std::max(0.0, std::min<double>(pixel + 1, b) - std::max<double>(pixel, a));
+}
+
+} // namespace
+
+void QRasterPaintEngine::updateClipMask(const QPaintEngineState &state) {
+    if (state.m_clipPaths.isEmpty()) {
+        m_masked = false;
+        return;
+    }
+    QRect bounds;
+    for (const QRect &c : m_clip)
+        bounds = bounds.united(c);
+    // The same paths over pixels that the mask already covers: the mask made for them still holds. The clip
+    // region often narrows for a moment and comes back (drawText() clips to its rectangle and restores): a
+    // table of text under a rounded clip path made its whole mask again for every cell.
+    if (m_masked && state.m_clipPathsId == m_maskId && m_maskRect.contains(bounds))
+        return;
+    m_masked = true;
+    m_maskId = state.m_clipPathsId;
+    m_maskRect = bounds;
+    m_mask.assign(static_cast<std::size_t>(bounds.width()) * static_cast<std::size_t>(bounds.height()), 255);
+    if (bounds.isEmpty())
+        return;
+    // Each path is filled as white on a surface over the bounds; its alpha is how much of each pixel it covers. Where
+    // there are several, a pixel is inside all of them.
+    bool whole = true; // no path has cut the mask yet
+    for (const QPaintEngineState::ClipPath &clip : state.m_clipPaths) {
+        QtRasterPrivate::PathGeometry geometry;
+        if (!QtRasterPrivate::pathGeometry(clip.path, QTransform::fromTranslate(-bounds.x(), -bounds.y()), true,
+                                           QPen(Qt::NoPen), clip.antialias, &geometry)) {
+            std::fill(m_mask.begin(), m_mask.end(), uchar(0)); // an empty path clips everything
+            return;
+        }
+        // A rectangle along the axes (setClipRect() under a scale: a video or an item of a fitted view, set again
+        // for every frame) covers a pixel by its column times its row; no fill is needed to find that.
+        double cx0 = 0.0, cy0 = 0.0, cx1 = 0.0, cy1 = 0.0;
+        if (axisAlignedRect(geometry.fill, &cx0, &cy0, &cx1, &cy1)) {
+            // The coverage of each column in a fully covered row, which is most rows: while the mask is still
+            // whole (the first path, the usual one) such a row is that line, copied.
+            std::vector<uchar> line(static_cast<std::size_t>(bounds.width()));
+            for (int x = 0; x < bounds.width(); ++x) {
+                unsigned c = static_cast<unsigned>(std::lround(pixelOverlap(x, cx0, cx1) * 255.0));
+                if (!clip.antialias)
+                    c = c >= 128u ? 255u : 0u;
+                line[static_cast<std::size_t>(x)] = static_cast<uchar>(c);
+            }
+            for (int y = 0; y < bounds.height(); ++y) {
+                const unsigned row = static_cast<unsigned>(std::lround(pixelOverlap(y, cy0, cy1) * 255.0));
+                uchar *mask = m_mask.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(bounds.width());
+                if (whole && row == 255u) {
+                    std::memcpy(mask, line.data(), line.size());
+                    continue;
+                }
+                for (int x = 0; x < bounds.width(); ++x) {
+                    unsigned c = static_cast<unsigned>(
+                        std::lround(pixelOverlap(x, cx0, cx1) * pixelOverlap(y, cy0, cy1) * 255.0));
+                    if (!clip.antialias)
+                        c = c >= 128u ? 255u : 0u;
+                    mask[x] = static_cast<uchar>((mask[x] * c + 127u) / 255u);
+                }
+            }
+            whole = false;
+            continue;
+        }
+        QtRasterPrivate::Surface coverage(bounds.width(), bounds.height());
+        QtRasterPrivate::Shader white;
+        white.color = 0xffffffffu;
+        coverage.fill(geometry.fill,
+                      geometry.evenOdd ? QtRasterPrivate::FillRule::EvenOdd : QtRasterPrivate::FillRule::NonZero,
+                      white);
+        for (std::size_t i = 0; i < m_mask.size(); ++i) {
+            unsigned c = coverage.pixels[i] >> 24u;
+            if (!clip.antialias)
+                c = c >= 128u ? 255u : 0u;
+            m_mask[i] = static_cast<uchar>((m_mask[i] * c + 127u) / 255u);
+        }
+        whole = false;
+    }
 }
 
 QRgb QRasterPaintEngine::premultiplied(const QColor &color) const {
@@ -195,11 +311,16 @@ void QRasterPaintEngine::fillRect(const QRect &rect, QRgb premult) {
             continue;
         for (int y = r.top(); y <= r.bottom(); ++y) {
             uint *line = asPixels(m_image->scanLine(y)) + r.left();
-            if (plain)
+            if (m_masked) {
+                for (int x = 0; x < r.width(); ++x)
+                    if (const int c = clipped(r.left() + x, y, 255); c != 0)
+                        blend(line + x, premult, c);
+            } else if (plain) {
                 std::fill(line, line + r.width(), solid);
-            else
+            } else {
                 for (int x = 0; x < r.width(); ++x)
                     blend(line + x, premult);
+            }
         }
     }
 }
@@ -380,20 +501,38 @@ void QRasterPaintEngine::drawImage(const QRect &rect, const QImage &image, const
     const int opacity = std::clamp(qRound(m_state.opacity() * 255.0), 0, 255);
     const QImage::Format srcFormat = image.format();
     const bool opaqueFast = opacity == 255 && srcFormat != QImage::Format_ARGB32;
+    const bool over = m_state.compositionMode() == QPainter::CompositionMode_SourceOver;
+    const QImage::Format dstFormat = m_image->format();
+    std::vector<int> columns; // the column of the image for each pixel of a row: the same for every row
     for (const QRect &clip : m_clip) {
         const QRect r = target.intersected(clip);
         if (r.isEmpty())
             continue;
+        columns.resize(static_cast<std::size_t>(r.width()));
+        for (int x = r.left(); x <= r.right(); ++x)
+            columns[static_cast<std::size_t>(x - r.left())] =
+                static_cast<int>(sr.left() + static_cast<qint64>(x - target.left()) * sr.width() / target.width());
         for (int y = r.top(); y <= r.bottom(); ++y) {
             const qint64 sy = sr.top() + static_cast<qint64>(y - target.top()) * sr.height() / target.height();
             const uint *srcLine = asPixels(image.constScanLine(static_cast<int>(sy)));
             uint *dstLine = asPixels(m_image->scanLine(y));
+            // The mask of the clip paths along this row, to index with x.
+            const uchar *maskLine = m_masked ? m_mask.data() + static_cast<std::size_t>(y - m_maskRect.top()) *
+                                                                   static_cast<std::size_t>(m_maskRect.width())
+                                             : nullptr;
+            const int maskLeft = m_maskRect.left();
             for (int x = r.left(); x <= r.right(); ++x) {
-                const qint64 sx = sr.left() + static_cast<qint64>(x - target.left()) * sr.width() / target.width();
-                QRgb p = toPremultiplied(srcLine[sx], srcFormat);
+                QRgb p = toPremultiplied(srcLine[columns[static_cast<std::size_t>(x - r.left())]], srcFormat);
                 if (!opaqueFast)
                     p = scaleChannels(p, opacity);
-                blend(dstLine + x, p);
+                const int c = maskLine ? maskLine[x - maskLeft] : 255;
+                if (c == 0)
+                    continue;
+                // An opaque pixel that is not clipped replaces what is there (a frame of video): no blending.
+                if (over && c == 255 && qAlpha(p) == 255)
+                    dstLine[x] = fromPremultiplied(p, dstFormat);
+                else
+                    blend(dstLine + x, p, c);
             }
         }
     }
@@ -487,7 +626,8 @@ void QRasterPaintEngine::drawTransformedImage(const QRectF &rect, const QImage &
                 } else {
                     p = pixelAt(static_cast<int>(std::floor(center.x())), static_cast<int>(std::floor(center.y())));
                 }
-                blend(dstLine + x, scaleChannels(p, opacity), coverage);
+                if (coverage = clipped(x, y, coverage); coverage != 0)
+                    blend(dstLine + x, scaleChannels(p, opacity), coverage);
             }
         }
     }
@@ -508,7 +648,7 @@ void QRasterPaintEngine::drawAlphaMask(const QPoint &topLeft, const uchar *mask,
                 mask + static_cast<qsizetype>(y - target.top()) * stride + (r.left() - target.left());
             uint *line = asPixels(m_image->scanLine(y)) + r.left();
             for (int x = 0; x < r.width(); ++x) {
-                const int c = coverage[x];
+                const int c = coverage[x] != 0 ? clipped(r.left() + x, y, coverage[x]) : 0;
                 if (c != 0)
                     blend(line + x, color, c);
             }
@@ -686,16 +826,6 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
                           .intersected(clipBounds);
     if (box.isEmpty())
         return;
-    // The coverage of each pixel, as the alpha of a white fill.
-    raster::Surface coverage(box.width(), box.height());
-    raster::Polygons shifted = polygons;
-    for (raster::Pt &pt : shifted.points) {
-        pt.x -= box.x();
-        pt.y -= box.y();
-    }
-    raster::Shader white;
-    white.color = 0xffffffffu;
-    coverage.fill(shifted, evenOdd ? raster::FillRule::EvenOdd : raster::FillRule::NonZero, white);
 
     // The color of each pixel: one color, or the gradient of the brush.
     const QGradient *gradient = pen ? nullptr : brush.gradient();
@@ -704,19 +834,97 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
     if (gradient && !raster::gradientShader(brush, toDevice, m_state.opacity(), &shader))
         return;
     const bool antialias = m_state.renderHints() & QPainter::Antialiasing;
-    for (const QRect &clip : m_clip) {
-        const QRect r = clip.intersected(box);
-        for (int y = r.top(); y <= r.bottom(); ++y) {
-            uint *line = asPixels(m_image->scanLine(y));
-            const std::uint32_t *cov =
-                coverage.pixels.data() + static_cast<std::size_t>(y - box.y()) * static_cast<std::size_t>(box.width());
-            for (int x = r.left(); x <= r.right(); ++x) {
-                unsigned c = cov[x - box.x()] >> 24u;
-                if (!antialias)
-                    c = c >= 128u ? 255u : 0u;
-                if (c != 0u)
-                    blend(line + x, gradient ? shader.at(x + 0.5, y + 0.5) : solid, static_cast<int>(c));
+
+    // An axis-aligned rectangle (fillRect(), a QGraphicsRectItem, a background under a scaling view) covers a
+    // pixel by the overlap of its column times that of its row, so it needs no coverage buffer: the same
+    // coverage as the general fill below, found per row and column instead of accumulated over the whole box.
+    double rx0 = 0.0, rx1 = 0.0, ry0 = 0.0, ry1 = 0.0;
+    if (axisAlignedRect(polygons, &rx0, &ry0, &rx1, &ry1)) {
+        // The coverage of each column in a fully covered row, and the run of columns that are fully covered too.
+        std::vector<unsigned> columns(static_cast<std::size_t>(box.width()));
+        int fullFirst = box.right() + 1, fullLast = box.left() - 1;
+        for (int x = box.left(); x <= box.right(); ++x) {
+            const unsigned c = static_cast<unsigned>(std::lround(pixelOverlap(x, rx0, rx1) * 255.0));
+            columns[static_cast<std::size_t>(x - box.left())] = c;
+            if (c == 255u) {
+                fullFirst = std::min(fullFirst, x);
+                fullLast = x;
             }
         }
+        // An opaque color over whole pixels replaces them: such a run is written at once, not blended one by one.
+        const bool plain =
+            !gradient && !m_masked &&
+            (m_state.compositionMode() == QPainter::CompositionMode_Source ||
+             (m_state.compositionMode() == QPainter::CompositionMode_SourceOver && qAlpha(solid) == 255));
+        const QRgb stored = fromPremultiplied(solid, m_image->format());
+        for (const QRect &clip : m_clip) {
+            const QRect r = clip.intersected(box);
+            for (int y = r.top(); y <= r.bottom(); ++y) {
+                const unsigned row = static_cast<unsigned>(std::lround(pixelOverlap(y, ry0, ry1) * 255.0));
+                if (row == 0u)
+                    continue;
+                uint *line = asPixels(m_image->scanLine(y));
+                const int runFirst = std::max(r.left(), fullFirst), runLast = std::min(r.right(), fullLast);
+                const bool run = plain && row == 255u && runFirst <= runLast;
+                if (run)
+                    std::fill(line + runFirst, line + runLast + 1, stored);
+                for (int x = r.left(); x <= r.right(); ++x) {
+                    if (run && x == runFirst) {
+                        x = runLast;
+                        continue;
+                    }
+                    unsigned c = (row * columns[static_cast<std::size_t>(x - box.left())] + 127u) / 255u;
+                    if (!antialias)
+                        c = c >= 128u ? 255u : 0u;
+                    if (c != 0u)
+                        c = static_cast<unsigned>(clipped(x, y, static_cast<int>(c)));
+                    if (c != 0u)
+                        blend(line + x, gradient ? shader.at(x + 0.5, y + 0.5) : solid, static_cast<int>(c));
+                }
+            }
+        }
+        return;
+    }
+
+    // The coverage of each pixel of `area`, as the alpha of a white fill, blended where `area` meets `clips`.
+    const auto paintArea = [&](const QRect &area, const QRect *clips, std::size_t count) {
+        raster::Surface coverage(area.width(), area.height());
+        raster::Polygons shifted = polygons;
+        for (raster::Pt &pt : shifted.points) {
+            pt.x -= area.x();
+            pt.y -= area.y();
+        }
+        raster::Shader white;
+        white.color = 0xffffffffu;
+        coverage.fill(shifted, evenOdd ? raster::FillRule::EvenOdd : raster::FillRule::NonZero, white);
+        for (std::size_t i = 0; i < count; ++i) {
+            const QRect r = clips[i].intersected(area);
+            for (int y = r.top(); y <= r.bottom(); ++y) {
+                uint *line = asPixels(m_image->scanLine(y));
+                const std::uint32_t *cov = coverage.pixels.data() + static_cast<std::size_t>(y - area.y()) *
+                                                                        static_cast<std::size_t>(area.width());
+                for (int x = r.left(); x <= r.right(); ++x) {
+                    unsigned c = cov[x - area.x()] >> 24u;
+                    if (!antialias)
+                        c = c >= 128u ? 255u : 0u;
+                    if (c != 0u)
+                        c = static_cast<unsigned>(clipped(x, y, static_cast<int>(c)));
+                    if (c != 0u)
+                        blend(line + x, gradient ? shader.at(x + 0.5, y + 0.5) : solid, static_cast<int>(c));
+                }
+            }
+        }
+    };
+    // A clip of a few rectangles (the parts of a window that changed) is filled one rectangle at a time: two
+    // small ones far apart would otherwise cost the whole box between them, for every shape painted. A clip of
+    // many rectangles shares one coverage over their bounds, so that the edges are not walked for each.
+    const std::size_t separately = 8;
+    if (m_clip.size() <= separately) {
+        for (const QRect &clip : m_clip) {
+            if (const QRect area = clip.intersected(box); !area.isEmpty())
+                paintArea(area, &clip, 1);
+        }
+    } else {
+        paintArea(box, m_clip.data(), m_clip.size());
     }
 }

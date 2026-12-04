@@ -1,6 +1,10 @@
 // MIT License - see LICENSE
 #pragma once
 
+#ifdef _WIN32
+#include <cstdlib>
+#endif
+
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qflags.h>
 #include <QtCore/qstring.h>
@@ -227,7 +231,7 @@ public:
         \sa isRelativePath()
     */
     static bool isAbsolutePath(const QString &path) {
-        return path.startsWith(QChar(u'/')) || path.startsWith(QChar(u':'));
+        return path.startsWith(QChar(u'/')) || path.startsWith(QChar(u':')) || QtPrivate::hasDrivePrefix(path);
     }
     /*!
         Returns \c true if \a path is relative; otherwise returns \c false.
@@ -252,13 +256,27 @@ public:
 
         \sa fromNativeSeparators()
     */
-    static QString toNativeSeparators(const QString &path) { return path; }
+    static QString toNativeSeparators(const QString &path) {
+#ifdef _WIN32
+        QString out = path;
+        return out.replace(QChar(u'/'), QChar(u'\\'));
+#else
+        return path;
+#endif
+    }
     /*!
         Returns \a path unchanged; native paths already use \c / on Nt.
 
         \sa toNativeSeparators()
     */
-    static QString fromNativeSeparators(const QString &path) { return path; }
+    static QString fromNativeSeparators(const QString &path) {
+#ifdef _WIN32
+        QString out = path;
+        return out.replace(QChar(u'\\'), QChar(u'/'));
+#else
+        return path;
+#endif
+    }
     static bool setCurrent(const QString &path);
     /*!
         Returns a QDir for the current working directory.
@@ -292,7 +310,14 @@ public:
 
         \sa root(), isRoot()
     */
-    static QString rootPath() { return QString("/"); }
+    static QString rootPath() {
+#ifdef _WIN32
+        const char *drive = std::getenv("SystemDrive");
+        return QString::fromUtf8(drive && *drive ? drive : "C:") + QChar(u'/');
+#else
+        return QString("/");
+#endif
+    }
     static QFileInfoList drives();
     static QStringList nameFiltersFromString(const QString &nameFilter);
     static bool match(const QString &filter, const QString &fileName);

@@ -103,7 +103,9 @@ private:
 // An eight-byte value that one thread at a time stores and any thread loads, such as the frame counter that the
 // audio thread advances. Where eight-byte atomics are not lock-free, as on a 32-bit Cortex-M, whose toolchains have
 // no libatomic to fall back on, it is a sequence lock over two four-byte words: load() never sees a torn value, and
-// neither side locks or allocates.
+// neither side locks or allocates. It has no fences, which ThreadSanitizer does not follow (and GCC refuses with
+// -fsanitize=thread): the words are stored with release, after the odd sequence, and loaded with acquire, before the
+// sequence is read again, so a reader that sees a word of a newer store sees the sequence that it changed.
 // The tests choose the sequence lock with LockFree = false.
 template <typename T, bool LockFree = std::atomic<T>::is_always_lock_free> class SingleWriterAtomic {
     static_assert(sizeof(T) == 8 && std::is_trivially_copyable_v<T>, "an eight-byte value");
@@ -121,9 +123,8 @@ public:
             std::memcpy(words, &value, sizeof(words));
             const quint32 sequence = m_sequence.load(std::memory_order_relaxed);
             m_sequence.store(sequence + 1, std::memory_order_relaxed); // odd: a store is under way
-            std::atomic_thread_fence(std::memory_order_release);
-            m_words[0].store(words[0], std::memory_order_relaxed);
-            m_words[1].store(words[1], std::memory_order_relaxed);
+            m_words[0].store(words[0], std::memory_order_release);
+            m_words[1].store(words[1], std::memory_order_release);
             m_sequence.store(sequence + 2, std::memory_order_release);
         }
     }
@@ -135,9 +136,8 @@ public:
             quint32 words[2];
             for (;;) {
                 const quint32 before = m_sequence.load(std::memory_order_acquire);
-                words[0] = m_words[0].load(std::memory_order_relaxed);
-                words[1] = m_words[1].load(std::memory_order_relaxed);
-                std::atomic_thread_fence(std::memory_order_acquire);
+                words[0] = m_words[0].load(std::memory_order_acquire);
+                words[1] = m_words[1].load(std::memory_order_acquire);
                 if ((before & 1U) == 0 && m_sequence.load(std::memory_order_relaxed) == before)
                     break;
             }

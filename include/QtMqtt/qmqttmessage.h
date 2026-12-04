@@ -4,6 +4,7 @@
 #include <QtCore/qbytearray.h>
 #include <QtCore/qmetatype.h>
 #include <QtCore/qobjectdefs.h>
+#include <QtMqtt/qmqttpublishproperties.h>
 #include <QtMqtt/qmqtttopicname.h>
 
 class QMqttConnection;
@@ -31,14 +32,16 @@ public:
     QMqttTopicName topic() const;
     bool duplicate() const;
     bool retain() const;
+    QMqttPublishProperties publishProperties() const;
 
 private:
     friend class QMqttConnection;
     QMqttMessage(const QMqttTopicName &topic, const QByteArray &payload, quint16 id, quint8 qos, bool duplicate,
-                 bool retain);
+                 bool retain, const QMqttPublishProperties &properties = QMqttPublishProperties());
 
     QMqttTopicName m_topic;
     QByteArray m_payload;
+    QMqttPublishProperties m_publishProperties;
     quint16 m_id = 0;
     quint8 m_qos = 0;
     bool m_duplicate = false;

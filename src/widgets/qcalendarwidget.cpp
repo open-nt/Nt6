@@ -1,14 +1,23 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qcalendarwidget.h>
+#include "qitemviewstyle_p.h"
+#include "qmaterialstyle_p.h"
+
+#include "qpaintediconbutton_p.h"
 
 #include <QtGui/qevent.h>
+#include <QtCore/qlocale.h>
 #include <QtGui/qpainter.h>
 #include <QtWidgets/qboxlayout.h>
+#include <QtWidgets/qdialog.h>
 #include <QtWidgets/qlabel.h>
+#include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qmaterialstyle.h>
+#include <QtWidgets/qstyleoption.h>
 #include <QtWidgets/qtoolbutton.h>
 
 #include <algorithm>
+#include <functional>
 
 namespace {
 
@@ -17,16 +26,10 @@ constexpr int kColumns = 7;
 constexpr int kNavigationMargin = 2;
 constexpr int kYearColumns = 3; // of Material's grid of years,
 constexpr int kYearRow = 52;    // a pill of 36 and 16 between two
-constexpr int kYearTop = 8;     // above the first row
+constexpr int kMonthRow = 48;   // the rows of the menus of months and years of the docked picker
+constexpr int kChoiceTop = 8;   // above the first row of either
 
-const QMaterialStyle *materialStyle(const QWidget *widget) {
-    return qobject_cast<const QMaterialStyle *>(widget->style());
-}
-
-const char *const kMonths[] = {"January", "February", "March",     "April",   "May",      "June",
-                               "July",    "August",   "September", "October", "November", "December"};
-const char *const kDays[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-const char *const kLongDays[] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+const QMaterialStyle *materialStyle(const QWidget *widget) { return QtPrivate::materialStyle(widget->style()); }
 
 // The font with the properties that the format sets.
 QFont formatted(QFont font, const QTextCharFormat &format) {
@@ -65,11 +68,16 @@ QFont formatted(QFont font, const QTextCharFormat &format) {
     \image widgets/qcalendarwidget.png QCalendarWidget in the light color scheme
 
     \differences
-    The names of the months and the days are English and the first day of the week is Monday, as there is no
-    \c QLocale; \c setFirstDayOfWeek() changes it. The month and year menus of the navigation bar are missing (under
-    QMaterialStyle a click on the month and the year shows a grid of years, as Material's date picker does), and
-    \c dateEditEnabled() is stored but has no effect. The \c calendar() is stored but dates are always shown in the
-    Gregorian calendar.
+    The names of the months and the days are those of locale(), but the first day of the week is Monday whatever the
+    locale; \c setFirstDayOfWeek() changes it. The month and year menus of the navigation bar are missing (under
+    QMaterialStyle a click on the month and the year shows a grid of years, as Material's date picker does, and with
+    the Nt-only property \c materialDatePicker set to \c "docked" the month and the year each have their arrows and
+    open a menu of the months or of the years, one to a row, in the place of the days), and \c dateEditEnabled() is stored but has no
+    effect. Under QMaterialStyle, a calendar with the Nt-only property
+    \c materialDatePicker set to \c "modal" has Material's headline, whose pencil button switches to a text field
+    where the date is typed in the short format of the locale; a valid date in the range selects it at once, and Return
+    in the field emits activated(). In that mode the size hint is only as high as the headline and the field. The
+    \c calendar() is stored but dates are always shown in the Gregorian calendar.
     \enddifferences
 
     \sa QDateEdit, QDate
@@ -110,6 +118,15 @@ QFont formatted(QFont font, const QTextCharFormat &format) {
 */
 QCalendarWidget::QCalendarWidget(QWidget *parent) : QWidget(parent), m_minimum(1752, 9, 14), m_maximum(9999, 12, 31) {
     setFocusPolicy(Qt::StrongFocus);
+    setMouseTracking(true); // the year under the pointer has a state layer
+    // Before the navigation bar, so that Tab comes to it first, as it reads.
+    m_modeButton = new QtPrivate::PaintedIconButton(this, [this](QPainter *painter) {
+        if (const QMaterialStyle *material = materialStyle(this))
+            material->drawDatePickerModeIcon(painter, m_modeButton->rect(), m_modeButton, m_inputMode);
+    });
+    m_modeButton->setAccessibleName(QMaterialStyle::tr("Switch to text input mode"));
+    m_modeButton->hide();
+    QObject::connect(m_modeButton, &QToolButton::clicked, this, [this] { setInputMode(!m_inputMode); });
     m_navigation = new QWidget(this);
     m_navigation->setAutoFillBackground(true);
     auto *row = new QHBoxLayout(m_navigation);
@@ -205,10 +222,11 @@ void QCalendarWidget::setDateRange(QDate min, QDate max) {
     const QDate clamped = std::clamp(m_selected, m_minimum, m_maximum);
     if (clamped != m_selected)
         select(clamped, false);
-    if (m_choosingYear) { // the grid has other years now
-        scrollYears(m_yearRow);
-        moveYearCursor(m_yearCursor);
+    if (choosing()) { // the grid has other years now, and the year other months
+        scrollChoices(m_choiceRow);
+        moveChoiceCursor(m_choiceCursor);
     }
+    updateTitle();
     update();
 }
 
@@ -270,13 +288,14 @@ void QCalendarWidget::setVerticalHeaderFormat(VerticalHeaderFormat format) {
 /*!
     Returns whether the navigation bar is shown. The default is \c true.
 */
-bool QCalendarWidget::isNavigationBarVisible() const { return !m_navigation->isHidden(); }
+bool QCalendarWidget::isNavigationBarVisible() const { return m_navigationBar; }
 
 /*!
     Shows the navigation bar if \a visible is \c true, and hides it otherwise.
 */
 void QCalendarWidget::setNavigationBarVisible(bool visible) {
-    m_navigation->setVisible(visible);
+    m_navigationBar = visible;
+    m_navigation->setVisible(visible && !m_inputMode);
     resizeEvent(nullptr);
     updateGeometry();
     update();
@@ -289,13 +308,17 @@ QSize QCalendarWidget::sizeHint() const {
     const QFontMetrics fm = fontMetrics();
     int cell = std::max(fm.horizontalAdvance(QStringLiteral("Wed")) + 8, fm.height() + 8);
     int row = fm.height() + 8;
-    if (qobject_cast<const QMaterialStyle *>(style())) {
+    if (QtPrivate::materialStyle(style())) {
         // A day of Material's date picker is a circle of 40, which the names of the days nearly fill.
         cell = std::max(fm.horizontalAdvance(QStringLiteral("Wed")) + 4, 40);
         row = std::max(row, 40);
     }
+    if (m_inputMode) // the headline and the field, as Material's date input dialog has
+        return QSize((kColumns + headerColumns()) * cell,
+                     QMaterialStyle::datePickerInputHeight(m_dateField->sizeHint().height()));
     const int navigation = isNavigationBarVisible() ? navigationHeight() : 0;
-    return QSize((kColumns + headerColumns()) * cell, headlineHeight() + navigation + (kRows + 1) * row);
+    const int bar = isNavigationBarVisible() ? m_navigation->minimumSizeHint().width() : 0;
+    return QSize(std::max((kColumns + headerColumns()) * cell, bar), headlineHeight() + navigation + (kRows + 1) * row);
 }
 
 /*!
@@ -322,6 +345,10 @@ void QCalendarWidget::select(QDate date, bool byUser) {
         return;
     m_selected = date;
     update();
+    if (m_inputMode && !m_typing) { // the field shows the date that was selected some other way
+        m_dateField->setText(locale().toString(date, dateFieldFormat()));
+        m_dateField->setProperty("materialError", QString());
+    }
     emit selectionChanged();
 }
 
@@ -516,9 +543,63 @@ void QCalendarWidget::updateCell(QDate date) {
 void QCalendarWidget::updateCells() { update(); }
 
 void QCalendarWidget::updateTitle() {
-    m_title->setText(QString::fromUtf8(kMonths[m_month - 1]) + QLatin1Char(' ') + QString::number(m_year));
-    m_previous->setEnabled(QDate(m_year, m_month, 1) > m_minimum);
-    m_next->setEnabled(QDate(m_year, m_month, 1).addMonths(1) <= m_maximum);
+    const QLocale names = locale();
+    const QDate first(m_year, m_month, 1);
+    if (m_yearTitle && isDocked()) {
+        m_title->setText(names.standaloneMonthName(m_month, QLocale::ShortFormat));
+        m_yearTitle->setText(QString::number(m_year));
+    } else {
+        m_title->setText(names.standaloneMonthName(m_month) + QLatin1Char(' ') + QString::number(m_year));
+    }
+    // Under the Material style the month and the year are drawn whole, with their arrows: the bar, and the calendar,
+    // are as wide as they need.
+    const bool material = materialStyle(this) != nullptr;
+    for (QLabel *label : {m_title, m_yearTitle})
+        if (label)
+            label->setMinimumWidth(material ? QMaterialStyle::calendarTitleWidth(label, label->text()) : 0);
+    m_previous->setEnabled(first > m_minimum);
+    m_next->setEnabled(first.addMonths(1) <= m_maximum);
+    if (m_yearTitle) {
+        m_previousYear->setEnabled(first.addYears(-1).addMonths(1) > m_minimum);
+        m_nextYear->setEnabled(first.addYears(1) <= m_maximum);
+    }
+}
+
+bool QCalendarWidget::isDocked() const {
+    return materialStyle(this) && property("materialDatePicker").toString() == QLatin1String("docked");
+}
+
+// The bar of the docked picker: the month between its arrows at the start, the year between its arrows at the end,
+// each opening its own choice. The widgets of the year are made when the picker is first docked.
+void QCalendarWidget::layoutNavigation() {
+    const bool docked = isDocked();
+    if (docked && !m_yearTitle) {
+        auto *row = static_cast<QHBoxLayout *>(m_navigation->layout());
+        m_previousYear = new QToolButton(m_navigation);
+        m_previousYear->setArrowType(Qt::LeftArrow);
+        m_previousYear->setAutoRaise(true);
+        m_previousYear->setAccessibleName(QMaterialStyle::tr("Previous year"));
+        m_nextYear = new QToolButton(m_navigation);
+        m_nextYear->setArrowType(Qt::RightArrow);
+        m_nextYear->setAutoRaise(true);
+        m_nextYear->setAccessibleName(QMaterialStyle::tr("Next year"));
+        m_yearTitle = new QLabel(m_navigation);
+        m_yearTitle->setAlignment(Qt::AlignCenter);
+        m_yearTitle->installEventFilter(this);
+        row->addWidget(m_previousYear);
+        row->addWidget(m_yearTitle, 1);
+        row->addWidget(m_nextYear);
+        QObject::connect(m_previousYear, &QToolButton::clicked, this, &QCalendarWidget::showPreviousYear);
+        QObject::connect(m_nextYear, &QToolButton::clicked, this, &QCalendarWidget::showNextYear);
+    }
+    if (!docked)
+        setChoosingMonth(false);
+    if (m_choosingYear) // the years are in a grid or a list now: the cursor's row is the second again
+        scrollChoices((m_choiceCursor - m_minimum.year()) / choiceColumns() - 1);
+    if (m_yearTitle)
+        m_yearTitle->setVisible(docked);
+    updateTitle();
+    updateChooserControls();
 }
 
 // The date in the first cell: the first day of the week on or before the first of the month.
@@ -540,7 +621,7 @@ int QCalendarWidget::headlineHeight() const {
 }
 
 QRect QCalendarWidget::gridRect() const {
-    const int top = headlineHeight() + (isNavigationBarVisible() ? m_navigation->height() : 0);
+    const int top = headlineHeight() + (isNavigationBarVisible() && !m_inputMode ? m_navigation->height() : 0);
     return QRect(0, top, width(), height() - top);
 }
 
@@ -578,7 +659,7 @@ void QCalendarWidget::paintCell(QPainter *painter, const QRect &rect, QDate date
     painter->save();
     if (format.background().style() != Qt::NoBrush)
         painter->fillRect(rect, format.background());
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style())) {
+    if (const auto *material = QtPrivate::materialStyle(style())) {
         if (!format.isEmpty())
             painter->setFont(formatted(font(), format));
         material->drawCalendarDay(painter, rect, this, date.day(), date == m_selected && inMonth,
@@ -586,6 +667,17 @@ void QCalendarWidget::paintCell(QPainter *painter, const QRect &rect, QDate date
                                   format.foreground().style() != Qt::NoBrush ? format.foreground().color() : QColor());
         painter->restore();
         return;
+    }
+    if (const auto *hooks = QtPrivate::itemViewStyle(style())) {
+        if (!format.isEmpty())
+            painter->setFont(formatted(font(), format));
+        if (hooks->drawCalendarDay(painter, rect, this, date.day(), date == m_selected && inMonth,
+                                   date == QDate::currentDate() && inMonth, isEnabled() && inMonth && inRange,
+                                   format.foreground().style() != Qt::NoBrush ? format.foreground().color()
+                                                                              : QColor())) {
+            painter->restore();
+            return;
+        }
     }
     if (date == m_selected && inMonth) {
         painter->fillRect(rect.adjusted(1, 1, -1, -1), palette().color(group, QPalette::Highlight));
@@ -612,32 +704,62 @@ void QCalendarWidget::paintEvent(QPaintEvent *event) {
     painter.setFont(font());
     const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
     const QMaterialStyle *material = materialStyle(this);
+    // The popup of a date edit lies on a container with round corners, which shows the window at them.
+    const bool popup = QMaterialStyle::isDatePickerPopup(this);
+    if (popup)
+        material->drawDatePickerPopup(&painter, rect(), this);
     if (const int headline = headlineHeight())
-        material->drawDatePickerHeadline(&painter, QRect(0, 0, width(), headline), this);
-    painter.fillRect(gridRect(), palette().color(group, QPalette::Base));
-    if (m_choosingYear && material) {
+        material->drawDatePickerHeadline(&painter, QRect(0, 0, width(), headline), this, m_inputMode);
+    if (!popup)
+        painter.fillRect(gridRect(), palette().color(group, QPalette::Base));
+    if (m_inputMode)
+        return; // the text field is in the place of the month
+    // Under QMaterialStyle the years or the months and the days cross-fade as one gives way to the other.
+    const double choices = material ? material->datePickerYearsShown(this, choosing()) : 0.0;
+    if (choices > 0.0) {
+        painter.save();
         painter.setClipRect(gridRect());
-        const int first = m_minimum.year() + m_yearRow * kYearColumns;
-        const int last = std::min(m_maximum.year(), first + (visibleYearRows() + 1) * kYearColumns - 1);
+        painter.setOpacity(choices);
+        const bool months = showsMonths();
+        const int columns = choiceColumns();
+        const int first = firstChoice() + m_choiceRow * columns;
+        const int last = std::min(lastChoice(), first + (visibleChoiceRows() + 1) * columns - 1);
         const int today = QDate::currentDate().year();
-        for (int year = first; year <= last; ++year)
-            material->drawCalendarYear(&painter, yearRect(year), this, year, year == m_year, year == today,
-                                       year == m_yearCursor && hasFocus());
-        return;
+        for (int value = first; value <= last; ++value) {
+            const bool cursor = value == m_choiceCursor && hasFocus();
+            if (months)
+                material->drawCalendarMonth(&painter, choiceRect(value), this, locale().standaloneMonthName(value),
+                                            value == m_month, monthUsable(value), cursor, value == m_hoveredChoice,
+                                            value == m_pressedChoice);
+            else if (columns == 1) // the docked picker's menu of years
+                material->drawCalendarMonth(&painter, choiceRect(value), this, QString::number(value), value == m_year,
+                                            true, cursor, value == m_hoveredChoice, value == m_pressedChoice);
+            else
+                material->drawCalendarYear(&painter, choiceRect(value), this, value, value == m_year, value == today,
+                                           cursor, value == m_hoveredChoice, value == m_pressedChoice);
+        }
+        painter.restore();
+        if (choices >= 1.0)
+            return;
+        painter.setOpacity(1.0 - choices);
     }
     // The names of the days.
     if (m_horizontal != NoHorizontalHeader) {
         QFont bold = font();
-        bold.setBold(material == nullptr); // Material's names of the days are in the type of the days
+        const auto *namesStyle = QtPrivate::itemViewStyle(style());
+        // Material's names of the days are in the type of the days, and a style may ask for the regular weight.
+        bold.setBold(material == nullptr && (!namesStyle || namesStyle->calendarDayNamesBold()));
         painter.setFont(formatted(bold, m_headerFormat));
         const QBrush headerColor = m_headerFormat.foreground();
         painter.setPen(headerColor.style() != Qt::NoBrush ? headerColor.color()
                                                           : palette().color(group, QPalette::Text));
+        const QLocale names = locale();
         for (int column = 0; column < kColumns; ++column) {
-            const int day = (static_cast<int>(m_firstDay) - 1 + column) % 7;
-            QString name = QString::fromUtf8(m_horizontal == LongDayNames ? kLongDays[day] : kDays[day]);
-            if (m_horizontal == SingleLetterDayNames)
-                name = name.left(1);
+            const int day = (static_cast<int>(m_firstDay) - 1 + column) % 7 + 1;
+            const QString name =
+                m_horizontal == SingleLetterDayNames
+                    ? names.standaloneDayName(day, QLocale::NarrowFormat)
+                    : names.dayName(day, m_horizontal == LongDayNames ? QLocale::LongFormat : QLocale::ShortFormat);
             painter.drawText(cellRect(-1, column), Qt::AlignCenter, name);
         }
     }
@@ -660,7 +782,12 @@ void QCalendarWidget::paintEvent(QPaintEvent *event) {
             }
         }
     }
-    if (hasFocus() && material == nullptr) { // Material rings the day that the keyboard is on
+    if (const auto *hooks = QtPrivate::itemViewStyle(style()); hasFocus() && hooks && hooks->focusFromStyle()) {
+        QStyleOption focus;
+        focus.initFrom(this);
+        focus.rect = gridRect();
+        style()->drawPrimitive(QStyle::PE_FrameFocusRect, &focus, &painter, this);
+    } else if (hasFocus() && material == nullptr) { // Material rings the day that the keyboard is on
         painter.setPen(palette().color(group, QPalette::Highlight));
         painter.setBrush(Qt::NoBrush);
         painter.drawRect(gridRect().adjusted(0, 0, -1, -1));
@@ -674,23 +801,226 @@ void QCalendarWidget::resizeEvent(QResizeEvent *event) {
     if (event)
         QWidget::resizeEvent(event);
     m_navigation->setGeometry(0, headlineHeight(), width(), navigationHeight());
-    if (m_choosingYear)
-        scrollYears(m_yearRow);
+    if (choosing())
+        scrollChoices(m_choiceRow);
+    layoutDateField();
+    layoutModeButton();
+}
+
+QRect QCalendarWidget::modeButtonRect() const {
+    const int headline = headlineHeight();
+    return headline ? QMaterialStyle::datePickerModeButton(QRect(0, 0, width(), headline)) : QRect();
+}
+
+void QCalendarWidget::layoutModeButton() {
+    const QRect rect = modeButtonRect();
+    if (rect.isValid())
+        m_modeButton->setGeometry(rect);
+    m_modeButton->setVisible(rect.isValid());
+}
+
+void QCalendarWidget::fitWindowToMode(int before) {
+    updateGeometry();
+    auto *dialog = qobject_cast<QDialog *>(window());
+    const int change = sizeHint().height() - before;
+    if (!dialog || !dialog->isVisible() || !dialog->layout() || change == 0)
+        return;
+    const int height = dialog->height() + change;
+    dialog->layout()->activate(); // its least height follows the picker's first, which may already grow it
+    dialog->resize(dialog->width(), std::max(dialog->minimumSizeHint().height(), height));
+}
+
+void QCalendarWidget::layoutDateField() {
+    if (m_dateField)
+        m_dateField->setGeometry(QMaterialStyle::datePickerField(gridRect(), m_dateField->sizeHint().height()));
+}
+
+// The short date format of the locale, with days and months of two digits and years of four, as Material's hint
+// shows it ("MM/dd/yyyy"); a format with names of days or months becomes MM/dd/yyyy, which can be typed with digits.
+QString QCalendarWidget::dateFieldFormat() const {
+    const QString format = locale().dateFormat(QLocale::ShortFormat);
+    QString result;
+    qsizetype i = 0;
+    while (i < format.size()) {
+        const QChar c = format.at(i);
+        qsizetype run = 1;
+        while (i + run < format.size() && format.at(i + run) == c)
+            ++run;
+        if (c == QLatin1Char('\'') || ((c == QLatin1Char('d') || c == QLatin1Char('M')) && run > 2))
+            return QStringLiteral("MM/dd/yyyy"); // quoted text or names
+        if (c == QLatin1Char('d'))
+            result += QStringLiteral("dd");
+        else if (c == QLatin1Char('M'))
+            result += QStringLiteral("MM");
+        else if (c == QLatin1Char('y'))
+            result += QStringLiteral("yyyy");
+        else
+            result += QString(run, c);
+        i += run;
+    }
+    return result.contains(QLatin1Char('d')) && result.contains(QLatin1Char('M')) && result.contains(QLatin1Char('y'))
+               ? result
+               : QStringLiteral("MM/dd/yyyy");
+}
+
+QDate QCalendarWidget::dateFieldDate(QString *error) const {
+    const QString format = dateFieldFormat();
+    const QString text = m_dateField->text().trimmed();
+    QDate date = locale().toDate(text, format);
+    if (!date.isValid()) { // days and months may be typed with one digit
+        QString relaxed = format;
+        relaxed.replace(QStringLiteral("dd"), QStringLiteral("d")).replace(QStringLiteral("MM"), QStringLiteral("M"));
+        date = locale().toDate(text, relaxed);
+    }
+    if (!date.isValid()) {
+        *error = QMaterialStyle::tr("Date does not match the pattern %1").arg(format.toUpper());
+        return QDate();
+    }
+    if (date < m_minimum || date > m_maximum) {
+        *error = QMaterialStyle::tr("Date out of range: %1 to %2")
+                     .arg(locale().toString(m_minimum, format), locale().toString(m_maximum, format));
+        return QDate();
+    }
+    error->clear();
+    return date;
+}
+
+// A date that is typed whole selects itself. While the text is shorter than the pattern it may still become another
+// date (where the day comes last, its first figure is already a date), so nothing is selected and there is no error
+// yet; Return, or going back, also reads a day or a month of one figure.
+void QCalendarWidget::dateFieldEdited() {
+    if (m_dateField->text().trimmed().size() < dateFieldFormat().size()) {
+        m_dateField->setProperty("materialError", QString());
+        return;
+    }
+    QString error;
+    const QDate date = dateFieldDate(&error);
+    if (date.isValid() && m_selectionMode == SingleSelection) {
+        m_typing = true;
+        select(date, true);
+        m_typing = false;
+    }
+    m_dateField->setProperty("materialError", error);
+}
+
+// Return, or the field losing the focus: text that is not a date of the range shows why, and the selection stays.
+void QCalendarWidget::dateFieldFinished() {
+    if (!m_inputMode || m_dateField->text().trimmed().isEmpty())
+        return;
+    QString error;
+    const QDate date = dateFieldDate(&error);
+    m_dateField->setProperty("materialError", error);
+    if (date.isValid() && m_selectionMode == SingleSelection) {
+        m_typing = true;
+        select(date, true);
+        m_typing = false;
+    }
+}
+
+void QCalendarWidget::setInputMode(bool input) {
+    if (input == m_inputMode || (input && !headlineHeight()))
+        return;
+    const int before = sizeHint().height();
+    if (input) {
+        setChoosingYear(false);
+        setChoosingMonth(false);
+        if (!m_dateField) {
+            m_dateField = new QLineEdit(this);
+            m_dateField->setProperty("materialLabel", QMaterialStyle::tr("Date"));
+            // On a phone, a keyboard of digits with the separators of a date; ImhPreferNumbers would give one of
+            // digits alone, without the slash.
+            m_dateField->setInputMethodHints(Qt::ImhDate);
+            QObject::connect(m_dateField, &QLineEdit::textEdited, this, [this] { dateFieldEdited(); });
+            QObject::connect(m_dateField, &QLineEdit::editingFinished, this, [this] { dateFieldFinished(); });
+            QObject::connect(m_dateField, &QLineEdit::returnPressed, this, [this] {
+                if (m_dateField->property("materialError").toString().isEmpty() &&
+                    !m_dateField->text().trimmed().isEmpty())
+                    emit activated(m_selected);
+            });
+        }
+        const QString format = dateFieldFormat();
+        m_dateField->setProperty("materialSupportingText", format.toUpper());
+        m_dateField->setPlaceholderText(format.toUpper());
+        m_dateField->setProperty("materialError", QString()); // its room is kept, so an error does not move it
+        m_dateField->setText(locale().toString(m_selected, format));
+        m_inputMode = true;
+        m_navigation->setVisible(false);
+        layoutDateField();
+        m_dateField->show();
+        m_dateField->setFocus();
+    } else {
+        // What was typed counts if it is a date of the range; otherwise the selection stays as it was.
+        if (m_selectionMode == SingleSelection) {
+            QString error;
+            const QDate date = dateFieldDate(&error);
+            if (date.isValid()) {
+                m_typing = true;
+                select(date, true);
+                m_typing = false;
+            }
+        }
+        const bool focused = m_dateField->hasFocus();
+        m_inputMode = false;
+        m_dateField->hide();
+        m_navigation->setVisible(m_navigationBar);
+        if (focused)
+            setFocus();
+    }
+    m_modeButton->setAccessibleName(input ? QMaterialStyle::tr("Switch to calendar input mode")
+                                          : QMaterialStyle::tr("Switch to text input mode"));
+    m_modeButton->update();
+    fitWindowToMode(before);
+    update();
 }
 
 void QCalendarWidget::setChoosingYear(bool choosing) {
     if (choosing == m_choosingYear)
         return;
+    if (choosing)
+        m_choosingMonth = false;
     m_choosingYear = choosing;
-    m_previous->setVisible(!choosing);
-    m_next->setVisible(!choosing);
+    m_hoveredChoice = m_pressedChoice = 0;
     if (choosing) {
         // The year that is shown is in the second row, or as near to it as the rows go.
-        m_yearCursor = std::clamp(m_year, m_minimum.year(), m_maximum.year());
-        scrollYears((m_yearCursor - m_minimum.year()) / kYearColumns - 1);
+        m_fadingMonths = false;
+        m_choiceCursor = std::clamp(m_year, m_minimum.year(), m_maximum.year());
+        scrollChoices((m_choiceCursor - m_minimum.year()) / choiceColumns() - 1);
     }
-    m_title->update();
+    updateChooserControls();
     update();
+}
+
+void QCalendarWidget::setChoosingMonth(bool choosing) {
+    if (choosing == m_choosingMonth || (choosing && !isDocked()))
+        return;
+    if (choosing)
+        m_choosingYear = false;
+    m_choosingMonth = choosing;
+    m_hoveredChoice = m_pressedChoice = 0;
+    if (choosing) {
+        // As the years: the month that is shown in the second row.
+        m_fadingMonths = true;
+        m_choiceCursor = std::clamp(m_month, firstUsableChoice(), lastUsableChoice());
+        scrollChoices(m_choiceCursor - 2);
+    }
+    updateChooserControls();
+    update();
+}
+
+void QCalendarWidget::updateChooserControls() {
+    const bool docked = m_yearTitle && isDocked();
+    m_previous->setVisible(!choosing());
+    m_next->setVisible(!choosing());
+    if (m_yearTitle) {
+        m_previousYear->setVisible(docked && !choosing());
+        m_nextYear->setVisible(docked && !choosing());
+        // While one of the docked picker's menus is open, the other is out of use.
+        m_yearTitle->setEnabled(!m_choosingMonth);
+    }
+    m_title->setEnabled(!docked || !m_choosingYear);
+    m_title->update();
+    if (m_yearTitle)
+        m_yearTitle->update();
 }
 
 // Shows the days of the year, in the month that was shown, or the nearest one in the range.
@@ -702,42 +1032,99 @@ void QCalendarWidget::chooseYear(int year) {
         setCurrentPage(page.year(), page.month());
 }
 
-int QCalendarWidget::yearRows() const { return (m_maximum.year() - m_minimum.year()) / kYearColumns + 1; }
+// Shows the days of the month in the year that is shown.
+void QCalendarWidget::chooseMonth(int month) {
+    if (!monthUsable(month))
+        return;
+    setChoosingMonth(false);
+    setCurrentPage(m_year, month);
+}
 
-int QCalendarWidget::visibleYearRows() const { return std::max(1, (gridRect().height() - kYearTop) / kYearRow); }
+void QCalendarWidget::choose(int value) {
+    if (m_choosingMonth)
+        chooseMonth(value);
+    else
+        chooseYear(value);
+}
 
-void QCalendarWidget::scrollYears(int row) {
-    m_yearRow = std::clamp(row, 0, std::max(0, yearRows() - visibleYearRows()));
+bool QCalendarWidget::monthUsable(int month) const {
+    const QDate first(m_year, month, 1);
+    return first.isValid() && first <= m_maximum && first.addMonths(1) > m_minimum;
+}
+
+bool QCalendarWidget::showsMonths() const { return m_choosingMonth || (!m_choosingYear && m_fadingMonths); }
+
+int QCalendarWidget::firstChoice() const { return showsMonths() ? 1 : m_minimum.year(); }
+
+int QCalendarWidget::lastChoice() const { return showsMonths() ? 12 : m_maximum.year(); }
+
+// The months of the range in the year shown, which follow each other, as the range does.
+int QCalendarWidget::firstUsableChoice() const {
+    if (!showsMonths())
+        return firstChoice();
+    for (int month = 1; month <= 12; ++month)
+        if (monthUsable(month))
+            return month;
+    return m_month;
+}
+
+int QCalendarWidget::lastUsableChoice() const {
+    if (!showsMonths())
+        return lastChoice();
+    for (int month = 12; month >= 1; --month)
+        if (monthUsable(month))
+            return month;
+    return m_month;
+}
+
+// The docked picker lists the years one to a row, as it lists the months; another calendar has a grid of them.
+int QCalendarWidget::choiceColumns() const { return showsMonths() || isDocked() ? 1 : kYearColumns; }
+
+int QCalendarWidget::choiceRowHeight() const { return showsMonths() || isDocked() ? kMonthRow : kYearRow; }
+
+int QCalendarWidget::choiceRows() const { return (lastChoice() - firstChoice()) / choiceColumns() + 1; }
+
+int QCalendarWidget::visibleChoiceRows() const {
+    return std::max(1, (gridRect().height() - kChoiceTop) / choiceRowHeight());
+}
+
+void QCalendarWidget::scrollChoices(int row) {
+    m_choiceRow = std::clamp(row, 0, std::max(0, choiceRows() - visibleChoiceRows()));
     update();
 }
 
-void QCalendarWidget::moveYearCursor(int year) {
-    m_yearCursor = std::clamp(year, m_minimum.year(), m_maximum.year());
-    const int row = (m_yearCursor - m_minimum.year()) / kYearColumns;
-    if (row < m_yearRow)
-        scrollYears(row);
-    else if (row >= m_yearRow + visibleYearRows())
-        scrollYears(row - visibleYearRows() + 1);
+void QCalendarWidget::moveChoiceCursor(int value) {
+    m_choiceCursor = std::clamp(value, firstUsableChoice(), lastUsableChoice());
+    const int row = (m_choiceCursor - firstChoice()) / choiceColumns();
+    if (row < m_choiceRow)
+        scrollChoices(row);
+    else if (row >= m_choiceRow + visibleChoiceRows())
+        scrollChoices(row - visibleChoiceRows() + 1);
     update();
 }
 
-QRect QCalendarWidget::yearRect(int year) const {
+QRect QCalendarWidget::choiceRect(int value) const {
     const QRect grid = gridRect();
-    const int index = year - m_minimum.year();
-    const int column = index % kYearColumns;
-    const int x0 = grid.left() + grid.width() * column / kYearColumns;
-    const int x1 = grid.left() + grid.width() * (column + 1) / kYearColumns;
-    return QRect(x0, grid.top() + kYearTop + (index / kYearColumns - m_yearRow) * kYearRow, x1 - x0, kYearRow);
+    const int columns = choiceColumns();
+    const int index = value - firstChoice();
+    const int column = index % columns;
+    const int x0 = grid.left() + grid.width() * column / columns;
+    const int x1 = grid.left() + grid.width() * (column + 1) / columns;
+    return QRect(x0, grid.top() + kChoiceTop + (index / columns - m_choiceRow) * choiceRowHeight(), x1 - x0,
+                 choiceRowHeight());
 }
 
-int QCalendarWidget::yearAt(const QPoint &pos) const {
+int QCalendarWidget::choiceAt(const QPoint &pos) const {
     const QRect grid = gridRect();
-    if (!grid.contains(pos) || pos.y() < grid.top() + kYearTop || grid.width() <= 0)
+    if (!choosing() || !grid.contains(pos) || pos.y() < grid.top() + kChoiceTop || grid.width() <= 0)
         return 0;
-    const int column = std::min(kYearColumns - 1, (pos.x() - grid.left()) * kYearColumns / grid.width());
-    const int row = (pos.y() - grid.top() - kYearTop) / kYearRow + m_yearRow;
-    const int year = m_minimum.year() + row * kYearColumns + column;
-    return year <= m_maximum.year() ? year : 0;
+    const int columns = choiceColumns();
+    const int column = std::min(columns - 1, (pos.x() - grid.left()) * columns / grid.width());
+    const int row = (pos.y() - grid.top() - kChoiceTop) / choiceRowHeight() + m_choiceRow;
+    const int value = firstChoice() + row * columns + column;
+    if (value > lastChoice() || (m_choosingMonth && !monthUsable(value)))
+        return 0;
+    return value;
 }
 
 /*!
@@ -746,14 +1133,23 @@ int QCalendarWidget::yearAt(const QPoint &pos) const {
     A click on a date in the range selects it and emits clicked(); a date of another month shows that month.
 */
 void QCalendarWidget::mousePressEvent(QMouseEvent *event) {
-    if (m_choosingYear) {
+    if (event->button() == Qt::LeftButton && modeButtonRect().contains(event->pos())) {
+        setInputMode(!m_inputMode);
+        event->accept();
+        return;
+    }
+    if (m_inputMode) {
+        event->ignore();
+        return;
+    }
+    if (choosing()) {
         if (event->button() != Qt::LeftButton) {
             event->ignore();
             return;
         }
         setFocus();
-        if (const int year = yearAt(event->pos()))
-            chooseYear(year);
+        m_pressedChoice = choiceAt(event->pos()); // chosen when the button comes up on it
+        update();
         event->accept();
         return;
     }
@@ -777,11 +1173,11 @@ void QCalendarWidget::mousePressEvent(QMouseEvent *event) {
     \reimp
 */
 void QCalendarWidget::mouseDoubleClickEvent(QMouseEvent *event) {
-    if (m_choosingYear) {
+    if (choosing() || modeButtonRect().contains(event->pos())) {
         event->accept();
         return;
     }
-    const QDate date = dateAt(event->pos());
+    const QDate date = m_inputMode ? QDate() : dateAt(event->pos());
     if (event->button() == Qt::LeftButton && date.isValid() && date >= m_minimum && date <= m_maximum) {
         emit activated(date);
         event->accept();
@@ -797,39 +1193,45 @@ void QCalendarWidget::mouseDoubleClickEvent(QMouseEvent *event) {
     and last day of the month. Return and Enter emit activated().
 */
 void QCalendarWidget::keyPressEvent(QKeyEvent *event) {
-    if (m_choosingYear) {
+    if (m_inputMode) {
+        event->ignore();
+        return;
+    }
+    if (choosing()) {
+        const int columns = choiceColumns();
         switch (event->key()) {
         case Qt::Key_Escape:
             setChoosingYear(false);
+            setChoosingMonth(false);
             break;
         case Qt::Key_Left:
-            moveYearCursor(m_yearCursor - 1);
+            moveChoiceCursor(m_choiceCursor - 1);
             break;
         case Qt::Key_Right:
-            moveYearCursor(m_yearCursor + 1);
+            moveChoiceCursor(m_choiceCursor + 1);
             break;
         case Qt::Key_Up:
-            moveYearCursor(m_yearCursor - kYearColumns);
+            moveChoiceCursor(m_choiceCursor - columns);
             break;
         case Qt::Key_Down:
-            moveYearCursor(m_yearCursor + kYearColumns);
+            moveChoiceCursor(m_choiceCursor + columns);
             break;
         case Qt::Key_PageUp:
-            moveYearCursor(m_yearCursor - visibleYearRows() * kYearColumns);
+            moveChoiceCursor(m_choiceCursor - visibleChoiceRows() * columns);
             break;
         case Qt::Key_PageDown:
-            moveYearCursor(m_yearCursor + visibleYearRows() * kYearColumns);
+            moveChoiceCursor(m_choiceCursor + visibleChoiceRows() * columns);
             break;
         case Qt::Key_Home:
-            moveYearCursor(m_minimum.year());
+            moveChoiceCursor(firstUsableChoice());
             break;
         case Qt::Key_End:
-            moveYearCursor(m_maximum.year());
+            moveChoiceCursor(lastUsableChoice());
             break;
         case Qt::Key_Return:
         case Qt::Key_Enter:
         case Qt::Key_Space:
-            chooseYear(m_yearCursor);
+            choose(m_choiceCursor);
             break;
         default:
             event->ignore();
@@ -885,12 +1287,12 @@ void QCalendarWidget::keyPressEvent(QKeyEvent *event) {
 */
 void QCalendarWidget::wheelEvent(QWheelEvent *event) {
     const int notches = event->angleDelta().y() / 120;
-    if (notches == 0) {
+    if (notches == 0 || m_inputMode) {
         event->ignore();
         return;
     }
-    if (m_choosingYear) {
-        scrollYears(m_yearRow - notches);
+    if (choosing()) {
+        scrollChoices(m_choiceRow - notches);
         event->accept();
         return;
     }
@@ -907,10 +1309,15 @@ void QCalendarWidget::wheelEvent(QWheelEvent *event) {
 void QCalendarWidget::changeEvent(QEvent *event) {
     if (event->type() == QEvent::FontChange)
         updateGeometry();
+    if (event->type() == QEvent::LocaleChange)
+        updateTitle();
     if (event->type() == QEvent::StyleChange) {
-        // The headline and the years are Material's; a property of the style may have changed too.
+        // The headline, the years and the months are Material's; a property of the style may have changed too.
         if (!materialStyle(this))
             setChoosingYear(false);
+        layoutNavigation();
+        if (!headlineHeight()) // the input mode is the modal picker's
+            setInputMode(false);
         resizeEvent(nullptr);
         updateGeometry();
     }
@@ -921,21 +1328,73 @@ void QCalendarWidget::changeEvent(QEvent *event) {
 /*!
     \reimp
 
+    Under QMaterialStyle, while the years are shown, the year under the pointer is highlighted, and a year is chosen
+    when the button is released over the year that it was pressed on.
+*/
+bool QCalendarWidget::event(QEvent *event) {
+    // The navigation bar of a popup leaves the container under it to show, round at its corners.
+    if (event->type() == QEvent::Show || event->type() == QEvent::StyleChange)
+        m_navigation->setAutoFillBackground(!QMaterialStyle::isDatePickerPopup(this));
+    if (!choosing())
+        return QWidget::event(event);
+    switch (event->type()) {
+    case QEvent::MouseMove: {
+        const int value = isEnabled() ? choiceAt(static_cast<QMouseEvent *>(event)->pos()) : 0;
+        if (value != m_hoveredChoice) {
+            m_hoveredChoice = value;
+            update();
+        }
+        break;
+    }
+    case QEvent::MouseButtonRelease: {
+        const auto *mouse = static_cast<QMouseEvent *>(event);
+        if (mouse->button() != Qt::LeftButton || !m_pressedChoice)
+            break;
+        const int pressed = m_pressedChoice;
+        m_pressedChoice = 0;
+        update();
+        if (choiceAt(mouse->pos()) == pressed)
+            choose(pressed);
+        event->accept();
+        return true;
+    }
+    case QEvent::Leave:
+        if (m_hoveredChoice) {
+            m_hoveredChoice = 0;
+            update();
+        }
+        break;
+    default:
+        break;
+    }
+    return QWidget::event(event);
+}
+
+/*!
+    \reimp
+
     Under QMaterialStyle, a click on the month and the year in the navigation bar shows the years in the place of the
     days, and the label is painted with the arrow of that menu.
 */
 bool QCalendarWidget::eventFilter(QObject *watched, QEvent *event) {
     const QMaterialStyle *material = materialStyle(this);
-    if (watched == m_title && material) {
+    auto *label = qobject_cast<QLabel *>(watched);
+    if (material && label && (label == m_title || label == m_yearTitle)) {
+        // On the docked picker the month opens the months and the year the years; otherwise the label opens the years.
+        const bool months = label == m_title && isDocked();
         if (event->type() == QEvent::Paint) {
-            QPainter painter(m_title);
-            material->drawCalendarTitle(&painter, m_title->rect(), m_title, m_title->text(), m_choosingYear);
+            QPainter painter(label);
+            material->drawCalendarTitle(&painter, label->rect(), label, label->text(),
+                                        months ? m_choosingMonth : m_choosingYear);
             return true;
         }
         if (event->type() == QEvent::MouseButtonPress &&
-            static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton && isEnabled()) {
+            static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton && isEnabled() && label->isEnabled()) {
             setFocus();
-            setChoosingYear(!m_choosingYear);
+            if (months)
+                setChoosingMonth(!m_choosingMonth);
+            else
+                setChoosingYear(!m_choosingYear);
             return true;
         }
     }

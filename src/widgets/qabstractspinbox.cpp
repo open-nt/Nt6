@@ -21,8 +21,10 @@ class SpinEdit : public QLineEdit {
 public:
     // `number` gives where the number begins and ends in the text, between the prefix and the suffix; false when the
     // text is not made of those.
-    SpinEdit(QAbstractSpinBox *box, std::function<bool(QChar)> accepts, std::function<bool(int *, int *)> number)
-        : QLineEdit(box), m_accepts(std::move(accepts)), m_number(std::move(number)) {}
+    // `typed` takes a character in place of the line edit, and returns false to leave it to it.
+    SpinEdit(QAbstractSpinBox *box, std::function<bool(QChar)> accepts, std::function<bool(int *, int *)> number,
+             std::function<bool(QChar)> typed)
+        : QLineEdit(box), m_accepts(std::move(accepts)), m_number(std::move(number)), m_typed(std::move(typed)) {}
 
 protected:
     void keyPressEvent(QKeyEvent *event) override {
@@ -57,7 +59,7 @@ protected:
         }
         const QString text = event->text();
         const bool plain = !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
-        if (plain && !text.isEmpty() && text.at(0).isPrint() && !m_accepts(text.at(0))) {
+        if (plain && !text.isEmpty() && text.at(0).isPrint() && (!m_accepts(text.at(0)) || m_typed(text.at(0)))) {
             event->accept();
             return;
         }
@@ -77,6 +79,7 @@ protected:
 private:
     std::function<bool(QChar)> m_accepts;
     std::function<bool(int *, int *)> m_number;
+    std::function<bool(QChar)> m_typed;
 };
 
 } // namespace
@@ -105,8 +108,7 @@ private:
 
     \differences
     There is no \c alignment, \c accelerated, \c correctionMode, \c frame or
-    \c showGroupSeparator, and no \c validate() or \c fixup(): the subclasses check what the user types. The buttons
-    do not repeat while they are held. A subclass outside Nt can reimplement stepBy() and stepEnabled(), but the text
+    \c showGroupSeparator, and no \c validate() or \c fixup(): the subclasses check what the user types. A subclass outside Nt can reimplement stepBy() and stepEnabled(), but the text
     is always that of a QSpinBox or a QDoubleSpinBox.
     \enddifferences
 
@@ -140,7 +142,8 @@ private:
 QAbstractSpinBox::QAbstractSpinBox(QWidget *parent)
     : QWidget(parent), m_edit(new SpinEdit(
                            this, [this](QChar c) { return acceptsCharacter(c) || m_special.contains(c); },
-                           [this](int *begin, int *end) { return numberRange(begin, end); })) {
+                           [this](int *begin, int *end) { return numberRange(begin, end); },
+                           [this](QChar c) { return !isReadOnly() && typeCharacter(c); })) {
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     m_edit->setFrame(false);
     connectEdit();
@@ -378,6 +381,11 @@ bool QAbstractSpinBox::acceptsCharacter(QChar c) const {
     return true;
 }
 
+bool QAbstractSpinBox::typeCharacter(QChar c) {
+    (void)c;
+    return false;
+}
+
 // Hands the text between the prefix and the suffix to the subclass.
 void QAbstractSpinBox::interpret(bool finished) {
     const QString text = m_edit->text();
@@ -448,25 +456,19 @@ void QAbstractSpinBox::mousePressEvent(QMouseEvent *event) {
         event->ignore();
         return;
     }
-    QStyleOptionSpinBox option;
-    option.initFrom(this);
-    option.buttonSymbols = m_buttonSymbols;
-    const bool up = style()->subElementRect(QStyle::SE_SpinBoxUp, &option, this).contains(event->pos());
-    const bool down = !up && style()->subElementRect(QStyle::SE_SpinBoxDown, &option, this).contains(event->pos());
+    const Button button = buttonAt(event->pos());
+    const bool up = button == UpButton;
+    const bool down = button == DownButton;
     // Where the keys are on the screen, a button that steps leaves them be: they would cover the page, and slide it so
     // that the button is no longer under the finger.
     const QPlatformIntegration *platform = QtPrivate::GuiAccess::integration();
     if (!(up || down) || !platform || !platform->hasInputPanel())
         m_edit->setFocus();
-    const StepEnabled steps = stepEnabled();
-    if (up) {
-        m_pressed = UpButton;
-        if (steps.testFlag(StepUpEnabled))
-            stepBy(1);
-    } else if (down) {
-        m_pressed = DownButton;
-        if (steps.testFlag(StepDownEnabled))
-            stepBy(-1);
+    stopRepeat();
+    if (up || down) {
+        m_pressed = button;
+        if (stepPressed())
+            startRepeat(false);
     }
     update();
     event->accept();
@@ -474,11 +476,89 @@ void QAbstractSpinBox::mousePressEvent(QMouseEvent *event) {
 
 /*!
     \reimp
+
+    As in Qt, the steps of a button that is held stop when the pointer leaves both buttons, and go the other way,
+    with one step at once, when it moves onto the other button.
+*/
+void QAbstractSpinBox::mouseMoveEvent(QMouseEvent *event) {
+    if (m_pressed == NoButton) {
+        event->ignore();
+        return;
+    }
+    const Button under = buttonAt(event->pos());
+    if (under != m_pressed) {
+        stopRepeat();
+        m_pressed = under;
+        if (under != NoButton && stepPressed())
+            startRepeat(false);
+        else
+            m_pressed = NoButton;
+        update();
+    }
+    event->accept();
+}
+
+// The button that steps under `pos`, if there is one.
+QAbstractSpinBox::Button QAbstractSpinBox::buttonAt(const QPoint &pos) const {
+    QStyleOptionSpinBox option;
+    option.initFrom(this);
+    option.buttonSymbols = m_buttonSymbols;
+    if (style()->subElementRect(QStyle::SE_SpinBoxUp, &option, this).contains(pos))
+        return UpButton;
+    if (style()->subElementRect(QStyle::SE_SpinBoxDown, &option, this).contains(pos))
+        return DownButton;
+    return NoButton;
+}
+
+/*!
+    \reimp
 */
 void QAbstractSpinBox::mouseReleaseEvent(QMouseEvent *event) {
+    stopRepeat();
     m_pressed = NoButton;
     update();
     event->accept();
+}
+
+// Steps once the way of the button that is held. As in Qt, the steps repeat while it is held: the first after the
+// style's threshold, the others at its rate.
+bool QAbstractSpinBox::stepPressed() {
+    const bool up = m_pressed == UpButton;
+    if (m_pressed == NoButton || !stepEnabled().testFlag(up ? StepUpEnabled : StepDownEnabled))
+        return false;
+    stepBy(up ? 1 : -1);
+    return true;
+}
+
+void QAbstractSpinBox::startRepeat(bool atRate) {
+    stopRepeat();
+    const QStyle::StyleHint hint =
+        atRate ? QStyle::SH_SpinBox_ClickAutoRepeatRate : QStyle::SH_SpinBox_ClickAutoRepeatThreshold;
+    m_repeatTimer = startTimer(std::max(1, style()->styleHint(hint, nullptr, this)));
+    m_repeating = atRate;
+}
+
+void QAbstractSpinBox::stopRepeat() {
+    if (m_repeatTimer != 0)
+        killTimer(m_repeatTimer);
+    m_repeatTimer = 0;
+    m_repeating = false;
+}
+
+/*!
+    \reimp
+*/
+void QAbstractSpinBox::timerEvent(QTimerEvent *event) {
+    if (m_repeatTimer == 0 || event->timerId() != m_repeatTimer) {
+        QWidget::timerEvent(event);
+        return;
+    }
+    if (!isEnabled() || !isVisible() || !stepPressed()) {
+        stopRepeat();
+        return;
+    }
+    if (!m_repeating)
+        startRepeat(true); // the threshold has passed: from now on the steps come at the rate
 }
 
 /*!
@@ -530,6 +610,10 @@ void QAbstractSpinBox::keyPressEvent(QKeyEvent *event) {
     \reimp
 */
 void QAbstractSpinBox::changeEvent(QEvent *event) {
+    if (event->type() == QEvent::EnabledChange && !isEnabled()) {
+        stopRepeat();
+        m_pressed = NoButton;
+    }
     if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
         updateGeometry();
         layoutEdit();

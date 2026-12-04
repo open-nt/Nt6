@@ -1,6 +1,6 @@
 @PACKAGE_INIT@
 
-# Nt 6: provides Nt6::Core, Nt6::Network, Nt6::Gpio, Nt6::SerialPort, Nt6::Sql, Nt6::DBus, Nt6::HttpServer, Nt6::WebSockets, Nt6::Gui, Nt6::Widgets, Nt6::Svg, Nt6::SvgWidgets, Nt6::Charts, Nt6::OpenGL, Nt6::OpenGLWidgets, Nt6::Qml, Nt6::FM, Nt6::FMQml, Nt6::Gamepad, Nt6::Gltf, Nt6::Barcode, Nt6::Positioning, Nt6::Sensors, Nt6::Protobuf, Nt6::SerialBus, Nt6::Mqtt, Nt6::Device, Nt6::Twin, Nt6::Comms, Nt6::TwinNetwork, Nt6::Multimedia, Nt6::MultimediaWidgets, Nt6::Concurrent, Nt6::Xml, Nt6::Test, and the tools Nt6::moc, Nt6::rcc and Nt6::ndoc.
+# Nt 6: provides Nt6::Core, Nt6::Network, Nt6::Gpio, Nt6::SerialPort, Nt6::Sql, Nt6::DBus, Nt6::HttpServer, Nt6::WebSockets, Nt6::Gui, Nt6::Widgets, Nt6::Svg, Nt6::SvgWidgets, Nt6::Charts, Nt6::OpenGL, Nt6::OpenGLWidgets, Nt6::Qml, Nt6::FM, Nt6::FMQml, Nt6::Gamepad, Nt6::Gltf, Nt6::Barcode, Nt6::Flags, Nt6::Icons, Nt6::Positioning, Nt6::TextToSpeech, Nt6::Sensors, Nt6::Protobuf, Nt6::ProtobufWellKnownTypes, Nt6::SerialBus, Nt6::Mqtt, Nt6::Cast, Nt6::Device, Nt6::Twin, Nt6::Comms, Nt6::TwinNetwork, Nt6::Multimedia, Nt6::MultimediaWidgets, Nt6::Concurrent, Nt6::Xml, Nt6::Test, and the tools Nt6::moc, Nt6::rcc and Nt6::ndoc.
 # Nt::Core and friends, and Qt6::Core and friends, are aliases, so code written against a build tree or
 # against Qt 6 works unchanged.
 
@@ -36,13 +36,24 @@ endif()
 if(@NT_HAVE_ZLIB@)
     find_dependency(ZLIB)
 endif()
-if(@NT_HAVE_SQLITE@)
+# The system SQLite only: a bundled one (Android, or no system SQLite) is compiled into Nt SQL.
+if(@NT_HAVE_SQLITE@ AND NOT @NT_SQLITE_IS_BUNDLED@)
     find_dependency(SQLite3)
+endif()
+# Nt SQL's QPSQL driver links libpq: an application linking the static Nt SQL needs it too.
+if(@NT_HAVE_PSQL@)
+    find_dependency(PostgreSQL)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/Nt6Targets.cmake")
 # Nt Material Symbols is installed apart from the rest, with its Apache 2.0 icons: it is there if that was installed.
 include("${CMAKE_CURRENT_LIST_DIR}/Nt6MaterialSymbolsTargets.cmake" OPTIONAL)
+# Nt Brand Icons, with the logos of Simple Icons, is installed apart too.
+include("${CMAKE_CURRENT_LIST_DIR}/Nt6BrandIconsTargets.cmake" OPTIONAL)
+# Nt Font Awesome, with the Font Awesome Free fonts (SIL OFL, CC BY 4.0), is installed apart too.
+include("${CMAKE_CURRENT_LIST_DIR}/Nt6FontAwesomeTargets.cmake" OPTIONAL)
+# Nt Icon Packs, with icon fonts of other projects (ISC, Apache-2.0, MIT, CC-BY-4.0), is installed apart too.
+include("${CMAKE_CURRENT_LIST_DIR}/Nt6IconPacksTargets.cmake" OPTIONAL)
 
 # A cross build has no tools of its own: ntmoc and ntrcc run on the build machine, from NT_HOST_TOOLS_DIR (a
 # directory, or the prefix of an installed Nt for the build machine, with them in its bin directory).
@@ -72,7 +83,7 @@ if(CMAKE_CROSSCOMPILING)
     endif()
 endif()
 
-set(_nt_modules Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets Svg SvgWidgets Charts OpenGL OpenGLWidgets Qml FM FMQml Gamepad Gltf Barcode Positioning Sensors Protobuf SerialBus Mqtt Device Twin Comms TwinNetwork Multimedia MultimediaWidgets Concurrent Xml Test MaterialSymbols)
+set(_nt_modules Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets Svg SvgWidgets Charts OpenGL OpenGLWidgets Qml FM FMQml Gamepad Gltf Barcode Flags Icons Positioning TextToSpeech Sensors Protobuf ProtobufWellKnownTypes SerialBus Mqtt Cast Device Twin Comms TwinNetwork Multimedia MultimediaWidgets Concurrent Xml Test MaterialSymbols BrandIcons FontAwesome IconPacks)
 if(TARGET Nt6::WaylandCompositor)
     list(APPEND _nt_modules WaylandCompositor)
 endif()

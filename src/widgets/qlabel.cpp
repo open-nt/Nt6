@@ -397,7 +397,7 @@ QSize QLabel::textSize(int width) const {
 */
 QSize QLabel::sizeHint() const {
     if (!m_pixmap.isNull())
-        return m_pixmap.size() + labelExtra();
+        return m_pixmap.deviceIndependentSize().toSize() + labelExtra();
     // Wrapped text would rather break than take a line wider than is comfortable to read.
     const QSize extra = labelExtra();
     const int widest =
@@ -463,17 +463,19 @@ void QLabel::paintEvent(QPaintEvent *event) {
             painter.drawPixmap(area, m_pixmap);
             return;
         }
-        // Placed in the area by the alignment.
+        // Placed in the area by the alignment, by the size it is drawn at: a pixmap with a device pixel ratio of 2
+        // takes half its width and height in pixels.
+        const QSize shown = m_pixmap.deviceIndependentSize().toSize();
         int x = area.left();
         int y = area.top();
         if (m_alignment & Qt::AlignHCenter)
-            x += (area.width() - m_pixmap.width()) / 2;
+            x += (area.width() - shown.width()) / 2;
         else if (m_alignment & Qt::AlignRight)
-            x = area.right() + 1 - m_pixmap.width();
+            x = area.right() + 1 - shown.width();
         if (m_alignment & Qt::AlignVCenter)
-            y += (area.height() - m_pixmap.height()) / 2;
+            y += (area.height() - shown.height()) / 2;
         else if (m_alignment & Qt::AlignBottom)
-            y = area.bottom() + 1 - m_pixmap.height();
+            y = area.bottom() + 1 - shown.height();
         painter.drawPixmap(x, y, m_pixmap);
         return;
     }

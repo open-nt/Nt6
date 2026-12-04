@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qheaderview.h>
+#include "qmaterialstyle_p.h"
 
 #include <QtCore/qdatastream.h>
 #include <QtCore/qiodevice.h>
@@ -632,8 +633,8 @@ QString QHeaderView::labelAt(int logicalIndex) const {
 QSize QHeaderView::sizeHint() const {
     const QFontMetrics fm = fontMetrics();
     const int margin = style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, this);
-    if (m_orientation == Qt::Horizontal)
-        return QSize(length(), fm.height() + 2 * margin + 2);
+    if (m_orientation == Qt::Horizontal) // a margin around the text; Material gives it more
+        return QSize(length(), fm.height() + (QtPrivate::materialStyle(style()) ? 2 * margin + 2 : margin));
     int widest = 0;
     for (int i = 0; i < count(); ++i)
         widest = std::max(widest, fm.horizontalAdvance(labelAt(i)));
@@ -685,7 +686,9 @@ void QHeaderView::paintEvent(QPaintEvent *event) {
         option.lastSection = true;
         option.sortIndicator = QStyleOptionHeader::None;
         option.state &= ~QStyle::State(QStyle::State_Sunken);
-        style()->drawControl(QStyle::CE_Header, &option, &painter, this);
+        // Material's headers carry on to the edge; other styles say how theirs end.
+        style()->drawControl(QtPrivate::materialStyle(style()) ? QStyle::CE_Header : QStyle::CE_HeaderEmptyArea,
+                             &option, &painter, this);
     }
 }
 
@@ -929,7 +932,8 @@ QSize QHeaderView::sectionSizeFromContents(int logicalIndex) const {
     int width = fm.horizontalAdvance(labelAt(logicalIndex)) + 2 * margin;
     if (m_sortShown)
         width += style()->pixelMetric(QStyle::PM_HeaderMarkSize, nullptr, this) + margin;
-    const QSize size(width, fm.height() + 2 * margin);
+    const int height = fm.height() + (QtPrivate::materialStyle(style()) ? 2 : 1) * margin;
+    const QSize size(width, height);
     return m_orientation == Qt::Horizontal ? size : size.transposed();
 }
 

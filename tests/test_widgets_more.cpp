@@ -9,7 +9,9 @@
 #include <QtWidgets/QtWidgets>
 #include <QtDBus/QtDBus>
 
+#include "platforms/offscreen/qoffscreenintegration_p.h"
 #include "qpa/qwindowsysteminterface_p.h"
+#include "qwindow_p.h"
 
 #include <cstdio>
 
@@ -798,6 +800,19 @@ static void testLineEditExtras() {
     delete menu;
     CHECK(keys.inputMethodQuery(Qt::ImSurroundingText).toString() == QStringLiteral("abc"));
     CHECK(keys.inputMethodQuery(Qt::ImCursorPosition).toInt() == 1 && !keys.inputMethodQuery(Qt::ImEnabled).toBool());
+}
+
+static void testIconAtHigherRatio() {
+    // A small fixed-size icon is drawn as large on a screen of ratio 2 as on one of ratio 1, not half as large.
+    QPixmap glyph(18, 18);
+    glyph.fill(Qt::red);
+    const QIcon icon(glyph);
+    const QPixmap one = icon.pixmap(QSize(16, 16), 1.0);
+    CHECK(one.width() == 16 && one.devicePixelRatio() == 1.0);
+    const QPixmap two = icon.pixmap(QSize(16, 16), 2.0);
+    CHECK(two.width() == 32 && two.height() == 32 && two.devicePixelRatio() == 2.0);
+    // A pixmap that is smaller than the size still is not blown up at ratio 1.
+    CHECK(QIcon(QPixmap(8, 8)).pixmap(QSize(16, 16), 1.0).width() == 8);
 }
 
 static void testTabsAndMainWindow() {
@@ -1719,6 +1734,81 @@ static void testSpinBoxExtras() {
     CHECK(qFuzzyCompare(dbl.value(), 51.0));
 }
 
+// A style whose spin box buttons repeat soon and fast, so that the test does not wait long.
+class QuickRepeatStyle : public QProxyStyle {
+public:
+    QuickRepeatStyle() : QProxyStyle(QStringLiteral("Fusion")) {}
+    int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+                  QStyleHintReturn *returnData) const override {
+        if (hint == SH_SpinBox_ClickAutoRepeatThreshold)
+            return 200;
+        if (hint == SH_SpinBox_ClickAutoRepeatRate)
+            return 20;
+        return QProxyStyle::styleHint(hint, option, widget, returnData);
+    }
+};
+
+// A spin box button that is held steps once at once, again after the threshold, and then at the rate until it is
+// released, the pointer leaves it or the end of the range is reached.
+static void testSpinBoxRepeat() {
+    QuickRepeatStyle style;
+    QSpinBox spin;
+    spin.setStyle(&style);
+    spin.setRange(0, 1000);
+    spin.resize(160, 40);
+    spin.show();
+    settle();
+    QStyleOptionSpinBox option;
+    option.initFrom(&spin);
+    const QPoint up = style.subElementRect(QStyle::SE_SpinBoxUp, &option, &spin).center();
+    const QPoint down = style.subElementRect(QStyle::SE_SpinBoxDown, &option, &spin).center();
+    const auto mouse = [&spin](QEvent::Type type, const QPoint &at, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, QPointF(at), QPointF(at), Qt::LeftButton, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(&spin, &event);
+    };
+    mouse(QEvent::MouseButtonPress, up, Qt::LeftButton);
+    CHECK(spin.value() == 1);
+    QTest::qWait(100); // within the threshold, no more steps
+    CHECK(spin.value() == 1);
+    QTest::qWait(400);
+    const int held = spin.value();
+    CHECK(held > 3);
+    mouse(QEvent::MouseButtonRelease, up, Qt::NoButton);
+    const int released = spin.value();
+    QTest::qWait(100);
+    CHECK(spin.value() == released);
+    // A click without holding steps once.
+    mouse(QEvent::MouseButtonPress, down, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, down, Qt::NoButton);
+    QTest::qWait(300);
+    CHECK(spin.value() == released - 1);
+    // Leaving the button stops the steps.
+    mouse(QEvent::MouseButtonPress, down, Qt::LeftButton);
+    mouse(QEvent::MouseMove, QPoint(4, 4), Qt::LeftButton);
+    QTest::qWait(300);
+    CHECK(spin.value() == released - 2);
+    mouse(QEvent::MouseButtonRelease, QPoint(4, 4), Qt::NoButton);
+    // Sliding onto the other button steps that way at once, and repeats that way after the threshold.
+    spin.setValue(100);
+    mouse(QEvent::MouseButtonPress, up, Qt::LeftButton);
+    CHECK(spin.value() == 101);
+    mouse(QEvent::MouseMove, down, Qt::LeftButton);
+    CHECK(spin.value() == 100);
+    QTest::qWait(400);
+    CHECK(spin.value() < 98);
+    mouse(QEvent::MouseButtonRelease, down, Qt::NoButton);
+    // At the end of the range the steps stop, and a press of a button that cannot step does not repeat either.
+    spin.setValue(2);
+    mouse(QEvent::MouseButtonPress, down, Qt::LeftButton);
+    QTest::qWait(400);
+    CHECK(spin.value() == 0);
+    mouse(QEvent::MouseButtonRelease, down, Qt::NoButton);
+    spin.setValue(5);
+    QTest::qWait(50);
+    CHECK(spin.value() == 5);
+    spin.setStyle(nullptr);
+}
+
 // Reaches the protected parts of QDialog and QSplitter.
 class OpenDialog : public QDialog {
 public:
@@ -2516,8 +2606,86 @@ static void testLineEditActions() {
     CHECK(edit->cursorRect().left() == after);
 }
 
+// Counts the changes of font and palette that a widget is told of.
+class ChangeCounter : public QWidget {
+public:
+    using QWidget::QWidget;
+    int fonts = 0;
+    int palettes = 0;
+
+protected:
+    void changeEvent(QEvent *event) override {
+        fonts += event->type() == QEvent::FontChange ? 1 : 0;
+        palettes += event->type() == QEvent::PaletteChange ? 1 : 0;
+        QWidget::changeEvent(event);
+    }
+};
+
+// The widgets follow the settings of the desktop while the application runs, and leave alone what it chose itself.
+static void testDesktopSettings() {
+    auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
+    CHECK(platform != nullptr);
+    if (!platform)
+        return;
+    const QFont startFont = QApplication::font();
+    const QString startTheme = QIcon::themeName();
+    const QStringList startPaths = QIcon::themeSearchPaths();
+
+    QTemporaryDir themes;
+    QDir(themes.path()).mkdir("desk");
+    write(themes.path() + "/desk/index.theme", "[Icon Theme]\nName=desk\n");
+    QIcon::setThemeSearchPaths({themes.path()});
+
+    ChangeCounter plain;
+    ChangeCounter chosen;
+    QFont own = startFont;
+    own.setPointSizeF(21);
+    chosen.setFont(own);
+    ChangeCounter child(&chosen);
+    chosen.fonts = child.fonts = plain.fonts = plain.palettes = 0;
+
+    platform->desktop.font = "Sans Serif 15";
+    platform->desktop.accent = QColor(10, 20, 200);
+    platform->desktop.iconTheme = "desk";
+    platform->desktop.highContrast = true;
+    platform->desktop.reducedMotion = true;
+    platform->desktop.animations = false;
+    QWindowSystemInterface::handleDesktopSettingsChange();
+    CHECK(QApplication::font().pointSizeF() == 15 && plain.font().pointSizeF() == 15 && plain.fonts == 1);
+    CHECK(chosen.font().pointSizeF() == 21 && chosen.fonts == 0 && child.fonts == 0);
+    CHECK(plain.palettes == 1 && plain.palette().color(QPalette::Highlight) == QColor(10, 20, 200));
+    CHECK(QIcon::themeName() == "desk");
+    CHECK(QtPrivate::platformHighContrast() && QtPrivate::platformReducedMotion() &&
+          !QtPrivate::platformAnimationsEnabled());
+
+    // A theme that is not installed is not taken, and a font that did not change is not told of again.
+    platform->desktop.iconTheme = "missing";
+    QWindowSystemInterface::handleDesktopSettingsChange();
+    CHECK(QIcon::themeName() != "missing" && plain.fonts == 1);
+
+    // A palette that the application set stays.
+    QPalette fixed = QApplication::palette();
+    fixed.setColor(QPalette::Highlight, QColor(1, 2, 3));
+    QApplication::setPalette(fixed);
+    plain.palettes = 0;
+    platform->desktop.accent = QColor(200, 20, 10);
+    QWindowSystemInterface::handleDesktopSettingsChange();
+    CHECK(plain.palettes == 0 && plain.palette().color(QPalette::Highlight) == QColor(1, 2, 3));
+    QApplication::setPalette(QPalette());
+    CHECK(plain.palette().color(QPalette::Highlight) == QColor(200, 20, 10));
+
+    // Without a desktop font the default one comes back.
+    platform->desktop = {};
+    QWindowSystemInterface::handleDesktopSettingsChange();
+    CHECK(QApplication::font() == startFont && plain.fonts == 2);
+
+    QIcon::setThemeSearchPaths(startPaths);
+    CHECK(QIcon::themeName() == startTheme);
+}
+
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
+    testDesktopSettings();
     testFileSystemModel();
     testGraphicsLayoutsAndTransforms();
     testSmallerClasses();
@@ -2527,6 +2695,7 @@ int main(int argc, char *argv[]) {
     testWidgetExtras();
     testFocusExtras();
     testLineEditExtras();
+    testIconAtHigherRatio();
     testTabsAndMainWindow();
     testMenuBarCornersAndTreeAnimation();
     testTextEditExtras();
@@ -2537,6 +2706,7 @@ int main(int argc, char *argv[]) {
     testButtonExtras();
     testSmallWidgetExtras();
     testSpinBoxExtras();
+    testSpinBoxRepeat();
     testScrollAreaCompleterExtras();
     testLayoutExtras();
     testInputMethodAndGraphicsItemExtras();

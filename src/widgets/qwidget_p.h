@@ -3,6 +3,7 @@
 
 #include <QtGui/qicon.h>
 
+#include "qstylesheet_p.h"
 #include "qwidgetwindow_p.h"
 
 #include <QtCore/qlocale.h>
@@ -44,6 +45,7 @@ struct QWidget::Data {
     Qt::WindowFlags windowFlags;
     QScreen *screen = nullptr; // set with setScreen(); the window's screen otherwise
     QString styleSheet;
+    std::unique_ptr<QtPrivate::StyleSheetSaved> styleSheetSaved;
     // Set while a QGraphicsProxyWidget shows this window in a scene: the window counts as shown without a native
     // window, and its updates go to the proxy.
     std::function<void(const QRegion &)> proxyUpdate;
@@ -109,6 +111,12 @@ struct QWidget::Data {
 
 namespace QtPrivate {
 
+// A new style of the kind that an application has unless it sets one: the one that the user asked for with -style or
+// QT_STYLE_OVERRIDE, else NtAdwaita on GNOME, else Fusion.
+QStyle *createDefaultStyle();
+// Whether the list of desktops that XDG_CURRENT_DESKTOP holds ("ubuntu:GNOME") has GNOME in it.
+bool desktopIsGnome(const QString &desktop);
+
 // Reaches the private parts of QWidget for the window, the layouts and the application.
 struct WidgetAccess {
     static QWidget::Data &data(QWidget *w) { return *w->m_d; }
@@ -120,6 +128,9 @@ struct WidgetAccess {
     static QWidget *up(const QWidget *w) { return w->isWindow() ? nullptr : w->parentWidget(); }
     // Whether a modal window that is shown blocks the input of the window `top`.
     static bool blockedByModal(const QWidget *top);
+    // The style of the application changed its looks (QMaterialStyle, to the system's new colors): the widgets are
+    // polished by it again and told, as QApplication::setStyle() does for a new style.
+    static void restyleApplication();
     // Keeps the list of the modal windows that are shown, in the order they were shown.
     static void modalShown(QWidget *top);
     static void modalHidden(QWidget *top);
@@ -155,6 +166,9 @@ struct WidgetAccess {
     // again.
     static void tappedInput(const QWidget *target);
     static std::vector<QWidget *> tabChain(QWidget *top);
+    // Gives `widget`, or it and all below it, the colors, fonts and margins that its style sheets ask for.
+    static void polishStyleSheet(QWidget *widget);
+    static void polishStyleSheetTree(QWidget *widget);
     static void setFocusWidget(QWidget *top, QWidget *w);
     static void clearReferences(QWidget *w);
     static void registerTopLevel(QWidget *w);

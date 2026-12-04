@@ -897,6 +897,267 @@ void testPlaybackRate(const QTemporaryDir &dir) {
     g_world->takePlayed();
 }
 
+// Makes a 2 s, 320x240 clip at 25 frames a second with a 440 Hz tone, with the ffmpeg program: H.264 and AAC in
+// MP4, or MPEG-4 part 2 where there is no H.264 encoder. Returns an empty string without the program.
+QString makeClip(const QTemporaryDir &dir) {
+    const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    if (ffmpeg.isEmpty())
+        return QString();
+    const QString path = dir.filePath(QStringLiteral("clip.mp4"));
+    for (const char *codec : {"libx264", "mpeg4"}) {
+        const int code = QProcess::execute(
+            ffmpeg, {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-y"), QStringLiteral("-f"),
+                     QStringLiteral("lavfi"), QStringLiteral("-i"),
+                     QStringLiteral("testsrc=size=320x240:rate=25:duration=2"), QStringLiteral("-f"),
+                     QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("sine=frequency=440:duration=2"),
+                     QStringLiteral("-c:v"), QString::fromLatin1(codec), QStringLiteral("-pix_fmt"),
+                     QStringLiteral("yuv420p"), QStringLiteral("-c:a"), QStringLiteral("aac"), path});
+        if (code == 0 && QFileInfo(path).size() > 0)
+            return path;
+    }
+    return QString();
+}
+
+// The FFmpeg backend: video into a sink, compressed audio through the fake output at four times real time.
+void testFfmpegPlayer(const QTemporaryDir &dir) {
+#ifndef NT_HAVE_FFMPEG
+    Q_UNUSED(dir);
+    std::printf("SKIP FFmpeg player tests: Nt was built without FFmpeg\n");
+#else
+    const QString clip = makeClip(dir);
+    if (clip.isEmpty()) {
+        std::printf("SKIP FFmpeg player tests: the ffmpeg program is not there to make a test clip\n");
+        return;
+    }
+    g_world->takePlayed();
+    QMediaPlayer player;
+    QAudioOutput output;
+    player.setAudioOutput(&output);
+    QVideoSink sink;
+    player.setVideoSink(&sink);
+    CHECK(player.videoSink() == &sink);
+    QList<qint64> starts;
+    QSize frameSize;
+    QObject::connect(&sink, &QVideoSink::videoFrameChanged, [&](const QVideoFrame &frame) {
+        starts.append(frame.startTime());
+        frameSize = frame.size();
+    });
+    QList<QMediaPlayer::MediaStatus> statuses;
+    QObject::connect(&player, &QMediaPlayer::mediaStatusChanged,
+                     [&](QMediaPlayer::MediaStatus s) { statuses.append(s); });
+    int videoChanges = 0;
+    QObject::connect(&player, &QMediaPlayer::hasVideoChanged, [&](bool) { ++videoChanges; });
+
+    // Loads.
+    player.setSource(QUrl::fromLocalFile(clip));
+    CHECK(statuses == (QList<QMediaPlayer::MediaStatus>{QMediaPlayer::LoadingMedia, QMediaPlayer::LoadedMedia}));
+    CHECK(player.error() == QMediaPlayer::NoError);
+    CHECK(std::abs(player.duration() - 2000) <= 100);
+    CHECK(player.hasVideo() && player.hasAudio());
+    CHECK(videoChanges == 1);
+    CHECK(player.isSeekable());
+    const QMediaMetaData meta = player.metaData();
+    CHECK(meta.value(QMediaMetaData::Resolution).toSize() == QSize(320, 240));
+    CHECK(meta.value(QMediaMetaData::FileFormat).value<QMediaFormat::FileFormat>() == QMediaFormat::MPEG4);
+    const auto codec = meta.value(QMediaMetaData::VideoCodec).value<QMediaFormat::VideoCodec>();
+    CHECK(codec == QMediaFormat::VideoCodec::H264 || codec == QMediaFormat::VideoCodec::MPEG4);
+    CHECK(meta.value(QMediaMetaData::AudioCodec).value<QMediaFormat::AudioCodec>() == QMediaFormat::AudioCodec::AAC);
+
+    // Plays to the end, with frames in order and sound on the output.
+    player.play();
+    CHECK(player.mediaStatus() == QMediaPlayer::BufferedMedia);
+    CHECK(waitFor([&] { return player.position() > 0; }));
+    CHECK(waitFor([&] { return player.mediaStatus() == QMediaPlayer::EndOfMedia; }));
+    CHECK(player.playbackState() == QMediaPlayer::StoppedState);
+    CHECK(player.position() == player.duration());
+    CHECK(starts.size() >= 5);
+    CHECK(frameSize == QSize(320, 240));
+    CHECK(sink.videoSize() == QSize(320, 240));
+    CHECK(std::is_sorted(starts.begin(), starts.end()));
+    CHECK(!starts.isEmpty() && starts.first() < 100000 && starts.last() >= 1800000);
+    // 2 s of 48 kHz stereo 16-bit, give or take the encoder's padding.
+    CHECK(std::abs(g_world->takePlayed().size() - 2 * 48000 * 4) <= 48000 * 4 / 10);
+    const QImage picture = sink.videoFrame().toImage();
+    CHECK(picture.size() == QSize(320, 240));
+
+    // Two loops: the times go back to the start once.
+    starts.clear();
+    player.setLoops(2);
+    player.play();
+    CHECK(waitFor([&] { return player.mediaStatus() == QMediaPlayer::EndOfMedia; }));
+    int wraps = 0;
+    for (qsizetype i = 1; i < starts.size(); ++i)
+        wraps += starts[i] < starts[i - 1] ? 1 : 0;
+    CHECK(wraps == 1);
+    CHECK(std::abs(g_world->takePlayed().size() - 4 * 48000 * 4) <= 48000 * 4 / 5);
+    player.setLoops(QMediaPlayer::Once);
+
+    // Seeking while playing: the next frame is from where it went.
+    player.play();
+    CHECK(waitFor([&] { return !starts.isEmpty() && player.position() > 100; }));
+    player.setPosition(1000);
+    starts.clear();
+    CHECK(waitFor([&] { return !starts.isEmpty(); }));
+    CHECK(!starts.isEmpty() && starts.first() >= 960000);
+    CHECK(player.position() >= 1000);
+
+    // Pausing holds the position; a seek while paused shows the frame there.
+    player.pause();
+    CHECK(player.playbackState() == QMediaPlayer::PausedState);
+    const qint64 pausedAt = player.position();
+    spinEvents(80);
+    CHECK(player.position() == pausedAt);
+    starts.clear();
+    player.setPosition(400);
+    CHECK(waitFor([&] { return !starts.isEmpty(); }));
+    CHECK(!starts.isEmpty() && starts.first() >= 360000 && starts.first() < 500000);
+    CHECK(player.position() == 400);
+    player.play();
+    CHECK(waitFor([&] { return player.mediaStatus() == QMediaPlayer::EndOfMedia; }));
+
+    // Without an audio output the clock is the wall clock.
+    player.setAudioOutput(nullptr);
+    player.setPosition(1600);
+    QElapsedTimer wall;
+    wall.start();
+    player.play();
+    CHECK(waitFor([&] { return player.mediaStatus() == QMediaPlayer::EndOfMedia; }));
+    CHECK(wall.elapsed() >= 300);
+    player.setAudioOutput(&output);
+    g_world->takePlayed();
+
+    // From a buffer.
+    QFile file(clip);
+    CHECK(file.open(QIODevice::ReadOnly));
+    QBuffer buffer;
+    buffer.setData(file.readAll());
+    buffer.open(QIODevice::ReadOnly);
+    player.setSourceDevice(&buffer, QUrl(QStringLiteral("memory:clip")));
+    CHECK(player.mediaStatus() == QMediaPlayer::LoadedMedia);
+    CHECK(player.hasVideo());
+    starts.clear();
+    player.setPosition(1500);
+    player.play();
+    CHECK(waitFor([&] { return player.mediaStatus() == QMediaPlayer::EndOfMedia; }));
+    CHECK(!starts.isEmpty() && starts.first() >= 1460000);
+
+    // Not media.
+    QList<QMediaPlayer::Error> errors;
+    QObject::connect(&player, &QMediaPlayer::errorOccurred,
+                     [&](QMediaPlayer::Error e, const QString &) { errors.append(e); });
+    const QString text = writeFile(dir, QStringLiteral("notes.txt"), QByteArray("these are not moving pictures\n"));
+    player.setSource(QUrl::fromLocalFile(text));
+    CHECK(player.mediaStatus() == QMediaPlayer::InvalidMedia);
+    CHECK(player.error() == QMediaPlayer::FormatError);
+    CHECK(errors == QList<QMediaPlayer::Error>{QMediaPlayer::FormatError});
+    CHECK(!player.hasVideo() && videoChanges == 4); // on, off, on (buffer), off
+
+    // Destroying the sink, then the player, while playing.
+    {
+        auto *transient = new QVideoSink;
+        auto *p = new QMediaPlayer;
+        p->setAudioOutput(&output);
+        p->setVideoOutput(transient);
+        p->setSource(QUrl::fromLocalFile(clip));
+        p->play();
+        CHECK(waitFor([&] { return p->position() > 50; }));
+        delete transient;
+        spinEvents(50);
+        CHECK(p->videoSink() == nullptr);
+        CHECK(p->isPlaying());
+        delete p;
+    }
+    spinEvents(20);
+    g_world->takePlayed();
+#endif
+}
+
+#ifdef NT_HAVE_FFMPEG
+std::mutex g_logMutex;
+QStringList g_mediaLog;
+QtMessageHandler g_previousHandler = nullptr;
+
+void captureMediaLog(QtMsgType type, const QMessageLogContext &context, const QString &message) {
+    if (context.category && std::strcmp(context.category, "nt.multimedia") == 0) {
+        const std::lock_guard<std::mutex> lock(g_logMutex);
+        g_mediaLog.append(message);
+    }
+    if (g_previousHandler)
+        g_previousHandler(type, context, message);
+}
+
+// Plays the clip with NT_MEDIA_HWDECODE set to mode; returns the decoder log line, the frames' pixel formats in
+// frameFormats.
+QString playWithDecoder(const QString &clip, const char *mode, QList<QVideoFrameFormat::PixelFormat> *frameFormats) {
+    qputenv("NT_MEDIA_HWDECODE", mode);
+    {
+        const std::lock_guard<std::mutex> lock(g_logMutex);
+        g_mediaLog.clear();
+    }
+    QMediaPlayer player;
+    QAudioOutput output;
+    player.setAudioOutput(&output);
+    QVideoSink sink;
+    player.setVideoSink(&sink);
+    QList<qint64> starts;
+    bool sized = true;
+    QObject::connect(&sink, &QVideoSink::videoFrameChanged, [&](const QVideoFrame &frame) {
+        starts.append(frame.startTime());
+        frameFormats->append(frame.pixelFormat());
+        sized = sized && frame.size() == QSize(320, 240);
+    });
+    player.setSource(QUrl::fromLocalFile(clip));
+    player.play();
+    CHECK(waitFor([&] { return player.mediaStatus() == QMediaPlayer::EndOfMedia; }));
+    CHECK(starts.size() >= 5);
+    CHECK(sized);
+    CHECK(std::is_sorted(starts.begin(), starts.end()));
+    CHECK(!starts.isEmpty() && starts.last() >= 1800000);
+    qunsetenv("NT_MEDIA_HWDECODE");
+    g_world->takePlayed();
+    const std::lock_guard<std::mutex> lock(g_logMutex);
+    for (const QString &line : g_mediaLog)
+        if (line.contains(QStringLiteral("video decoder")))
+            return line;
+    return QString();
+}
+#endif
+
+// Software decoding when asked for, and VA-API where the machine has it.
+void testFfmpegDecoders(const QTemporaryDir &dir) {
+#ifndef NT_HAVE_FFMPEG
+    Q_UNUSED(dir);
+#else
+    const QString clip = QFileInfo::exists(dir.filePath(QStringLiteral("clip.mp4")))
+                             ? dir.filePath(QStringLiteral("clip.mp4"))
+                             : makeClip(dir);
+    if (clip.isEmpty()) {
+        std::printf("SKIP FFmpeg decoder tests: the ffmpeg program is not there to make a test clip\n");
+        return;
+    }
+    g_previousHandler = qInstallMessageHandler(captureMediaLog);
+
+    QList<QVideoFrameFormat::PixelFormat> formats;
+    const QString software = playWithDecoder(clip, "none", &formats);
+    CHECK(software.endsWith(QStringLiteral(", software")));
+    CHECK(!formats.isEmpty() && !formats.contains(QVideoFrameFormat::Format_NV12));
+
+    if (QDir(QStringLiteral("/dev/dri")).entryList({QStringLiteral("renderD*")}, QDir::System).isEmpty()) {
+        std::printf("SKIP VA-API decoding: no DRM render node\n");
+    } else {
+        formats.clear();
+        const QString hardware = playWithDecoder(clip, "vaapi", &formats);
+        if (!hardware.contains(QStringLiteral("VA-API on"))) {
+            std::printf("SKIP VA-API decoding: the device cannot decode the clip (%s)\n", qPrintable(hardware));
+        } else {
+            std::printf("%s\n", qPrintable(hardware));
+            CHECK(!formats.isEmpty() && formats.count(QVideoFrameFormat::Format_NV12) == formats.size());
+        }
+    }
+    qInstallMessageHandler(g_previousHandler);
+#endif
+}
+
 void testMetaData(const QTemporaryDir &dir) {
     // A LIST/INFO chunk before the samples.
     QByteArray info("INFO");
@@ -1186,6 +1447,8 @@ int main(int argc, char **argv) {
     testPlayer(dir);
     testPlaybackRate(dir);
     testMetaData(dir);
+    testFfmpegPlayer(dir);
+    testFfmpegDecoders(dir);
     testMonitor();
 
     spinEvents(50); // let detached drains finish

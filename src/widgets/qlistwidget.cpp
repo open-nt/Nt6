@@ -1,5 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qlistwidget.h>
+#include "qmaterialstyle_p.h"
+#include "qitemviewstyle_p.h"
 
 #include <QtCore/qdatastream.h>
 
@@ -489,9 +491,13 @@ int QListWidget::rowHeight() const {
             break;
         }
     }
-    // The Material style's rows are for a finger.
-    if (m_viewMode == QListView::ListMode && qobject_cast<const QMaterialStyle *>(style()))
-        height = std::max(height, materialRowHeight);
+    // The Material style's rows are for a finger; those of a completer's popup are as high as the style says.
+    if (m_viewMode == QListView::ListMode && QtPrivate::materialStyle(style())) {
+        const int popupRow = QMaterialStyle::completerRowHeight(this);
+        height = std::max(height, popupRow > 0 ? popupRow : materialRowHeight);
+    }
+    if (const auto *adwaita = QtPrivate::itemViewStyle(style()))
+        height = std::max(height, adwaita->sidebarRowHeight(this));
     return height;
 }
 
@@ -943,15 +949,17 @@ void QListWidget::layoutItems() const {
     }
     // Rows one under the other, rowHeight() high or as high as the size hint of their item.
     const int base = std::max(1, rowHeight());
-    const bool material = qobject_cast<const QMaterialStyle *>(style()) != nullptr;
+    const bool material = QtPrivate::materialStyle(style()) != nullptr;
+    const QSize picture = material ? QMaterialStyle::listLeadingSize(this) : QSize();
     int top = m_spacing;
     for (std::size_t r = 0; r < m_items.size(); ++r) {
         if (m_items[r]->m_hidden)
             continue;
         int h = std::max(base, m_items[r]->m_sizeHint.height());
-        // A Material row of two or three lines is 72 or 88 high.
-        if (material && QMaterialStyle::isMultiPartRow(m_items[r]->m_text))
-            h = std::max(h, QMaterialStyle::listRowHeight(m_items[r]->m_text));
+        // A Material row of two or three lines is 72 or 88 high, and one with an image has room around it.
+        const bool leading = picture.isValid() && !m_items[r]->m_icon.isNull();
+        if (material && (leading || QMaterialStyle::isMultiPartRow(m_items[r]->m_text)))
+            h = std::max(h, QMaterialStyle::listRowHeight(m_items[r]->m_text, leading ? picture.height() : 0));
         m_rects[r] = QRect(m_spacing, top, std::max(1, width - 2 * m_spacing), h);
         top += h + m_spacing;
     }
@@ -1145,11 +1153,24 @@ void QListWidget::paintEvent(QPaintEvent *event) {
     const QPalette &pal = palette();
     const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
     const QRect all = viewport()->rect();
-    painter.fillRect(all, pal.color(group, QPalette::Base));
+    QColor background = pal.color(group, QPalette::Base);
+    if (const auto *adwaita = QtPrivate::itemViewStyle(style())) {
+        if (const QColor sidebar = adwaita->sidebarBackground(this, pal); sidebar.isValid())
+            background = sidebar;
+    }
+    painter.fillRect(all, background);
     const int offset = verticalScrollBar()->value();
     const QColor highlight = pal.color(group, QPalette::Highlight);
     const bool iconMode = m_viewMode == QListView::IconMode;
     layoutItems();
+    // The first and last rows that show: the ends of a segmented list.
+    int firstShown = -1, lastShown = -1;
+    for (int r = 0; r < count(); ++r) {
+        if (!m_items[static_cast<std::size_t>(r)]->m_hidden) {
+            firstShown = firstShown < 0 ? r : firstShown;
+            lastShown = r;
+        }
+    }
     for (int r = 0; r < count(); ++r) {
         const QRect rect = m_rects[static_cast<std::size_t>(r)].translated(0, -offset);
         if (rect.isEmpty() || !rect.intersects(all))
@@ -1157,11 +1178,15 @@ void QListWidget::paintEvent(QPaintEvent *event) {
         const QListWidgetItem *it = m_items[static_cast<std::size_t>(r)];
         const bool selected = it->isSelected();
         const bool on = isEnabled() && (it->flags() & Qt::ItemIsEnabled);
-        const auto *material = iconMode ? nullptr : qobject_cast<const QMaterialStyle *>(style());
+        const auto *material = iconMode ? nullptr : QtPrivate::materialStyle(style());
+        const auto *adwaita = iconMode ? nullptr : QtPrivate::itemViewStyle(style());
+        QColor selectedText = pal.color(group, QPalette::HighlightedText);
         if (material)
             material->drawListRow(&painter, rect, selected, on,
                                   it->background().style() != Qt::NoBrush ? QBrush(it->background().color()) : QBrush(),
-                                  this);
+                                  this, r == firstShown, r == lastShown, r);
+        else if (selected && adwaita)
+            selectedText = adwaita->drawSelectedRow(&painter, rect, pal, this);
         else if (selected)
             painter.fillRect(rect, highlight);
         else if (it->background().style() != Qt::NoBrush)
@@ -1171,7 +1196,7 @@ void QListWidget::paintEvent(QPaintEvent *event) {
         const QIcon::Mode iconState = !on ? QIcon::Disabled : selected ? QIcon::Selected : QIcon::Normal;
         QColor color = pal.color(on ? QPalette::Active : QPalette::Disabled, QPalette::Text);
         if (selected)
-            color = pal.color(group, QPalette::HighlightedText);
+            color = selectedText;
         else if (it->foreground().style() != Qt::NoBrush && on)
             color = it->foreground().color();
         const QFont font = it->font();
@@ -1192,15 +1217,28 @@ void QListWidget::paintEvent(QPaintEvent *event) {
             painter.drawText(textRect, Qt::AlignHCenter | Qt::AlignTop | (m_wordWrap ? Qt::TextWordWrap : 0), text);
             painter.setClipping(false);
         } else {
-            const int margin = !material                            ? textMargin
+            const int inset = adwaita ? adwaita->sidebarPadding(this) : 0;
+            const int margin = !material                            ? std::max(textMargin, inset)
                                : QMaterialStyle::isDrawerList(this) ? materialDrawerMargin
                                                                     : materialMargin;
             const int gap = material ? materialSpacing : textMargin;
             int iconWidth = 0;
             // A row of more than one line, or with a trailing text, is drawn by the style.
             const bool multiPart = material && QMaterialStyle::isMultiPartRow(it->text());
+            // The Material style draws the check box of an item that has a check state at the trailing end.
+            const QVariant check = material ? it->data(Qt::CheckStateRole) : QVariant();
+            // Or, without one, the trailing icon of the list.
+            const QIcon trailing = material && !check.isValid() ? QMaterialStyle::listTrailingIcon(this) : QIcon();
+            const int checkRoom = check.isValid() || !trailing.isNull() ? QMaterialStyle::listCheckRoom() : 0;
+            if (check.isValid())
+                material->drawListCheck(&painter, QMaterialStyle::listCheckRect(rect, it->text(), this),
+                                        static_cast<Qt::CheckState>(check.toInt()), on, this);
+            else if (material && !trailing.isNull())
+                material->drawListTrailingIcon(&painter, QMaterialStyle::listTrailingIconRect(rect, it->text(), this),
+                                               trailing, selected, on);
             if (!it->icon().isNull()) {
-                const QSize size = iconSize().isValid() ? iconSize() : QSize(16, 16);
+                const QSize picture = material ? QMaterialStyle::listLeadingSize(this) : QSize();
+                const QSize size = picture.isValid() ? picture : iconSize().isValid() ? iconSize() : QSize(16, 16);
                 const QRect room(rect.left() + margin, rect.top(), size.width(), rect.height());
                 if (material)
                     material->drawRowIcon(
@@ -1208,18 +1246,23 @@ void QListWidget::paintEvent(QPaintEvent *event) {
                         QRect(QPoint(room.left(), QMaterialStyle::listRowContentTop(
                                                       rect, size.height(), multiPart ? it->text() : QString())),
                               size),
-                        it->icon(), iconState, selected, on);
+                        it->icon(), iconState, selected, on, this);
                 else
                     it->icon().paint(&painter, room, Qt::AlignCenter, iconState);
                 iconWidth = size.width() + gap;
             }
             if (multiPart) {
                 painter.setClipRect(rect);
-                material->drawListRowText(&painter, rect.adjusted(margin + iconWidth, 0, -margin, 0), it->text(), font,
-                                          color, it->textAlignment(), selected, on);
+                material->drawListRowText(&painter, rect.adjusted(margin + iconWidth, 0, -margin - checkRoom, 0),
+                                          it->text(), font, color, it->textAlignment(), selected, on, this);
                 painter.setClipping(false);
-            } else if (!it->text().isEmpty()) {
-                const QRect textRect = rect.adjusted(margin + iconWidth, 0, -margin, 0);
+            } else if (!it->text().isEmpty() &&
+                       !(material && !m_wordWrap &&
+                         material->drawCompletionText(&painter,
+                                                      rect.adjusted(margin + iconWidth, 0, -margin - checkRoom, 0),
+                                                      it->text(), font, on, this))) {
+                // The rows of a completer's popup emphasize what matches the typed text; the style drew those above.
+                const QRect textRect = rect.adjusted(margin + iconWidth, 0, -margin - checkRoom, 0);
                 painter.setFont(font);
                 painter.setPen(color);
                 painter.setClipRect(rect);
@@ -1231,7 +1274,8 @@ void QListWidget::paintEvent(QPaintEvent *event) {
                 painter.setClipping(false);
             }
         }
-        if (r == m_current && hasFocus() && material) {
+        const auto *focusHooks = QtPrivate::itemViewStyle(style());
+        if (r == m_current && hasFocus() && (material || (focusHooks && focusHooks->focusFromStyle()))) {
             // The style says when a ring shows: with the keyboard, not after a tap.
             QStyleOption focus;
             focus.initFrom(this);
@@ -1308,6 +1352,13 @@ void QListWidget::mouseReleaseEvent(QMouseEvent *event) {
     const int r = rowAt(event->pos());
     const bool clicked = r >= 0 && r == m_pressed && enabled(r);
     m_pressed = -1;
+    // A click on the check box of a Material row toggles it, as Qt's delegate does, before the click is told.
+    if (clicked && m_viewMode == QListView::ListMode && QtPrivate::materialStyle(style())) {
+        const QRect rect = itemRect(r).translated(0, -verticalScrollBar()->value());
+        const QRect box = QMaterialStyle::listCheckRect(rect, item(r)->text(), this);
+        if (QMaterialStyle::listCheckTarget(box, rect).contains(event->pos()))
+            toggleCheck(r);
+    }
     if (clicked)
         emit itemClicked(item(r));
     event->accept();
@@ -1330,6 +1381,16 @@ void QListWidget::mouseDoubleClickEvent(QMouseEvent *event) {
             editItem(item(r));
     }
     event->accept();
+}
+
+// Toggles the check box of the item at `row`, if it has one that the user may check; true if it did.
+bool QListWidget::toggleCheck(int row) {
+    QListWidgetItem *it = item(row);
+    const QVariant state = it ? it->data(Qt::CheckStateRole) : QVariant();
+    if (!state.isValid() || !(it->flags() & Qt::ItemIsUserCheckable) || !enabled(row))
+        return false;
+    it->setCheckState(state.toInt() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+    return true;
 }
 
 // Moves the current item to `target`, and selects it as the mode and the modifiers say.
@@ -1444,6 +1505,12 @@ void QListWidget::keyPressEvent(QKeyEvent *event) {
         target = step(count(), -1);
         break;
     case Qt::Key_Space:
+        // Under the Material style, which draws the check box, Space toggles that of a checkable item.
+        if (m_current >= 0 && m_viewMode == QListView::ListMode && QtPrivate::materialStyle(style()) &&
+            toggleCheck(m_current)) {
+            event->accept();
+            return;
+        }
         if (m_current >= 0) {
             if (selectionMode() == MultiSelection ||
                 (selectionMode() == ExtendedSelection && (modifiers & Qt::ControlModifier)))
@@ -1888,7 +1955,9 @@ QList<QListWidgetItem *> QListWidget::items(const QMimeData *data) const {
     \fn void QListWidgetItem::setCheckState(Qt::CheckState state)
     \since 6.0
 
-    Sets the check state of the item to \a state. The list keeps it; it draws no check box.
+    Sets the check state of the item to \a state. Under QMaterialStyle the list draws a check box at the trailing
+    end of the row, which a click or Space toggles if the item has Qt::ItemIsUserCheckable; under other styles the
+    list keeps the state and draws no check box.
 */
 
 /*!

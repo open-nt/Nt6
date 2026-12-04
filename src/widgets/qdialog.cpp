@@ -1,5 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qdialog.h>
+#include "qitemviewstyle_p.h"
+#include "qmaterialstyle_p.h"
 
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlayout.h>
@@ -112,14 +114,46 @@ void QDialog::setModal(bool modal) { setWindowModality(modal ? Qt::ApplicationMo
 /*!
     \reimp
 
-    The Material style draws the window title as a headline here, where dialogs have no title bar.
+    The Material style draws the window title as a headline here, where dialogs have no title bar, and the drag handle
+    of a bottom sheet. The Fluent style paints the body and the footer of a content dialog.
 */
 void QDialog::paintEvent(QPaintEvent *event) {
     QWidget::paintEvent(event);
-    if (const auto *material = qobject_cast<const QMaterialStyle *>(style())) {
+    if (const auto *hooks = QtPrivate::itemViewStyle(style())) {
+        QPainter painter(this);
+        hooks->drawDialog(&painter, this);
+    }
+    if (const auto *material = QtPrivate::materialStyle(style())) {
         QPainter painter(this);
         material->drawHeadline(&painter, this);
     }
+}
+
+/*!
+    \reimp
+
+    A dialog with the Material style's headline has a height for its width, since the headline wraps.
+*/
+bool QDialog::hasHeightForWidth() const {
+    const auto *material = QtPrivate::materialStyle(style());
+    return QWidget::hasHeightForWidth() || (material && material->headlineTop(this, width()) >= 0);
+}
+
+/*!
+    \reimp
+
+    The height at the width \a w includes the room of the Material style's headline on as many lines as it takes
+    at that width.
+*/
+int QDialog::heightForWidth(int w) const {
+    int height = QWidget::heightForWidth(w);
+    const auto *material = QtPrivate::materialStyle(style());
+    const int top = material ? material->headlineTop(this, w) : -1;
+    if (top < 0)
+        return height;
+    if (height < 0)
+        height = sizeHint().height();
+    return height + top - contentsMargins().top();
 }
 
 // A platform with a small screen makes a dialog narrower than it asks to be, and as high as it has to be then.
@@ -139,10 +173,13 @@ void QDialog::fitPlatformWidth() {
 
     The first time the dialog is shown it takes its size hint, unless it was resized, and is centered over the window
     of its parent, or on the screen if it has no parent, unless it was moved. Hiding the dialog ends exec().
+
+    A sheet of QMaterialStyle (see \l{QMaterialStyle}{materialSheet}) is hidden at once too, as any other dialog: it is
+    no longer visible, and exec() returns. A picture of it, which takes no input, slides back to its edge in its place.
 */
 void QDialog::setVisible(bool visible) {
     // A sheet of the Material style goes to its edge every time, as the window it is on may have changed.
-    const auto *material = qobject_cast<const QMaterialStyle *>(style());
+    const auto *material = QtPrivate::materialStyle(style());
     // Before the dialog takes its size: where there is no title bar, the Material style draws the title inside.
     if (visible && isWindow() && !isVisible() && material) {
         const int before = contentsMargins().top();
@@ -162,6 +199,9 @@ void QDialog::setVisible(bool visible) {
         if (pos() == QPoint(0, 0))
             adjustPosition(parentWidget());
     }
+    // A sheet that goes leaves a picture of itself sliding back to its edge; the dialog itself is hidden now.
+    if (!visible && isWindow() && isVisible() && material)
+        material->slideSheetOut(this);
     QWidget::setVisible(visible);
     if (!visible && m_loop)
         m_loop->exit();
@@ -343,6 +383,9 @@ void QDialog::setSizeGripEnabled(bool enabled) {
 */
 void QDialog::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);
+    // The Material style's headline wraps to the new width, and takes more or less room above the contents.
+    if (const auto *material = QtPrivate::materialStyle(style()))
+        material->fitHeadline(this);
     if (m_sizeGrip) {
         m_sizeGrip->move(width() - m_sizeGrip->width(), height() - m_sizeGrip->height());
         m_sizeGrip->raise();

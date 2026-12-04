@@ -4,6 +4,7 @@
 #include "qmediaplayer_ffmpeg_p.h"
 #include "qvideobackend_p.h"
 
+#include <QtCore/qdir.h>
 #include <QtCore/qelapsedtimer.h>
 #include <QtCore/qiodevice.h>
 #include <QtCore/qloggingcategory.h>
@@ -21,6 +22,8 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
+#include <libavutil/hwcontext.h>
+#include <libavutil/pixdesc.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/opt.h>
 #include <libswresample/swresample.h>
@@ -48,6 +51,9 @@ constexpr int kPresentIntervalMs = 5;
 constexpr int kIoBufferSize = 65536;
 
 const AVRational kMicroseconds{1, 1000000};
+
+// Which decoder plays each source.
+Q_LOGGING_CATEGORY(lcMedia, "nt.multimedia")
 
 // FFmpeg's own messages, hidden unless this category's debug output is turned on (or FFmpeg gives up).
 Q_LOGGING_CATEGORY(lcFfmpeg, "nt.multimedia.ffmpeg", QtWarningMsg)
@@ -173,6 +179,28 @@ AVSampleFormat sampleFormatOf(QAudioFormat::SampleFormat format) {
     }
 }
 
+// What NT_MEDIA_HWDECODE asks for: auto (the default) and vaapi try VA-API, none decodes in software.
+enum class HwMode { Auto, Vaapi, None };
+
+HwMode hwMode() {
+    const QByteArray mode = qgetenv("NT_MEDIA_HWDECODE").trimmed().toLower();
+    if (mode == "none" || mode == "off" || mode == "software")
+        return HwMode::None;
+    if (mode == "vaapi")
+        return HwMode::Vaapi;
+    return HwMode::Auto;
+}
+
+// NT_MEDIA_VAAPI_DEVICE, or the first DRM render node.
+QString vaapiDevice() {
+    const QString named = QString::fromLocal8Bit(qgetenv("NT_MEDIA_VAAPI_DEVICE")).trimmed();
+    if (!named.isEmpty())
+        return named;
+    const QStringList nodes =
+        QDir(QStringLiteral("/dev/dri")).entryList({QStringLiteral("renderD*")}, QDir::System, QDir::Name);
+    return nodes.isEmpty() ? QString() : QStringLiteral("/dev/dri/") + nodes.first();
+}
+
 } // namespace
 
 class MediaEnginePrivate;
@@ -214,6 +242,8 @@ public:
         stop();
         avcodec_free_context(&vdec);
         avcodec_free_context(&adec);
+        av_buffer_unref(&hwDevice);
+        av_frame_free(&hwDownload);
         sws_freeContext(sws);
         swr_free(&swr);
         avformat_close_input(&fmt);
@@ -329,6 +359,27 @@ public:
         dst[2] = dst[1] + qsizetype(cw) * ch;
         const int dstStride[3] = {w, cw, cw};
         const auto pf = AVPixelFormat(frame->format);
+        if (pf == AV_PIX_FMT_NV12) { // what VA-API surfaces download as
+            QByteArray nv12(qsizetype(w) * h + qsizetype(cw) * 2 * ch, Qt::Uninitialized);
+            auto *y = reinterpret_cast<uint8_t *>(nv12.data());
+            uint8_t *uv = y + qsizetype(w) * h;
+            for (int row = 0; row < h; ++row)
+                std::memcpy(y + qsizetype(row) * w, frame->data[0] + qsizetype(row) * frame->linesize[0],
+                            std::size_t(w));
+            for (int row = 0; row < ch; ++row)
+                std::memcpy(uv + qsizetype(row) * cw * 2, frame->data[1] + qsizetype(row) * frame->linesize[1],
+                            std::size_t(cw) * 2);
+            QVideoFrameFormat format(QSize(w, h), QVideoFrameFormat::Format_NV12);
+            format.setColorRange(frame->color_range == AVCOL_RANGE_JPEG ? QVideoFrameFormat::ColorRange_Full
+                                                                        : QVideoFrameFormat::ColorRange_Video);
+            format.setColorSpace(frame->colorspace == AVCOL_SPC_BT709 ? QVideoFrameFormat::ColorSpace_BT709
+                                                                      : QVideoFrameFormat::ColorSpace_BT601);
+            format.setStreamFrameRate(frameRate);
+            QVideoFrame out = makeVideoFrame(format, nv12);
+            out.setStartTime(ptsUs);
+            out.setEndTime(ptsUs + durUs);
+            return out;
+        }
         if (pf == AV_PIX_FMT_YUV420P || pf == AV_PIX_FMT_YUVJ420P) {
             for (int p = 0; p < 3; ++p) {
                 const int rows = p == 0 ? h : ch;
@@ -368,10 +419,34 @@ public:
         qint64 audioSamples = 0; // audio handed on in this loop, in samples of params.rate
         qint64 lastVideoEnd = 0; // media time
         int lateDrops = 0;
+        // After a switch from VA-API to software, what was already handed on is decoded again but not shown.
+        qint64 lastVideoPtsUs = INT64_MIN;
+        qint64 videoSkipUntilUs = INT64_MIN;
+        int64_t lastAudioPts = AV_NOPTS_VALUE;
+        int64_t audioSkipPts = AV_NOPTS_VALUE;
     };
 
-    void handleVideo(const AVFrame *frame, qint64 loopOffset, qint64 targetUs, LoopState &s) {
+    // Returns false if a VA-API frame cannot be downloaded.
+    bool handleVideo(const AVFrame *decoded, qint64 loopOffset, qint64 targetUs, LoopState &s) {
         const AVStream *st = fmt->streams[vIndex];
+        const bool hardware = hwPixFmt != AV_PIX_FMT_NONE && decoded->format == hwPixFmt;
+        if (!decoderLogged) {
+            decoderLogged = true;
+            qCInfo(lcMedia).noquote() << QStringLiteral("%1: video decoder %2, %3")
+                                             .arg(sourceName, QString::fromLatin1(vdec->codec->name),
+                                                  hardware ? QStringLiteral("VA-API on %1").arg(hwDeviceName)
+                                                           : QStringLiteral("software"));
+        }
+        const AVFrame *frame = decoded;
+        if (hardware) {
+            if (!hwDownload)
+                hwDownload = av_frame_alloc();
+            av_frame_unref(hwDownload);
+            if (!hwDownload || av_hwframe_transfer_data(hwDownload, decoded, 0) < 0 ||
+                av_frame_copy_props(hwDownload, decoded) < 0)
+                return false;
+            frame = hwDownload;
+        }
         const int64_t pts = frame->best_effort_timestamp != AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts;
         qint64 durUs = frame->duration > 0 ? av_rescale_q(frame->duration, st->time_base, kMicroseconds) : 0;
         if (durUs <= 0)
@@ -379,20 +454,126 @@ public:
         const qint64 ptsUs = pts != AV_NOPTS_VALUE ? mediaUs(pts, st->time_base) : s.lastVideoEnd;
         s.lastVideoEnd = std::max(s.lastVideoEnd, ptsUs + durUs);
         if (ptsUs + durUs <= targetUs) // before where playback starts: decoded only to reach it
-            return;
+            return true;
+        if (ptsUs <= s.videoSkipUntilUs) // handed on before the decoder was replaced
+            return true;
+        s.lastVideoPtsUs = ptsUs;
         const qint64 timeline = loopOffset + ptsUs;
         // Too late to be shown: skip the conversion, but never drop so many in a row that nothing shows.
         if (timeline + durUs < clockUs.load() && s.lateDrops < 4) {
             ++s.lateDrops;
-            return;
+            return true;
         }
         s.lateDrops = 0;
         QVideoFrame out = convert(frame, ptsUs, durUs);
+        if (frame == hwDownload)
+            av_frame_unref(hwDownload);
         if (!out.isValid())
-            return;
+            return true;
         const std::lock_guard<std::mutex> lock(mutex);
         frames.push_back({std::move(out), timeline});
         lastTimelineEnd = std::max(lastTimelineEnd, timeline + durUs);
+        return true;
+    }
+
+    // ---- decoders ----
+    static AVPixelFormat pickFormat(AVCodecContext *ctx, const AVPixelFormat *formats) {
+        auto *self = static_cast<MediaEnginePrivate *>(ctx->opaque);
+        for (const AVPixelFormat *f = formats; *f != AV_PIX_FMT_NONE; ++f)
+            if (*f == self->hwPixFmt)
+                return *f;
+        // VA-API is not offered for this stream (or could not start): decode in software.
+        self->hwActive = false;
+        for (const AVPixelFormat *f = formats; *f != AV_PIX_FMT_NONE; ++f) {
+            const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(*f);
+            if (desc && !(desc->flags & AV_PIX_FMT_FLAG_HWACCEL))
+                return *f;
+        }
+        return AV_PIX_FMT_NONE;
+    }
+
+    // Opens the video decoder, with VA-API if tryHardware, NT_MEDIA_HWDECODE allows it and it can be set up.
+    AVCodecContext *openVideoDecoder(int index, bool tryHardware) {
+        const AVStream *st = fmt->streams[index];
+        const AVCodec *codec = avcodec_find_decoder(st->codecpar->codec_id);
+        if (!codec)
+            return nullptr;
+        AVCodecContext *ctx = avcodec_alloc_context3(codec);
+        if (!ctx)
+            return nullptr;
+        avcodec_parameters_to_context(ctx, st->codecpar);
+        ctx->pkt_timebase = st->time_base;
+        ctx->thread_count = 0; // as many as FFmpeg thinks fit
+        hwActive = false;
+        hwPixFmt = AV_PIX_FMT_NONE;
+#ifdef Q_OS_LINUX
+        if (tryHardware && hwMode() != HwMode::None) {
+            AVPixelFormat format = AV_PIX_FMT_NONE;
+            for (int i = 0; const AVCodecHWConfig *config = avcodec_get_hw_config(codec, i); ++i) {
+                if (config->device_type == AV_HWDEVICE_TYPE_VAAPI &&
+                    (config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX)) {
+                    format = config->pix_fmt;
+                    break;
+                }
+            }
+            if (format != AV_PIX_FMT_NONE && !hwDevice && !hwDeviceTried) {
+                hwDeviceTried = true;
+                hwDeviceName = vaapiDevice();
+                if (!hwDeviceName.isEmpty() &&
+                    av_hwdevice_ctx_create(&hwDevice, AV_HWDEVICE_TYPE_VAAPI, hwDeviceName.toLocal8Bit().constData(),
+                                           nullptr, 0) < 0)
+                    hwDevice = nullptr;
+            }
+            if (format != AV_PIX_FMT_NONE && hwDevice) {
+                ctx->hw_device_ctx = av_buffer_ref(hwDevice);
+                ctx->opaque = this;
+                ctx->get_format = &MediaEnginePrivate::pickFormat;
+                hwPixFmt = format;
+                hwActive = true;
+            } else if (hwMode() == HwMode::Vaapi) {
+                qCWarning(lcMedia).noquote() << QStringLiteral("%1: VA-API is not available for %2; decoding in software")
+                                                    .arg(sourceName, QString::fromLatin1(codec->name));
+            }
+        }
+#else
+        Q_UNUSED(tryHardware);
+#endif
+        if (avcodec_open2(ctx, codec, nullptr) < 0) {
+            avcodec_free_context(&ctx);
+            if (hwPixFmt != AV_PIX_FMT_NONE)
+                return openVideoDecoder(index, false);
+            return nullptr;
+        }
+        return ctx;
+    }
+
+    // VA-API failed while playing: goes on in software from the last frame handed on.
+    void fallBackToSoftware(LoopState &s, std::deque<AVPacket *> &pendingVideo, qint64 targetUs) {
+        const QString message = QStringLiteral("%1: VA-API decoding failed; decoding in software").arg(sourceName);
+        if (hwMode() == HwMode::Vaapi)
+            qCWarning(lcMedia).noquote() << message;
+        else
+            qCInfo(lcMedia).noquote() << message;
+        avcodec_free_context(&vdec);
+        vdec = openVideoDecoder(vIndex, false);
+        for (AVPacket *vp : pendingVideo)
+            av_packet_free(&vp);
+        pendingVideo.clear();
+        if (!vdec) {
+            s.videoDone = true;
+            return;
+        }
+        s.videoSkipUntilUs = s.lastVideoPtsUs;
+        s.audioSkipPts = s.lastAudioPts;
+        if (seekable) {
+            const qint64 from = std::max(s.lastVideoPtsUs, targetUs);
+            const AVStream *st = fmt->streams[vIndex];
+            av_seek_frame(fmt, vIndex, av_rescale_q(from + startOffsetUs, kMicroseconds, st->time_base),
+                          AVSEEK_FLAG_BACKWARD);
+        }
+        s.eof = false;
+        s.videoFlushed = false;
+        s.videoDone = false;
     }
 
     void appendSilence(std::vector<char> &pending, const RunParams &p, qint64 samples) {
@@ -482,8 +663,10 @@ public:
             while (vdec && !s.videoDone && !stopFlag.load() && frameRoom()) {
                 const int r = avcodec_receive_frame(vdec, frame);
                 if (r == 0) {
-                    handleVideo(frame, loopOffset, targetUs, s);
+                    const bool shown = handleVideo(frame, loopOffset, targetUs, s);
                     av_frame_unref(frame);
+                    if (!shown)
+                        fallBackToSoftware(s, pendingVideo, targetUs);
                     progressed = true;
                     continue;
                 }
@@ -491,8 +674,10 @@ public:
                     if (!pendingVideo.empty()) {
                         AVPacket *vp = pendingVideo.front();
                         pendingVideo.pop_front();
-                        avcodec_send_packet(vdec, vp); // a damaged packet is skipped
+                        const int sent = avcodec_send_packet(vdec, vp); // a damaged packet is skipped in software
                         av_packet_free(&vp);
+                        if (sent < 0 && sent != AVERROR(EAGAIN) && hwActive.load())
+                            fallBackToSoftware(s, pendingVideo, targetUs);
                         progressed = true;
                         continue;
                     }
@@ -503,6 +688,10 @@ public:
                         continue;
                     }
                     break;
+                }
+                if (r != AVERROR_EOF && hwActive.load()) {
+                    fallBackToSoftware(s, pendingVideo, targetUs);
+                    continue;
                 }
                 s.videoDone = true; // drained, or the decoder failed
             }
@@ -521,8 +710,13 @@ public:
                 } else {
                     if (pkt->stream_index == vIndex && vdec)
                         pendingVideo.push_back(av_packet_clone(pkt));
-                    else if (pkt->stream_index == aIndex && audio)
-                        decodeAudio(pkt, p, targetUs, s, pendingAudio, frame);
+                    else if (pkt->stream_index == aIndex && audio) {
+                        if (s.audioSkipPts == AV_NOPTS_VALUE || pkt->pts == AV_NOPTS_VALUE || pkt->pts > s.audioSkipPts) {
+                            s.audioSkipPts = AV_NOPTS_VALUE;
+                            s.lastAudioPts = pkt->pts;
+                            decodeAudio(pkt, p, targetUs, s, pendingAudio, frame);
+                        }
+                    }
                     av_packet_unref(pkt);
                 }
                 continue;
@@ -660,6 +854,14 @@ public:
     AVCodecContext *adec = nullptr;
     SwsContext *sws = nullptr;
     SwrContext *swr = nullptr;
+    AVBufferRef *hwDevice = nullptr; // the VA-API device, opened once per source
+    bool hwDeviceTried = false;
+    QString hwDeviceName;
+    AVPixelFormat hwPixFmt = AV_PIX_FMT_NONE;
+    std::atomic<bool> hwActive{false}; // the decoder is set up for VA-API, and FFmpeg has not refused it
+    AVFrame *hwDownload = nullptr;
+    bool decoderLogged = false;
+    QString sourceName;
     int vIndex = -1;
     int aIndex = -1;
     qint64 startOffsetUs = 0;
@@ -710,12 +912,14 @@ MediaEngine::MediaEngine() : d(std::make_unique<MediaEnginePrivate>()) {}
 MediaEngine::~MediaEngine() = default;
 
 std::unique_ptr<MediaEngine> MediaEngine::open(QIODevice *device, const QString &name, QString *error) {
-    Q_UNUSED(name); // formats are found from the content; a name can make FFmpeg take a text file for video
+    // Formats are found from the content: a name can make FFmpeg take a text file for video. It names the source
+    // in the log.
     static std::once_flag logOnce;
     std::call_once(logOnce, [] { av_log_set_callback(&logFromFfmpeg); });
     std::unique_ptr<MediaEngine> engine(new MediaEngine);
     MediaEnginePrivate *d = engine->d.get();
     d->device = device;
+    d->sourceName = name.isEmpty() ? QStringLiteral("media") : name;
     d->seekable = !device->isSequential();
     auto *buffer = static_cast<unsigned char *>(av_malloc(kIoBufferSize));
     d->avio = avio_alloc_context(buffer, kIoBufferSize, 0, d, &MediaEnginePrivate::readPacket, nullptr,
@@ -764,7 +968,7 @@ std::unique_ptr<MediaEngine> MediaEngine::open(QIODevice *device, const QString 
     if (v >= 0 && (d->fmt->streams[v]->disposition & AV_DISPOSITION_ATTACHED_PIC))
         v = -1; // cover art, not video
     const int a = av_find_best_stream(d->fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
-    d->vdec = openDecoder(v);
+    d->vdec = v >= 0 ? d->openVideoDecoder(v, true) : nullptr;
     d->adec = openDecoder(a);
     d->vIndex = d->vdec ? v : -1;
     d->aIndex = d->adec ? a : -1;
@@ -814,7 +1018,7 @@ std::unique_ptr<MediaEngine> MediaEngine::open(QIODevice *device, const QString 
 }
 
 qint64 MediaEngine::durationMs() const { return d->durationUs / 1000; }
-bool MediaEngine::hasVideo() const { return d->vdec != nullptr; }
+bool MediaEngine::hasVideo() const { return d->vIndex >= 0; }
 bool MediaEngine::hasAudio() const { return d->adec != nullptr; }
 bool MediaEngine::isSeekable() const { return d->seekable; }
 QMediaMetaData MediaEngine::metaData() const { return d->meta; }

@@ -450,14 +450,19 @@ public:
     \differences
     What can be played depends on how Nt was built. With FFmpeg (\c{-DNT_MULTIMEDIA_FFMPEG}, on by default
     where FFmpeg's development files are found), the player plays what FFmpeg decodes: video goes to the video
-    output's QVideoSink as \c Format_YUV420P frames, decoded in software, and audio is resampled to the audio
-    output's device. The audio output is the clock that frames are shown by; without an audio output, or when its
+    output's QVideoSink, and audio is resampled to the audio output's device. On Linux video is decoded with
+    VA-API where the GPU can decode it, and the frames are copied back to memory as \c Format_NV12; otherwise it
+    is decoded in software as \c Format_YUV420P. Any VA-API failure, at the start or while playing, falls back to
+    software. The environment variable \c NT_MEDIA_HWDECODE chooses: \c auto (the default) or \c vaapi try
+    VA-API (\c vaapi warns when it cannot be used), \c none decodes in software; \c NT_MEDIA_VAAPI_DEVICE names
+    the device (the first \c{/dev/dri/renderD*} by default). The \c nt.multimedia logging category says which
+    decoder plays each source. The audio output is the clock that frames are shown by; without an audio output, or when its
     device cannot be opened, the picture plays by the wall clock and nothing is heard. Late frames are dropped.
     Without FFmpeg (and on Android) only WAV files play: 8, 16, 24 or 32-bit integer samples or 32 or 64-bit
     floating point samples, up to 8 channels; other formats give FormatError and hasVideo() is always \c false.
     WAV files are played by Nt itself in both builds. The playback rate changes the pitch with the speed, as a
     tape does. setLoops() takes effect at the next play() or seek. There are no tracks, subtitles,
-    \c bufferedTimeRange() or \c setActiveAudioTrack(), and no hardware decoding. Local files, resources
+    \c bufferedTimeRange() or \c setActiveAudioTrack(). Local files, resources
     (\c{qrc:/} or \c{:/}) and devices given to setSourceDevice() can be played, not network URLs or streams;
     FFmpeg reads only devices that are not sequential.
     \enddifferences

@@ -1072,6 +1072,92 @@ void testFfmpegPlayer(const QTemporaryDir &dir) {
 #endif
 }
 
+#ifdef NT_HAVE_FFMPEG
+std::mutex g_logMutex;
+QStringList g_mediaLog;
+QtMessageHandler g_previousHandler = nullptr;
+
+void captureMediaLog(QtMsgType type, const QMessageLogContext &context, const QString &message) {
+    if (context.category && std::strcmp(context.category, "nt.multimedia") == 0) {
+        const std::lock_guard<std::mutex> lock(g_logMutex);
+        g_mediaLog.append(message);
+    }
+    if (g_previousHandler)
+        g_previousHandler(type, context, message);
+}
+
+// Plays the clip with NT_MEDIA_HWDECODE set to mode; returns the decoder log line, the frames' pixel formats in
+// frameFormats.
+QString playWithDecoder(const QString &clip, const char *mode, QList<QVideoFrameFormat::PixelFormat> *frameFormats) {
+    qputenv("NT_MEDIA_HWDECODE", mode);
+    {
+        const std::lock_guard<std::mutex> lock(g_logMutex);
+        g_mediaLog.clear();
+    }
+    QMediaPlayer player;
+    QAudioOutput output;
+    player.setAudioOutput(&output);
+    QVideoSink sink;
+    player.setVideoSink(&sink);
+    QList<qint64> starts;
+    bool sized = true;
+    QObject::connect(&sink, &QVideoSink::videoFrameChanged, [&](const QVideoFrame &frame) {
+        starts.append(frame.startTime());
+        frameFormats->append(frame.pixelFormat());
+        sized = sized && frame.size() == QSize(320, 240);
+    });
+    player.setSource(QUrl::fromLocalFile(clip));
+    player.play();
+    CHECK(waitFor([&] { return player.mediaStatus() == QMediaPlayer::EndOfMedia; }));
+    CHECK(starts.size() >= 5);
+    CHECK(sized);
+    CHECK(std::is_sorted(starts.begin(), starts.end()));
+    CHECK(!starts.isEmpty() && starts.last() >= 1800000);
+    qunsetenv("NT_MEDIA_HWDECODE");
+    g_world->takePlayed();
+    const std::lock_guard<std::mutex> lock(g_logMutex);
+    for (const QString &line : g_mediaLog)
+        if (line.contains(QStringLiteral("video decoder")))
+            return line;
+    return QString();
+}
+#endif
+
+// Software decoding when asked for, and VA-API where the machine has it.
+void testFfmpegDecoders(const QTemporaryDir &dir) {
+#ifndef NT_HAVE_FFMPEG
+    Q_UNUSED(dir);
+#else
+    const QString clip = QFileInfo::exists(dir.filePath(QStringLiteral("clip.mp4")))
+                             ? dir.filePath(QStringLiteral("clip.mp4"))
+                             : makeClip(dir);
+    if (clip.isEmpty()) {
+        std::printf("SKIP FFmpeg decoder tests: the ffmpeg program is not there to make a test clip\n");
+        return;
+    }
+    g_previousHandler = qInstallMessageHandler(captureMediaLog);
+
+    QList<QVideoFrameFormat::PixelFormat> formats;
+    const QString software = playWithDecoder(clip, "none", &formats);
+    CHECK(software.endsWith(QStringLiteral(", software")));
+    CHECK(!formats.isEmpty() && !formats.contains(QVideoFrameFormat::Format_NV12));
+
+    if (QDir(QStringLiteral("/dev/dri")).entryList({QStringLiteral("renderD*")}, QDir::System).isEmpty()) {
+        std::printf("SKIP VA-API decoding: no DRM render node\n");
+    } else {
+        formats.clear();
+        const QString hardware = playWithDecoder(clip, "vaapi", &formats);
+        if (!hardware.contains(QStringLiteral("VA-API on"))) {
+            std::printf("SKIP VA-API decoding: the device cannot decode the clip (%s)\n", qPrintable(hardware));
+        } else {
+            std::printf("%s\n", qPrintable(hardware));
+            CHECK(!formats.isEmpty() && formats.count(QVideoFrameFormat::Format_NV12) == formats.size());
+        }
+    }
+    qInstallMessageHandler(g_previousHandler);
+#endif
+}
+
 void testMetaData(const QTemporaryDir &dir) {
     // A LIST/INFO chunk before the samples.
     QByteArray info("INFO");
@@ -1362,6 +1448,7 @@ int main(int argc, char **argv) {
     testPlaybackRate(dir);
     testMetaData(dir);
     testFfmpegPlayer(dir);
+    testFfmpegDecoders(dir);
     testMonitor();
 
     spinEvents(50); // let detached drains finish

@@ -27,7 +27,7 @@
 
     \differences
     A pixmap is a QImage in memory, not a resource of the window system. Files load and save through QImage, so they
-    are PNG, BMP and JPEG, and the format is found from the contents of the file. There is no
+    are PNG, BMP, JPEG and (when the program links Nt SVG) SVG, and the format is found from the contents of the file. There is no
     \c transformed(), \c mask(), \c QPixmapCache or device pixel ratio.
     \enddifferences
 

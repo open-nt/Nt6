@@ -26,8 +26,10 @@
     header-only path. There is no \c setClipRect(), \c setScaledClipRect(), \c setBackgroundColor(),
     \c setQuality(), \c setDecideFormatFromContent(), image sequences (\c jumpToNextImage(), \c imageCount(),
     \c loopCount()), text keys, \c subType() or \c transformation(); scaledSize() scales the decoded image
-    with QImage::scaled(), and autoTransform() is remembered but has no EXIF data to act on. The formats are those
-    of QImage::load(): PNG, BMP and, when Nt GUI is built with libjpeg, JPEG.
+    with QImage::scaled() (an SVG document is drawn again at that size instead), and autoTransform() is remembered
+    but has no EXIF data to act on. The formats are those of QImage::load(): PNG, BMP, JPEG when Nt GUI is built with
+    libjpeg, and SVG when the program links Nt SVG (\c Nt::Svg), which draws it; compressed SVG (\c .svgz) is not
+    read.
     \enddifferences
 
     \sa QImage::load()
@@ -53,6 +55,7 @@ struct QImageReader::Data {
     QSize scaledSize;
     bool autoTransform = false;
     bool loaded = false;
+    bool vector = false; // an SVG document, drawn by Nt SVG at the size asked for
     QByteArray bytes;
     QImage image;
     ImageReaderError error = UnknownError;
@@ -60,6 +63,7 @@ struct QImageReader::Data {
 
     void reset() {
         loaded = false;
+        vector = false;
         bytes.clear();
         image = QImage();
         error = UnknownError;
@@ -89,6 +93,19 @@ struct QImageReader::Data {
         bytes = device->readAll();
         const auto *data = reinterpret_cast<const uchar *>(bytes.constData());
         const char *sniffed = NtImageCodecs::formatOf(data, static_cast<std::size_t>(bytes.size()));
+        if (!sniffed && NtImageCodecs::hasVectorImageRenderer() &&
+            NtImageCodecs::looksLikeSvg(data, static_cast<std::size_t>(bytes.size()))) {
+            vector = true;
+            if (format.isEmpty())
+                format = "svg";
+            image = NtImageCodecs::renderVectorImage(bytes, QSize());
+            if (image.isNull()) {
+                error = InvalidDataError;
+                errorString = QString::fromLatin1("Unable to read image data");
+                return false;
+            }
+            return true;
+        }
         if (!sniffed) {
             error = UnsupportedFormatError;
             errorString = QString::fromLatin1("Unsupported image format");
@@ -224,6 +241,9 @@ bool QImageReader::canRead() const { return d->load(); }
 QImage QImageReader::read() {
     if (!d->load())
         return QImage();
+    // A vector image is drawn again at the scaled size, so it stays sharp.
+    if (d->vector && d->scaledSize.isValid() && !d->scaledSize.isEmpty() && d->scaledSize != d->image.size())
+        return NtImageCodecs::renderVectorImage(d->bytes, d->scaledSize);
     if (d->scaledSize.isValid() && d->scaledSize != d->image.size())
         return d->image.scaled(d->scaledSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     return d->image;
@@ -271,15 +291,18 @@ QByteArray QImageReader::imageFormat(const QString &fileName) {
 QByteArray QImageReader::imageFormat(QIODevice *device) {
     if (!device || !device->isReadable())
         return QByteArray();
-    const QByteArray head = device->peek(16);
-    const char *sniffed = NtImageCodecs::formatOf(reinterpret_cast<const uchar *>(head.constData()),
-                                                  static_cast<std::size_t>(head.size()));
+    const QByteArray head = device->peek(4096);
+    const auto *data = reinterpret_cast<const uchar *>(head.constData());
+    const char *sniffed = NtImageCodecs::formatOf(data, static_cast<std::size_t>(head.size()));
+    if (!sniffed && NtImageCodecs::hasVectorImageRenderer() &&
+        NtImageCodecs::looksLikeSvg(data, static_cast<std::size_t>(head.size())))
+        return QByteArray("svg");
     return sniffed ? QByteArray(sniffed) : QByteArray();
 }
 
 /*!
-    Returns the formats the reader can decode, as lower-case names: \c "bmp", \c "png", and \c "jpeg" and \c "jpg"
-    when Nt GUI is built with libjpeg.
+    Returns the formats the reader can decode, as lower-case names: \c "bmp", \c "png", \c "jpeg" and \c "jpg"
+    when Nt GUI is built with libjpeg, and \c "svg" when the program links Nt SVG.
 */
 QList<QByteArray> QImageReader::supportedImageFormats() {
     QList<QByteArray> formats;
@@ -289,5 +312,7 @@ QList<QByteArray> QImageReader::supportedImageFormats() {
     formats.append(QByteArray("jpg"));
 #endif
     formats.append(QByteArray("png"));
+    if (NtImageCodecs::hasVectorImageRenderer())
+        formats.append(QByteArray("svg"));
     return formats;
 }

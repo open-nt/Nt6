@@ -754,12 +754,14 @@ void QGraphicsView::paintEvent(QPaintEvent *event) {
     const QRect exposedRect = event->rect();
     // The base color under the scene. A viewport that fills its background with it has it already, from the
     // background that is painted before this event; it is painted here for one that does not (another role, a
-    // textured base, or a viewport that paints all of its own pixels).
+    // textured base, or a viewport that paints all of its own pixels). A viewport with no system background
+    // (WA_NoSystemBackground, set by WA_TranslucentBackground) gets none, so what is behind the view shows.
     const QWidget *vp = viewport();
     const QBrush base = vp->palette().brush(QPalette::Base);
+    const bool noBackground = vp->testAttribute(Qt::WA_NoSystemBackground);
     const bool filled = vp->backgroundRole() == QPalette::Base && base.style() == Qt::SolidPattern &&
-                        !vp->testAttribute(Qt::WA_NoSystemBackground) && !vp->testAttribute(Qt::WA_OpaquePaintEvent);
-    if (vp->autoFillBackground() && !filled)
+                        !noBackground && !vp->testAttribute(Qt::WA_OpaquePaintEvent);
+    if (vp->autoFillBackground() && !filled && !noBackground)
         painter.fillRect(exposedRect, base);
     const QTransform vt = viewportTransform();
     const QRectF exposed = vt.inverted().mapRect(QRectF(exposedRect)).adjusted(-1, -1, 1, 1);

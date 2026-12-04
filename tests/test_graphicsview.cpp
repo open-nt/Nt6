@@ -115,6 +115,7 @@ private slots:
     void blurColorizeOpacityEffects();
     void touchEvent();
     void destroyingItemIsNotMeasured();
+    void translucentEmbeddedViewShowsWhatIsBehind();
 };
 
 void TestGraphicsView::itemTreeAndTransforms() {
@@ -708,6 +709,48 @@ void TestGraphicsView::destroyingItemIsNotMeasured() {
     scene.clear();
     QVERIFY(scene.items().isEmpty());
     QCoreApplication::processEvents();
+}
+
+// A QGraphicsView embedded through a proxy, with a translucent background (as the flight instruments in
+// gva-widgets are): its window and viewport paint no background, so the scene item under the proxy shows.
+void TestGraphicsView::translucentEmbeddedViewShowsWhatIsBehind() {
+    QWidget probe;
+    probe.setAttribute(Qt::WA_TranslucentBackground);
+    QVERIFY(probe.testAttribute(Qt::WA_NoSystemBackground));
+
+    QGraphicsScene outer(0, 0, 100, 100);
+    auto *under = outer.addRect(0, 0, 100, 100, Qt::NoPen, QColor(200, 0, 0));
+    under->setZValue(-1);
+    QGraphicsScene innerScene(0, 0, 100, 100);
+    innerScene.addRect(40, 40, 20, 20, Qt::NoPen, QColor(0, 0, 200));
+    auto *inner = new QGraphicsView(&innerScene);
+    inner->setFrameShape(QFrame::NoFrame);
+    inner->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    inner->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    inner->setAttribute(Qt::WA_TranslucentBackground);
+    inner->viewport()->setAttribute(Qt::WA_TranslucentBackground);
+    auto *proxy = outer.addWidget(inner);
+    proxy->resize(100, 100);
+
+    QImage image(100, 100, QImage::Format_ARGB32);
+    image.fill(Qt::black);
+    QPainter painter(&image);
+    outer.render(&painter, QRectF(0, 0, 100, 100), QRectF(0, 0, 100, 100));
+    painter.end();
+    QCOMPARE(image.pixelColor(5, 5), QColor(200, 0, 0));
+    QCOMPARE(image.pixelColor(50, 50), QColor(0, 0, 200));
+
+    // Without the attribute the embedded view fills its background, as before, and hides what is behind it.
+    inner->setAttribute(Qt::WA_TranslucentBackground, false);
+    inner->setAttribute(Qt::WA_NoSystemBackground, false);
+    inner->viewport()->setAttribute(Qt::WA_TranslucentBackground, false);
+    inner->viewport()->setAttribute(Qt::WA_NoSystemBackground, false);
+    image.fill(Qt::black);
+    painter.begin(&image);
+    outer.render(&painter, QRectF(0, 0, 100, 100), QRectF(0, 0, 100, 100));
+    painter.end();
+    QVERIFY(image.pixelColor(5, 5) != QColor(200, 0, 0));
+    QCOMPARE(image.pixelColor(50, 50), QColor(0, 0, 200));
 }
 
 QTEST_MAIN(TestGraphicsView)

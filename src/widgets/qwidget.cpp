@@ -2421,6 +2421,13 @@ void QWidget::setAttribute(Qt::WidgetAttribute attribute, bool on) {
         if (!on)
             setStyle(nullptr);
         return;
+    case Qt::WA_TranslucentBackground:
+        // As in Qt: a translucent widget paints no background of its own, so what is behind it shows.
+        m_d->attributes.set(attribute, on);
+        if (on)
+            setAttribute(Qt::WA_NoSystemBackground);
+        update();
+        return;
     case Qt::WA_QuitOnClose:
         m_d->quitOnClose = on ? 1 : 0;
         if (m_d->window)

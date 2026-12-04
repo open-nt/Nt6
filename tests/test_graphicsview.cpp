@@ -114,6 +114,7 @@ private slots:
     void dropShadowEffect();
     void blurColorizeOpacityEffects();
     void touchEvent();
+    void destroyingItemIsNotMeasured();
 };
 
 void TestGraphicsView::itemTreeAndTransforms() {
@@ -671,6 +672,42 @@ void TestGraphicsView::touchEvent() {
     QCOMPARE(event.touchPointStates(), Qt::TouchPointStates(Qt::TouchPointPressed));
     std::unique_ptr<QTouchEvent> copy(event.clone());
     QCOMPARE(copy->points().size(), 1);
+}
+
+// A view whose scene has no scene rect measures every item when the scene changes. An item being destroyed
+// has lost its subclass, so measuring it called a pure virtual boundingRect() and aborted (an item deleted
+// on its own, a child under a dying parent, and QGraphicsScene::clear()).
+namespace {
+class SizedItem : public QGraphicsItem {
+public:
+    explicit SizedItem(QGraphicsItem *parent = nullptr) : QGraphicsItem(parent) {}
+    QRectF boundingRect() const override { return QRectF(0, 0, 20, 20); }
+    void paint(QPainter *p, const QStyleOptionGraphicsItem *, QWidget *) override { p->drawRect(boundingRect()); }
+};
+} // namespace
+
+void TestGraphicsView::destroyingItemIsNotMeasured() {
+    QGraphicsScene scene;
+    QGraphicsView view(&scene);
+    view.resize(100, 100);
+    view.show();
+    auto *alone = new SizedItem;
+    auto *parent = new SizedItem;
+    new SizedItem(new SizedItem(parent));
+    auto *kept = new SizedItem;
+    kept->setPos(200, 0);
+    scene.addItem(alone);
+    scene.addItem(parent);
+    scene.addItem(kept);
+    QCoreApplication::processEvents();
+    delete alone;
+    delete parent;
+    QCOMPARE(scene.items().size(), 1);
+    QCOMPARE(scene.itemsBoundingRect(), QRectF(200, 0, 20, 20));
+    scene.addItem(new SizedItem(new SizedItem));
+    scene.clear();
+    QVERIFY(scene.items().isEmpty());
+    QCoreApplication::processEvents();
 }
 
 QTEST_MAIN(TestGraphicsView)

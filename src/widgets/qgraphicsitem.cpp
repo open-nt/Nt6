@@ -47,7 +47,9 @@ QList<QGraphicsItem *> QGraphicsItemAccess::sortedChildren(const QList<QGraphics
 }
 
 QRectF QGraphicsItemAccess::subtreeSceneRect(const QGraphicsItem *item) {
-    if (!item->isVisible())
+    // An item being destroyed has lost its subclass: its boundingRect() is pure virtual by now. Its children
+    // are being deleted with it, so the whole subtree is left out.
+    if (d(item)->destroying || !item->isVisible())
         return QRectF();
     QRectF r = item->sceneBoundingRect();
     for (const QGraphicsItem *child : d(item)->children)
@@ -228,12 +230,14 @@ QGraphicsItem::~QGraphicsItem() {
     for (QGraphicsItem *child : QList<QGraphicsItem *>(d_ptr->children))
         delete child;
     if (d_ptr->scene) {
+        // Out of the scene first, then the redraw: marking the scene dirty can make a view measure every item
+        // (QGraphicsScene::itemsBoundingRect() for an unset scene rect), and this one must not be among them.
         QGraphicsScene::Private *sd = QGraphicsSceneAccess::d(d_ptr->scene);
         sd->pending.removeAll(this);
-        sd->markDirty(d_ptr->paintedRect); // boundingRect() cannot be called from here
         sd->forget(this);
         if (!d_ptr->parent)
             sd->topLevel.removeAll(this);
+        sd->markDirty(d_ptr->paintedRect); // boundingRect() cannot be called from here
     }
     if (d_ptr->parent)
         Access::d(d_ptr->parent)->children.removeAll(this);

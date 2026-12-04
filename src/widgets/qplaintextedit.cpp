@@ -1925,8 +1925,9 @@ QAbstractTextDocumentLayout::PaintContext QPlainTextEdit::getPaintContext() cons
 /*!
     \since 6.0
 
-    Returns the resource of \a type at \a name, for an image of rich text. Plain text has none; the default returns
-    an invalid QVariant.
+    Returns the resource of \a type at \a name, for an image of rich text: the document of a QTextEdit calls it
+    (see QTextDocument::loadResource()). The default returns an invalid QVariant, and the document then loads the
+    resource itself.
 */
 QVariant QPlainTextEdit::loadResource(int type, const QUrl &name) {
     (void)type;

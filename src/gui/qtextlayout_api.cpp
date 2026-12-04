@@ -80,7 +80,11 @@
     everywhere in Nt GUI. Lines break after spaces; there is no hyphenation
     and no rules of other scripts. There are no cursor movement styles,
     preedit areas, glyph runs or cached layouts, and \c draw() takes its
-    selections but no cursor drawing (\c drawCursor()).
+    selections but no cursor drawing (\c drawCursor()). An inline object,
+    QChar::ObjectReplacementCharacter with a QTextImageFormat, is a box of
+    its QTextFormat::ImageWidth and QTextFormat::ImageHeight that stands
+    on the baseline and is not drawn: QTextDocument sets those sizes and
+    draws the image, where Qt asks the layout of the document.
     \enddifferences
 
     \sa QTextLine, QTextDocument, QTextCharFormat
@@ -110,6 +114,11 @@ struct LineData {
 };
 
 bool isLineBreak(QChar c) { return c == QChar('\n') || c.unicode() == 0x2028; }
+
+// Whether the character is an inline object, an image, that is laid out as a box and not drawn as a glyph.
+bool isObject(QChar c, const QTextCharFormat &format) {
+    return c == QChar::ObjectReplacementCharacter && format.isImageFormat();
+}
 
 QFont fontFor(const QFont &base, const QTextCharFormat &format) {
     QFont f = base;
@@ -193,6 +202,9 @@ struct QTextLayout::Data {
                 const auto at = static_cast<std::size_t>(i);
                 if (isLineBreak(c)) {
                     advances[at] = 0;
+                } else if (isObject(c, span.format)) {
+                    // An image: a box as wide as the format says.
+                    advances[at] = std::max<qreal>(0, span.format.doubleProperty(QTextFormat::ImageWidth));
                 } else if (c == QChar('\t')) {
                     advances[at] = -tab; // negative: a tab, which depends on where it is
                 } else if (c.isHighSurrogate() && i + 1 < span.end && text.at(i + 1).isLowSurrogate()) {
@@ -254,6 +266,9 @@ void QTextLayout::Data::fill(LineData &line, qreal width) const {
         }
         const int step = c.isHighSurrogate() && pos + 1 < n && text.at(pos + 1).isLowSurrogate() ? 2 : 1;
         const qreal advance = advanceAt(pos, x);
+        const bool object = isObject(c, spanAt(pos).format);
+        if (object && pos > line.start)
+            breakAt = pos; // a line can end before an image
         if (wraps && x + advance > width && pos > line.start && !c.isSpace()) {
             if (wrap != QTextOption::WrapAnywhere && breakAt > line.start) {
                 pos = breakAt;
@@ -265,7 +280,7 @@ void QTextLayout::Data::fill(LineData &line, qreal width) const {
         }
         x += advance;
         pos += step;
-        if (c.isSpace())
+        if (c.isSpace() || object)
             breakAt = pos;
     }
     line.length = pos - line.start;
@@ -291,6 +306,13 @@ void QTextLayout::Data::fill(LineData &line, qreal width) const {
         const QFontMetrics metrics(span.font);
         line.ascent = std::max(line.ascent, metrics.ascent());
         line.descent = std::max(line.descent, metrics.descent());
+        // An image stands on the baseline: the line is as tall above it as the image.
+        if (onLine && span.format.isImageFormat()) {
+            for (int i = std::max(span.start, line.start); i < std::min(span.end, end); ++i)
+                if (isObject(text.at(i), span.format))
+                    line.ascent = std::max(
+                        line.ascent, static_cast<int>(std::ceil(span.format.doubleProperty(QTextFormat::ImageHeight))));
+        }
     }
     if (line.ascent == 0 && line.descent == 0) {
         const QFontMetrics metrics(font);
@@ -551,8 +573,12 @@ void QTextLine::draw(QPainter *painter, const QPointF &position) const {
         int piece = from;
         while (piece < to) {
             int stop = piece;
-            while (stop < to && d->text.at(stop) != QChar('\t'))
-                ++stop;
+            const bool object = isObject(d->text.at(piece), span.format);
+            if (object)
+                stop = piece + 1; // an image is drawn by the document, not as a glyph
+            else
+                while (stop < to && d->text.at(stop) != QChar('\t') && !isObject(d->text.at(stop), span.format))
+                    ++stop;
             qreal width = 0;
             for (int i = piece; i < stop; ++i)
                 width += d->advanceAt(i, x - origin + width);
@@ -561,7 +587,7 @@ void QTextLine::draw(QPainter *painter, const QPointF &position) const {
             const QBrush background = span.format.background();
             if (background.style() != Qt::NoBrush && pieceWidth > 0)
                 painter->fillRect(QRect(left, top, pieceWidth, line.ascent + line.descent), background);
-            if (stop > piece) {
+            if (stop > piece && !object) {
                 const QBrush foreground = span.format.foreground();
                 const QColor color = foreground.style() != Qt::NoBrush ? foreground.color() : pen.color();
                 painter->setPen(color);
@@ -575,7 +601,7 @@ void QTextLine::draw(QPainter *painter, const QPointF &position) const {
                 }
             }
             x += width;
-            if (stop < to) { // the tab itself
+            if (stop < to && d->text.at(stop) == QChar('\t')) { // the tab itself
                 x += d->advanceAt(stop, x - origin);
                 ++stop;
             }
@@ -896,6 +922,9 @@ qreal QTextLayout::minimumWidth() const {
         const QChar c = d->text.at(i);
         if (c.isSpace() || isLineBreak(c)) {
             widest = std::max(widest, word);
+            word = 0;
+        } else if (isObject(c, d->spanAt(i).format)) { // an image is a word of its own
+            widest = std::max({widest, word, d->advanceAt(i, 0)});
             word = 0;
         } else {
             word += d->advanceAt(i, word);

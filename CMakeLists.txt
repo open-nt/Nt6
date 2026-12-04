@@ -2756,6 +2756,8 @@ if(NT_BUILD_TESTS)
     # The rich text classes of Nt GUI: formats, QTextLayout and QTextDocument with its HTML.
     add_executable(nt_richtext_tests tests/test_richtext.cpp)
     target_link_libraries(nt_richtext_tests PRIVATE Nt::Gui)
+    nt_add_resources(nt_richtext_tests richtextimages PREFIX /images BASE tests/resources FILES
+                     tests/resources/red-4x3.png)
     add_test(NAME nt_richtext_tests COMMAND nt_richtext_tests)
     set_tests_properties(nt_richtext_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_richtext_tests)
@@ -2764,6 +2766,8 @@ if(NT_BUILD_TESTS)
     add_executable(nt_widgets_richtext_tests tests/test_widgets_richtext.cpp)
     target_include_directories(nt_widgets_richtext_tests PRIVATE src/gui src/widgets)
     target_link_libraries(nt_widgets_richtext_tests PRIVATE Nt::Widgets)
+    nt_add_resources(nt_widgets_richtext_tests richtextimages PREFIX /images BASE tests/resources FILES
+                     tests/resources/red-4x3.png)
     add_test(NAME nt_widgets_richtext_tests COMMAND nt_widgets_richtext_tests)
     set_tests_properties(nt_widgets_richtext_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_widgets_richtext_tests)

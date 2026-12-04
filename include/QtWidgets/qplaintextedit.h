@@ -98,7 +98,7 @@ public:
     void mergeCurrentCharFormat(const QTextCharFormat &modifier) { m_charFormat.merge(modifier); }
     void setExtraSelections(const QList<ExtraSelection> &selections);
     QList<ExtraSelection> extraSelections() const { return m_extraSelections; }
-    virtual QVariant loadResource(int type, const QUrl &name);
+    Q_INVOKABLE virtual QVariant loadResource(int type, const QUrl &name);
     QVariant inputMethodQuery(Qt::InputMethodQuery property) const override;
     void print(QPagedPaintDevice *printer) const;
 

@@ -1,7 +1,12 @@
 // MIT License - see LICENSE
 #include <QtGui/qtextdocument.h>
 
+#include <QtCore/qcoreapplication.h>
+#include <QtCore/qfile.h>
 #include <QtCore/qhash.h>
+#include <QtCore/qthread.h>
+#include <QtGui/qimage.h>
+#include <QtGui/qpixmap.h>
 #include <QtGui/qcolor.h>
 #include <QtGui/qfontmetrics.h>
 #include <QtGui/qpainter.h>
@@ -53,7 +58,9 @@
     \li Tables become QTextTable frames: a row is a paragraph, with tabs
         between its cells, laid out in columns. \c border, \c cellpadding
         and \c cellspacing set the format of the table.
-    \li An \c img is shown as its \c alt text.
+    \li An \c img is an image in the text, with \c src, \c width,
+        \c height, \c alt and \c title: one
+        QChar::ObjectReplacementCharacter with a QTextImageFormat.
     \endlist
 
     The \c style attribute sets \c color, \c background-color,
@@ -62,11 +69,28 @@
     margins. \c align does the alignment too. The usual character
     references are decoded.
 
+    \section1 Images
+
+    An image is laid out in its line as a box: the size of its format
+    (the \c width and \c height of the \c img), or else the size of
+    the image itself in device-independent pixels; if only one of them
+    is given the other keeps the proportions of the image. A wrapped
+    document scales an image that is wider than the text down to the
+    width of the text. The image stands on the baseline and breaks lines
+    like a word. resource() gives the image: one added with addResource(),
+    or else one that loadResource() loads, from the parent of the
+    document (QTextBrowser::loadResource() for a browser), the
+    resourceProvider(), a \c qrc: or \c :/ resource or a local file, in
+    any format that QImageReader reads. An image that cannot be loaded
+    is drawn as a frame, of the size of its format or of 16 by 16
+    pixels.
+
     \differences
     The document is made as a whole, with setPlainText() or setHtml(): it
     has no QTextCursor, no undo and redo, and its contents are not edited
-    in place. Tables are simple (see QTextTable), and there are no images,
-    style sheets, resources, printing, \c find() (QPlainTextEdit::find() searches) or page sizes. The layout is
+    in place. Tables are simple (see QTextTable); images are inline only (no floating images, no
+    \c data: URLs, no high-DPI \c @2x variants), and there are no
+    style sheets as resources, printing, \c find() (QPlainTextEdit::find() searches) or page sizes. The layout is
     the one of the document: \c setDocumentLayout() is not there, and
     QAbstractTextDocumentLayout is a small class that answers questions
     about it. The HTML that toHtml() writes is simpler than that of Qt.
@@ -94,9 +118,10 @@
     document is, and until the document gets other contents.
 
     \differences
-    A block gives its formats as a list of format ranges; there are no
-    fragment iterators, no user data or states, no revisions, and blocks
-    cannot be hidden. \c end() of a document is an invalid block.
+    A block gives its formats as a list of format ranges as well as by its
+    fragments (begin()); there are no user data or states, no revisions, and blocks
+    cannot be hidden. \c end() of a document is an invalid block. A fragment
+    ends where the format changes, and each image is a fragment of its own.
     \enddifferences
 
     \sa QTextDocument
@@ -201,6 +226,9 @@ public:
         QString declarations;
     };
     std::vector<StyleRule> styleRules;
+    QHash<QString, QVariant> resources;       // added with addResource(), by URL
+    QHash<QString, QVariant> cachedResources; // loaded with loadResource(), by URL
+    QUrl baseUrl;
 
     void setBlocks(std::vector<Block> &&fresh) {
         blocks = std::move(fresh);
@@ -250,13 +278,162 @@ public:
     QString markdown() const;
     QString blockHtml(const Block &block) const;
     static QTextDocumentPrivate *get(const QTextDocument *document) { return document->d.get(); }
+
+    // The image of `format`, or a null image if it cannot be loaded.
+    QImage loadImage(const QTextImageFormat &format) const;
+    // The size that an image is shown at, with a text `width` to fit into (0 for none), given the natural size of
+    // the image (empty if it is missing).
+    static QSizeF imageSize(const QTextImageFormat &format, const QSizeF &natural, qreal width);
+    // Draws the images of `block` over its laid-out text.
+    void drawImages(QPainter *painter, const Block &block) const;
+    // The format of the character at `pos` of `block`.
+    static QTextCharFormat formatAt(const Block &block, int pos);
+    // The end of the fragment of `block` that starts at `start`.
+    static int fragmentEnd(const Block &block, int start);
 };
+
+namespace {
+
+bool isImageAt(const QString &text, int pos, const QTextCharFormat &format) {
+    return text.at(pos) == QChar::ObjectReplacementCharacter && format.isImageFormat();
+}
+
+// The image that a resource holds: a QImage, a QPixmap or the bytes of an image file.
+QImage imageOf(const QVariant &value) {
+    if (value.metaType() == QMetaType::fromType<QImage>())
+        return value.value<QImage>();
+    if (value.metaType() == QMetaType::fromType<QPixmap>())
+        return value.value<QPixmap>().toImage();
+    if (value.metaType() == QMetaType::fromType<QByteArray>()) {
+        QImage image;
+        image.loadFromData(value.toByteArray());
+        return image;
+    }
+    return QImage();
+}
+
+} // namespace
+
+QImage QTextDocumentPrivate::loadImage(const QTextImageFormat &format) const {
+    const QString name = format.name();
+    if (name.isEmpty())
+        return QImage();
+    return imageOf(q->resource(QTextDocument::ImageResource, QUrl(name)));
+}
+
+QSizeF QTextDocumentPrivate::imageSize(const QTextImageFormat &format, const QSizeF &natural, qreal width) {
+    const bool hasWidth = format.hasProperty(QTextFormat::ImageWidth) && format.width() > 0;
+    const bool hasHeight = format.hasProperty(QTextFormat::ImageHeight) && format.height() > 0;
+    const QSizeF own = natural.isEmpty() ? QSizeF(16, 16) : natural;
+    QSizeF size = own;
+    if (hasWidth && hasHeight)
+        size = QSizeF(format.width(), format.height());
+    else if (hasWidth)
+        size = QSizeF(format.width(), natural.isEmpty() ? own.height() : format.width() * own.height() / own.width());
+    else if (hasHeight)
+        size = QSizeF(natural.isEmpty() ? own.width() : format.height() * own.width() / own.height(), format.height());
+    if (width > 0 && size.width() > width) // too wide for the text: smaller, in proportion
+        size = QSizeF(width, size.height() * width / size.width());
+    return size;
+}
+
+void QTextDocumentPrivate::drawImages(QPainter *painter, const Block &block) const {
+    if (!block.layout || !block.text.contains(QChar::ObjectReplacementCharacter))
+        return;
+    const QTextLayout &layout = *block.layout;
+    const QList<QTextLayout::FormatRange> laid = layout.formats();
+    for (const QTextLayout::FormatRange &range : laid) {
+        if (!range.format.isImageFormat())
+            continue;
+        const QTextImageFormat format = range.format.toImageFormat();
+        const int end = std::min(range.start + range.length, static_cast<int>(block.text.size()));
+        for (int pos = std::max(0, range.start); pos < end; ++pos) {
+            if (block.text.at(pos) != QChar::ObjectReplacementCharacter)
+                continue;
+            const QTextLine line = layout.lineForTextPosition(pos);
+            if (!line.isValid())
+                continue;
+            const qreal w = format.doubleProperty(QTextFormat::ImageWidth);
+            const qreal h = format.doubleProperty(QTextFormat::ImageHeight);
+            const QPointF origin = layout.position();
+            const QRectF box(origin.x() + line.cursorToX(pos), origin.y() + line.y() + line.ascent() - h, w, h);
+            const QImage picture = loadImage(format);
+            if (!picture.isNull()) {
+                painter->drawImage(box, picture);
+            } else { // a missing image: a frame where it would be
+                painter->save();
+                painter->setPen(QColor(160, 160, 160));
+                painter->setBrush(Qt::NoBrush);
+                painter->drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
+                painter->restore();
+            }
+        }
+    }
+}
+
+QTextCharFormat QTextDocumentPrivate::formatAt(const Block &block, int pos) {
+    QTextCharFormat format;
+    for (const QTextLayout::FormatRange &range : block.formats) {
+        if (pos >= range.start && pos < range.start + range.length)
+            format.merge(range.format);
+    }
+    return format;
+}
+
+int QTextDocumentPrivate::fragmentEnd(const Block &block, int start) {
+    const int n = static_cast<int>(block.text.size());
+    if (start >= n)
+        return n;
+    const QTextCharFormat format = formatAt(block, start);
+    if (isImageAt(block.text, start, format))
+        return start + 1;
+    // The places after `start` where the format can change, and where an image is.
+    std::vector<int> cuts;
+    for (const QTextLayout::FormatRange &range : block.formats) {
+        cuts.push_back(range.start);
+        cuts.push_back(range.start + range.length);
+    }
+    for (int i = start + 1; i < n; ++i)
+        if (block.text.at(i) == QChar::ObjectReplacementCharacter)
+            cuts.push_back(i);
+    std::sort(cuts.begin(), cuts.end());
+    for (const int cut : cuts) {
+        if (cut <= start)
+            continue;
+        if (cut >= n)
+            return n;
+        const QTextCharFormat there = formatAt(block, cut);
+        if (isImageAt(block.text, cut, there) || there != format)
+            return cut;
+    }
+    return n;
+}
 
 // Lays the blocks out one under the other, for the text width.
 void QTextDocumentPrivate::ensureLayout() {
     if (laidOut)
         return;
     laidOut = true;
+    // The natural sizes of the images, loaded before the blocks are walked: loading may run code of the
+    // application (loadResource() of a subclass, a resource provider).
+    QHash<QString, QSizeF> imageSizes;
+    {
+        QStringList names;
+        for (const Block &block : blocks) {
+            if (!block.text.contains(QChar::ObjectReplacementCharacter))
+                continue;
+            for (const QTextLayout::FormatRange &range : block.formats)
+                if (range.format.isImageFormat() && !names.contains(range.format.toImageFormat().name()))
+                    names.append(range.format.toImageFormat().name());
+        }
+        for (const QString &name : names) {
+            QTextImageFormat format;
+            format.setName(name);
+            const QImage picture = loadImage(format);
+            const qreal ratio = picture.devicePixelRatio() > 0 ? picture.devicePixelRatio() : 1;
+            imageSizes.insert(name, picture.isNull() ? QSizeF() : QSizeF(picture.size()) / ratio);
+        }
+    }
     const bool wraps = textWidth > 0;
     const qreal available = wraps ? std::max<qreal>(1, textWidth - 2 * margin) : 1e7;
     qreal y = margin;
@@ -294,7 +471,22 @@ void QTextDocumentPrivate::ensureLayout() {
         if (layout.text() != block.text)
             layout.setText(block.text);
         layout.setFont(font);
-        layout.setFormats(block.formats);
+        if (block.text.contains(QChar::ObjectReplacementCharacter)) {
+            // The layout gets the size that each image is shown at.
+            QList<QTextLayout::FormatRange> formats = block.formats;
+            for (QTextLayout::FormatRange &range : formats) {
+                if (!range.format.isImageFormat())
+                    continue;
+                const QTextImageFormat imageFormat = range.format.toImageFormat();
+                const QSizeF size =
+                    imageSize(imageFormat, imageSizes.value(imageFormat.name()), wraps && !table ? width : 0);
+                range.format.setProperty(QTextFormat::ImageWidth, size.width());
+                range.format.setProperty(QTextFormat::ImageHeight, size.height());
+            }
+            layout.setFormats(formats);
+        } else {
+            layout.setFormats(block.formats);
+        }
         QTextOption blockOption = option;
         blockOption.setAlignment(format.alignment());
         if (!wraps || table)
@@ -652,7 +844,7 @@ std::vector<Block> QTextDocumentPrivate::htmlBlocks(const QString &html) {
             return;
         if (!current.formats.isEmpty()) {
             QTextLayout::FormatRange &last = current.formats.last();
-            if (last.start + last.length == start && last.format == format) {
+            if (last.start + last.length == start && last.format == format && !format.isImageFormat()) {
                 last.length += static_cast<int>(text.size());
                 return;
             }
@@ -790,11 +982,30 @@ std::vector<Block> QTextDocumentPrivate::htmlBlocks(const QString &html) {
                     continue;
                 }
                 if (name == QStringLiteral("img")) {
-                    const QString alt = tag.attributes.value(QStringLiteral("alt"));
-                    if (!alt.isEmpty() && !scopes.back().skip && !scopes.back().title) {
-                        current.collapsed = false;
-                        appendText(alt, scopes.back().charFormat);
-                    }
+                    if (scopes.back().skip || scopes.back().title)
+                        continue;
+                    // One object replacement character with the image format, and the format of the text around.
+                    QTextImageFormat image;
+                    image.merge(scopes.back().charFormat);
+                    image.setObjectType(QTextFormat::ImageObject);
+                    image.setName(tag.attributes.value(QStringLiteral("src")));
+                    const auto length = [&](const QString &attribute, int property) {
+                        QString value = tag.attributes.value(attribute).trimmed();
+                        if (value.endsWith(QStringLiteral("px")))
+                            value.chop(2);
+                        bool ok = false;
+                        const qreal number = value.toDouble(&ok);
+                        if (ok && number > 0)
+                            image.setProperty(property, number);
+                    };
+                    length(QStringLiteral("width"), QTextFormat::ImageWidth);
+                    length(QStringLiteral("height"), QTextFormat::ImageHeight);
+                    if (tag.attributes.contains(QStringLiteral("alt")))
+                        image.setProperty(QTextFormat::ImageAltText, tag.attributes.value(QStringLiteral("alt")));
+                    if (tag.attributes.contains(QStringLiteral("title")))
+                        image.setProperty(QTextFormat::ImageTitle, tag.attributes.value(QStringLiteral("title")));
+                    current.collapsed = false;
+                    appendText(QString(QChar::ObjectReplacementCharacter), image);
                     continue;
                 }
                 if (name == QStringLiteral("meta") || name == QStringLiteral("link") || name == QStringLiteral("input") ||
@@ -1201,6 +1412,27 @@ QString QTextDocumentPrivate::blockHtml(const Block &block) const {
         }
         QString text = block.text.mid(cuts[i], cuts[i + 1] - cuts[i]).toHtmlEscaped();
         text.replace(QChar(0x2028), QStringLiteral("<br/>"));
+        if (format.isImageFormat()) {
+            const QTextImageFormat image = format.toImageFormat();
+            QString tag = QStringLiteral("<img src=\"") + image.name().toHtmlEscaped() + QChar('"');
+            if (image.hasProperty(QTextFormat::ImageAltText))
+                tag += QStringLiteral(" alt=\"") + image.stringProperty(QTextFormat::ImageAltText).toHtmlEscaped() +
+                       QChar('"');
+            if (image.hasProperty(QTextFormat::ImageTitle))
+                tag += QStringLiteral(" title=\"") + image.stringProperty(QTextFormat::ImageTitle).toHtmlEscaped() +
+                       QChar('"');
+            if (image.width() > 0)
+                tag += QStringLiteral(" width=\"") + QString::number(image.width()) + QChar('"');
+            if (image.height() > 0)
+                tag += QStringLiteral(" height=\"") + QString::number(image.height()) + QChar('"');
+            tag += QStringLiteral(" />");
+            text.replace(QChar::ObjectReplacementCharacter, tag);
+            if (format.isAnchor())
+                text = QStringLiteral("<a href=\"") + format.anchorHref().toHtmlEscaped() + QStringLiteral("\">") +
+                       text + QStringLiteral("</a>");
+            html += text;
+            continue;
+        }
         QStringList style;
         const QStringList families = format.fontFamilies();
         if (!families.isEmpty())
@@ -1359,12 +1591,135 @@ QString Qt::convertFromPlainText(const QString &plain, Qt::WhiteSpaceMode mode) 
 */
 
 /*!
-    \fn void QTextDocument::setResourceProvider(const ResourceProvider &provider)
     \since 6.0
 
-    Sets the function that gives the resources of the document, by their URL, to \a provider. Nt keeps it; the
-    document does not load images.
+    Sets the function that gives the resources of the document, by their URL, to \a provider. loadResource() asks it
+    for what the parent of the document does not give.
+
+    \sa resource(), loadResource()
 */
+void QTextDocument::setResourceProvider(const ResourceProvider &provider) {
+    m_resourceProvider = provider;
+    d->cachedResources.clear();
+    d->laidOut = false;
+}
+
+/*!
+    \since 6.0
+
+    Returns the resource of the kind \a type (a ResourceType) at the URL \a name: the one given to addResource(),
+    or one loaded before, or else what loadResource() loads, which is kept for the next time. A relative \a name is
+    resolved against baseUrl() first. For an image the result is a QImage or a QPixmap; an invalid QVariant if there
+    is none.
+
+    \code
+    const QVariant logo = document.resource(QTextDocument::ImageResource, QUrl("qrc:/images/logo.png"));
+    if (logo.isValid())
+        qDebug() << "the logo is there";
+    \endcode
+
+    \sa addResource(), loadResource()
+*/
+QVariant QTextDocument::resource(int type, const QUrl &name) const {
+    const QUrl url = d->baseUrl.isEmpty() || !name.isRelative() ? name : d->baseUrl.resolved(name);
+    const QString key = url.toString();
+    QVariant r = d->resources.value(key);
+    if (!r.isValid())
+        r = d->cachedResources.value(key);
+    if (!r.isValid()) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): loading fills a cache, as in Qt
+        r = const_cast<QTextDocument *>(this)->loadResource(type, url);
+    }
+    return r;
+}
+
+/*!
+    \since 6.0
+
+    Adds \a resource of the kind \a type (a ResourceType) to the document, at the URL \a name. resource() then gives
+    it for that URL instead of loading one, and an image with that name shows it.
+
+    \code
+    document.addResource(QTextDocument::ImageResource, QUrl("mydata://image.png"), QVariant(image));
+    document.setHtml("<img src=\"mydata://image.png\">");
+    \endcode
+
+    \sa resource()
+*/
+void QTextDocument::addResource(int type, const QUrl &name, const QVariant &resource) {
+    (void)type;
+    d->resources.insert(name.toString(), resource);
+    d->laidOut = false;
+}
+
+/*!
+    \since 6.0
+
+    Returns the URL that relative URLs of resources are resolved against; empty if none was set.
+
+    \sa setBaseUrl(), resource()
+*/
+QUrl QTextDocument::baseUrl() const { return d->baseUrl; }
+
+/*!
+    \since 6.0
+
+    Sets the URL that relative URLs of resources are resolved against to \a url.
+
+    \sa baseUrl()
+*/
+void QTextDocument::setBaseUrl(const QUrl &url) {
+    if (d->baseUrl == url)
+        return;
+    d->baseUrl = url;
+    d->laidOut = false;
+}
+
+/*!
+    \since 6.0
+
+    Loads the resource of the kind \a type (a ResourceType) at \a name, for resource(). It asks the parent of the
+    document first, if that has a \c loadResource(int, QUrl) method, as a QTextEdit and a QTextBrowser do; then the
+    resourceProvider(); then it reads a \c qrc: URL or a \c :/ path from the resources of the application and a
+    local file. The bytes of an image become a QPixmap (a QImage outside the main thread). What is loaded is kept
+    for the next call of resource(). Reimplement it to give resources from elsewhere.
+
+    \sa resource(), addResource()
+*/
+QVariant QTextDocument::loadResource(int type, const QUrl &name) {
+    QVariant r;
+    QObject *p = parent();
+    if (p && p->metaObject()->indexOfMethod("loadResource(int,QUrl)") >= 0)
+        QMetaObject::invokeMethod(p, "loadResource", Qt::DirectConnection, Q_RETURN_ARG(QVariant, r), Q_ARG(int, type),
+                                  Q_ARG(QUrl, name));
+    if (!r.isValid() && m_resourceProvider)
+        r = m_resourceProvider(name);
+    if (!r.isValid()) {
+        QString path;
+        if (name.scheme() == QStringLiteral("qrc"))
+            path = QChar(':') + name.path();
+        else if (name.isLocalFile())
+            path = name.toLocalFile();
+        else if (name.scheme().isEmpty())
+            path = name.path();
+        QFile file(path);
+        if (!path.isEmpty() && file.open(QIODevice::ReadOnly))
+            r = file.readAll();
+    }
+    if (!r.isValid())
+        return r;
+    if (type == ImageResource && r.metaType() == QMetaType::fromType<QByteArray>()) {
+        QImage image;
+        image.loadFromData(r.toByteArray());
+        if (image.isNull())
+            return QVariant();
+        const bool mainThread =
+            QCoreApplication::instance() && QThread::currentThread() == QCoreApplication::instance()->thread();
+        r = mainThread ? QVariant::fromValue(QPixmap::fromImage(image)) : QVariant::fromValue(image);
+    }
+    d->cachedResources.insert(name.toString(), r);
+    return r;
+}
 
 /*!
     \fn bool QTextDocument::isModified() const
@@ -1534,6 +1889,153 @@ QTextBlock QTextBlock::previous() const {
 }
 
 /*!
+    \since 6.0
+
+    Returns an iterator at the first fragment of the block, which is at its end if the block has no text.
+
+    \code
+    for (auto it = block.begin(); !it.atEnd(); ++it) {
+        const QTextImageFormat image = it.fragment().charFormat().toImageFormat();
+        if (image.isValid())
+            qDebug() << "image" << image.name();
+    }
+    \endcode
+
+    \sa end(), QTextFragment
+*/
+QTextBlock::iterator QTextBlock::begin() const {
+    if (!isValid())
+        return iterator();
+    return iterator(m_document, m_index, 0, static_cast<int>(text().size()));
+}
+
+/*!
+    \since 6.0
+
+    Returns an iterator past the last fragment of the block.
+
+    \sa begin()
+*/
+QTextBlock::iterator QTextBlock::end() const {
+    if (!isValid())
+        return iterator();
+    const int size = static_cast<int>(text().size());
+    return iterator(m_document, m_index, size, size);
+}
+
+/*!
+    \class QTextBlock::iterator
+    \inmodule NtGui
+    \since 6.0
+    \brief The QTextBlock::iterator class provides an iterator for reading the contents of a QTextBlock.
+
+    It goes through the fragments of a block: the pieces of its text with one format each. An image is a fragment
+    of its own, of one character.
+
+    \differences
+    None.
+    \enddifferences
+
+    \sa QTextBlock::begin(), QTextFragment
+*/
+
+/*!
+    \typedef QTextBlock::Iterator
+
+    Qt-style synonym for QTextBlock::iterator.
+*/
+
+/*!
+    Returns the fragment that the iterator is at, or an invalid fragment at the end.
+*/
+QTextFragment QTextBlock::iterator::fragment() const {
+    if (!m_document || atEnd() || m_block < 0 || m_block >= m_document->blockCount())
+        return QTextFragment();
+    const Block &block = QTextDocumentPrivate::get(m_document)->blocks[static_cast<std::size_t>(m_block)];
+    return QTextFragment(m_document, m_block, m_start, QTextDocumentPrivate::fragmentEnd(block, m_start) - m_start);
+}
+
+/*!
+    Moves the iterator to the next fragment of the block, or to its end, and returns it.
+*/
+QTextBlock::iterator &QTextBlock::iterator::operator++() {
+    if (!m_document || atEnd() || m_block < 0 || m_block >= m_document->blockCount())
+        return *this;
+    const Block &block = QTextDocumentPrivate::get(m_document)->blocks[static_cast<std::size_t>(m_block)];
+    m_start = QTextDocumentPrivate::fragmentEnd(block, m_start);
+    return *this;
+}
+
+/*!
+    Moves the iterator to the fragment before, and returns it. At the first fragment it stays.
+*/
+QTextBlock::iterator &QTextBlock::iterator::operator--() {
+    if (!m_document || m_start <= 0 || m_block < 0 || m_block >= m_document->blockCount())
+        return *this;
+    const Block &block = QTextDocumentPrivate::get(m_document)->blocks[static_cast<std::size_t>(m_block)];
+    int start = 0;
+    for (int next = QTextDocumentPrivate::fragmentEnd(block, start); next < m_start && next > start;
+         next = QTextDocumentPrivate::fragmentEnd(block, start))
+        start = next;
+    m_start = start;
+    return *this;
+}
+
+/*!
+    \class QTextFragment
+    \inmodule NtGui
+    \since 6.0
+    \brief The QTextFragment class holds a piece of text in a QTextDocument with a single QTextCharFormat.
+
+    The fragments of a block come from its iterator (QTextBlock::begin()). A fragment ends where the format of
+    the text changes; an image (QTextImageFormat) is a fragment of one character, QChar::ObjectReplacementCharacter.
+    A fragment refers to its document, and is valid until the document gets other contents.
+
+    \differences
+    The fragments are made from the format ranges of the block: two pieces with equal formats are one fragment
+    even where Qt would have two. charFormatIndex() returns -1.
+    \enddifferences
+
+    \sa QTextBlock::iterator
+*/
+
+/*!
+    Returns the position of the first character of the fragment in the document.
+*/
+int QTextFragment::position() const {
+    if (!isValid())
+        return 0;
+    return m_document->findBlockByNumber(m_block).position() + m_start;
+}
+
+/*!
+    Returns \c true if the position \a position of the document is in the fragment; otherwise returns \c false.
+*/
+bool QTextFragment::contains(int position) const {
+    const int start = this->position();
+    return isValid() && position >= start && position < start + m_length;
+}
+
+/*!
+    Returns the character format of the fragment. For an image, toImageFormat() of it is valid.
+*/
+QTextCharFormat QTextFragment::charFormat() const {
+    if (!isValid() || m_block >= m_document->blockCount())
+        return QTextCharFormat();
+    return QTextDocumentPrivate::formatAt(
+        QTextDocumentPrivate::get(m_document)->blocks[static_cast<std::size_t>(m_block)], m_start);
+}
+
+/*!
+    Returns the text of the fragment; an image is QChar::ObjectReplacementCharacter.
+*/
+QString QTextFragment::text() const {
+    if (!isValid())
+        return QString();
+    return m_document->findBlockByNumber(m_block).text().mid(m_start, m_length);
+}
+
+/*!
     \class QAbstractTextDocumentLayout::PaintContext
     \brief The PaintContext struct says how a text document is drawn.
 
@@ -1662,11 +2164,13 @@ bool QTextDocument::isEmpty() const {
 }
 
 /*!
-    Removes the contents of the document. Its font, its text width and
-    its margin stay.
+    Removes the contents of the document and the resources that were
+    added to it or loaded. Its font, its text width and its margin stay.
 */
 void QTextDocument::clear() {
     d->title.clear();
+    d->resources.clear();
+    d->cachedResources.clear();
     d->setBlocks(std::vector<Block>());
 }
 
@@ -2147,6 +2651,7 @@ void QTextDocument::drawContents(QPainter *painter, const QRectF &rect) {
                               mark);
         }
         block.layout->draw(painter, QPointF(0, 0), QList<QTextLayout::FormatRange>(), rect);
+        d->drawImages(painter, block);
     }
     // The borders of the tables: around them, between the rows and between the columns.
     for (const TableInfo &table : d->tables) {
@@ -2195,6 +2700,16 @@ QString QTextDocumentPrivate::markdown() const {
                     format.merge(range.format);
             QString text = block.text.mid(cuts[i], cuts[i + 1] - cuts[i]);
             text.replace(QChar(0x2028), QStringLiteral("  \n"));
+            if (format.isImageFormat()) {
+                const QTextImageFormat image = format.toImageFormat();
+                text.replace(QChar::ObjectReplacementCharacter, QStringLiteral("![") +
+                                                                    image.stringProperty(QTextFormat::ImageAltText) +
+                                                                    QStringLiteral("](") + image.name() + QChar(')'));
+                if (format.isAnchor())
+                    text = QChar('[') + text + QStringLiteral("](") + format.anchorHref() + QChar(')');
+                out += text;
+                continue;
+            }
             if (format.fontFixedPitch())
                 text = QChar('`') + text + QChar('`');
             if (format.fontItalic())

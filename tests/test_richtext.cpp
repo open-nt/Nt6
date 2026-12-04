@@ -10,6 +10,8 @@
 #include <QtGui/qtextformat.h>
 #include <QtGui/qtextlayout.h>
 #include <QtGui/qtextoption.h>
+#include <QtGui/qfontmetrics.h>
+#include <QtGui/qpixmap.h>
 
 #include <cstdio>
 
@@ -520,7 +522,8 @@ void testHtml() {
     document.setHtml(QStringLiteral("<table><tr><td>a</td><td>b</td></tr><tr><th>c</th><td>d</td></tr></table>"));
     CHECK(document.toPlainText() == QStringLiteral("a\tb\nc\td"));
     document.setHtml(QStringLiteral("<p>1 < 2 &unknown; &#x41;&#66; <img src=\"x.png\" alt=\"picture\"> <unknown>kept</unknown></p>"));
-    CHECK(document.toPlainText() == QStringLiteral("1 < 2 &unknown; AB picture kept"));
+    CHECK(document.toPlainText() ==
+          QStringLiteral("1 < 2 &unknown; AB ") + QChar(QChar::ObjectReplacementCharacter) + QStringLiteral(" kept"));
     document.setHtml(QStringLiteral("<p>unclosed <b>bold<p>next"));
     CHECK(document.toPlainText() == QStringLiteral("unclosed bold\nnext"));
     CHECK(document.findBlockByNumber(1).textFormats().isEmpty());
@@ -615,6 +618,193 @@ void testHelpers() {
     CHECK(document.toPlainText() == QStringLiteral("a b"));
 }
 
+// The image fragments of a document: their formats, in order.
+QList<QTextImageFormat> imagesOf(const QTextDocument &document) {
+    QList<QTextImageFormat> images;
+    for (QTextBlock block = document.begin(); block.isValid(); block = block.next())
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextImageFormat image = it.fragment().charFormat().toImageFormat();
+            if (image.isValid())
+                images.append(image);
+        }
+    return images;
+}
+
+// The bounding rectangle of the pixels of `image` that are mostly red.
+QRect redArea(const QImage &image) {
+    QRect area;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x) {
+            const QRgb p = image.pixel(x, y);
+            if (qRed(p) > 200 && qGreen(p) < 60 && qBlue(p) < 60)
+                area |= QRect(x, y, 1, 1);
+        }
+    return area;
+}
+
+void testImages() {
+    const QString red = QStringLiteral("qrc:/images/red-4x3.png");
+    const QChar object(QChar::ObjectReplacementCharacter);
+
+    // The format.
+    QTextImageFormat format;
+    CHECK(format.isValid() && format.isImageFormat() && format.isCharFormat());
+    CHECK(format.objectType() == QTextFormat::ImageObject);
+    format.setName(red);
+    format.setWidth(20);
+    format.setHeight(10);
+    CHECK(format.name() == red && format.width() == 20 && format.height() == 10 && format.quality() == 100);
+    CHECK(QTextFormat(format).toImageFormat().name() == red);
+    CHECK(!QTextCharFormat().toImageFormat().isValid());
+    CHECK(!QTextCharFormat().isImageFormat());
+
+    // HTML: one object character with the image format; the fragments around it are text.
+    QTextDocument document;
+    document.setHtml(QStringLiteral("<p>a<img src=\"") + red +
+                     QStringLiteral("\" width=\"20\" height=\"10\" alt=\"dot\">b</p>"));
+    CHECK(document.toPlainText() == QStringLiteral("a") + object + QStringLiteral("b"));
+    QTextBlock block = document.begin();
+    QStringList texts;
+    int fragments = 0;
+    for (auto it = block.begin(); it != block.end(); ++it) {
+        texts << it.fragment().text();
+        ++fragments;
+    }
+    CHECK(fragments == 3);
+    CHECK(texts == QStringList({QStringLiteral("a"), QString(object), QStringLiteral("b")}));
+    auto it = block.begin();
+    ++it;
+    const QTextFragment fragment = it.fragment();
+    CHECK(fragment.isValid() && fragment.position() == 1 && fragment.length() == 1 && fragment.contains(1));
+    CHECK(!fragment.contains(2));
+    const QTextImageFormat image = fragment.charFormat().toImageFormat();
+    CHECK(image.isValid() && image.name() == red && image.width() == 20 && image.height() == 10);
+    CHECK(image.stringProperty(QTextFormat::ImageAltText) == QStringLiteral("dot"));
+    CHECK(!block.begin().fragment().charFormat().toImageFormat().isValid());
+    --it;
+    CHECK(it == block.begin());
+    auto back = block.end();
+    --back;
+    CHECK(back.fragment().text() == QStringLiteral("b"));
+    CHECK(block.end().atEnd() && !block.end().fragment().isValid());
+    CHECK(QTextBlock().begin().atEnd());
+    // Two images side by side are two fragments.
+    document.setHtml(QStringLiteral("<img src=\"") + red + QStringLiteral("\"><img src=\"") + red +
+                     QStringLiteral("\">"));
+    CHECK(imagesOf(document).size() == 2);
+
+    // Markdown.
+    document.setMarkdown(QStringLiteral("Before ![red dot](") + red + QStringLiteral(") after\n"));
+    QList<QTextImageFormat> images = imagesOf(document);
+    CHECK(images.size() == 1);
+    CHECK(!images.isEmpty() && images.first().name() == red);
+    CHECK(!images.isEmpty() && images.first().stringProperty(QTextFormat::ImageAltText) == QStringLiteral("red dot"));
+    CHECK(document.toMarkdown().contains(QStringLiteral("![red dot](") + red + QChar(')')));
+
+    // Resources: a qrc image, a local file, and one that was added.
+    QVariant resource = document.resource(QTextDocument::ImageResource, QUrl(red));
+    CHECK(resource.isValid());
+    CHECK(resource.value<QPixmap>().size() == QSize(4, 3));
+    CHECK(document.resource(QTextDocument::ImageResource, QUrl(QStringLiteral(":/images/red-4x3.png"))).isValid());
+    QTemporaryDir temp;
+    const QString local = temp.path() + QStringLiteral("/green.png");
+    QImage green(6, 5, QImage::Format_RGB32);
+    green.fill(QColor(0, 255, 0));
+    CHECK(green.save(local));
+    CHECK(document.resource(QTextDocument::ImageResource, QUrl::fromLocalFile(local)).value<QPixmap>().size() ==
+          QSize(6, 5));
+    document.addResource(QTextDocument::ImageResource, QUrl(red), QVariant::fromValue(green));
+    CHECK(document.resource(QTextDocument::ImageResource, QUrl(red)).value<QImage>().size() == QSize(6, 5));
+    CHECK(!document.resource(QTextDocument::ImageResource, QUrl(QStringLiteral("qrc:/images/none.png"))).isValid());
+    document.clear(); // takes the added resource away
+    CHECK(document.resource(QTextDocument::ImageResource, QUrl(red)).value<QPixmap>().size() == QSize(4, 3));
+    // A resource provider, and a base URL for relative names.
+    document.setResourceProvider([&](const QUrl &url) {
+        return url.toString() == QStringLiteral("provided:x") ? QVariant::fromValue(green) : QVariant();
+    });
+    CHECK(document.resource(QTextDocument::ImageResource, QUrl(QStringLiteral("provided:x"))).isValid());
+    document.setResourceProvider(nullptr);
+    document.setBaseUrl(QUrl::fromLocalFile(temp.path() + QChar('/')));
+    CHECK(document.baseUrl().isLocalFile());
+    CHECK(document.resource(QTextDocument::ImageResource, QUrl(QStringLiteral("green.png"))).isValid());
+    document.setBaseUrl(QUrl());
+
+    // The layout: an image is as tall as it is, and as wide; without a size it has its own (4x3), and with one
+    // side the other keeps the proportions.
+    QTextDocument plain;
+    plain.setHtml(QStringLiteral("<p>x</p>"));
+    QTextDocument tall;
+    tall.setHtml(QStringLiteral("<p>x<img src=\"") + red + QStringLiteral("\" width=\"10\" height=\"60\"></p>"));
+    const int fontHeight = QFontMetrics(tall.defaultFont()).height();
+    CHECK(tall.size().height() >= plain.size().height() + 60 - fontHeight);
+    CHECK(tall.begin().layout()->lineCount() == 1);
+    CHECK(tall.begin().layout()->lineAt(0).ascent() >= 60);
+    const auto laidSize = [](QTextDocument &doc) {
+        doc.size();
+        for (const QTextLayout::FormatRange &range : doc.begin().layout()->formats())
+            if (range.format.isImageFormat())
+                return QSizeF(range.format.doubleProperty(QTextFormat::ImageWidth),
+                              range.format.doubleProperty(QTextFormat::ImageHeight));
+        return QSizeF();
+    };
+    QTextDocument own;
+    own.setHtml(QStringLiteral("<img src=\"") + red + QStringLiteral("\">"));
+    CHECK(laidSize(own) == QSizeF(4, 3));
+    own.setHtml(QStringLiteral("<img src=\"") + red + QStringLiteral("\" width=\"40\">"));
+    CHECK(laidSize(own) == QSizeF(40, 30));
+    own.setHtml(QStringLiteral("<img src=\"") + red + QStringLiteral("\" height=\"6\">"));
+    CHECK(laidSize(own) == QSizeF(8, 6));
+    // Wider than the text: scaled down to fit.
+    own.setHtml(QStringLiteral("<img src=\"") + red + QStringLiteral("\" width=\"400\" height=\"300\">"));
+    own.setTextWidth(108);
+    CHECK(laidSize(own) == QSizeF(100, 75));
+    // Images wrap like words.
+    own.setHtml(QStringLiteral("<img src=\"") + red + QStringLiteral("\" width=\"60\" height=\"10\"><img src=\"") +
+                red + QStringLiteral("\" width=\"60\" height=\"10\">"));
+    own.setTextWidth(108);
+    CHECK(own.begin().layout()->lineCount() == 2);
+    own.setTextWidth(-1);
+    CHECK(own.begin().layout()->lineCount() == 1);
+    CHECK(own.idealWidth() >= 120);
+
+    // Drawing: the pixels of the image at its place, on the baseline at the margin.
+    QTextDocument drawn;
+    drawn.setHtml(QStringLiteral("<img src=\"") + red + QStringLiteral("\" width=\"40\" height=\"30\">"));
+    QImage picture = render(drawn, 100, 60);
+    const QRect area = redArea(picture);
+    CHECK(area == QRect(4, 4, 40, 30));
+    // An image in a link is part of the link.
+    drawn.setHtml(QStringLiteral("<a href=\"go\"><img src=\"") + red +
+                  QStringLiteral("\" width=\"40\" height=\"30\"></a>"));
+    CHECK(drawn.documentLayout()->anchorAt(QPointF(20, 20)) == QStringLiteral("go"));
+    CHECK(drawn.documentLayout()->anchorAt(QPointF(80, 20)).isEmpty());
+    CHECK(redArea(render(drawn, 100, 60)) == QRect(4, 4, 40, 30));
+
+    // A missing image: no crash, a frame of 16 by 16 or of the given size.
+    QTextDocument missing;
+    missing.setHtml(QStringLiteral("<p><img src=\"qrc:/images/none.png\"></p>"));
+    CHECK(laidSize(missing) == QSizeF(16, 16));
+    CHECK(missing.begin().layout()->lineAt(0).ascent() >= 16);
+    CHECK(inked(render(missing, 60, 40)) > 0);
+    missing.setHtml(QStringLiteral("<p><img src=\"none.png\" width=\"30\" height=\"20\"></p>"));
+    CHECK(laidSize(missing) == QSizeF(30, 20));
+
+    // toHtml() writes the image back.
+    QTextDocument written;
+    written.setHtml(QStringLiteral("<p>a<img src=\"") + red +
+                    QStringLiteral("\" width=\"20\" height=\"10\" alt=\"dot\" title=\"A dot\">b</p>"));
+    const QString html = written.toHtml();
+    CHECK(html.contains(QStringLiteral("<img src=\"") + red));
+    QTextDocument again;
+    again.setHtml(html);
+    images = imagesOf(again);
+    CHECK(images.size() == 1);
+    CHECK(!images.isEmpty() && images.first().name() == red && images.first().width() == 20 &&
+          images.first().height() == 10);
+    CHECK(!images.isEmpty() && images.first().stringProperty(QTextFormat::ImageTitle) == QStringLiteral("A dot"));
+    CHECK(again.toPlainText() == written.toPlainText());
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -625,6 +815,7 @@ int main(int argc, char **argv) {
     testHtml();
     testHtmlRoundTrip();
     testHelpers();
+    testImages();
     if (g_failures == 0)
         std::printf("all rich text tests passed\n");
     return g_failures == 0 ? 0 : 1;

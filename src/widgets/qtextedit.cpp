@@ -48,6 +48,9 @@
     Constructs an empty editor with the given \a parent.
 */
 QTextEdit::QTextEdit(QWidget *parent) : QPlainTextEdit(parent), m_document(std::make_unique<QTextDocument>()) {
+    // The editor is the parent of its document, so that the document loads its images with loadResource() of the
+    // editor, as in Qt. The editor still owns it: it is deleted, and leaves the children, before the editor is.
+    m_document->setParent(this);
     // The document that document() returns is modified when the editor is, and the other way round.
     connect(m_document.get(), &QTextDocument::modificationChanged, this,
             [this](bool changed) { setModifiedFlag(changed); });

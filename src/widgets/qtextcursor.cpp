@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtextcursor.h>
 
+#include <QtGui/qimage.h>
+
 #include <QtWidgets/qplaintextedit.h>
 #include <QtWidgets/qtextedit.h>
 
@@ -398,6 +400,60 @@ void QTextCursor::insertText(const QString &text) { replaceSelection(text, false
     \endcode
 */
 void QTextCursor::insertHtml(const QString &html) { replaceSelection(html, true); }
+
+/*!
+    \since 6.0
+
+    Inserts the image of \a format in the place of the selection: one QChar::ObjectReplacementCharacter whose
+    format is \a format. The document loads the image from QTextImageFormat::name() (see
+    QTextDocument::resource()). An editor that shows plain text gets the character only.
+
+    \sa insertHtml()
+*/
+void QTextCursor::insertImage(const QTextImageFormat &format) {
+    QString html = QStringLiteral("<img src=\"") + format.name().toHtmlEscaped() + QLatin1Char('"');
+    if (format.width() > 0)
+        html += QStringLiteral(" width=\"") + QString::number(format.width()) + QLatin1Char('"');
+    if (format.height() > 0)
+        html += QStringLiteral(" height=\"") + QString::number(format.height()) + QLatin1Char('"');
+    if (format.hasProperty(QTextFormat::ImageAltText))
+        html += QStringLiteral(" alt=\"") + format.stringProperty(QTextFormat::ImageAltText).toHtmlEscaped() +
+                QLatin1Char('"');
+    html += QStringLiteral(" />");
+    insertHtml(html);
+}
+
+/*!
+    \since 6.0
+    \overload
+
+    Inserts the image of the resource \a name, at its own size.
+*/
+void QTextCursor::insertImage(const QString &name) {
+    QTextImageFormat format;
+    format.setName(name);
+    insertImage(format);
+}
+
+/*!
+    \since 6.0
+    \overload
+
+    Adds \a image to the document as a resource called \a name (a made-up name if it is empty) and inserts it.
+
+    \sa QTextDocument::addResource()
+*/
+void QTextCursor::insertImage(const QImage &image, const QString &name) {
+    if (image.isNull())
+        return;
+    const QString resource = name.isEmpty() ? QStringLiteral("image-") + QString::number(image.cacheKey()) : name;
+    QTextDocument *target = m_document.data();
+    if (auto *rich = dynamic_cast<QTextEdit *>(editorOf(m_edit)))
+        target = rich->document();
+    if (target)
+        target->addResource(QTextDocument::ImageResource, QUrl(resource), QVariant::fromValue(image));
+    insertImage(resource);
+}
 
 /*!
     Starts a new block at the cursor, by inserting a new line.

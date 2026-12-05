@@ -47,3 +47,6 @@ syntaxError:src/zephyr/qstorage_zephyr.cpp
 syntaxError:src/zephyr/qdevicebackend_zephyr.cpp
 // MAP_FAILED is -1 as a pointer, as mmap() of POSIX returns it, which the Windows implementation of mmap() keeps.
 intToPointerCast:src/windows/ntposix_windows.cpp
+// The WebAssembly platform embeds JavaScript in EM_JS() macros (arrow functions, object literals), which cppcheck
+// cannot parse as C++. Emscripten compiles it; the rest of the file is C++ that the wasm CI build checks.
+syntaxError:src/gui/platforms/wasm/qwasmintegration.cpp

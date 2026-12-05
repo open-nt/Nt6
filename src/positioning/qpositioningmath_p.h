@@ -7,6 +7,7 @@
 #include <QtPositioning/qgeocoordinate.h>
 
 #include <cmath>
+#include <limits>
 
 namespace QtPositioningPrivate {
 
@@ -38,7 +39,7 @@ inline double eastward(double a, double b) {
 // projection around `c` (good for distances much smaller than the Earth). Infinite for an empty path.
 inline double distanceToPath(const QList<QGeoCoordinate> &path, const QGeoCoordinate &c) {
     if (path.isEmpty())
-        return INFINITY;
+        return std::numeric_limits<double>::infinity();
     const double k = std::cos(radians(c.latitude()));
     const auto project = [&](const QGeoCoordinate &p) {
         double dLon = p.longitude() - c.longitude();
@@ -53,7 +54,7 @@ inline double distanceToPath(const QList<QGeoCoordinate> &path, const QGeoCoordi
         const auto p = project(path.first());
         return std::hypot(p.first, p.second);
     }
-    double best = INFINITY;
+    double best = std::numeric_limits<double>::infinity();
     for (qsizetype i = 0; i + 1 < path.size(); ++i) {
         const auto a = project(path.at(i));
         const auto b = project(path.at(i + 1));

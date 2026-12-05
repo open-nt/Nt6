@@ -1391,6 +1391,39 @@ target_include_directories(NtSvgWidgets
 target_link_libraries(NtSvgWidgets PUBLIC NtSvg NtWidgets)
 nt_set_compile_options(NtSvgWidgets)
 
+# Nt Print Support: QPrinter paints PDF with the engine of QPdfWriter, through the private headers of Nt GUI, and
+# hands it to CUPS through its command line tools on Unix. Other platforms have no printers yet.
+if(NOT NT_ANDROID)
+add_library(NtPrintSupport
+    src/printsupport/qabstractprintdialog.cpp
+    src/printsupport/qpagesetupdialog.cpp
+    src/printsupport/qprintbackend.cpp
+    src/printsupport/qprintdialog.cpp
+    src/printsupport/qprinter.cpp
+    src/printsupport/qprinterinfo.cpp
+    src/printsupport/qprintpreviewdialog.cpp
+    src/printsupport/qprintpreviewwidget.cpp
+)
+if(UNIX AND NOT APPLE AND NOT NT_WASM)
+    target_sources(NtPrintSupport PRIVATE src/printsupport/qprintbackend_cups.cpp)
+else()
+    target_sources(NtPrintSupport PRIVATE src/printsupport/qprintbackend_none.cpp)
+endif()
+add_library(Nt::PrintSupport ALIAS NtPrintSupport)
+add_library(Qt6::PrintSupport ALIAS NtPrintSupport)
+target_include_directories(NtPrintSupport
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtPrintSupport>
+        $<INSTALL_INTERFACE:include/nt6/QtPrintSupport>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/printsupport
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/gui
+)
+target_link_libraries(NtPrintSupport PUBLIC NtWidgets)
+target_compile_definitions(NtPrintSupport PUBLIC QT_PRINTSUPPORT_LIB)
+nt_set_compile_options(NtPrintSupport)
+endif() # NOT NT_ANDROID
+
 # Nt Charts draws its shapes with the rasterizer of Nt GUI, through its private header.
 add_library(NtCharts
     src/charts/qabstractaxis.cpp
@@ -1972,6 +2005,9 @@ endif()
 nt_moc_library(NtWidgets include/QtWidgets)
 nt_moc_library(NtSvg include/QtSvg)
 nt_moc_library(NtSvgWidgets include/QtSvgWidgets)
+if(TARGET NtPrintSupport)
+    nt_moc_library(NtPrintSupport include/QtPrintSupport)
+endif()
 nt_moc_library(NtCharts include/QtCharts)
 nt_moc_library(NtQml include/QtQml src/qml)
 nt_moc_library(NtFMQml include/QtFMQml)
@@ -2964,6 +3000,16 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_svg_tests COMMAND nt_svg_tests)
     set_tests_properties(nt_svg_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_svg_tests)
+
+    # Nt Print Support: QPrinter to PDF, preview pages, and CUPS through stand-ins for lpstat, lpoptions and lp.
+    if(TARGET NtPrintSupport)
+        add_executable(nt_printsupport_tests tests/test_printsupport.cpp)
+        target_include_directories(nt_printsupport_tests PRIVATE src/printsupport src/gui)
+        target_link_libraries(nt_printsupport_tests PRIVATE Nt::PrintSupport)
+        add_test(NAME nt_printsupport_tests COMMAND nt_printsupport_tests)
+        set_tests_properties(nt_printsupport_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_printsupport_tests)
+    endif()
 
     # Nt Charts: the model, axes and ticks, drawing through pixels, the mouse and zooming, offscreen.
     add_executable(nt_charts_tests tests/test_charts.cpp)

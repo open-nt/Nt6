@@ -29,7 +29,8 @@
     Nt GUI provides the classes for graphical applications: QGuiApplication,
     QWindow and its input events, and QPainter with QImage for drawing. It talks
     to the window system through a platform integration, as Qt does. The
-    platforms are \c xcb (X11, also through XWayland), \c android (see \l{Nt on Android}) and \c offscreen, a
+    platforms are \c xcb (X11, also through XWayland), \c android (see \l{Nt on Android}), \c wasm (see
+    \l{Nt on the Web}) and \c offscreen, a
     headless platform for tests. Choose one with the \c{-platform} option or
     the \c QT_QPA_PLATFORM environment variable.
 
@@ -80,6 +81,8 @@ QString chooseDefaultPlatform() {
         return QString::fromLatin1("android");
     if (names.contains(QString::fromLatin1("windows")))
         return QString::fromLatin1("windows");
+    if (names.contains(QString::fromLatin1("wasm")))
+        return QString::fromLatin1("wasm");
     const bool haveDisplay = envSet("DISPLAY");
     if (haveDisplay && names.contains(QString::fromLatin1("xcb")))
         return QString::fromLatin1("xcb");
@@ -109,8 +112,8 @@ QString chooseDefaultPlatform() {
     \endcode
 
     The platform is chosen from the \c{-platform} command line option, then from
-    the \c QT_QPA_PLATFORM environment variable, and otherwise it is \c xcb if
-    \c DISPLAY is set and \c offscreen if not. An unknown or unavailable platform
+    the \c QT_QPA_PLATFORM environment variable, and otherwise it is \c windows on Windows,
+    \c wasm in a browser (see \l{Nt on the Web}), \c xcb if \c DISPLAY is set and \c offscreen if not. An unknown or unavailable platform
     aborts the program, as in Qt.
 
     \differences

@@ -1739,6 +1739,9 @@ struct Config {
     std::string url;
     std::string versions;
     std::string github;
+    std::string externalDocs; // where classes that are not documented here are, such as Nt's own reference
+    fs::path externalPages;   // a local copy of that reference: only the pages it has are linked
+    std::string pagesHeading = "Overviews";
     fs::path output = "html";
     std::vector<fs::path> sources;
     std::vector<fs::path> snippets;
@@ -1781,6 +1784,14 @@ bool applySetting(Config &cfg, const std::string &key, const std::string &value,
         cfg.versions = value;
     } else if (key == "github") {
         cfg.github = value;
+    } else if (key == "external_docs") {
+        cfg.externalDocs = value;
+        if (!cfg.externalDocs.empty() && cfg.externalDocs.back() != '/')
+            cfg.externalDocs += '/';
+    } else if (key == "external_pages") {
+        cfg.externalPages = resolve(value);
+    } else if (key == "pages_heading") {
+        cfg.pagesHeading = value;
     } else if (key == "output") {
         cfg.output = resolve(value);
     } else if (key == "sources") {
@@ -2152,6 +2163,31 @@ class Renderer {
 public:
     explicit Renderer(Site &site) : S(site) {}
 
+    // The page of a Qt class that is not documented here, in the reference that `external_docs` names: a word
+    // like QTimer (Q and a capital, not all capitals) has the page qtimer.html there, if `external_pages`, a local
+    // copy of that reference, has it too. Empty if there is no such page.
+    std::string externalHref(const std::string &word) const {
+        if (S.cfg.externalDocs.empty() || word.size() < 3 || word[0] != 'Q' ||
+            !std::isupper(static_cast<unsigned char>(word[1])))
+            return {};
+        bool allCapitals = true;
+        for (char c : word) {
+            if (!isIdentChar(c))
+                return {};
+            if (std::islower(static_cast<unsigned char>(c)))
+                allCapitals = false;
+        }
+        if (allCapitals) // QML, QEMU: names, not classes
+            return {};
+        const std::string page = lower(word) + ".html";
+        if (!S.cfg.externalPages.empty()) {
+            std::error_code ec;
+            if (!fs::exists(S.cfg.externalPages / page, ec))
+                return {};
+        }
+        return S.cfg.externalDocs + page;
+    }
+
     // Plain text with automatic links.
     std::string autolink(const std::string &text, const RenderContext &ctx) const {
         std::string out;
@@ -2177,6 +2213,8 @@ public:
             std::string href;
             if (candidate && S.resolve(word, ctx.cls, href) && href != ctx.self) {
                 out += "<a href=\"" + escapeHtml(href) + "\">" + escapeHtml(word) + "</a>";
+            } else if (const std::string ext = externalHref(word); !ext.empty()) {
+                out += "<a class=\"external\" href=\"" + escapeHtml(ext) + "\">" + escapeHtml(word) + "</a>";
             } else {
                 out += escapeHtml(word);
             }
@@ -2291,6 +2329,8 @@ public:
         std::string href;
         if (S.resolve(target, ctx.cls, href))
             return "<a href=\"" + escapeHtml(href) + "\">" + escapeHtml(label) + "</a>";
+        if (const std::string ext = externalHref(target); !ext.empty())
+            return "<a class=\"external\" href=\"" + escapeHtml(ext) + "\">" + escapeHtml(label) + "</a>";
         S.warn(doc, offset, "can't link to '" + target + "'");
         return escapeHtml(label);
     }
@@ -3347,14 +3387,16 @@ private:
         if (custom)
             body += R.blocks(custom->doc->lines, custom->doc->line, *custom->doc, ctx, nullptr, &toc);
 
-        body += "<h2 id=\"modules\">Modules</h2>\n<div class=\"scroll\"><table class=\"summary\">\n";
-        toc.emplace_back("modules", "Modules");
-        for (const ModuleDoc &mod : S.M.modules) {
-            const std::string name = mod.doc && !mod.doc->title.empty() ? mod.doc->title : mod.name;
-            body += "<tr><td><a href=\"" + mod.href + "\">" + escapeHtml(name) + "</a></td><td>" +
-                    (mod.doc ? R.brief(*mod.doc, ctx) : std::string()) + "</td></tr>\n";
+        if (!S.M.modules.empty()) {
+            body += "<h2 id=\"modules\">Modules</h2>\n<div class=\"scroll\"><table class=\"summary\">\n";
+            toc.emplace_back("modules", "Modules");
+            for (const ModuleDoc &mod : S.M.modules) {
+                const std::string name = mod.doc && !mod.doc->title.empty() ? mod.doc->title : mod.name;
+                body += "<tr><td><a href=\"" + mod.href + "\">" + escapeHtml(name) + "</a></td><td>" +
+                        (mod.doc ? R.brief(*mod.doc, ctx) : std::string()) + "</td></tr>\n";
+            }
+            body += "</table></div>\n";
         }
-        body += "</table></div>\n";
 
         std::vector<const PageDoc *> overviews;
         for (const PageDoc &page : S.M.pages)
@@ -3364,14 +3406,16 @@ private:
             std::sort(overviews.begin(), overviews.end(), [](const PageDoc *a, const PageDoc *b) {
                 return a->doc->title < b->doc->title;
             });
-            toc.emplace_back("overviews", "Overviews");
-            body += "<h2 id=\"overviews\">Overviews</h2>\n<div class=\"scroll\"><table class=\"summary\">\n";
+            toc.emplace_back("overviews", S.cfg.pagesHeading);
+            body += "<h2 id=\"overviews\">" + escapeHtml(S.cfg.pagesHeading) +
+                    "</h2>\n<div class=\"scroll\"><table class=\"summary\">\n";
             for (const PageDoc *page : overviews)
                 body += "<tr><td><a href=\"" + escapeHtml(page->href) + "\">" + escapeHtml(page->doc->title) +
                         "</a></td><td>" + R.brief(*page->doc, ctx) + "</td></tr>\n";
             body += "</table></div>\n";
         }
-        body += "<p><a href=\"classes.html\">All classes (" + std::to_string(visible.size()) + ")</a></p>\n";
+        if (!visible.empty())
+            body += "<p><a href=\"classes.html\">All classes (" + std::to_string(visible.size()) + ")</a></p>\n";
         return write("index.html", layout(title, {}, toc, body));
     }
 

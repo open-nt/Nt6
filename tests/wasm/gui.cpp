@@ -3,6 +3,7 @@
 // The wasm platform of Nt GUI in a browser: a window drawn with QPainter, with text from the fonts that Nt GUI embeds.
 // Open the page (see CMakeLists.txt); once the checks pass, the window's title, which is the page's, reads
 // "Nt wasm: PASS".
+#include <QtCore>
 #include <QtGui>
 
 #include <cstdio>

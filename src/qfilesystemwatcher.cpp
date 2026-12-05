@@ -9,8 +9,43 @@
 #include <QtCore/qsocketnotifier.h>
 #include <QtCore/qtimer.h>
 
+#include <cerrno>
 #include <dirent.h>
+#ifdef __EMSCRIPTEN__
+// The web has no inotify: inotify_init1() fails, so every path is polled.
+#include <cstdint>
+struct inotify_event {
+    int wd;
+    uint32_t mask, cookie, len;
+};
+enum : uint32_t {
+    IN_MODIFY = 0x2,
+    IN_ATTRIB = 0x4,
+    IN_MOVED_FROM = 0x40,
+    IN_MOVED_TO = 0x80,
+    IN_MOVE = 0xc0,
+    IN_CREATE = 0x100,
+    IN_DELETE = 0x200,
+    IN_DELETE_SELF = 0x400,
+    IN_MOVE_SELF = 0x800,
+    IN_UNMOUNT = 0x2000,
+    IN_Q_OVERFLOW = 0x4000,
+    IN_IGNORED = 0x8000,
+    IN_ISDIR = 0x40000000
+};
+enum { IN_NONBLOCK = 04000, IN_CLOEXEC = 02000000 };
+static int inotify_init1(int) {
+    errno = ENOSYS;
+    return -1;
+}
+static int inotify_add_watch(int, const char *, uint32_t) {
+    errno = ENOSYS;
+    return -1;
+}
+static int inotify_rm_watch(int, int) { return -1; }
+#else
 #include <sys/inotify.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 

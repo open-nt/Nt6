@@ -41,6 +41,8 @@ expect(widget.html "The Widget class is documented entirely in its header.")
 expect(base.html "The Base class is documented from a source file.")
 expect(base.html "Handles <i>code</i>.")
 expect(guide.html "<img class=\"inline\" src=\"images/pic.svg\" alt=\"An inline picture\"> In a cell")
+expect(guide.html "<tr><td><p>Left</p>")
+expect(guide.html "<td><p>Right</p>")
 expect(fx.html "Selects a mode.")
 expect(fx.html "<code>Fx::Fast</code>")
 # A namespace that declares only classes still gets its page.

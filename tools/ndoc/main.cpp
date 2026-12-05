@@ -2386,6 +2386,32 @@ public:
                 top.row = false;
             }
         };
+        // Splits "a \li b \li c" at its \li commands, as qdoc allows several cells on one line.
+        const auto splitCells = [](const std::string &text) {
+            std::vector<std::string> cells;
+            std::size_t from = 0;
+            for (std::size_t p = text.find("\\li"); p != npos; p = text.find("\\li", p + 3)) {
+                const bool startsWord = p == 0 || std::isspace(static_cast<unsigned char>(text[p - 1]));
+                const bool endsWord = p + 3 == text.size() || !isIdentChar(text[p + 3]);
+                if (!startsWord || !endsWord)
+                    continue;
+                cells.push_back(trim(text.substr(from, p - from)));
+                from = p + 3;
+            }
+            cells.push_back(trim(text.substr(from)));
+            return cells;
+        };
+        const auto openCell = [&](Open &top, const std::string &text, std::size_t line) {
+            flush();
+            closeCell(top);
+            top.item = true;
+            if (top.kind == "table")
+                out += top.header ? "<th>" : "<td>";
+            else
+                out += "<li>";
+            paraOffset = static_cast<int>(line);
+            para = text + ' ';
+        };
 
         for (std::size_t i = 0; i < lines.size(); ++i) {
             const int offset = base + static_cast<int>(i);
@@ -2463,20 +2489,26 @@ public:
                 stack.back().row = true;
                 stack.back().header = word == "header";
                 out += "<tr>";
+                if (rest.rfind("\\li", 0) == 0 && (rest.size() == 3 || !isIdentChar(rest[3]))) {
+                    const std::vector<std::string> cells = splitCells(rest.substr(3));
+                    for (std::size_t c = 0; c < cells.size(); ++c) {
+                        openCell(stack.back(), cells[c], i);
+                        if (c + 1 < cells.size())
+                            flush();
+                    }
+                }
             } else if (word == "li") {
                 flush();
                 if (stack.empty()) {
                     S.warn(doc, offset, "\\li outside \\list or \\table");
                     continue;
                 }
-                closeCell(stack.back());
-                stack.back().item = true;
-                if (stack.back().kind == "table")
-                    out += stack.back().header ? "<th>" : "<td>";
-                else
-                    out += "<li>";
-                paraOffset = static_cast<int>(i);
-                para = rest + ' ';
+                const std::vector<std::string> cells = splitCells(rest);
+                for (std::size_t c = 0; c < cells.size(); ++c) {
+                    openCell(stack.back(), cells[c], i);
+                    if (c + 1 < cells.size())
+                        flush();
+                }
             } else if (word == "endlist" || word == "endtable") {
                 flush();
                 if (stack.empty()) {

@@ -51,7 +51,7 @@ struct Fixture {
     Identity foreign = makeIdentity("localhost", "DNS:localhost,IP:127.0.0.1", &otherCa, -1, 365);
     Identity client = makeIdentity("client", nullptr, &ca, -1, 365);
 };
-static Fixture *f;
+static Fixture *g_fixture;
 
 static QSslConfiguration serverConfig(const Identity &id) {
     QSslConfiguration c = QSslConfiguration::defaultConfiguration();
@@ -62,7 +62,7 @@ static QSslConfiguration serverConfig(const Identity &id) {
 
 static QSslConfiguration clientConfig() {
     QSslConfiguration c = QSslConfiguration::defaultConfiguration();
-    c.setCaCertificates({f->ca.certificate});
+    c.setCaCertificates({g_fixture->ca.certificate});
     return c;
 }
 
@@ -93,22 +93,23 @@ public:
 };
 
 static void testCertificates() {
-    const QSslCertificate &c = f->good.certificate;
+    const QSslCertificate &c = g_fixture->good.certificate;
     CHECK(!c.isNull() && QSslCertificate().isNull() && QSslCertificate(QByteArray("junk")).isNull());
     CHECK(c.subjectInfo(QSslCertificate::CommonName) == QStringList("localhost"));
     CHECK(c.issuerInfo(QSslCertificate::CommonName) == QStringList("Nt Test CA"));
     CHECK(c.subjectInfo(QSslCertificate::Organization) == QStringList("Nt Tests"));
     CHECK(c.subjectDisplayName() == "localhost" && c.issuerDisplayName() == "Nt Test CA");
     CHECK(c.version() == "3" && !c.serialNumber().isEmpty());
-    CHECK(!c.isSelfSigned() && f->selfSigned.certificate.isSelfSigned() && f->ca.certificate.isSelfSigned());
+    CHECK(!c.isSelfSigned() && g_fixture->selfSigned.certificate.isSelfSigned() &&
+          g_fixture->ca.certificate.isSelfSigned());
     CHECK(QSslCertificate(c.toDer(), QSsl::Der) == c && QSslCertificate(c.toPem()) == c);
     CHECK(c.digest(QCryptographicHash::Sha256) == QCryptographicHash::hash(c.toDer(), QCryptographicHash::Sha256));
     CHECK(c.effectiveDate() < QDateTime::currentDateTimeUtc() && c.expiryDate() > QDateTime::currentDateTimeUtc());
-    CHECK(f->expired.certificate.expiryDate() < QDateTime::currentDateTimeUtc());
+    CHECK(g_fixture->expired.certificate.expiryDate() < QDateTime::currentDateTimeUtc());
     const auto alt = c.subjectAlternativeNames();
     CHECK(alt.values(QSsl::DnsEntry).contains("localhost") && alt.values(QSsl::DnsEntry).contains("*.nt.test"));
     CHECK(alt.values(QSsl::IpAddressEntry).contains("127.0.0.1"));
-    CHECK(QSslCertificate::fromData(c.toPem() + f->ca.certificate.toPem()).size() == 2);
+    CHECK(QSslCertificate::fromData(c.toPem() + g_fixture->ca.certificate.toPem()).size() == 2);
     QTemporaryDir dir;
     QFile file(dir.filePath("c.pem"));
     CHECK(file.open(QIODevice::WriteOnly));
@@ -118,15 +119,15 @@ static void testCertificates() {
     CHECK(QSslCertificate::fromPath(dir.filePath("missing")).isEmpty());
     CHECK(QSslCertificate(&file).isNull());
 
-    const QSslKey &k = f->good.key;
+    const QSslKey &k = g_fixture->good.key;
     CHECK(!k.isNull() && k.algorithm() == QSsl::Ec && k.type() == QSsl::PrivateKey && k.length() == 256);
     CHECK(QSslKey(k.toPem(), QSsl::Ec) == k && QSslKey(k.toDer(), QSsl::Ec, QSsl::Der) == k);
-    CHECK(QSslKey(f->good.keyPem, QSsl::Rsa).isNull());
+    CHECK(QSslKey(g_fixture->good.keyPem, QSsl::Rsa).isNull());
     CHECK(QSslKey(QByteArray("junk"), QSsl::Ec).isNull() && QSslKey().isNull());
 
     BIO *b = BIO_new(BIO_s_mem());
     char pass[] = "hunter2";
-    PEM_write_bio_PKCS8PrivateKey(b, f->good.pkey, EVP_aes_256_cbc(), nullptr, 0, nullptr, pass);
+    PEM_write_bio_PKCS8PrivateKey(b, g_fixture->good.pkey, EVP_aes_256_cbc(), nullptr, 0, nullptr, pass);
     char *data = nullptr;
     const long n = BIO_get_mem_data(b, &data);
     const QByteArray locked(data, n);
@@ -150,7 +151,7 @@ static void testHandshake() {
         {QSsl::TlsV1_2OrLater, QSsl::TlsV1_3, "TLSv1.3"},
     };
     for (const auto &v : versions) {
-        EchoServer server(serverConfig(f->good));
+        EchoServer server(serverConfig(g_fixture->good));
         QSslSocket client;
         client.setSslConfiguration(clientConfig());
         client.setProtocol(v.want);
@@ -174,13 +175,13 @@ static void testHandshake() {
         CHECK(order == QStringList({"connected", "encrypted"}));
         CHECK(client.isEncrypted() && client.sessionProtocol() == v.got);
         CHECK(client.sessionCipher().protocolString() == v.text && client.sessionCipher().usedBits() >= 128);
-        CHECK(client.peerCertificate() == f->good.certificate);
+        CHECK(client.peerCertificate() == g_fixture->good.certificate);
         CHECK(client.sslHandshakeErrors().isEmpty());
     }
 
     // Host names and wildcards, using the name overload to set what is checked.
     for (const char *name : {"localhost", "a.nt.test"}) {
-        EchoServer server(serverConfig(f->good));
+        EchoServer server(serverConfig(g_fixture->good));
         QSslSocket client;
         client.setSslConfiguration(clientConfig());
         client.connectToHostEncrypted("127.0.0.1", server.port(), QString(name));
@@ -193,7 +194,7 @@ static void testHandshake() {
     QByteArray big(3 * 1024 * 1024, '\0');
     for (qsizetype i = 0; i < big.size(); ++i)
         big[i] = static_cast<char>('a' + i % 26);
-    EchoServer server(serverConfig(f->good));
+    EchoServer server(serverConfig(g_fixture->good));
     QSslSocket client;
     client.setSslConfiguration(clientConfig());
     QByteArray reply;
@@ -214,7 +215,7 @@ static void testHandshake() {
 
     // A clean shutdown delivers everything first, and details survive it.
     QSslServer closing;
-    closing.setSslConfiguration(serverConfig(f->good));
+    closing.setSslConfiguration(serverConfig(g_fixture->good));
     CHECK(closing.listen(QHostAddress::LocalHost));
     QObject::connect(&closing, &QSslServer::newConnection, [&] {
         auto *s = static_cast<QSslSocket *>(closing.nextPendingConnection());
@@ -230,10 +231,10 @@ static void testHandshake() {
     CHECK(reader.canReadLine() && reader.readLine() == "final words\n");
     CHECK(reader.state() == QAbstractSocket::UnconnectedState && !reader.isEncrypted());
     CHECK(reader.mode() == QSslSocket::UnencryptedMode);
-    CHECK(reader.peerCertificate() == f->good.certificate);
+    CHECK(reader.peerCertificate() == g_fixture->good.certificate);
 
     // The socket can be used again after closing.
-    EchoServer again(serverConfig(f->good));
+    EchoServer again(serverConfig(g_fixture->good));
     QEventLoop againLoop;
     QObject::connect(&reader, &QSslSocket::encrypted, [&] { againLoop.quit(); });
     reader.connectToHostEncrypted("127.0.0.1", again.port());
@@ -296,23 +297,24 @@ static void testRejections() {
     const QSslConfiguration trust = clientConfig();
     const QString ip("127.0.0.1");
 
-    Attempt ok = attempt(f->good, trust, ip);
+    Attempt ok = attempt(g_fixture->good, trust, ip);
     CHECK(ok.encrypted && ok.serverSaw == "secret" && ok.errors.isEmpty());
 
-    expectRejected(attempt(f->wrongHost, trust, ip), QSslError::HostNameMismatch);
-    expectRejected(attempt(f->wrongIp, trust, ip), QSslError::HostNameMismatch);
-    expectRejected(attempt(f->good, trust, "evil.example"), QSslError::HostNameMismatch);
-    expectRejected(attempt(f->good, trust, "a.b.nt.test"), QSslError::HostNameMismatch); // a wildcard spans one label
-    expectRejected(attempt(f->good, trust, "nt.test"), QSslError::HostNameMismatch);
+    expectRejected(attempt(g_fixture->wrongHost, trust, ip), QSslError::HostNameMismatch);
+    expectRejected(attempt(g_fixture->wrongIp, trust, ip), QSslError::HostNameMismatch);
+    expectRejected(attempt(g_fixture->good, trust, "evil.example"), QSslError::HostNameMismatch);
+    expectRejected(attempt(g_fixture->good, trust, "a.b.nt.test"),
+                   QSslError::HostNameMismatch); // a wildcard spans one label
+    expectRejected(attempt(g_fixture->good, trust, "nt.test"), QSslError::HostNameMismatch);
     // A name only in the common name does not count.
-    expectRejected(attempt(f->cnOnly, trust, ip), QSslError::HostNameMismatch);
-    expectRejected(attempt(f->expired, trust, ip), QSslError::CertificateExpired);
-    expectRejected(attempt(f->future, trust, ip), QSslError::CertificateNotYetValid);
-    expectRejected(attempt(f->selfSigned, trust, ip), QSslError::SelfSignedCertificate);
-    expectRejected(attempt(f->foreign, trust, ip), QSslError::UnableToGetLocalIssuerCertificate);
+    expectRejected(attempt(g_fixture->cnOnly, trust, ip), QSslError::HostNameMismatch);
+    expectRejected(attempt(g_fixture->expired, trust, ip), QSslError::CertificateExpired);
+    expectRejected(attempt(g_fixture->future, trust, ip), QSslError::CertificateNotYetValid);
+    expectRejected(attempt(g_fixture->selfSigned, trust, ip), QSslError::SelfSignedCertificate);
+    expectRejected(attempt(g_fixture->foreign, trust, ip), QSslError::UnableToGetLocalIssuerCertificate);
 
     // An issuer that is not a CA cannot vouch for anyone.
-    Identity fakeLeaf = makeIdentity("localhost", "DNS:localhost,IP:127.0.0.1", &f->good, -1, 365);
+    Identity fakeLeaf = makeIdentity("localhost", "DNS:localhost,IP:127.0.0.1", &g_fixture->good, -1, 365);
     Attempt fake = attempt(fakeLeaf, trust, ip);
     CHECK(!fake.encrypted && fake.serverSaw.isEmpty() && !fake.errors.isEmpty());
 
@@ -320,58 +322,60 @@ static void testRejections() {
     CHECK(QSslConfiguration::defaultConfiguration().usesSystemCaCertificates());
     CHECK(!trust.usesSystemCaCertificates());
     CHECK(QSslConfiguration().peerVerifyMode() == QSslSocket::AutoVerifyPeer);
-    expectRejected(attempt(f->good, QSslConfiguration::defaultConfiguration(), ip),
+    expectRejected(attempt(g_fixture->good, QSslConfiguration::defaultConfiguration(), ip),
                    QSslError::UnableToGetLocalIssuerCertificate);
 
     // Ignoring: everything, exactly the right errors, or the wrong ones.
-    Attempt all = attempt(f->expired, trust, ip, [](QSslSocket &s) {
+    Attempt all = attempt(g_fixture->expired, trust, ip, [](QSslSocket &s) {
         QObject::connect(&s, &QSslSocket::sslErrors, &s, [&s] { s.ignoreSslErrors(); });
     });
     CHECK(all.encrypted && all.serverSaw == "secret" && hasError(all, QSslError::CertificateExpired));
-    Attempt exact = attempt(f->expired, trust, ip, [](QSslSocket &s) {
-        s.ignoreSslErrors({QSslError(QSslError::CertificateExpired, f->expired.certificate)});
+    Attempt exact = attempt(g_fixture->expired, trust, ip, [](QSslSocket &s) {
+        s.ignoreSslErrors({QSslError(QSslError::CertificateExpired, g_fixture->expired.certificate)});
     });
     CHECK(exact.encrypted && exact.serverSaw == "secret");
-    expectRejected(attempt(f->expired, trust, ip,
+    expectRejected(attempt(g_fixture->expired, trust, ip,
                            [](QSslSocket &s) {
-                               s.ignoreSslErrors({QSslError(QSslError::CertificateExpired, f->good.certificate)});
+                               s.ignoreSslErrors(
+                                   {QSslError(QSslError::CertificateExpired, g_fixture->good.certificate)});
                            }),
                    QSslError::CertificateExpired);
-    expectRejected(attempt(f->expired, trust, ip,
+    expectRejected(attempt(g_fixture->expired, trust, ip,
                            [](QSslSocket &s) {
-                               s.ignoreSslErrors({QSslError(QSslError::HostNameMismatch, f->expired.certificate)});
+                               s.ignoreSslErrors(
+                                   {QSslError(QSslError::HostNameMismatch, g_fixture->expired.certificate)});
                            }),
                    QSslError::CertificateExpired);
 
     // Data written at any moment before verification finishes stays on the
     // client: as the handshake starts, and after it ends but before the verdict.
-    expectRejected(attempt(f->expired, trust, ip,
+    expectRejected(attempt(g_fixture->expired, trust, ip,
                            [](QSslSocket &s) {
                                QObject::connect(&s, &QAbstractSocket::connected, &s,
                                                 [&s] { CHECK(s.write("early") == 5); });
                            }),
                    QSslError::CertificateExpired);
-    expectRejected(attempt(f->expired, trust, ip,
+    expectRejected(attempt(g_fixture->expired, trust, ip,
                            [](QSslSocket &s) {
                                QObject::connect(&s, &QSslSocket::peerVerifyError, &s,
                                                 [&s] { CHECK(s.write("verdict") == 7); });
                            }),
                    QSslError::CertificateExpired);
-    expectRejected(attempt(f->expired, trust, ip,
+    expectRejected(attempt(g_fixture->expired, trust, ip,
                            [](QSslSocket &s) {
                                QObject::connect(&s, &QSslSocket::sslErrors, &s,
                                                 [&s] { CHECK(s.write("verdict") == 7); });
                            }),
                    QSslError::CertificateExpired);
     // The same data arrives, in order, once a connection is accepted.
-    Attempt queued = attempt(f->good, trust, ip, [](QSslSocket &s) {
+    Attempt queued = attempt(g_fixture->good, trust, ip, [](QSslSocket &s) {
         QObject::connect(&s, &QAbstractSocket::connected, &s, [&s] { CHECK(s.write("early-") == 6); });
     });
     CHECK(queued.encrypted && queued.serverSaw == "secret" + QByteArray("early-"));
 
     // An allowance for one connection does not last into the next.
     {
-        EchoServer bad(serverConfig(f->expired));
+        EchoServer bad(serverConfig(g_fixture->expired));
         QSslSocket client;
         client.setSslConfiguration(trust);
         client.ignoreSslErrors();
@@ -390,15 +394,17 @@ static void testRejections() {
     }
 
     // VerifyNone is explicit, and QueryPeer ignores problems.
-    Attempt none = attempt(f->expired, trust, ip, [](QSslSocket &s) { s.setPeerVerifyMode(QSslSocket::VerifyNone); });
+    Attempt none =
+        attempt(g_fixture->expired, trust, ip, [](QSslSocket &s) { s.setPeerVerifyMode(QSslSocket::VerifyNone); });
     CHECK(none.encrypted && none.errors.isEmpty());
-    Attempt query = attempt(f->expired, trust, ip, [](QSslSocket &s) { s.setPeerVerifyMode(QSslSocket::QueryPeer); });
+    Attempt query =
+        attempt(g_fixture->expired, trust, ip, [](QSslSocket &s) { s.setPeerVerifyMode(QSslSocket::QueryPeer); });
     CHECK(query.encrypted);
-    Attempt deep = attempt(f->good, trust, ip, [](QSslSocket &s) { s.setPeerVerifyDepth(1); });
+    Attempt deep = attempt(g_fixture->good, trust, ip, [](QSslSocket &s) { s.setPeerVerifyDepth(1); });
     CHECK(deep.encrypted);
 
     // A server limited to TLS 1.3 and a client limited to 1.2 cannot agree.
-    QSslConfiguration only13 = serverConfig(f->good);
+    QSslConfiguration only13 = serverConfig(g_fixture->good);
     only13.setProtocol(QSsl::TlsV1_3);
     EchoServer modern(only13);
     QSslSocket old;
@@ -413,22 +419,22 @@ static void testRejections() {
 
 static void testServer() {
     // Mutual TLS.
-    QSslConfiguration strict = serverConfig(f->good);
-    strict.setCaCertificates({f->ca.certificate});
+    QSslConfiguration strict = serverConfig(g_fixture->good);
+    strict.setCaCertificates({g_fixture->ca.certificate});
     strict.setPeerVerifyMode(QSslSocket::VerifyPeer);
     {
         EchoServer server(strict);
         QSslSocket client;
         QSslConfiguration c = clientConfig();
-        c.setLocalCertificate(f->client.certificate);
-        c.setPrivateKey(f->client.key);
+        c.setLocalCertificate(g_fixture->client.certificate);
+        c.setPrivateKey(g_fixture->client.key);
         client.setSslConfiguration(c);
         QEventLoop loop;
         QObject::connect(&client, &QIODevice::readyRead, [&] { loop.quit(); });
         client.connectToHostEncrypted("127.0.0.1", server.port());
         client.write("mtls");
         CHECK(runLoop(loop));
-        CHECK(server.received == "mtls" && server.lastPeer == f->client.certificate);
+        CHECK(server.received == "mtls" && server.lastPeer == g_fixture->client.certificate);
     }
     {
         EchoServer server(strict);
@@ -446,7 +452,7 @@ static void testServer() {
         CHECK(serverError == QAbstractSocket::SslHandshakeFailedError);
     }
     {
-        Identity stranger = makeIdentity("client", nullptr, &f->otherCa, -1, 365);
+        Identity stranger = makeIdentity("client", nullptr, &g_fixture->otherCa, -1, 365);
         EchoServer server(strict);
         QSslSocket client;
         QSslConfiguration c = clientConfig();
@@ -463,7 +469,7 @@ static void testServer() {
 
     // A plain-text client, and one that never speaks, are both dropped.
     QSslServer server;
-    server.setSslConfiguration(serverConfig(f->good));
+    server.setSslConfiguration(serverConfig(g_fixture->good));
     server.setHandshakeTimeout(60);
     CHECK(server.listen(QHostAddress::LocalHost));
     int emitted = 0;
@@ -487,8 +493,8 @@ static void testServer() {
 
     // A server missing its key, or with the wrong one, fails rather than serving.
     for (int i = 0; i < 2; ++i) {
-        QSslConfiguration bad = serverConfig(f->good);
-        bad.setPrivateKey(i == 0 ? QSslKey() : f->client.key);
+        QSslConfiguration bad = serverConfig(g_fixture->good);
+        bad.setPrivateKey(i == 0 ? QSslKey() : g_fixture->client.key);
         QSslServer broken;
         broken.setSslConfiguration(bad);
         CHECK(broken.listen(QHostAddress::LocalHost));
@@ -554,7 +560,7 @@ static void testServer() {
     }
 
     // ALPN.
-    QSslConfiguration withAlpn = serverConfig(f->good);
+    QSslConfiguration withAlpn = serverConfig(g_fixture->good);
     withAlpn.setAllowedNextProtocols({"h2", "http/1.1"});
     EchoServer alpnServer(withAlpn);
     QSslSocket alpn;
@@ -588,7 +594,7 @@ static void testStartTls() {
     CHECK(adopting.listen(QHostAddress::LocalHost));
     adopting.onAdopt = [&](QSslSocket *s) {
         serverSide = s;
-        s->setSslConfiguration(serverConfig(f->good));
+        s->setSslConfiguration(serverConfig(g_fixture->good));
         QObject::connect(s, &QIODevice::readyRead, s, [&, s] {
             const QByteArray data = s->readAll();
             serverGot += data;
@@ -635,8 +641,8 @@ static void testBlocking() {
     std::atomic<bool> served{false};
     std::thread peer([&] {
         SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());
-        SSL_CTX_use_certificate(ctx, f->good.x509);
-        SSL_CTX_use_PrivateKey(ctx, f->good.pkey);
+        SSL_CTX_use_certificate(ctx, g_fixture->good.x509);
+        SSL_CTX_use_PrivateKey(ctx, g_fixture->good.pkey);
         int fd = -1;
         for (int i = 0; i < 4000 && fd < 0; ++i) {
             fd = accept(fdListen, nullptr, nullptr);
@@ -694,8 +700,8 @@ static void testBlocking() {
 
 static void testLifetime() {
     // Slots may delete the socket at every stage.
-    EchoServer server(serverConfig(f->good));
-    EchoServer bad(serverConfig(f->expired));
+    EchoServer server(serverConfig(g_fixture->good));
+    EchoServer bad(serverConfig(g_fixture->expired));
     QEventLoop loop;
     {
         auto *s = new QSslSocket;
@@ -804,7 +810,7 @@ static void testHttps() {
     using R = QNetworkReply;
     QNetworkAccessManager manager;
     R::NetworkError e = R::NoError;
-    HttpsServer https(serverConfig(f->good));
+    HttpsServer https(serverConfig(g_fixture->good));
     https.script["/ok"] = "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecure";
 
     const auto request = [](const QString &url) {
@@ -818,14 +824,14 @@ static void testHttps() {
         int encrypted = 0;
         QObject::connect(r, &R::encrypted, [&] { ++encrypted; });
         CHECK(fetch(r, &e) == "secure" && e == R::NoError && encrypted == 1);
-        CHECK(r->sslConfiguration().peerCertificate() == f->good.certificate);
+        CHECK(r->sslConfiguration().peerCertificate() == g_fixture->good.certificate);
         CHECK(r->sslConfiguration().sessionProtocol() == QSsl::TlsV1_3);
         CHECK(https.requests.last().contains(QByteArray("Host: ") + host + ":"));
         delete r;
     }
 
     // Untrusted servers fail, and neither the request nor credentials are sent.
-    HttpsServer untrusted(serverConfig(f->selfSigned));
+    HttpsServer untrusted(serverConfig(g_fixture->selfSigned));
     untrusted.script["/ok"] = https.script["/ok"];
     QNetworkRequest secret = request(untrusted.url("/ok"));
     secret.setRawHeader("Authorization", "Bearer secret");
@@ -849,17 +855,17 @@ static void testHttps() {
     CHECK(fetch(r, &e) == "secure" && e == R::NoError);
     delete r;
     r = manager.get(request(untrusted.url("/ok")));
-    r->ignoreSslErrors({QSslError(QSslError::SelfSignedCertificate, f->selfSigned.certificate)});
+    r->ignoreSslErrors({QSslError(QSslError::SelfSignedCertificate, g_fixture->selfSigned.certificate)});
     CHECK(fetch(r, &e) == "secure" && e == R::NoError);
     delete r;
     r = manager.get(request(untrusted.url("/ok")));
-    r->ignoreSslErrors({QSslError(QSslError::CertificateExpired, f->selfSigned.certificate)});
+    r->ignoreSslErrors({QSslError(QSslError::CertificateExpired, g_fixture->selfSigned.certificate)});
     fetch(r, &e);
     CHECK(e == R::SslHandshakeFailedError);
     delete r;
 
     // An accepted error does not follow a redirect to somewhere else.
-    HttpsServer alsoUntrusted(serverConfig(f->selfSigned));
+    HttpsServer alsoUntrusted(serverConfig(g_fixture->selfSigned));
     alsoUntrusted.script["/stolen"] = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nno";
     untrusted.script["/bounce"] = QByteArray("HTTP/1.1 302 Found\r\nLocation: ") +
                                   alsoUntrusted.url("/stolen").toUtf8() + "\r\nContent-Length: 0\r\n\r\n";
@@ -899,7 +905,7 @@ static void testHttps() {
     delete r;
 
     // Secrets stay on their origin across an https redirect.
-    HttpsServer other(serverConfig(f->good));
+    HttpsServer other(serverConfig(g_fixture->good));
     other.script["/x"] = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
     https.script["/cross"] =
         QByteArray("HTTP/1.1 302 Found\r\nLocation: ") + other.url("/x").toUtf8() + "\r\nContent-Length: 0\r\n\r\n";
@@ -977,7 +983,7 @@ static bool hasCipher(const QList<QSslCipher> &list, const char *name) {
 }
 
 static void testCiphers() {
-    const QSslConfiguration serverDefault = serverConfig(f->good);
+    const QSslConfiguration serverDefault = serverConfig(g_fixture->good);
     const QSslConfiguration clientDefault = clientConfig();
     const char *aes256 = "TLS_AES_256_GCM_SHA384";
     const char *chacha = "TLS_CHACHA20_POLY1305_SHA256";
@@ -1117,7 +1123,7 @@ static void testCiphers() {
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     Fixture fixture;
-    f = &fixture;
+    g_fixture = &fixture;
     testCertificates();
     testHandshake();
     testCiphers();

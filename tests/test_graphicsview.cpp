@@ -706,7 +706,9 @@ void TestGraphicsView::destroyingItemIsNotMeasured() {
     delete parent;
     QCOMPARE(scene.items().size(), 1);
     QCOMPARE(scene.itemsBoundingRect(), QRectF(200, 0, 20, 20));
-    scene.addItem(new SizedItem(new SizedItem));
+    auto *outer = new SizedItem;
+    new SizedItem(outer);
+    scene.addItem(outer);
     scene.clear();
     QVERIFY(scene.items().isEmpty());
     QCoreApplication::processEvents();

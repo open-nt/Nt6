@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #pragma once
 
+#include <QtCore/qlist.h>
 #include <QtCore/qmetatype.h>
 #include <QtCore/qobjectdefs.h>
 #include <QtCore/qstring.h>
@@ -44,14 +45,19 @@ protected:
 private:
     friend class QGeoRectangle;
     friend class QGeoCircle;
+    friend class QGeoPath;
+    friend class QGeoPolygon;
     bool equals(const QGeoShape &other) const;
 
     // A rectangle uses m_a as its top left and m_b as its bottom right corner; a circle uses m_a as
-    // its centre and m_radius.
+    // its centre and m_radius; a path uses m_path and m_radius as its width; a polygon uses m_path as
+    // its perimeter and m_holes.
     ShapeType m_type = UnknownType;
     QGeoCoordinate m_a;
     QGeoCoordinate m_b;
     double m_radius = -1.0;
+    QList<QGeoCoordinate> m_path;
+    QList<QList<QGeoCoordinate>> m_holes;
 };
 
 Q_DECLARE_METATYPE(QGeoShape)

@@ -442,11 +442,101 @@ void testRegistry() {
 
 } // namespace
 
+static void testPathPolygon() {
+    const QGeoCoordinate a(-27.0, 153.0), b(-27.0, 153.1), c(-27.1, 153.1), dd(-27.1, 153.0);
+    QGeoPath path({a, b}, 2000);
+    CHECK(path.type() == QGeoShape::PathType && path.isValid() && !path.isEmpty());
+    CHECK(path.size() == 2 && path.width() == 2000);
+    CHECK(std::fabs(path.length() - a.distanceTo(b)) < 1e-6);
+    // Within a kilometre of the line, and not farther.
+    CHECK(path.contains(QGeoCoordinate(-27.005, 153.05)));
+    CHECK(!path.contains(QGeoCoordinate(-27.02, 153.05)));
+    CHECK(path.contains(a));
+    path.addCoordinate(c);
+    CHECK(path.size() == 3 && path.coordinateAt(2) == c && path.containsCoordinate(c));
+    CHECK(std::fabs(path.length(1, 2) - b.distanceTo(c)) < 1e-6);
+    path.insertCoordinate(0, dd);
+    path.removeCoordinate(qsizetype(0));
+    path.replaceCoordinate(2, dd);
+    CHECK(path.coordinateAt(2) == dd);
+    path.removeCoordinate(dd);
+    CHECK(path.size() == 2);
+    CHECK(path.variantPath().size() == 2 && path.variantPath().at(1).value<QGeoCoordinate>() == b);
+    const QGeoShape shape = path;
+    CHECK(QGeoPath(shape) == path && QGeoPath(shape).width() == 2000);
+    CHECK(shape.boundingGeoRectangle() == QGeoRectangle(QGeoCoordinate(-27.0, 153.0), QGeoCoordinate(-27.0, 153.1)));
+    CHECK(path.translated(1, 1).coordinateAt(0) == QGeoCoordinate(-26.0, 154.0));
+    CHECK(path.toString().startsWith(QLatin1String("QGeoPath(")));
+    CHECK(!QGeoPath().isValid() && QGeoPath(QGeoCircle(a, 10)).size() == 0);
+
+    QGeoPolygon square({a, b, c, dd});
+    CHECK(square.type() == QGeoShape::PolygonType && square.isValid() && square.size() == 4);
+    CHECK(square.contains(QGeoCoordinate(-27.05, 153.05)));
+    CHECK(!square.contains(QGeoCoordinate(-27.05, 153.2)));
+    CHECK(std::fabs(square.length() - (a.distanceTo(b) + b.distanceTo(c) + c.distanceTo(dd) + dd.distanceTo(a))) <
+          1e-6);
+    square.addHole({QGeoCoordinate(-27.04, 153.04), QGeoCoordinate(-27.04, 153.06), QGeoCoordinate(-27.06, 153.06),
+                    QGeoCoordinate(-27.06, 153.04)});
+    CHECK(square.holesCount() == 1 && square.holePath(0).size() == 4 && square.hole(0).size() == 4);
+    CHECK(!square.contains(QGeoCoordinate(-27.05, 153.05)));
+    CHECK(square.contains(QGeoCoordinate(-27.02, 153.02)));
+    CHECK(square.center() == QGeoCoordinate(-27.05, 153.05));
+    const QGeoShape polygonShape = square;
+    CHECK(QGeoPolygon(polygonShape) == square && polygonShape.contains(QGeoCoordinate(-27.02, 153.02)));
+    square.removeHole(0);
+    CHECK(square.holesCount() == 0 && square.contains(QGeoCoordinate(-27.05, 153.05)));
+    CHECK(!QGeoPolygon({a, b}).isValid());
+    // Across the antimeridian.
+    const QGeoPolygon pacific(
+        {QGeoCoordinate(10, 170), QGeoCoordinate(10, -170), QGeoCoordinate(-10, -170), QGeoCoordinate(-10, 170)});
+    CHECK(pacific.contains(QGeoCoordinate(0, 180)) && pacific.contains(QGeoCoordinate(0, -175)));
+    CHECK(!pacific.contains(QGeoCoordinate(0, 0)));
+}
+
+static void testAddressLocation() {
+    QGeoAddress address;
+    CHECK(address.isEmpty() && address.isTextGenerated());
+    address.setStreetNumber(QStringLiteral("1"));
+    address.setStreet(QStringLiteral("George Street"));
+    address.setCity(QStringLiteral("Brisbane"));
+    address.setPostalCode(QStringLiteral("4000"));
+    address.setState(QStringLiteral("QLD"));
+    address.setCountry(QStringLiteral("Australia"));
+    address.setCountryCode(QStringLiteral("AUS"));
+    address.setDistrict(QStringLiteral("CBD"));
+    address.setCounty(QStringLiteral("Brisbane City"));
+    CHECK(!address.isEmpty() && address.city() == QLatin1String("Brisbane"));
+    CHECK(address.text() == QLatin1String("1 George Street<br/>CBD<br/>4000 Brisbane<br/>QLD<br/>Australia"));
+    QGeoAddress copy = address;
+    copy.setText(QStringLiteral("Custom"));
+    CHECK(copy.text() == QLatin1String("Custom") && !copy.isTextGenerated() && address.isTextGenerated());
+    CHECK(copy != address);
+    copy.setText(QString());
+    CHECK(copy == address);
+    copy.clear();
+    CHECK(copy.isEmpty());
+
+    QGeoLocation location;
+    CHECK(location.isEmpty());
+    location.setAddress(address);
+    location.setCoordinate(QGeoCoordinate(-27.47, 153.02));
+    location.setBoundingShape(QGeoCircle(QGeoCoordinate(-27.47, 153.02), 100));
+    location.setExtendedAttributes({{QStringLiteral("osm_id"), 42}});
+    CHECK(!location.isEmpty() && location.address() == address);
+    CHECK(location.boundingShape().type() == QGeoShape::CircleType);
+    QGeoLocation other = location;
+    CHECK(other == location);
+    other.setCoordinate(QGeoCoordinate(0, 0));
+    CHECK(other != location && location.coordinate() == QGeoCoordinate(-27.47, 153.02));
+}
+
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     testCoordinate();
     testRectangle();
     testCircle();
+    testPathPolygon();
+    testAddressLocation();
     testInfo();
     testNmeaRealTime();
     testNmeaRequestAndTimeout();

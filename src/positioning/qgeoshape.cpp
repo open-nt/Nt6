@@ -4,6 +4,8 @@
 // that QGeoRectangle and QGeoCircle add no members and a QGeoShape copy keeps everything.
 #include "qgeoshape.h"
 #include "qgeocircle.h"
+#include "qgeopath.h"
+#include "qgeopolygon.h"
 #include "qgeorectangle.h"
 #include "qpositioningmath_p.h"
 
@@ -14,16 +16,15 @@
     \inmodule NtPositioning
     \brief The QGeoShape class defines a geographic area.
 
-    QGeoShape is the value type behind QGeoRectangle and QGeoCircle. A shape of either kind can be
-    stored as a QGeoShape and converted back with the QGeoRectangle or QGeoCircle constructor that
-    takes a QGeoShape; type() tells which it is.
+    QGeoShape is the value type behind QGeoRectangle, QGeoCircle, QGeoPath and QGeoPolygon. A shape
+    of any kind can be stored as a QGeoShape and converted back with the constructor of its class
+    that takes a QGeoShape; type() tells which it is.
 
     \differences
-    Only rectangles and circles exist; there is no QGeoPath or QGeoPolygon, so PathType and
-    PolygonType are never returned. There is no QDataStream operator.
+    There is no QDataStream operator.
     \enddifferences
 
-    \sa QGeoRectangle, QGeoCircle
+    \sa QGeoRectangle, QGeoCircle, QGeoPath, QGeoPolygon
 */
 
 /*!
@@ -31,9 +32,9 @@
 
     \value UnknownType A default-constructed shape, which is invalid.
     \value RectangleType A QGeoRectangle.
-    \value PathType A path; not supported by Nt.
+    \value PathType A QGeoPath.
     \value CircleType A QGeoCircle.
-    \value PolygonType A polygon; not supported by Nt.
+    \value PolygonType A QGeoPolygon.
 */
 
 /*!
@@ -52,10 +53,22 @@ QGeoShape::QGeoShape() = default;
 */
 
 /*!
-    Returns \c true if the shape is a valid rectangle or circle; otherwise returns \c false.
+    Returns \c true if the shape is a valid rectangle, circle, path (at least one valid coordinate) or
+    polygon (at least three); otherwise returns \c false.
 */
 bool QGeoShape::isValid() const {
+    const auto allValid = [](const QList<QGeoCoordinate> &list) {
+        for (const QGeoCoordinate &c : list) {
+            if (!c.isValid())
+                return false;
+        }
+        return true;
+    };
     switch (m_type) {
+    case PathType:
+        return !m_path.isEmpty() && allValid(m_path);
+    case PolygonType:
+        return m_path.size() >= 3 && allValid(m_path);
     case RectangleType:
         return m_a.isValid() && m_b.isValid() && m_a.latitude() >= m_b.latitude();
     case CircleType:
@@ -73,6 +86,10 @@ bool QGeoShape::isEmpty() const {
         return true;
     if (m_type == CircleType)
         return m_radius == 0.0;
+    if (m_type == PathType || m_type == PolygonType) {
+        const QGeoRectangle box = boundingGeoRectangle();
+        return box.width() == 0.0 && box.height() == 0.0;
+    }
     const QGeoRectangle rectangle(*this);
     return rectangle.width() == 0.0 || rectangle.height() == 0.0;
 }
@@ -86,6 +103,18 @@ bool QGeoShape::contains(const QGeoCoordinate &coordinate) const {
         return false;
     if (m_type == CircleType)
         return m_a.distanceTo(coordinate) <= m_radius;
+    if (m_type == PathType)
+        return QGeoPath(*this).containsCoordinate(coordinate) ||
+               QtPositioningPrivate::distanceToPath(m_path, coordinate) <= m_radius / 2.0;
+    if (m_type == PolygonType) {
+        if (!QtPositioningPrivate::insideRing(m_path, coordinate))
+            return false;
+        for (const QList<QGeoCoordinate> &hole : m_holes) {
+            if (QtPositioningPrivate::insideRing(hole, coordinate))
+                return false;
+        }
+        return true;
+    }
     if (coordinate.latitude() > m_a.latitude() || coordinate.latitude() < m_b.latitude())
         return false;
     const double width = QGeoRectangle(*this).width();
@@ -101,6 +130,8 @@ QGeoRectangle QGeoShape::boundingGeoRectangle() const {
         return QGeoRectangle();
     if (m_type == RectangleType)
         return QGeoRectangle(*this);
+    if (m_type == PathType || m_type == PolygonType)
+        return QGeoRectangle(m_path);
     using namespace QtPositioningPrivate;
     const double angular = m_radius / kEarthMeanRadius;
     const double dLat = degrees(angular);
@@ -125,6 +156,8 @@ QGeoCoordinate QGeoShape::center() const {
         return QGeoCoordinate();
     if (m_type == CircleType)
         return m_a;
+    if (m_type == PathType || m_type == PolygonType)
+        return boundingGeoRectangle().center();
     return QGeoRectangle(*this).center();
 }
 
@@ -138,6 +171,10 @@ QString QGeoShape::toString() const {
         return QGeoRectangle(*this).toString();
     case CircleType:
         return QGeoCircle(*this).toString();
+    case PathType:
+        return QGeoPath(*this).toString();
+    case PolygonType:
+        return QGeoPolygon(*this).toString();
     default:
         return QStringLiteral("QGeoShape(Unknown)");
     }
@@ -151,6 +188,10 @@ bool QGeoShape::equals(const QGeoShape &other) const {
         return m_a == other.m_a && m_b == other.m_b;
     case CircleType:
         return m_a == other.m_a && ((std::isnan(m_radius) && std::isnan(other.m_radius)) || m_radius == other.m_radius);
+    case PathType:
+        return m_path == other.m_path && m_radius == other.m_radius;
+    case PolygonType:
+        return m_path == other.m_path && m_holes == other.m_holes;
     default:
         return true;
     }

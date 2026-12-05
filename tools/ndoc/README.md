@@ -107,6 +107,8 @@ Paths are relative to the config file.
 
 The switcher stays hidden until the file has loaded, so pages opened from `file://` show the plain version. Each version is built with its own `url`, normally from the command line: `ndoc --doc-version 1.1.0 --set url=https://example.org/docs/1.1.0/ --set versions=https://example.org/docs/versions.json doc/ndoc.conf`. Nt's `packaging/docs-site.sh` builds a site like this from the release tags.
 
+`external_docs` is the address of another NDoc site, such as Nt's reference, for Qt classes that are not documented here: a word such as `QTimer` (a `Q` and a capital) that names no class of this site, in the text or in `\l`, links to `qtimer.html` there. The examples of Nt use it for their pages. `pages_heading` names the list of pages on the landing page (default *Overviews*); the landing page leaves out the modules and the link to all classes when there are none.
+
 `github` adds a *Source* link with the GitHub logo (from Font Awesome Free, CC BY 4.0) to the header of every page.
 
 ```ini
@@ -120,6 +122,8 @@ social_image = ../assets/social/card-1200x630.png
 url = https://example.org/docs/
 versions = https://example.org/docs/versions.json
 github = https://github.com/open-nt/Nt6
+external_docs = https://open-nt.github.io/Nt6/
+pages_heading = Overviews
 output = html
 sources = ../include ../src
 snippets = ../doc/snippets

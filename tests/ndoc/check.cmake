@@ -215,3 +215,31 @@ foreach(bad "--set;novalue" "--set;nosuchkey=1")
         message(SEND_ERROR "ndoc accepted ${bad}")
     endif()
 endforeach()
+
+# A site of pages only, as the examples have: Qt classes link to `external_docs`, the landing page names its pages with
+# `pages_heading` and has no modules and no link to the class list.
+execute_process(COMMAND "${NDOC}" --strict -o "${OUTPUT_DIR}/pages" "${SOURCE_DIR}/pages/ndoc.conf"
+                RESULT_VARIABLE result OUTPUT_QUIET ERROR_VARIABLE err)
+if(NOT result EQUAL 0)
+    message(SEND_ERROR "ndoc failed on the pages fixture:\n${err}")
+endif()
+foreach(check "hello.html|<a class=\"external\" href=\"https://example.org/nt/qtimer.html\">QTimer</a>"
+              "hello.html|<a class=\"external\" href=\"https://example.org/nt/qrasterwindow.html\">raster window</a>"
+              "hello.html| Widget and Qt stay"
+              "index.html|>Examples</h2>")
+    string(REPLACE "|" ";" check "${check}")
+    list(GET check 0 file)
+    list(GET check 1 text)
+    file(READ "${OUTPUT_DIR}/pages/${file}" content)
+    string(FIND "${content}" "${text}" at)
+    if(at EQUAL -1)
+        message(SEND_ERROR "pages ${file}: missing: ${text}")
+    endif()
+endforeach()
+file(READ "${OUTPUT_DIR}/pages/index.html" content)
+foreach(text ">Modules</h2>" "classes.html\">All classes")
+    string(FIND "${content}" "${text}" at)
+    if(NOT at EQUAL -1)
+        message(SEND_ERROR "pages index.html: unexpected: ${text}")
+    endif()
+endforeach()

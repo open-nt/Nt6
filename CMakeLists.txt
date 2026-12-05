@@ -33,7 +33,19 @@ else()
     set(NT_ANDROID OFF)
 endif()
 
-option(NT_BUILD_TESTS "Build tests" ${_nt_hosted})
+# WebAssembly (Emscripten's toolchain file, EMSCRIPTEN is set) builds Nt Core and Nt GUI, with the wasm platform that
+# draws the windows into a canvas of the page. See doc/wasm.h.
+if(EMSCRIPTEN)
+    set(NT_WASM ON)
+else()
+    set(NT_WASM OFF)
+endif()
+
+if(NT_WASM)
+    option(NT_BUILD_TESTS "Build tests" OFF)
+else()
+    option(NT_BUILD_TESTS "Build tests" ${_nt_hosted})
+endif()
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtCompilerOptions.cmake)
 
@@ -45,7 +57,7 @@ endif()
 # loader library is opened at run time. QT_FEATURE_vulkan in qconfig.h tells programs whether the classes are there.
 option(NT_USE_VULKAN "Build Vulkan support of Nt GUI (QVulkanInstance, QVulkanWindow)" ON)
 set(NT_HAVE_VULKAN OFF)
-if(NT_USE_VULKAN AND NOT NT_ZEPHYR)
+if(NT_USE_VULKAN AND NOT NT_ZEPHYR AND NOT NT_WASM)
     find_path(NT_VULKAN_INCLUDE_DIR vulkan/vulkan.h)
     if(NT_VULKAN_INCLUDE_DIR)
         set(NT_HAVE_VULKAN ON)
@@ -183,8 +195,8 @@ if(NOT NT_ZEPHYR AND NOT WIN32)
         src/qprocess.cpp
         src/qstorageinfo.cpp
         src/qsystemsemaphore.cpp)
-    # Android has no POSIX shared memory (shm_open); QSharedMemory is left out as on Zephyr.
-    if(NT_ANDROID)
+    # Android and the web have no POSIX shared memory (shm_open); QSharedMemory is left out as on Zephyr.
+    if(NT_ANDROID OR NT_WASM)
         target_compile_definitions(NtCore PUBLIC QT_NO_SHAREDMEMORY)
     else()
         target_sources(NtCore PRIVATE src/qsharedmemory.cpp)
@@ -258,6 +270,12 @@ elseif(WIN32)
         "$<BUILD_INTERFACE:$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:${CMAKE_CURRENT_SOURCE_DIR}/cmake/windows/nt.rc>>")
 else()
     target_link_libraries(NtCore PUBLIC Threads::Threads)
+    # A program of the web runs its event loop with Asyncify: exec() and the other waits of Nt Core give the browser its
+    # turn with emscripten_sleep(), so that main() and app.exec() work as on the other systems.
+    if(NT_WASM)
+        target_link_options(NtCore INTERFACE "SHELL:-s ASYNCIFY=1" "SHELL:-s ASYNCIFY_STACK_SIZE=131072"
+                                             "SHELL:-s ALLOW_MEMORY_GROWTH=1" "SHELL:-s STACK_SIZE=1048576")
+    endif()
     # QJniObject, QJniEnvironment and QNativeInterface::QAndroidApplication.
     if(NT_ANDROID)
         target_sources(NtCore PRIVATE src/android/qcontent_android.cpp src/android/qjni_android.cpp
@@ -284,7 +302,14 @@ if(CMAKE_CROSSCOMPILING)
 endif()
 set(NT_HAVE_ZLIB OFF)
 set(NT_HAVE_ZSTD OFF)
-if(NT_USE_ZLIB)
+if(NT_USE_ZLIB AND NT_WASM)
+    # The zlib port of Emscripten, which its compiler fetches and builds the first time it is asked for.
+    # GLOBAL, as a static NtCore names it to the programs that link it, which may be in another directory.
+    add_library(ZLIB::ZLIB INTERFACE IMPORTED GLOBAL)
+    target_compile_options(ZLIB::ZLIB INTERFACE "SHELL:-s USE_ZLIB=1")
+    target_link_options(ZLIB::ZLIB INTERFACE "SHELL:-s USE_ZLIB=1")
+    set(NT_HAVE_ZLIB ON)
+elseif(NT_USE_ZLIB)
     find_package(ZLIB QUIET)
     if(ZLIB_FOUND)
         set(NT_HAVE_ZLIB ON)
@@ -317,6 +342,9 @@ function(nt_link_compression target)
     endif()
 endfunction()
 nt_link_compression(NtCore)
+if(NT_WASM AND NT_HAVE_ZLIB)
+    target_link_options(NtCore INTERFACE "SHELL:-s USE_ZLIB=1") # the programs link the port
+endif()
 
 nt_set_compile_options(NtCore)
 
@@ -1005,6 +1033,11 @@ if(NT_ANDROID)
     # ANativeActivity_onCreate lives in a static library, which the linker would not otherwise pull in.
     target_link_options(NtGui INTERFACE "LINKER:--undefined=ANativeActivity_onCreate")
 endif()
+if(NT_WASM)
+    # The platform of the web: the windows are drawn into a canvas of the page, with the mouse, touch and keyboard
+    # events of the browser. See doc/wasm.h.
+    target_sources(NtGui PRIVATE src/gui/platforms/wasm/qwasmintegration.cpp)
+endif()
 if(WIN32)
     # The platform of Windows: Win32 windows and software rendering into them. See doc/windows.h.
     target_sources(NtGui PRIVATE
@@ -1027,7 +1060,7 @@ target_include_directories(NtGui
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(NtGui PUBLIC NtCore)
-if(NOT WIN32)
+if(NOT WIN32 AND NOT NT_WASM)
     # The XDG desktop portal, which is reached over D-Bus.
     target_sources(NtGui PRIVATE src/gui/qdesktopportal.cpp)
     target_link_libraries(NtGui PRIVATE NtDBus)
@@ -1044,7 +1077,18 @@ endif()
 # library still builds, but fonts have fixed metrics and draw nothing.
 option(NT_USE_FREETYPE "Build text support of Nt GUI with FreeType and fontconfig" ON)
 set(NT_HAVE_FREETYPE OFF)
-if(NT_USE_FREETYPE AND (NT_ANDROID OR WIN32))
+if(NT_USE_FREETYPE AND NT_WASM)
+    # The web has no font files: FreeType is the port of Emscripten, and the fonts of third_party/noto-sans are
+    # embedded into each program, at /fonts in its file system.
+    target_compile_options(NtGui PRIVATE "SHELL:-s USE_FREETYPE=1")
+    target_link_options(NtGui INTERFACE "SHELL:-s USE_FREETYPE=1")
+    foreach(_nt_font NotoSans-Regular.ttf NotoSans-Bold.ttf NotoSansMono-Regular.ttf)
+        target_link_options(NtGui INTERFACE
+            "SHELL:--embed-file ${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-sans/${_nt_font}@/fonts/${_nt_font}")
+    endforeach()
+    set(NT_HAVE_FREETYPE ON)
+    set(NT_FT_WASM ON)
+elseif(NT_USE_FREETYPE AND (NT_ANDROID OR WIN32))
     # Windows has no FreeType or fontconfig of its own either; the fonts are the files in its font folders.
     # Android has no FreeType for NDK code, and no fontconfig: FreeType is built from source, and the fonts are the
     # files in /system/fonts. NT_FREETYPE_SOURCE_DIR names a checkout or an unpacked release; without it the
@@ -1082,6 +1126,8 @@ if(NT_HAVE_FREETYPE)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_FREETYPE)
     if(NT_FT_ANDROID)
         target_link_libraries(NtGui PRIVATE freetype)
+    elseif(NT_FT_WASM)
+        # The flags above bring the port in.
     else()
         target_include_directories(NtGui SYSTEM PRIVATE ${NT_FT_INCLUDE_DIRS})
         target_link_directories(NtGui PRIVATE ${NT_FT_LIBRARY_DIRS})
@@ -1118,7 +1164,7 @@ endif()
 # needs no library of its own, only the SPI and GPIO devices of Linux at run time.
 option(NT_USE_SSD1322 "Build the ssd1322 platform of Nt GUI (an SPI OLED panel)" ON)
 set(NT_HAVE_SSD1322 OFF)
-if(NT_USE_SSD1322 AND TARGET NtGpio AND NOT NT_ANDROID)
+if(NT_USE_SSD1322 AND TARGET NtGpio AND NOT NT_ANDROID AND NOT NT_WASM)
     set(NT_HAVE_SSD1322 ON)
     target_sources(NtGui PRIVATE src/gui/platforms/ssd1322/qssd1322integration.cpp)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_SSD1322)
@@ -1918,7 +1964,7 @@ set(NT_MOC_DEFINES)
 nt_moc_library(NtHttpServer include/QtHttpServer)
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_HTTPSERVER
 if(NOT NT_ZEPHYR)
-if(WIN32)
+if(WIN32 OR NT_WASM)
     nt_moc_library(NtGui include/QtGui) # src/gui/qpa only declares the desktop portal as a QObject
 else()
     nt_moc_library(NtGui include/QtGui src/gui/qpa)
@@ -2158,6 +2204,19 @@ if(WIN32)
         get_target_property(_nt_type ${_nt_target} TYPE)
         if(_nt_type MATCHES "LIBRARY$|^EXECUTABLE$" AND NOT _nt_type STREQUAL "INTERFACE_LIBRARY"
            AND NOT _nt_target IN_LIST _nt_windows_targets)
+            set_target_properties(${_nt_target} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+        endif()
+    endforeach()
+endif()
+
+# The WebAssembly port builds Nt Core and Nt GUI; the other libraries stay out of the default build. See doc/wasm.h.
+if(NT_WASM)
+    set(_nt_wasm_targets NtCore NtGui)
+    get_property(_nt_all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_nt_target IN LISTS _nt_all_targets)
+        get_target_property(_nt_type ${_nt_target} TYPE)
+        if(_nt_type MATCHES "LIBRARY$|^EXECUTABLE$" AND NOT _nt_type STREQUAL "INTERFACE_LIBRARY"
+           AND NOT _nt_target IN_LIST _nt_wasm_targets)
             set_target_properties(${_nt_target} PROPERTIES EXCLUDE_FROM_ALL TRUE)
         endif()
     endforeach()

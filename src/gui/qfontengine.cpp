@@ -2,7 +2,7 @@
 #include "qfontengine_p.h"
 
 #ifdef NT_HAVE_FREETYPE
-#if !defined(__ANDROID__) && !defined(_WIN32)
+#if !defined(__ANDROID__) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #define NT_HAVE_FONTCONFIG 1
 #include <fontconfig/fontconfig.h>
 #endif
@@ -129,7 +129,8 @@ const AppFont *findAppFont(const QStringList &families, const QFont &font) {
 }
 
 #ifndef NT_HAVE_FONTCONFIG
-// Without fontconfig (Android and Windows), the fonts of the system are the files in its font directories.
+// Without fontconfig (Android, Windows and the web), the fonts of the system are the files in its font directories. On
+// the web these are the fonts that Nt GUI embeds into the program, at /fonts (see third_party/noto-sans).
 struct SystemFont {
     QString family;
     std::string path;
@@ -165,6 +166,8 @@ const std::vector<SystemFont> &systemFonts() {
         dirs.push_back(std::string(windows && *windows ? windows : "C:/Windows") + "/Fonts");
         if (const char *local = std::getenv("LOCALAPPDATA"); local && *local)
             dirs.push_back(std::string(local) + "/Microsoft/Windows/Fonts");
+#elif defined(__EMSCRIPTEN__)
+        const std::vector<std::string> dirs = {"/fonts"};
 #else
         const std::vector<std::string> dirs = {"/system/fonts", "/system/product/fonts", "/product/fonts",
                                                "/data/fonts/files"};
@@ -219,6 +222,10 @@ const std::vector<SystemFont> &systemFonts() {
 constexpr const char *kSansFamilies[] = {"segoe ui", "arial", "tahoma"};
 constexpr const char *kSerifFamilies[] = {"times new roman", "cambria", "georgia"};
 constexpr const char *kMonoFamilies[] = {"consolas", "cascadia mono", "courier new"};
+#elif defined(__EMSCRIPTEN__)
+constexpr const char *kSansFamilies[] = {"noto sans"};
+constexpr const char *kSerifFamilies[] = {"noto serif", "noto sans"};
+constexpr const char *kMonoFamilies[] = {"noto sans mono"};
 #else
 constexpr const char *kSansFamilies[] = {"roboto", "noto sans"};
 constexpr const char *kSerifFamilies[] = {"noto serif"};

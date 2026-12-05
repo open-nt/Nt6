@@ -150,7 +150,7 @@ check_cmake_sources() {
 }
 
 check_headers() {
-    local cxx=${CXX:-c++} dirs="-Iinclude -Iinclude/QtCore -Iinclude/QtNetwork -Iinclude/QtGpio -Iinclude/QtSerialPort -Iinclude/QtSql -Iinclude/QtDBus -Iinclude/QtHttpServer -Iinclude/QtWebSockets -Iinclude/QtGui -Iinclude/QtWidgets -Iinclude/QtSvg -Iinclude/QtSvgWidgets -Iinclude/QtPrintSupport -Iinclude/QtCharts -Iinclude/QtOpenGL -Iinclude/QtOpenGLWidgets -Iinclude/QtQml -Iinclude/QtFM -Iinclude/QtFMQml -Iinclude/QtGamepad -Iinclude/QtGltf -Iinclude/QtBarcode -Iinclude/QtFlags -Iinclude/QtPositioning -Iinclude/QtTextToSpeech -Iinclude/QtSensors -Iinclude/QtProtobuf -Iinclude/QtProtobufWellKnownTypes -Iinclude/QtSerialBus -Iinclude/QtMqtt -Iinclude/QtCast -Iinclude/QtDevice -Iinclude/QtTwin -Iinclude/QtComms -Iinclude/QtTwinNetwork -Iinclude/QtMultimedia -Iinclude/QtMultimediaWidgets -Iinclude/QtConcurrent -Iinclude/QtXml -Iinclude/QtMaterialSymbols -Iinclude/QtIcons -Iinclude/QtBrandIcons -Iinclude/QtFontAwesome -Iinclude/QtIconPacks -Iinclude/QtTest -Iinclude/QtWaylandCompositor -I$build_root/release/generated" out
+    local cxx=${CXX:-c++} dirs="-Iinclude -Iinclude/QtCore -Iinclude/QtNetwork -Iinclude/QtGpio -Iinclude/QtSerialPort -Iinclude/QtSql -Iinclude/QtDBus -Iinclude/QtHttpServer -Iinclude/QtWebSockets -Iinclude/QtGui -Iinclude/QtWidgets -Iinclude/QtSvg -Iinclude/QtSvgWidgets -Iinclude/QtPrintSupport -Iinclude/QtCharts -Iinclude/QtOpenGL -Iinclude/QtOpenGLWidgets -Iinclude/QtQml -Iinclude/QtFM -Iinclude/QtFMQml -Iinclude/QtGamepad -Iinclude/QtGltf -Iinclude/QtBarcode -Iinclude/QtFlags -Iinclude/QtPositioning -Iinclude/QtLocation -Iinclude/QtLocationWidgets -Iinclude/QtTextToSpeech -Iinclude/QtSensors -Iinclude/QtProtobuf -Iinclude/QtProtobufWellKnownTypes -Iinclude/QtSerialBus -Iinclude/QtMqtt -Iinclude/QtCast -Iinclude/QtDevice -Iinclude/QtTwin -Iinclude/QtComms -Iinclude/QtTwinNetwork -Iinclude/QtMultimedia -Iinclude/QtMultimediaWidgets -Iinclude/QtConcurrent -Iinclude/QtXml -Iinclude/QtMaterialSymbols -Iinclude/QtIcons -Iinclude/QtBrandIcons -Iinclude/QtFontAwesome -Iinclude/QtIconPacks -Iinclude/QtTest -Iinclude/QtWaylandCompositor -I$build_root/release/generated" out
     need "$cxx" || return $?
     export cxx dirs
     # Each public header must compile when it is the only thing included.
@@ -224,7 +224,7 @@ check_cppcheck() {
     # other configurations compile (Android, Zephyr, builds without TLS) is no longer analysed here.
     cppcheck --enable=warning,performance,portability --std=c++17 --inline-suppr --max-configs=1 \
         --suppressions-list=.cppcheck-suppressions --error-exitcode=1 --quiet \
-        -Iinclude -Iinclude/QtCore -Iinclude/QtNetwork -Iinclude/QtGpio -Iinclude/QtSerialPort -Iinclude/QtSql -Iinclude/QtDBus -Iinclude/QtHttpServer -Iinclude/QtWebSockets -Iinclude/QtGui -Iinclude/QtWidgets -Iinclude/QtSvg -Iinclude/QtSvgWidgets -Iinclude/QtPrintSupport -Iinclude/QtCharts -Iinclude/QtOpenGL -Iinclude/QtOpenGLWidgets -Iinclude/QtQml -Iinclude/QtFM -Iinclude/QtFMQml -Iinclude/QtGamepad -Iinclude/QtGltf -Iinclude/QtBarcode -Iinclude/QtFlags -Iinclude/QtPositioning -Iinclude/QtTextToSpeech -Iinclude/QtSensors -Iinclude/QtProtobuf -Iinclude/QtProtobufWellKnownTypes -Iinclude/QtSerialBus -Iinclude/QtMqtt -Iinclude/QtCast -Iinclude/QtDevice -Iinclude/QtTwin -Iinclude/QtComms -Iinclude/QtTwinNetwork -Iinclude/QtMultimedia -Iinclude/QtMultimediaWidgets -Iinclude/QtConcurrent -Iinclude/QtXml -Iinclude/QtMaterialSymbols -Iinclude/QtIcons -Iinclude/QtBrandIcons -Iinclude/QtFontAwesome -Iinclude/QtIconPacks -Iinclude/QtTest -Iinclude/QtWaylandCompositor -I"$build_root/release/generated" -Isrc \
+        -Iinclude -Iinclude/QtCore -Iinclude/QtNetwork -Iinclude/QtGpio -Iinclude/QtSerialPort -Iinclude/QtSql -Iinclude/QtDBus -Iinclude/QtHttpServer -Iinclude/QtWebSockets -Iinclude/QtGui -Iinclude/QtWidgets -Iinclude/QtSvg -Iinclude/QtSvgWidgets -Iinclude/QtPrintSupport -Iinclude/QtCharts -Iinclude/QtOpenGL -Iinclude/QtOpenGLWidgets -Iinclude/QtQml -Iinclude/QtFM -Iinclude/QtFMQml -Iinclude/QtGamepad -Iinclude/QtGltf -Iinclude/QtBarcode -Iinclude/QtFlags -Iinclude/QtPositioning -Iinclude/QtLocation -Iinclude/QtLocationWidgets -Iinclude/QtTextToSpeech -Iinclude/QtSensors -Iinclude/QtProtobuf -Iinclude/QtProtobufWellKnownTypes -Iinclude/QtSerialBus -Iinclude/QtMqtt -Iinclude/QtCast -Iinclude/QtDevice -Iinclude/QtTwin -Iinclude/QtComms -Iinclude/QtTwinNetwork -Iinclude/QtMultimedia -Iinclude/QtMultimediaWidgets -Iinclude/QtConcurrent -Iinclude/QtXml -Iinclude/QtMaterialSymbols -Iinclude/QtIcons -Iinclude/QtBrandIcons -Iinclude/QtFontAwesome -Iinclude/QtIconPacks -Iinclude/QtTest -Iinclude/QtWaylandCompositor -I"$build_root/release/generated" -Isrc \
         -j "$jobs" src tools
 }
 
@@ -255,14 +255,33 @@ check_tsan() {
         echo "$cxx cannot build with -fsanitize=thread (set NT_CHECK_ALLOW_MISSING=1 to skip it)"
         return 2
     fi
-    if ! "$probe/probe" 2>&1; then
-        echo "SKIPPED: ThreadSanitizer programs cannot run in this environment"
+    # ThreadSanitizer needs a memory layout that address randomization can break (the high mmap entropy of recent
+    # kernels); a program then stops with "incompatible memory layout", at random. Run its programs (ntmoc in the
+    # build, then the tests) with randomization off where the environment allows that, and skip the step where
+    # ThreadSanitizer cannot start reliably, as in containers that may not change the personality.
+    local run=() layout="ThreadSanitizer: encountered an incompatible memory layout" out status
+    if setarch "$(uname -m)" -R true 2>/dev/null; then
+        run=(setarch "$(uname -m)" -R)
+    fi
+    for _ in 1 2 3 4 5 6 7 8; do
+        if ! "${run[@]}" "$probe/probe" 2>&1; then
+            echo "SKIPPED: ThreadSanitizer programs cannot run in this environment"
+            skipped+=("tsan")
+            return 0
+        fi
+    done
+    out="$build_root/tsan-output.log"
+    configure "$build_root/tsan" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNT_HARDENING=OFF -DNT_SANITIZE=thread && \
+        "${run[@]}" cmake --build "$build_root/tsan" -j "$jobs" --target nt_thread_tests nt_future_tests nt_eventdispatcher_tests nt_concurrent_tests nt_fm_tests nt_multimedia_tests nt_multimedia_capture_tests > "$out" 2>&1 && \
+        TSAN_OPTIONS="halt_on_error=1 suppressions=$root/.tsan-suppressions" "${run[@]}" ctest --test-dir "$build_root/tsan" -R '^nt_(thread|future|eventdispatcher|concurrent|fm|multimedia|multimedia_capture)_tests$' --output-on-failure >> "$out" 2>&1
+    status=$?
+    cat "$out" 2>/dev/null
+    if [ "$status" -ne 0 ] && grep -q "$layout" "$out" 2>/dev/null; then
+        echo "SKIPPED: ThreadSanitizer could not start in this environment (incompatible memory layout, and address randomization cannot be turned off)"
         skipped+=("tsan")
         return 0
     fi
-    configure "$build_root/tsan" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNT_HARDENING=OFF -DNT_SANITIZE=thread && \
-        cmake --build "$build_root/tsan" -j "$jobs" --target nt_thread_tests nt_future_tests nt_eventdispatcher_tests nt_concurrent_tests nt_fm_tests nt_multimedia_tests nt_multimedia_capture_tests && \
-        TSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$build_root/tsan" -R '^nt_(thread|future|eventdispatcher|concurrent|fm|multimedia|multimedia_capture)_tests$' --output-on-failure
+    return "$status"
 }
 
 check_sanitizers() {

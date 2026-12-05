@@ -1,0 +1,8 @@
+#include "qtprintsupportglobal.h"
+#include "qprinter.h"
+#include "qprinterinfo.h"
+#include "qabstractprintdialog.h"
+#include "qprintdialog.h"
+#include "qpagesetupdialog.h"
+#include "qprintpreviewwidget.h"
+#include "qprintpreviewdialog.h"

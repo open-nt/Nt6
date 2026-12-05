@@ -1501,7 +1501,9 @@ static void testWhenAllAny() {
     auto all = QtFuture::whenAll(a, b, c);
     auto [fa, fb, fc] = all.result();
     CHECK(fa.result() == 1 && fb.result() == "two" && fc.isFinished());
-    CHECK(all.isFinished());
+    // result() returns once the result is there, which is a moment before the future is finished, as in Qt.
+    all.waitForFinished();
+    CHECK(all.isFinished() && !all.isCanceled());
 
     QPromise<int> slow;
     auto fast = QtFuture::makeReadyValueFuture(7);

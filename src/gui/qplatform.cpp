@@ -19,6 +19,9 @@
 #ifdef _WIN32
 #include "platforms/windows/qwindowsintegration_p.h"
 #endif
+#ifdef __EMSCRIPTEN__
+#include "platforms/wasm/qwasmintegration_p.h"
+#endif
 
 #include <QtCore/qdebug.h>
 #include <QtCore/qmimedatabase.h>
@@ -84,6 +87,9 @@ QStringList nameFilterMimeTypes(const QString &filter) {
 
 QStringList availablePlatforms() {
     QStringList names;
+#ifdef __EMSCRIPTEN__
+    names.append(QString::fromLatin1("wasm"));
+#endif
 #ifdef _WIN32
     names.append(QString::fromLatin1("windows"));
 #endif
@@ -110,6 +116,10 @@ QPlatformIntegration *createPlatformIntegration(const QString &name, int &argc, 
 #ifdef _WIN32
     if (key == QString::fromLatin1("windows"))
         return new QWindowsIntegration;
+#endif
+#ifdef __EMSCRIPTEN__
+    if (key == QString::fromLatin1("wasm"))
+        return new QWasmIntegration;
 #endif
 #ifdef NT_HAVE_SSD1322
     if (key == QString::fromLatin1("ssd1322"))

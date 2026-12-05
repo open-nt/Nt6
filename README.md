@@ -437,7 +437,7 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::Icons Nt6::BrandIcons Nt6::F
 
 ## Qt 6 modules and their Nt names
 
-The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (`Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Location`, `Nt::LocationWidgets`, `Nt::Concurrent`, `Nt::Xml` and `Nt::Test` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
+The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (`Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::PrintSupport`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Location`, `Nt::LocationWidgets`, `Nt::Concurrent`, `Nt::Xml` and `Nt::Test` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
 
 ✔ = Nt has a version (partial unless noted). Blank = not started. Module list checked against the Qt 6 module overview.
 
@@ -516,6 +516,22 @@ renderer.render(&painter);
 ```
 
 Differences from Qt: static documents only (no SMIL or CSS animation); no `image`, `mask`, `pattern`, `marker`, filters or `textPath`; text is drawn upright in one color with system fonts, following position and scale but not rotation; `preserveAspectRatio` is not read (use `setAspectRatioMode()`); no `load(QXmlStreamReader *)`, `transformForElement()` or `QGraphicsSvgItem`. `QSvgGenerator` writes text as an image of its glyphs, not as `text` elements.
+
+### Nt Print Support: implemented
+
+Nt Print Support prints with the Qt Print Support API. A `QPrinter` paints PDF with the engine of `QPdfWriter` and, on Linux, hands it to CUPS through `lp`; printers are read with `lpstat` and `lpoptions`, so no CUPS library is needed to build or run, and without CUPS a printer writes PDF files.
+
+| Class | Notes |
+|---|---|
+| `QPrinter` | paint device for a printer or a PDF file; output formats, printer name, copies and collation, duplex, color mode, page order, full page, page and paper rectangles in any unit, page ranges, `abort()` |
+| `QPrinterInfo` | the printers of CUPS: name, description, location, make and model, default, remote, state, page sizes, resolutions, duplex and color modes |
+| `QPrintDialog`, `QAbstractPrintDialog` | printer or PDF file, page size and orientation, print range, copies, collation, reverse order, color and two-sided printing; option tabs |
+| `QPageSetupDialog` | page size, orientation and margins |
+| `QPrintPreviewWidget`, `QPrintPreviewDialog` | the pages of `paintRequested()`, one under another, facing or all at once, zoomed or fitted; orientation, page setup and printing from the dialog |
+
+Guide: [Using Nt Print Support](https://open-nt.github.io/Nt6/nt-printsupport.html).
+
+Differences from Qt: the document is always PDF and CUPS converts it for the printer; text is drawn as outlines, as in `QPdfWriter`; previews are painted at 96 dpi on images; the dialogs are always Nt's own; no printers on Windows, macOS or the web yet.
 
 ### Nt Charts: implemented
 
@@ -668,7 +684,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt OpenGL | Nt OpenGL | ✔ (see Status) |
 | Qt OpenGL Widgets | Nt OpenGL Widgets | ✔ (`QOpenGLWidget`; see Nt OpenGL in Status) |
 | Qt Positioning | Nt Positioning | ✔ (`QGeoCoordinate`, `QGeoRectangle`, `QGeoCircle`, `QGeoPath`, `QGeoPolygon`, `QGeoAddress`, `QGeoLocation`, `QGeoPositionInfo`, `QGeoSatelliteInfo`, `QGeoPositionInfoSource`, `QNmeaPositionInfoSource`, `QGeoSatelliteInfoSource`, `QNmeaSatelliteInfoSource`. Guide: [Using Nt Positioning](https://open-nt.github.io/Nt6/nt-positioning.html)) |
-| Qt Print Support | Nt Print Support |  |
+| Qt Print Support | Nt Print Support | ✔ (`QPrinter`, `QPrinterInfo`, `QPrintDialog`, `QPageSetupDialog`, `QPrintPreviewDialog`, `QPrintPreviewWidget`; CUPS on Linux through its command line tools, PDF everywhere. Guide: [Using Nt Print Support](https://open-nt.github.io/Nt6/nt-printsupport.html)) |
 | Qt Protobuf | Nt Protobuf | ✔ (`QProtobufMessage`, `QProtobufSerializer` (binary, byte-compatible with `protoc`, unknown fields kept), `QProtobufJsonSerializer` (proto3 JSON mapping), the `QtProtobuf` scalar types, and `ntprotobufgen` with `qt_add_protobuf()` generating Qt-style message classes from proto2 and proto3 files without needing `protoc`: nested types, enums, repeated, packed, maps, oneof, optional, imports; the well-known types built in (`Nt Protobuf Well-Known Types`: `Timestamp`, `Duration`, `QtProtobuf::Any`, `Struct`/`Value`, `FieldMask`, wrappers, with their JSON forms), `property()` on every field and `QProtobufRepeatedIterator`; no gRPC or QML yet. Guide: [Using Nt Protobuf](https://open-nt.github.io/Nt6/nt-protobuf.html)) |
 | Qt Qml Compiler | Nt Qml Compiler |  |
 | Qt Qml Design Support | Nt Qml Design Support |  |

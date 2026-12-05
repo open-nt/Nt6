@@ -897,6 +897,7 @@ void testPlaybackRate(const QTemporaryDir &dir) {
     g_world->takePlayed();
 }
 
+#ifdef NT_HAVE_FFMPEG
 // Makes a 2 s, 320x240 clip at 25 frames a second with a 440 Hz tone, with the ffmpeg program: H.264 and AAC in
 // MP4, or MPEG-4 part 2 where there is no H.264 encoder. Returns an empty string without the program.
 QString makeClip(const QTemporaryDir &dir) {
@@ -917,6 +918,7 @@ QString makeClip(const QTemporaryDir &dir) {
     }
     return QString();
 }
+#endif
 
 // The FFmpeg backend: video into a sink, compressed audio through the fake output at four times real time.
 void testFfmpegPlayer(const QTemporaryDir &dir) {

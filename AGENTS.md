@@ -14,7 +14,7 @@ Everything in the libraries and tools is MIT licensed, with one exception that i
 material under other licenses, as published, with its `LICENSE` and a `README.md` that says where it comes from.
 `third_party/material-symbols` (Google's icons, Apache-2.0) is compiled only into `NtMaterialSymbols`. Do not make
 another library or tool use it, do not copy its files into `src/` or `include/` (whose files say they are MIT), and
-keep it in its own CMake component and packages (`nt6-material-symbols`). `third_party/sqlite` (the SQLite amalgamation, public domain) is compiled into `NtSql` as the SQLite of `QSQLITE` when the system has none and always on Android; see its `README.md`. `third_party/simple-icons` (Simple Icons logos, CC0; the logos are trademarks of their owners, approved 2026-12-03) is compiled only into `NtBrandIcons` (`nt6-brand-icons`) and its font `NtBrands.ttf`; the same rules as for Material Symbols. `third_party/fontawesome-free` (Font Awesome Free 7, fonts SIL OFL 1.1, icons CC BY 4.0, approved 2026-12-03) is compiled only into `NtFontAwesome` (`nt6-fontawesome`); keep the fonts unmodified. `assets/icons` (Nt Icons, MIT) is drawn for Nt, except the icons that follow Lucide's strokes (ISC, about 240, listed in `assets/icons/NOTICE.md`); `assets/icons/NOTICE.md` has the notice and is installed with the development files. `third_party/icon-packs` (Lucide ISC, Material Design Icons Apache-2.0, Phosphor, Tabler, Eva, Simple Line and Bootstrap Icons MIT, Codicons CC-BY-4.0; approved 2026-12-03 with "add more high value fonts") is compiled only into `NtIconPacks` (`nt6-icon-packs`). New third-party material needs the user's
+keep it in its own CMake component and packages (`nt6-material-symbols`). `third_party/sqlite` (the SQLite amalgamation, public domain) is compiled into `NtSql` as the SQLite of `QSQLITE` when the system has none and always on Android; see its `README.md`. `third_party/simple-icons` (Simple Icons logos, CC0; the logos are trademarks of their owners, approved 2026-12-03) is compiled only into `NtBrandIcons` (`nt6-brand-icons`) and its font `NtBrands.ttf`; the same rules as for Material Symbols. `third_party/fontawesome-free` (Font Awesome Free 7, fonts SIL OFL 1.1, icons CC BY 4.0, approved 2026-12-03) is compiled only into `NtFontAwesome` (`nt6-fontawesome`); keep the fonts unmodified. `assets/icons` (Nt Icons, MIT) is drawn for Nt, except the icons that follow Lucide's strokes (ISC, about 240, listed in `assets/icons/NOTICE.md`); `assets/icons/NOTICE.md` has the notice and is installed with the development files. `third_party/icon-packs` (Lucide ISC, Material Design Icons Apache-2.0, Phosphor, Tabler, Eva, Simple Line and Bootstrap Icons MIT, Codicons CC-BY-4.0; approved 2026-12-03 with "add more high value fonts") is compiled only into `NtIconPacks` (`nt6-icon-packs`). `third_party/noto-sans` (Noto Sans, Noto Sans Bold and Noto Sans Mono, SIL OFL 1.1, approved 2026-12-05 with the FreeType port of Emscripten) is embedded only into WebAssembly builds of `NtGui`; keep the fonts unmodified. New third-party material needs the user's
 approval first.
 
 ## Platform support
@@ -26,6 +26,7 @@ Nt should be cross-platform, targeting:
 - Windows
 - macOS (OSX)
 - Zephyr (Nt Core and Nt Network only, headless; see `doc/zephyr.h`)
+- The web (WebAssembly, Nt Core and Nt GUI; see `doc/wasm.h`)
 
 **Linux first, portability later.** Develop and validate on Linux now. Don't
 add other-platform support prematurely, but avoid design choices that make it
@@ -59,6 +60,14 @@ The Windows port (Core, GUI, Widgets and a few more; see `doc/windows.h`) is cro
 include `src/windows/ntposix_windows_p.h` after all other headers (it renames `stat`). `./check.sh` does not
 build for Windows: after touching Core, the platform layer or that code, build and run `tests/windows`
 (see its `CMakeLists.txt`).
+
+## Web
+
+The WebAssembly port (Core and GUI; see `doc/wasm.h`) builds with Emscripten (`emcmake cmake`). Web-only code lives in
+`src/gui/platforms/wasm/` and behind `__EMSCRIPTEN__` in `src/dispatcher.cpp` (the event loop yields to the browser
+with Asyncify) and `src/gui/qfontengine.cpp` (the embedded fonts). Inside `EM_JS` bodies use no `//` comments: the
+body becomes one line. `./check.sh` does not build for the web: after touching Core, the platform layer or that code,
+build `tests/wasm` (see its `CMakeLists.txt`); `.github/workflows/wasm.yml` does so on every pull request.
 
 ## Zephyr
 

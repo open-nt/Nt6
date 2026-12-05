@@ -2,7 +2,7 @@
 #include "qfontengine_p.h"
 
 #ifdef NT_HAVE_FREETYPE
-#if !defined(__ANDROID__) && !defined(_WIN32)
+#if !defined(__ANDROID__) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #define NT_HAVE_FONTCONFIG 1
 #include <fontconfig/fontconfig.h>
 #endif
@@ -129,7 +129,8 @@ const AppFont *findAppFont(const QStringList &families, const QFont &font) {
 }
 
 #ifndef NT_HAVE_FONTCONFIG
-// Without fontconfig (Android and Windows), the fonts of the system are the files in its font directories.
+// Without fontconfig (Android, Windows and the web), the fonts of the system are the files in its font directories. On
+// the web these are the fonts that Nt GUI embeds into the program, at /fonts (see third_party/noto-sans).
 struct SystemFont {
     QString family;
     std::string path;
@@ -165,6 +166,8 @@ const std::vector<SystemFont> &systemFonts() {
         dirs.push_back(std::string(windows && *windows ? windows : "C:/Windows") + "/Fonts");
         if (const char *local = std::getenv("LOCALAPPDATA"); local && *local)
             dirs.push_back(std::string(local) + "/Microsoft/Windows/Fonts");
+#elif defined(__EMSCRIPTEN__)
+        const std::vector<std::string> dirs = {"/fonts"};
 #else
         const std::vector<std::string> dirs = {"/system/fonts", "/system/product/fonts", "/product/fonts",
                                                "/data/fonts/files"};
@@ -219,6 +222,10 @@ const std::vector<SystemFont> &systemFonts() {
 constexpr const char *kSansFamilies[] = {"segoe ui", "arial", "tahoma"};
 constexpr const char *kSerifFamilies[] = {"times new roman", "cambria", "georgia"};
 constexpr const char *kMonoFamilies[] = {"consolas", "cascadia mono", "courier new"};
+#elif defined(__EMSCRIPTEN__)
+constexpr const char *kSansFamilies[] = {"noto sans"};
+constexpr const char *kSerifFamilies[] = {"noto serif", "noto sans"};
+constexpr const char *kMonoFamilies[] = {"noto sans mono"};
 #else
 constexpr const char *kSansFamilies[] = {"roboto", "noto sans"};
 constexpr const char *kSerifFamilies[] = {"noto serif"};
@@ -632,7 +639,34 @@ QFontEngine *QFontEngine::fallbackFor(char32_t codePoint) {
                     break;
                 }
             }
+            // An application font comes before the system's: first one of the same family, as when two fonts of a
+            // pack share a family name and each has its own characters, then any other.
             if (!use) {
+                std::lock_guard<std::mutex> appLock(appFonts().mutex);
+                const char *own = static_cast<FT_Face>(m_face)->family_name;
+                const QString family = own ? QString::fromUtf8(own).toLower() : QString();
+                for (int pass = 0; pass < 2 && !opened; ++pass) {
+                    for (const AppFont &f : appFonts().fonts) {
+                        bool same = false;
+                        for (const QString &name : f.families)
+                            same = same || (!family.isEmpty() && name.toLower() == family);
+                        if (same != (pass == 0))
+                            continue;
+                        FT_Face candidate = nullptr;
+                        if (FT_New_Memory_Face(library(), reinterpret_cast<const FT_Byte *>(f.data.constData()),
+                                               static_cast<FT_Long>(f.data.size()), 0, &candidate) != 0)
+                            continue;
+                        if (FT_Get_Char_Index(candidate, codePoint) != 0 &&
+                            FT_Set_Char_Size(candidate, 0, static_cast<FT_F26Dot6>(std::lround(m_pixelSize * 64.0)), 72,
+                                             72) == 0) {
+                            opened = candidate;
+                            break;
+                        }
+                        FT_Done_Face(candidate);
+                    }
+                }
+            }
+            if (!use && !opened) {
                 const FaceFile file =
                     fallbackFile(codePoint, m_weight, m_italic, static_cast<QFont::StyleHint>(m_styleHint));
                 if (!file.path.empty() && FT_New_Face(library(), file.path.c_str(), file.index, &opened) == 0 &&

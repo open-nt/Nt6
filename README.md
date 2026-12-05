@@ -25,7 +25,7 @@
 
 - **MIT, all the way down.** The libraries and the tools (`ntmoc`, `ntrcc`, `ntprotobufgen`, `ndoc`, `ntgltfview`) are MIT licensed, so you can link Nt statically into any program, open or closed. There is one exception, which you have to ask for: [Nt Material Symbols](#material-symbols-not-mit), an optional icon library whose icons are Google's, under Apache 2.0. Nothing else in Nt uses it.
 - **Source compatible.** `#include <QTimer>`, `Q_OBJECT`, `signals:`, `connect()` and the `Qt6::` CMake targets work as they do in Qt.
-- **Built module by module.** `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test` so far; [Status](#status) lists what each one has and what is missing.
+- **Built module by module.** `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt Location` (geocoding, routing and a map widget), `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test` so far; [Status](#status) lists what each one has and what is missing.
 - **Checked on every commit.** Tests run under AddressSanitizer, UBSan and ThreadSanitizer, and release packages carry SLSA level 3 provenance.
 
 Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android), [Windows](#windows) and, headless, [Zephyr](#zephyr-embedded-headless) are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
@@ -364,6 +364,7 @@ Nt follows Qt's API, but it also has a few things Qt does not. Code that uses th
 
 | Module | CMake target | What it does |
 |---|---|---|
+| Nt Location Widgets | `Nt::LocationWidgets` | `QGeoMapWidget`: a slippy map for Widgets applications (Qt draws maps only in QML), from Web Mercator XYZ tiles found in an offline directory, a disk cache or on a tile server, with markers, lines, polygons, circles and routes on top, panning and zooming, click signals and coordinate conversion. Guide: [Using Nt Location](https://open-nt.github.io/Nt6/nt-location.html) |
 | Nt Comms | `Nt::Comms` | multiplayer sessions on the local network, on Nt Core and Nt Network alone: `QtComms::SessionBrowser` lists the sessions hosts announce by multicast (UDP 47800), `QtComms::Session` hosts or joins one with admission checks, reliable ordered messages over UDP, multicast datagrams (UDP 47801), heartbeats, a shared session clock, host migration and an optional HMAC session key (no encryption), and `QtComms::Chat` is text chat as Cursor on Target GeoChat events, with receipts, a backlog for joiners and an optional bridge to TAK devices (TAK protocol version 0). Guide: [Multiplayer Sessions](https://open-nt.github.io/Nt6/nt-multiplayer.html) |
 | Nt Barcode | `Nt::Barcode` | `QBarcode`: encodes QR Code (versions 1–40, levels L/M/Q/H), Data Matrix ECC 200 (square and rectangular, ASCII/C40/Text/X12/Base 256 mixed for the smallest symbol) and GS1 DataMatrix, Aztec Code (compact and full-range), Code 128, GS1-128, Code 39, Interleaved 2 of 5, ITF-14, EAN-13/EAN-8 and UPC-A/UPC-E with check digits, and draws them as a `QImage`, SVG or with a `QPainter`, with optional human-readable text. Guide: [Using Nt Barcode](https://open-nt.github.io/Nt6/nt-barcode.html) |
 | Nt Cast | `Nt::Cast` | a sender for Google Cast devices (Chromecasts, Google and Nest speakers and displays, TVs with Cast), on Nt Network alone, built only when Nt Network has TLS: `QtCast::Discovery` finds them with multicast DNS, `QtCast::Device` connects over TLS and follows their volume and applications, and `QtCast::MediaController` plays a URL on the Default Media Receiver or a receiver of your own; see [Using Nt Cast](https://open-nt.github.io/Nt6/nt-cast.html) |
@@ -436,7 +437,7 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::Icons Nt6::BrandIcons Nt6::F
 
 ## Qt 6 modules and their Nt names
 
-The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (`Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Concurrent`, `Nt::Xml` and `Nt::Test` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
+The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (`Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Location`, `Nt::LocationWidgets`, `Nt::Concurrent`, `Nt::Xml` and `Nt::Test` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
 
 ✔ = Nt has a version (partial unless noted). Blank = not started. Module list checked against the Qt 6 module overview.
 
@@ -666,7 +667,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt OPC UA | Nt OPC UA |  |
 | Qt OpenGL | Nt OpenGL | ✔ (see Status) |
 | Qt OpenGL Widgets | Nt OpenGL Widgets | ✔ (`QOpenGLWidget`; see Nt OpenGL in Status) |
-| Qt Positioning | Nt Positioning | ✔ (`QGeoCoordinate`, `QGeoRectangle`, `QGeoCircle`, `QGeoPositionInfo`, `QGeoSatelliteInfo`, `QGeoPositionInfoSource`, `QNmeaPositionInfoSource`, `QGeoSatelliteInfoSource`, `QNmeaSatelliteInfoSource`; no paths or polygons. Guide: [Using Nt Positioning](https://open-nt.github.io/Nt6/nt-positioning.html)) |
+| Qt Positioning | Nt Positioning | ✔ (`QGeoCoordinate`, `QGeoRectangle`, `QGeoCircle`, `QGeoPath`, `QGeoPolygon`, `QGeoAddress`, `QGeoLocation`, `QGeoPositionInfo`, `QGeoSatelliteInfo`, `QGeoPositionInfoSource`, `QNmeaPositionInfoSource`, `QGeoSatelliteInfoSource`, `QNmeaSatelliteInfoSource`. Guide: [Using Nt Positioning](https://open-nt.github.io/Nt6/nt-positioning.html)) |
 | Qt Print Support | Nt Print Support |  |
 | Qt Protobuf | Nt Protobuf | ✔ (`QProtobufMessage`, `QProtobufSerializer` (binary, byte-compatible with `protoc`, unknown fields kept), `QProtobufJsonSerializer` (proto3 JSON mapping), the `QtProtobuf` scalar types, and `ntprotobufgen` with `qt_add_protobuf()` generating Qt-style message classes from proto2 and proto3 files without needing `protoc`: nested types, enums, repeated, packed, maps, oneof, optional, imports; the well-known types built in (`Nt Protobuf Well-Known Types`: `Timestamp`, `Duration`, `QtProtobuf::Any`, `Struct`/`Value`, `FieldMask`, wrappers, with their JSON forms), `property()` on every field and `QProtobufRepeatedIterator`; no gRPC or QML yet. Guide: [Using Nt Protobuf](https://open-nt.github.io/Nt6/nt-protobuf.html)) |
 | Qt Qml Compiler | Nt Qml Compiler |  |
@@ -712,7 +713,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 |---|---|---|
 | Qt Labs Platform | Nt Labs Platform |  |
 | Qt Labs StyleKit | Nt Labs StyleKit |  |
-| Qt Location | Nt Location |  |
+| Qt Location | Nt Location | ✔ (`QGeoServiceProvider` with a built-in OpenStreetMap provider (Nominatim and OSRM) and `registerServiceProvider()`, `QGeoCodingManager`, `QGeoRoutingManager` and their engines and replies, `QGeoRoute`, `QGeoRouteSegment`, `QGeoManeuver`, `QGeoRouteRequest`; no places, navigation or QML. Maps in Widgets applications with the Nt-only `QGeoMapWidget`. Guide: [Using Nt Location](https://open-nt.github.io/Nt6/nt-location.html)) |
 | Qt OpenAPI | Nt OpenAPI |  |
 | Qt TaskTree | Nt TaskTree |  |
 

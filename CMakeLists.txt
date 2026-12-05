@@ -1589,8 +1589,10 @@ endif() # NOT NT_ANDROID
 # Nt Positioning: the core of Qt Positioning (coordinates, shapes, position sources, NMEA 0183). It depends only on
 # Nt Core.
 add_library(NtPositioning
+    src/positioning/qgeoaddress.cpp
     src/positioning/qgeocircle.cpp
     src/positioning/qgeocoordinate.cpp
+    src/positioning/qgeopath.cpp
     src/positioning/qgeopositioninfo.cpp
     src/positioning/qgeopositioninfosource.cpp
     src/positioning/qgeorectangle.cpp
@@ -1612,6 +1614,43 @@ if(NT_ANDROID)
     target_sources(NtPositioning PRIVATE src/positioning/qgeopositioninfosource_android.cpp)
 endif()
 nt_set_compile_options(NtPositioning)
+
+# Nt Location: geocoding and routing with the API of Qt Location, and the built-in "osm" provider (Nominatim and
+# OSRM) over Nt Network. Nt Location Widgets adds QGeoMapWidget, which draws tiled maps in Widgets applications.
+if(TARGET NtPositioning AND TARGET NtNetwork)
+    add_library(NtLocation
+        src/location/qgeomanagers.cpp
+        src/location/qgeoosm.cpp
+        src/location/qgeoreply.cpp
+        src/location/qgeoroute.cpp
+        src/location/qgeoserviceprovider.cpp
+    )
+    add_library(Nt::Location ALIAS NtLocation)
+    add_library(Qt6::Location ALIAS NtLocation)
+    target_include_directories(NtLocation
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtLocation>
+            $<INSTALL_INTERFACE:include/nt6/QtLocation>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/location
+    )
+    target_link_libraries(NtLocation PUBLIC NtPositioning NtNetwork)
+    nt_set_compile_options(NtLocation)
+
+    if(TARGET NtWidgets)
+        add_library(NtLocationWidgets
+            src/locationwidgets/qgeomapwidget.cpp
+        )
+        add_library(Nt::LocationWidgets ALIAS NtLocationWidgets)
+        target_include_directories(NtLocationWidgets
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtLocationWidgets>
+                $<INSTALL_INTERFACE:include/nt6/QtLocationWidgets>
+        )
+        target_link_libraries(NtLocationWidgets PUBLIC NtLocation NtWidgets)
+        nt_set_compile_options(NtLocationWidgets)
+    endif()
+endif()
 
 # Nt TextToSpeech: Qt TextToSpeech, with the engine of Android (android.speech.tts), and on Linux speech-dispatcher
 # (spoken to over its socket, no libspeechd) and Piper (run as a process).
@@ -1926,6 +1965,12 @@ endif()
 nt_moc_library(NtWidgets include/QtWidgets)
 nt_moc_library(NtSvg include/QtSvg)
 nt_moc_library(NtSvgWidgets include/QtSvgWidgets)
+if(TARGET NtLocation)
+    nt_moc_library(NtLocation include/QtLocation)
+endif()
+if(TARGET NtLocationWidgets)
+    nt_moc_library(NtLocationWidgets include/QtLocationWidgets)
+endif()
 nt_moc_library(NtCharts include/QtCharts)
 nt_moc_library(NtQml include/QtQml src/qml)
 nt_moc_library(NtFMQml include/QtFMQml)
@@ -3076,6 +3121,17 @@ if(NT_BUILD_TESTS)
     target_link_libraries(nt_positioning_tests PRIVATE Nt::Positioning)
     add_test(NAME nt_positioning_tests COMMAND nt_positioning_tests)
     nt_set_compile_options(nt_positioning_tests)
+
+    # Nt Location: the routing value classes, polyline decoding, a provider of the application's own, and the
+    # OpenStreetMap provider against a mock Nominatim and OSRM; QGeoMapWidget with offline, cached and served tiles.
+    if(TARGET NtLocationWidgets)
+        add_executable(nt_location_tests tests/test_location.cpp)
+        target_include_directories(nt_location_tests PRIVATE src/location)
+        target_link_libraries(nt_location_tests PRIVATE Nt::LocationWidgets)
+        add_test(NAME nt_location_tests COMMAND nt_location_tests)
+        set_tests_properties(nt_location_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_location_tests)
+    endif()
 
     # Nt TextToSpeech: QVoice, and QTextToSpeech with the speechd engine against a speech-dispatcher played by the
     # test on a socket of its own (queue, words, pause and resume, voices, settings, a lost daemon).

@@ -28,9 +28,11 @@
     qDebug() << gate.distanceTo(vehicle) << gate.azimuthTo(vehicle);   // 250, 45
     \endcode
 
-    QGeoRectangle and QGeoCircle describe areas, such as a site boundary or an exclusion zone, and
-    test whether a coordinate lies inside. Rectangles may cross the 180th meridian. Both can be
-    stored as a QGeoShape.
+    QGeoRectangle, QGeoCircle and QGeoPolygon describe areas, such as a site boundary or an
+    exclusion zone, and test whether a coordinate lies inside; QGeoPath is a line with a width, such
+    as a planned route. Rectangles and polygons may cross the 180th meridian. All of them can be
+    stored as a QGeoShape. QGeoAddress and QGeoLocation hold the postal addresses and places that
+    the geocoding of \l{Using Nt Location}{Nt Location} finds.
 
     \section1 Reading a GNSS Receiver
 

@@ -1740,6 +1740,7 @@ struct Config {
     std::string versions;
     std::string github;
     std::string externalDocs; // where classes that are not documented here are, such as Nt's own reference
+    fs::path externalPages;   // a local copy of that reference: only the pages it has are linked
     std::string pagesHeading = "Overviews";
     fs::path output = "html";
     std::vector<fs::path> sources;
@@ -1787,6 +1788,8 @@ bool applySetting(Config &cfg, const std::string &key, const std::string &value,
         cfg.externalDocs = value;
         if (!cfg.externalDocs.empty() && cfg.externalDocs.back() != '/')
             cfg.externalDocs += '/';
+    } else if (key == "external_pages") {
+        cfg.externalPages = resolve(value);
     } else if (key == "pages_heading") {
         cfg.pagesHeading = value;
     } else if (key == "output") {
@@ -2161,15 +2164,28 @@ public:
     explicit Renderer(Site &site) : S(site) {}
 
     // The page of a Qt class that is not documented here, in the reference that `external_docs` names: a word
-    // like QTimer (Q and a capital) has the page qtimer.html there. Empty if there is no such reference.
+    // like QTimer (Q and a capital, not all capitals) has the page qtimer.html there, if `external_pages`, a local
+    // copy of that reference, has it too. Empty if there is no such page.
     std::string externalHref(const std::string &word) const {
         if (S.cfg.externalDocs.empty() || word.size() < 3 || word[0] != 'Q' ||
             !std::isupper(static_cast<unsigned char>(word[1])))
             return {};
-        for (char c : word)
+        bool allCapitals = true;
+        for (char c : word) {
             if (!isIdentChar(c))
                 return {};
-        return S.cfg.externalDocs + lower(word) + ".html";
+            if (std::islower(static_cast<unsigned char>(c)))
+                allCapitals = false;
+        }
+        if (allCapitals) // QML, QEMU: names, not classes
+            return {};
+        const std::string page = lower(word) + ".html";
+        if (!S.cfg.externalPages.empty()) {
+            std::error_code ec;
+            if (!fs::exists(S.cfg.externalPages / page, ec))
+                return {};
+        }
+        return S.cfg.externalDocs + page;
     }
 
     // Plain text with automatic links.

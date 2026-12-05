@@ -1592,10 +1592,8 @@ private:
     bool m_null = true;
 };
 
-/*!
-    Returns a QString holding \a a followed by \a b. This makes
-    `QLatin1String("a") + QLatin1String("b")` work as in Qt 6.
-*/
+// Returns a QString holding a followed by b, so that QLatin1String("a") + QLatin1String("b") works as in Qt 6. (NDoc
+// cannot document global functions yet, so this is not a documentation comment.)
 inline QString operator+(QLatin1StringView a, QLatin1StringView b) {
     QString r(a);
     r.append(b);

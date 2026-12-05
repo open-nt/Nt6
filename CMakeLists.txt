@@ -1345,6 +1345,60 @@ target_include_directories(NtSvgWidgets
 target_link_libraries(NtSvgWidgets PUBLIC NtSvg NtWidgets)
 nt_set_compile_options(NtSvgWidgets)
 
+# Nt PDF: reads PDF documents and renders their pages with the rasterizer of Nt GUI, through its private headers.
+# Embedded fonts are read with FreeType, like the fonts of Nt GUI, and Flate streams with zlib.
+add_library(NtPdf
+    src/pdf/qpdfbookmarkmodel.cpp
+    src/pdf/qpdfdocument.cpp
+    src/pdf/qpdfencodings.cpp
+    src/pdf/qpdffilters.cpp
+    src/pdf/qpdffont.cpp
+    src/pdf/qpdflink.cpp
+    src/pdf/qpdflinkmodel.cpp
+    src/pdf/qpdfobject.cpp
+    src/pdf/qpdfpagenavigator.cpp
+    src/pdf/qpdfpagerenderer.cpp
+    src/pdf/qpdfrender.cpp
+    src/pdf/qpdfsearchmodel.cpp
+)
+add_library(Nt::Pdf ALIAS NtPdf)
+add_library(Qt6::Pdf ALIAS NtPdf)
+target_include_directories(NtPdf
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtPdf>
+        $<INSTALL_INTERFACE:include/nt6/QtPdf>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/pdf
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/gui
+)
+target_link_libraries(NtPdf PUBLIC NtGui)
+nt_link_compression(NtPdf)
+if(NT_HAVE_FREETYPE)
+    target_compile_definitions(NtPdf PRIVATE NT_HAVE_FREETYPE)
+    if(NT_FT_ANDROID)
+        target_link_libraries(NtPdf PRIVATE freetype)
+    else()
+        target_include_directories(NtPdf SYSTEM PRIVATE ${NT_FT_INCLUDE_DIRS})
+        target_link_directories(NtPdf PRIVATE ${NT_FT_LIBRARY_DIRS})
+        target_link_libraries(NtPdf PRIVATE ${NT_FT_LIBRARIES})
+    endif()
+endif()
+nt_set_compile_options(NtPdf)
+
+add_library(NtPdfWidgets
+    src/pdfwidgets/qpdfpageselector.cpp
+    src/pdfwidgets/qpdfview.cpp
+)
+add_library(Nt::PdfWidgets ALIAS NtPdfWidgets)
+add_library(Qt6::PdfWidgets ALIAS NtPdfWidgets)
+target_include_directories(NtPdfWidgets
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtPdfWidgets>
+        $<INSTALL_INTERFACE:include/nt6/QtPdfWidgets>
+)
+target_link_libraries(NtPdfWidgets PUBLIC NtPdf NtWidgets)
+nt_set_compile_options(NtPdfWidgets)
+
 # Nt Charts draws its shapes with the rasterizer of Nt GUI, through its private header.
 add_library(NtCharts
     src/charts/qabstractaxis.cpp
@@ -1926,6 +1980,8 @@ endif()
 nt_moc_library(NtWidgets include/QtWidgets)
 nt_moc_library(NtSvg include/QtSvg)
 nt_moc_library(NtSvgWidgets include/QtSvgWidgets)
+nt_moc_library(NtPdf include/QtPdf)
+nt_moc_library(NtPdfWidgets include/QtPdfWidgets)
 nt_moc_library(NtCharts include/QtCharts)
 nt_moc_library(NtQml include/QtQml src/qml)
 nt_moc_library(NtFMQml include/QtFMQml)
@@ -2905,6 +2961,18 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_svg_tests COMMAND nt_svg_tests)
     set_tests_properties(nt_svg_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_svg_tests)
+
+    # Nt PDF: the lexer, filters and ciphers, documents written by the test and by QPdfWriter, the models and QPdfView.
+    add_executable(nt_pdf_tests tests/test_pdf.cpp)
+    target_include_directories(nt_pdf_tests PRIVATE src/pdf src/gui)
+    target_link_libraries(nt_pdf_tests PRIVATE Nt::PdfWidgets)
+    if(NT_HAVE_ZLIB)
+        target_compile_definitions(nt_pdf_tests PRIVATE NT_HAVE_ZLIB)
+        target_link_libraries(nt_pdf_tests PRIVATE ZLIB::ZLIB)
+    endif()
+    add_test(NAME nt_pdf_tests COMMAND nt_pdf_tests)
+    set_tests_properties(nt_pdf_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_pdf_tests)
 
     # Nt Charts: the model, axes and ticks, drawing through pixels, the mouse and zooming, offscreen.
     add_executable(nt_charts_tests tests/test_charts.cpp)

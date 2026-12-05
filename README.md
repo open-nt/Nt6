@@ -25,7 +25,7 @@
 
 - **MIT, all the way down.** The libraries and the tools (`ntmoc`, `ntrcc`, `ntprotobufgen`, `ndoc`, `ntgltfview`) are MIT licensed, so you can link Nt statically into any program, open or closed. There is one exception, which you have to ask for: [Nt Material Symbols](#material-symbols-not-mit), an optional icon library whose icons are Google's, under Apache 2.0. Nothing else in Nt uses it.
 - **Source compatible.** `#include <QTimer>`, `Q_OBJECT`, `signals:`, `connect()` and the `Qt6::` CMake targets work as they do in Qt.
-- **Built module by module.** `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test` so far; [Status](#status) lists what each one has and what is missing.
+- **Built module by module.** `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt PDF`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test` so far; [Status](#status) lists what each one has and what is missing.
 - **Checked on every commit.** Tests run under AddressSanitizer, UBSan and ThreadSanitizer, and release packages carry SLSA level 3 provenance.
 
 Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android), [Windows](#windows) and, headless, [Zephyr](#zephyr-embedded-headless) are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
@@ -436,7 +436,7 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::Icons Nt6::BrandIcons Nt6::F
 
 ## Qt 6 modules and their Nt names
 
-The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (`Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Concurrent`, `Nt::Xml` and `Nt::Test` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
+The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (`Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::Pdf`, `Nt::PdfWidgets`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Concurrent`, `Nt::Xml` and `Nt::Test` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
 
 ✔ = Nt has a version (partial unless noted). Blank = not started. Module list checked against the Qt 6 module overview.
 
@@ -515,6 +515,37 @@ renderer.render(&painter);
 ```
 
 Differences from Qt: static documents only (no SMIL or CSS animation); no `image`, `mask`, `pattern`, `marker`, filters or `textPath`; text is drawn upright in one color with system fonts, following position and scale but not rotation; `preserveAspectRatio` is not read (use `setAspectRatioMode()`); no `load(QXmlStreamReader *)`, `transformForElement()` or `QGraphicsSvgItem`. `QSvgGenerator` writes text as an image of its glyphs, not as `text` elements.
+
+### Nt PDF: implemented
+
+Nt PDF opens PDF documents, renders their pages to images, and finds, selects and searches their text, with the API of Qt PDF. Qt PDF is built on PDFium; Nt PDF is written from the PDF specification (ISO 32000-2) and draws with the antialiased rasterizer of Nt GUI, so it needs nothing but Nt GUI, FreeType (already used for text) and zlib. `Nt::Pdf` (or `Qt6::Pdf`); `Nt::PdfWidgets` (or `Qt6::PdfWidgets`) adds the widgets.
+
+| Class | Notes |
+|---|---|
+| `QPdfDocument` | loads from a file or a `QIODevice` (a network reply as its data arrives); status, errors, passwords; metadata (title, author, dates as `QDateTime`); page count, sizes in points and page labels (decimal, roman, letters, prefixes); `render()` with rotation, annotations, grayscale, scaled clip rectangles, image formats and fill colours; text with `getAllText()`, `getSelection()` and `getSelectionAtIndex()`; a page model; thread-safe rendering |
+| `QPdfSelection`, `QPdfLink` | selected text with its bounds per line; links with page, location, zoom, URL and search context; copying to the clipboard |
+| `QPdfPageRenderer` | renders pages in the global thread pool or in the event loop, with request ids |
+| `QPdfBookmarkModel` | the outline as a tree model: title, level, page, location, zoom |
+| `QPdfSearchModel` | case-insensitive search through every page, with the text around each result |
+| `QPdfLinkModel` | the link annotations of a page (internal destinations, named destinations and URLs), `linkAt()` |
+| `QPdfPageNavigator` | the current place and a back and forward history |
+| `QPdfView` | shows one page or all of them, at a zoom factor or fitted to the width or the view, with margins, spacing and search highlights |
+| `QPdfPageSelector` | picks a page by its label |
+
+Read: PDF 1.0 to 2.0, cross-reference tables and streams, object streams, incremental updates, and damaged files whose cross-references are wrong or missing (rebuilt from their objects); Flate, LZW (with predictors), ASCII hex and base-85, run-length and JPEG data; the standard security handler with RC4 (40 to 128 bit), AES-128 and AES-256 (revisions 2 to 6), with the user or the owner password. Drawn: paths with every stroke attribute, clipping, all colour spaces (CMYK as PDFium shows it), functions of all four types, axial, radial and function shadings, tiling and shading patterns, images (with soft masks, stencil masks and colour keys), Type 1, CFF, TrueType and OpenType fonts that are embedded (read with FreeType), system fonts in place of fonts that are not, Type 3 fonts, form XObjects, transparency groups, soft masks, all blend modes, constant opacity and annotation appearances. Text comes from ToUnicode maps, glyph names or the fonts' own tables, in the order of the page, with the spaces and line breaks that the layout implies, for horizontal and rotated text. Files are untrusted input: nesting has fixed limits, and the parser was run under AddressSanitizer on hundreds of real files and on mutated ones.
+
+Guide: [Using Nt PDF](https://open-nt.github.io/Nt6/nt-pdf.html).
+
+```cpp
+QPdfDocument document;
+if (document.load("manual.pdf") == QPdfDocument::Error::None) {
+    const QImage page = document.render(0, (document.pagePointSize(0) * 2).toSize(), {}, QImage::Format_ARGB32,
+                                        Qt::white); // 144 dpi, on white
+    const QString text = document.getAllText(0).text();
+}
+```
+
+Differences from Qt: JPEG 2000, CCITT and JBIG2 images and mesh shadings (types 4 to 7) are not drawn; only the identity CMaps are predefined (CJK text needs embedded CMaps or ToUnicode maps to be read); XFA forms and the QML types are not implemented; text is extracted in content order, so combining accents stay where the document put them. Pages look like PDFium's: on 565 pages of real documents compared with PDFium, the median difference per pixel is under 2 levels in 255.
 
 ### Nt Charts: implemented
 
@@ -728,7 +759,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 
 | Qt module | Nt library | Done |
 |---|---|---|
-| Qt PDF | Nt PDF |  |
+| Qt PDF | Nt PDF | ✔ (see Status; the QML types are not implemented) |
 | Qt WebEngine | Nt WebEngine |  |
 
 ### Commercial modules

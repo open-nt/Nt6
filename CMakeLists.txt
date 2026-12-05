@@ -304,7 +304,8 @@ set(NT_HAVE_ZLIB OFF)
 set(NT_HAVE_ZSTD OFF)
 if(NT_USE_ZLIB AND NT_WASM)
     # The zlib port of Emscripten, which its compiler fetches and builds the first time it is asked for.
-    add_library(ZLIB::ZLIB INTERFACE IMPORTED)
+    # GLOBAL, as a static NtCore names it to the programs that link it, which may be in another directory.
+    add_library(ZLIB::ZLIB INTERFACE IMPORTED GLOBAL)
     target_compile_options(ZLIB::ZLIB INTERFACE "SHELL:-s USE_ZLIB=1")
     target_link_options(ZLIB::ZLIB INTERFACE "SHELL:-s USE_ZLIB=1")
     set(NT_HAVE_ZLIB ON)
@@ -341,6 +342,9 @@ function(nt_link_compression target)
     endif()
 endfunction()
 nt_link_compression(NtCore)
+if(NT_WASM AND NT_HAVE_ZLIB)
+    target_link_options(NtCore INTERFACE "SHELL:-s USE_ZLIB=1") # the programs link the port
+endif()
 
 nt_set_compile_options(NtCore)
 

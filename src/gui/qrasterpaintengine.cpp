@@ -582,10 +582,14 @@ void QRasterPaintEngine::drawTransformedImage(const QRectF &rect, const QImage &
     const int left = static_cast<int>(std::floor(sr.left())), top = static_cast<int>(std::floor(sr.top()));
     const int right = std::max(left, static_cast<int>(std::ceil(sr.right())) - 1);
     const int bottom = std::max(top, static_cast<int>(std::ceil(sr.bottom())) - 1);
+    // The pixels are read straight from the image's memory: scanLine() for each one costs a call.
+    const uchar *const bits = image.constBits();
+    const qsizetype stride = image.bytesPerLine();
+    auto stored = [&](int x, int y) { return asPixels(bits + static_cast<qsizetype>(y) * stride)[x]; };
     auto pixelAt = [&](int x, int y) {
         x = std::clamp(x, left, right);
         y = std::clamp(y, top, bottom);
-        return toPremultiplied(asPixels(image.constScanLine(y))[x], srcFormat);
+        return toPremultiplied(stored(x, y), srcFormat);
     };
     // The position in the image of the device point (x, y).
     auto toImage = [&](double x, double y) {
@@ -595,40 +599,125 @@ void QRasterPaintEngine::drawTransformedImage(const QRectF &rect, const QImage &
     auto inside = [&](const QPointF &p) {
         return p.x() >= sr.left() && p.x() < sr.right() && p.y() >= sr.top() && p.y() < sr.bottom();
     };
+    auto sample = [&](const QPointF &center) {
+        if (!smooth)
+            return pixelAt(static_cast<int>(std::floor(center.x())), static_cast<int>(std::floor(center.y())));
+        const double u = center.x() - 0.5, v = center.y() - 0.5;
+        const int ix = static_cast<int>(std::floor(u)), iy = static_cast<int>(std::floor(v));
+        const int fx = static_cast<int>((u - ix) * 256.0), fy = static_cast<int>((v - iy) * 256.0);
+        return bilinear(pixelAt(ix, iy), pixelAt(ix + 1, iy), pixelAt(ix, iy + 1), pixelAt(ix + 1, iy + 1), fx, fy);
+    };
+    // A pixel that may lie on the edge of the image, or outside it: each sample is tested.
+    auto edgePixel = [&](int x, int y, uint *dstLine) {
+        const QPointF center = toImage(x + 0.5, y + 0.5);
+        int coverage = 255;
+        if (antialias) {
+            int samples = 0;
+            for (const double dy : {0.25, 0.75}) {
+                for (const double dx : {0.25, 0.75})
+                    samples += inside(toImage(x + dx, y + dy)) ? 1 : 0;
+            }
+            if (samples == 0)
+                return;
+            coverage = samples * 255 / 4;
+        } else if (!inside(center)) {
+            return;
+        }
+        if (coverage = clipped(x, y, coverage); coverage != 0)
+            blend(dstLine + x, scaleChannels(sample(center), opacity), coverage);
+    };
+
+    // Without perspective the position in the image is linear in x and y, so along a row of the device the image
+    // is entered and left once: the pixels in between are all inside, and need no test and no matrix product.
+    // Only the few pixels round the two crossings are drawn as edge pixels. This is most of a rotated picture
+    // (a map turned to the heading), which is drawn again on every frame of a drag.
+    const bool affine = toUser.isAffine();
+    const double dudx = toUser.m11() * scaleX, dudy = toUser.m21() * scaleX;
+    const double dvdx = toUser.m12() * scaleY, dvdy = toUser.m22() * scaleY;
+    const double u00 = (toUser.dx() - originX) * scaleX + sr.left();
+    const double v00 = (toUser.dy() - originY) * scaleY + sr.top();
+    // Narrows [lo, hi] to the x where min <= at0 + step * x <= max. Returns false if there is none.
+    auto narrow = [](double at0, double step, double min, double max, double *lo, double *hi) {
+        if (step == 0.0)
+            return at0 >= min && at0 <= max;
+        double a = (min - at0) / step, b = (max - at0) / step;
+        if (a > b)
+            std::swap(a, b);
+        *lo = std::max(*lo, a);
+        *hi = std::min(*hi, b);
+        return *lo <= *hi;
+    };
+    const bool sourceOver = m_state.compositionMode() == QPainter::CompositionMode_SourceOver;
+    const QImage::Format dstFormat = m_image->format();
+    // The sample points of a pixel: the rows and the first and last column offsets.
+    const double rowsAA[] = {0.25, 0.75}, rowsCenter[] = {0.5};
+    const double *const rows = antialias ? rowsAA : rowsCenter;
+    const int rowCount = antialias ? 2 : 1;
+    const double firstOffset = antialias ? 0.25 : 0.5, lastOffset = antialias ? 0.75 : 0.5;
+
     for (const QRect &clip : m_clip) {
         const QRect r = bounds.intersected(clip);
         if (r.isEmpty())
             continue;
         for (int y = r.top(); y <= r.bottom(); ++y) {
             uint *dstLine = asPixels(m_image->scanLine(y));
-            for (int x = r.left(); x <= r.right(); ++x) {
-                const QPointF center = toImage(x + 0.5, y + 0.5);
-                int coverage = 255;
-                if (antialias) {
-                    int samples = 0;
-                    for (const double dy : {0.25, 0.75}) {
-                        for (const double dx : {0.25, 0.75})
-                            samples += inside(toImage(x + dx, y + dy)) ? 1 : 0;
-                    }
-                    if (samples == 0)
-                        continue;
-                    coverage = samples * 255 / 4;
-                } else if (!inside(center)) {
-                    continue;
-                }
-                QRgb p;
-                if (smooth) {
-                    const double u = center.x() - 0.5, v = center.y() - 0.5;
-                    const int ix = static_cast<int>(std::floor(u)), iy = static_cast<int>(std::floor(v));
-                    const int fx = static_cast<int>((u - ix) * 256.0), fy = static_cast<int>((v - iy) * 256.0);
-                    p = bilinear(pixelAt(ix, iy), pixelAt(ix + 1, iy), pixelAt(ix, iy + 1), pixelAt(ix + 1, iy + 1), fx,
-                                 fy);
-                } else {
-                    p = pixelAt(static_cast<int>(std::floor(center.x())), static_cast<int>(std::floor(center.y())));
-                }
-                if (coverage = clipped(x, y, coverage); coverage != 0)
-                    blend(dstLine + x, scaleChannels(p, opacity), coverage);
+            if (!affine) {
+                for (int x = r.left(); x <= r.right(); ++x)
+                    edgePixel(x, y, dstLine);
+                continue;
             }
+            // Where the sample rows of this row of pixels cross the image: `any` holds every x that some row has
+            // inside, `all` the x that every row has inside.
+            const double far = 1e18;
+            double anyLo = far, anyHi = -far, allLo = -far, allHi = far;
+            bool every = true;
+            for (int i = 0; i < rowCount; ++i) {
+                const double sy = y + rows[i];
+                double lo = -far, hi = far;
+                if (narrow(u00 + dudy * sy, dudx, sr.left(), sr.right(), &lo, &hi) &&
+                    narrow(v00 + dvdy * sy, dvdx, sr.top(), sr.bottom(), &lo, &hi)) {
+                    anyLo = std::min(anyLo, lo);
+                    anyHi = std::max(anyHi, hi);
+                    allLo = std::max(allLo, lo);
+                    allHi = std::min(allHi, hi);
+                } else {
+                    every = false;
+                }
+            }
+            if (anyLo > anyHi)
+                continue; // no row touches the image
+            // As pixels, each range a pixel wider or narrower than computed, so that rounding cannot put an edge
+            // pixel among the inner ones or leave one out.
+            const double minX = r.left() - 2.0, maxX = r.right() + 2.0;
+            const int touchLo = std::max(r.left(), static_cast<int>(std::floor(std::clamp(anyLo - lastOffset, minX, maxX))) - 1);
+            const int touchHi = std::min(r.right(), static_cast<int>(std::ceil(std::clamp(anyHi - firstOffset, minX, maxX))) + 1);
+            int innerLo = touchHi + 1, innerHi = touchHi; // empty
+            if (every && allLo <= allHi) {
+                innerLo = std::max(touchLo, static_cast<int>(std::ceil(std::clamp(allLo - firstOffset, minX, maxX))) + 1);
+                innerHi = std::min(touchHi, static_cast<int>(std::floor(std::clamp(allHi - lastOffset, minX, maxX))) - 1);
+                if (innerLo > innerHi) {
+                    innerLo = touchHi + 1;
+                    innerHi = touchHi;
+                }
+            }
+            for (int x = touchLo; x < innerLo; ++x)
+                edgePixel(x, y, dstLine);
+            const double rowU = u00 + dudy * (y + 0.5), rowV = v00 + dvdy * (y + 0.5);
+            for (int x = innerLo; x <= innerHi; ++x) {
+                const double u = rowU + dudx * (x + 0.5), v = rowV + dvdx * (x + 0.5);
+                // Clamped as the edge pixels are: a row that runs along the far edge of the image maps onto it.
+                QRgb p = smooth ? sample(QPointF(u, v)) : pixelAt(static_cast<int>(u), static_cast<int>(v));
+                if (opacity != 255)
+                    p = scaleChannels(p, opacity);
+                // An opaque pixel that is not clipped replaces what is there: no blending.
+                if (sourceOver && !m_masked && qAlpha(p) == 255) {
+                    dstLine[x] = fromPremultiplied(p, dstFormat);
+                } else if (const int coverage = clipped(x, y, 255); coverage != 0) {
+                    blend(dstLine + x, p, coverage);
+                }
+            }
+            for (int x = innerHi + 1; x <= touchHi; ++x)
+                edgePixel(x, y, dstLine);
         }
     }
 }

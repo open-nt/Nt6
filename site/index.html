@@ -176,10 +176,11 @@ nav.links a:hover { color: var(--neon); opacity: 1; }
 .board .note { font-size: 14px; color: var(--fg-muted); }
 
 /* Nt Only modules */
-/* Eight modules: three across the first two rows, two wider ones under them. */
-.mods { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
-.mods > .mod { grid-column: span 2; }
-.mods > .mod:nth-child(n+7) { grid-column: span 3; }
+/* Three across; the examples section uses the same cards. */
+.mods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+.mod img { width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; object-position: top; display: block; border-radius: 6px; border: 1px solid var(--line); background: var(--bg-alt); }
+.more { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 .mod { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 26px 24px; display: grid; gap: 12px; align-content: start; min-width: 0;
   transition: border-color .15s, transform .15s; text-decoration: none; color: inherit; }
 .mod:hover { border-color: var(--teal); transform: translateY(-2px); }
@@ -189,10 +190,9 @@ nav.links a:hover { color: var(--neon); opacity: 1; }
 .tag { justify-self: start; font: 600 11px/1 var(--font-display); letter-spacing: .12em; text-transform: uppercase; padding: 5px 8px; border-radius: 4px; background: var(--bg-alt); color: var(--fg-muted); border: 1px solid var(--line); }
 @media (max-width: 1000px) {
   .mods { grid-template-columns: repeat(2, 1fr); }
-  .mods > .mod, .mods > .mod:nth-child(n+7) { grid-column: auto; }
   .mods > .mod:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
-@media (max-width: 560px) { .mods { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .mods, .pair { grid-template-columns: 1fr; } }
 
 /* Graphics band */
 .gfx { background: var(--pine); color: var(--on-pine); }
@@ -275,7 +275,7 @@ footer .about { display: grid; gap: 16px; align-content: start; }
       <a href="#nt-only">Nt Only</a>
       <a href="#graphics">Graphics</a>
       <a href="@DOCS@">Documentation</a>
-      <a href="@DOCS@examples.html">Examples</a>
+      <a href="#examples">Examples</a>
     </nav>
     <a class="btn btn-primary" href="#get-nt">Get Nt</a>
   </div>
@@ -293,7 +293,7 @@ footer .about { display: grid; gap: 16px; align-content: start; }
         <a class="btn btn-primary" href="#get-nt">Get started</a>
         <a class="btn btn-ghost" href="@DOCS@"><svg><use href="#i-doc"/></svg>Documentation</a>
         <a class="btn btn-ghost" href="https://github.com/open-nt/Nt6"><svg><use href="#i-github"/></svg>Source code</a>
-        <a class="btn btn-ghost" href="@DOCS@examples.html"><svg><use href="#i-code"/></svg>Examples</a>
+        <a class="btn btn-ghost" href="https://open-nt.github.io/nt6-examples/"><svg><use href="#i-code"/></svg>Examples</a>
       </div>
       <ul class="facts">
         <li>Static libraries</li>
@@ -333,7 +333,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
 <section class="stats" aria-label="Nt at a glance">
   <div class="wrap">
     <div class="stat"><b>MIT</b><span>License for the libraries and tools</span></div>
-    <div class="stat"><b>40</b><span>Modules, from Core to Wayland Compositor</span></div>
+    <div class="stat"><b>48</b><span>Modules, from Core to Wayland Compositor</span></div>
     <div class="stat"><b>~920&nbsp;KB</b><span>Core + Network on an i.MX RT1170</span></div>
     <div class="stat"><b>0</b><span>Runtime dependencies on Qt</span></div>
   </div>
@@ -452,7 +452,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <div class="cta" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:6px">
         <a class="btn btn-line" href="@DOCS@nt-zephyr.html">Zephyr guide</a>
         <a class="btn btn-line" href="@DOCS@nt-gpio.html">Nt GPIO guide</a>
-        <a class="btn btn-line" href="@DOCS@examples.html#zephyr">Zephyr samples</a>
+        <a class="btn btn-line" href="https://open-nt.github.io/nt6-examples/zephyr-examples.html">Zephyr samples</a>
       </div>
     </div>
     <div class="visual">
@@ -526,6 +526,91 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <code>Nt::Twin</code>
         <p>The world model of a digital twin: geodetic positions, ECEF, local frames and UTM in double precision, with multiplayer sessions over DIS in <code>Nt::TwinNetwork</code>.</p>
       </a>
+      <a class="mod" href="@DOCS@nt-flags.html">
+        <span class="tag">Graphics</span>
+        <h3>Nt Flags</h3>
+        <code>Nt::Flags</code>
+        <p><code>QCountryFlag</code> draws the flags of the world's countries from their construction sheets, not stored pictures, as a <code>QImage</code>, SVG or <code>QPainter</code> drawing at any size.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-icons.html">
+        <span class="tag">Icons</span>
+        <h3>Nt Icons</h3>
+        <code>Nt::Icons</code>
+        <p>An MIT icon font of user interface symbols in four weights, with freedesktop names. Brand logos, Font Awesome, Material Symbols and eight more icon sets come as separate libraries under their own licenses.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-location.html">
+        <span class="tag">Maps</span>
+        <h3>Nt Location Widgets</h3>
+        <code>Nt::LocationWidgets</code>
+        <p><code>QGeoMapWidget</code> shows a tiled map with markers, lines, polygons, circles and routes in a Widgets application. Qt Location draws maps only in QML.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-multiplayer.html">
+        <span class="tag">Network</span>
+        <h3>Nt Comms</h3>
+        <code>Nt::Comms</code>
+        <p>Copies of an application find each other on the local network and share a session, with reliable messages, a shared clock and text chat that TAK devices can join.</p>
+      </a>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="examples">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Examples</p>
+      <h2>More than 50 programs to read, build and change</h2>
+      <p class="lede">The examples live in a repository of their own and build with CMake against an installed Nt, the way your project would. Each has a page that says what it shows, how to run it and which classes it uses.</p>
+    </div>
+    <div class="pair">
+      <a class="mod" href="https://open-nt.github.io/nt6-examples/kellings/">
+        <img src="https://github.com/open-nt/nt6-examples/raw/main/kellings/kellings.png" loading="lazy" decoding="async" alt="Title screen of Kellings, a puzzle game written with Nt">
+        <span class="tag">Game</span>
+        <h3>Kellings</h3>
+        <p>A puzzle game after Lemmings that runs on the desktop and, built with Emscripten, in the browser. Play it here without installing anything.</p>
+      </a>
+      <a class="mod" href="https://open-nt.github.io/nt6-examples/mochimaru.html">
+        <img src="https://github.com/open-nt/nt6-examples/raw/main/platformer/mochimaru.png" loading="lazy" decoding="async" alt="Mochimaru no Daibouken, a platform game written with Nt, in the Bamboo Grove level">
+        <span class="tag">Game</span>
+        <h3>Mochimaru no Daibouken</h3>
+        <p>A platform game with sprites, a gamepad and sound effects synthesised by Nt FM.</p>
+      </a>
+    </div>
+    <div class="mods">
+      <a class="mod" href="https://open-nt.github.io/nt6-examples/gallery.html">
+        <span class="tag">Widgets</span>
+        <h3>Widget Gallery</h3>
+        <p>A tour of Nt Widgets. All Widgets puts every widget in one window, with a choice of style and colour scheme.</p>
+      </a>
+      <a class="mod" href="https://open-nt.github.io/nt6-examples/chart-dashboard.html">
+        <span class="tag">Charts</span>
+        <h3>Chart Dashboard</h3>
+        <p>A dashboard of four charts drawn with Nt Charts.</p>
+      </a>
+      <a class="mod" href="https://open-nt.github.io/nt6-examples/hello-server.html">
+        <span class="tag">Network</span>
+        <h3>Hello Server</h3>
+        <p>A small web service with Nt HTTP Server. WebSocket Echo and Comms Chat cover sockets and chat on the local network.</p>
+      </a>
+      <a class="mod" href="https://open-nt.github.io/nt6-examples/pathtracer.html">
+        <span class="tag">3D</span>
+        <h3>Path Tracer</h3>
+        <p>A progressive path tracer on the Vulkan ray tracing pipeline in a <code>QVulkanWindow</code>.</p>
+      </a>
+      <a class="mod" href="https://open-nt.github.io/nt6-examples/android-examples.html">
+        <span class="tag">Android</span>
+        <h3>Android</h3>
+        <p>A Qt 6 project built for Android with Nt: multitouch, OpenGL, Vulkan and the Material 3 Expressive style.</p>
+      </a>
+      <a class="mod" href="https://open-nt.github.io/nt6-examples/zephyr-examples.html">
+        <span class="tag">Zephyr</span>
+        <h3>Zephyr</h3>
+        <p>Applications built with west for a microcontroller: GPIO, CAN, MQTT, sensors, displays, serial port and firmware update.</p>
+      </a>
+    </div>
+    <div class="more">
+      <a class="btn btn-primary" href="https://open-nt.github.io/nt6-examples/">Browse all examples</a>
+      <a class="btn btn-line" href="https://open-nt.github.io/nt6-examples/building.html">Build them</a>
+      <a class="btn btn-line" href="https://github.com/open-nt/nt6-examples"><svg><use href="#i-github"/></svg>Source on GitHub</a>
     </div>
   </div>
 </section>
@@ -534,9 +619,9 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
   <div class="wrap split flip">
     <div class="visual">
       <figure class="shot">
-        <a href="https://github.com/open-nt/nt6-examples/tree/main/raytracing"><img src="https://github.com/open-nt/nt6-examples/raw/main/raytracing/pathtracer.png" width="1280" height="720" loading="lazy" decoding="async"
+        <a href="https://open-nt.github.io/nt6-examples/pathtracer.html"><img src="https://github.com/open-nt/nt6-examples/raw/main/raytracing/pathtracer.png" width="1280" height="720" loading="lazy" decoding="async"
           alt="Path traced scene rendered with Nt Vulkan: mirror and glass spheres, glowing balls and coloured boxes on a checkered floor under a bright sun"></a>
-        <figcaption>Rendered on the GPU by the <a href="https://github.com/open-nt/nt6-examples/tree/main/raytracing">path tracer example</a> with <code>QVulkanWindow</code> and <code>VK_KHR_ray_tracing_pipeline</code>.</figcaption>
+        <figcaption>Rendered on the GPU by the <a href="https://open-nt.github.io/nt6-examples/pathtracer.html">path tracer example</a> with <code>QVulkanWindow</code> and <code>VK_KHR_ray_tracing_pipeline</code>.</figcaption>
       </figure>
     </div>
     <div class="copy">
@@ -550,7 +635,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <li><span><b>NVIDIA DLSS.</b> ntgltfview can upscale with DLSS Super Resolution, from DLAA down to Performance mode.</span></li>
       </ul>
       <p class="fine">DLSS uses NVIDIA's proprietary NGX SDK, which is not part of Nt. Configure ntgltfview with <code>-DNT_DLSS_SDK_DIR</code> to build it in; without it everything else works unchanged.</p>
-      <p style="display:flex;flex-wrap:wrap;gap:8px 24px"><a href="@DOCS@nt-vulkan.html">Using Nt Vulkan &rarr;</a><a href="@DOCS@examples.html#path-tracer">Ray tracing examples &rarr;</a></p>
+      <p style="display:flex;flex-wrap:wrap;gap:8px 24px"><a href="@DOCS@nt-vulkan.html">Using Nt Vulkan &rarr;</a><a href="https://open-nt.github.io/nt6-examples/pathtracer.html">Ray tracing examples &rarr;</a></p>
     </div>
   </div>
 </section>
@@ -569,9 +654,11 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <span class="chip">Nt Multimedia Widgets</span><span class="chip">Nt Sql</span><span class="chip">Nt Xml</span><span class="chip">Nt DBus</span>
       <span class="chip">Nt Serial Port</span><span class="chip">Nt WebSockets</span><span class="chip">Nt Http Server</span><span class="chip">Nt Wayland Compositor</span>
       <span class="chip">Nt OpenGL Widgets</span><span class="chip">Nt Mqtt</span><span class="chip">Nt Positioning</span><span class="chip">Nt Protobuf</span>
-      <span class="chip">Nt Sensors</span><span class="chip">Nt Serial Bus</span><span class="chip">Nt Text To Speech</span>
+      <span class="chip">Nt Sensors</span><span class="chip">Nt Serial Bus</span><span class="chip">Nt Text To Speech</span><span class="chip">Nt Print Support</span>
+      <span class="chip">Nt Location</span><span class="chip">Nt Protobuf Well-Known Types</span>
       <span class="chip only">Nt Gamepad</span><span class="chip only">Nt FM</span><span class="chip only">Nt FM QML</span><span class="chip only">Nt glTF</span><span class="chip only">Nt GPIO</span><span class="chip only">Nt Barcode</span>
       <span class="chip only">Nt Cast</span><span class="chip only">Nt Device</span><span class="chip only">Nt Twin</span><span class="chip only">Nt Twin Network</span><span class="chip only">Nt Comms</span><span class="chip only">Nt Material Symbols</span>
+      <span class="chip only">Nt Location Widgets</span><span class="chip only">Nt Flags</span><span class="chip only">Nt Icons</span><span class="chip only">Nt Icon Packs</span><span class="chip only">Nt Brand Icons</span><span class="chip only">Nt Font Awesome</span>
     </div>
   </div>
 </section>
@@ -673,7 +760,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
     <div class="row">
       <a class="btn btn-white" href="@DOCS@"><svg><use href="#i-doc"/></svg>Read the docs</a>
       <a class="btn btn-outline-white" href="https://github.com/open-nt/Nt6"><svg><use href="#i-github"/></svg>Star on GitHub</a>
-      <a class="btn btn-outline-white" href="@DOCS@examples.html"><svg><use href="#i-code"/></svg>Browse examples</a>
+      <a class="btn btn-outline-white" href="https://open-nt.github.io/nt6-examples/"><svg><use href="#i-code"/></svg>Browse examples</a>
     </div>
   </div>
 </section>
@@ -698,7 +785,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <li><a href="@DOCS@install.html">Install guide</a></li>
         <li><a href="@DOCS@nt-zephyr.html">Nt on Zephyr</a></li>
         <li><a href="@DOCS@nt-vulkan.html">Vulkan and ray tracing</a></li>
-        <li><a href="@DOCS@examples.html">Examples</a></li>
+        <li><a href="https://open-nt.github.io/nt6-examples/">Examples</a></li>
       </ul>
     </div>
     <div>

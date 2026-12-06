@@ -503,6 +503,13 @@ void QRasterPaintEngine::drawImage(const QRect &rect, const QImage &image, const
     const bool opaqueFast = opacity == 255 && srcFormat != QImage::Format_ARGB32;
     const bool over = m_state.compositionMode() == QPainter::CompositionMode_SourceOver;
     const QImage::Format dstFormat = m_image->format();
+    // The usual case, an opaque picture onto a 32-bit device (a map tile, a buffer onto the window): the pixels are
+    // stored as they are read, with no conversion of the format and no call for each one.
+    const bool plainSource = srcFormat == QImage::Format_ARGB32_Premultiplied || srcFormat == QImage::Format_RGB32 ||
+                             srcFormat == QImage::Format_ARGB32;
+    const bool plainDevice = dstFormat == QImage::Format_ARGB32_Premultiplied || dstFormat == QImage::Format_RGB32;
+    const bool plain = plainSource && plainDevice && over && opacity == 255 && !m_masked;
+    const uint opaqueBits = srcFormat == QImage::Format_RGB32 ? 0xff000000u : 0u;
     std::vector<int> columns; // the column of the image for each pixel of a row: the same for every row
     for (const QRect &clip : m_clip) {
         const QRect r = target.intersected(clip);
@@ -521,6 +528,18 @@ void QRasterPaintEngine::drawImage(const QRect &rect, const QImage &image, const
                                                                    static_cast<std::size_t>(m_maskRect.width())
                                              : nullptr;
             const int maskLeft = m_maskRect.left();
+            if (plain) {
+                const int *column = columns.data();
+                for (int x = r.left(); x <= r.right(); ++x, ++column) {
+                    const QRgb p = srcLine[*column] | opaqueBits;
+                    const uint alpha = p >> 24;
+                    if (alpha == 255u)
+                        dstLine[x] = p; // premultiplied or not, an opaque pixel is stored the same
+                    else if (alpha != 0u)
+                        blend(dstLine + x, srcFormat == QImage::Format_ARGB32 ? qPremultiply(p) : p, 255);
+                }
+                continue;
+            }
             for (int x = r.left(); x <= r.right(); ++x) {
                 QRgb p = toPremultiplied(srcLine[columns[static_cast<std::size_t>(x - r.left())]], srcFormat);
                 if (!opaqueFast)

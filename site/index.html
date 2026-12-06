@@ -147,6 +147,7 @@ nav.links a:hover { color: var(--neon); opacity: 1; }
 .reasons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .reason { background: var(--card); padding: 30px 28px; display: grid; gap: 12px; align-content: start; min-width: 0; }
 .reason .ico { width: 44px; height: 44px; }
+.reason img.ico { object-fit: contain; object-position: left center; }
 .reason p { color: var(--fg-muted); font-size: 16px; }
 .reason a { font-weight: 600; text-decoration: none; font-size: 15px; }
 .reason a:hover { text-decoration: underline; }
@@ -425,19 +426,19 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
     </div>
     <div class="reasons" style="margin-top:24px">
       <div class="reason">
-        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><path d="M6 30c3 2 6 3 9 3 6 0 9-5 15-5 3 0 5 1 8 3M6 20c3 2 6 3 9 3 6 0 9-5 15-5 3 0 5 1 8 3" fill="none" stroke="#13977F" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <img class="ico" src="logos/Tux.svg" alt="Tux, the Linux mascot" width="44" height="44" loading="lazy">
         <h3>Linux</h3>
         <p>Developed and tested here first: desktop X11 and Wayland, embedded Linux on arm64, and Raspberry Pi class boards.</p>
         <a href="@DOCS@install.html">Install on Linux &rarr;</a>
       </div>
       <div class="reason">
-        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><path d="M8 10l13-2v14H8zM23 8l13-3v17H23zM8 24h13v13L8 34zM23 24h13v16l-13-3z" fill="none" stroke="#13977F" stroke-width="2.5" stroke-linejoin="round"/></svg>
+        <img class="ico" src="logos/Windows_logo_-_2021.svg" alt="Windows logo" width="44" height="44" loading="lazy">
         <h3>Windows</h3>
         <p>Cross built with MinGW-w64: Core, GUI and Widgets with the Fluent style by default. Tested under Wine so far.</p>
         <a href="@DOCS@nt-windows.html">Windows port &rarr;</a>
       </div>
       <div class="reason">
-        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="12" y="14" width="20" height="22" rx="4" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M16 8l3 5M28 8l-3 5M18 22h.01M26 22h.01" stroke="#13977F" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <img class="ico" src="logos/Android_robot.svg" alt="Android robot" width="44" height="44" loading="lazy">
         <h3>Android</h3>
         <p>Built with the NDK into a Qt 6 style APK. Applications get the Material 3 Expressive style, and there is a native camera, location and speech engine.</p>
         <a href="@DOCS@nt-android.html">Android port &rarr;</a>
@@ -819,6 +820,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
     <div class="legal">
       <span>&copy; 2026 The Nt project. Released under the MIT License.</span>
       <span>Nt is not affiliated with The Qt Company. Qt is a trademark of The Qt Company Ltd.</span>
+      <span>Logos belong to their owners and name platforms only; Nt is not endorsed by them. Linux is the registered trademark of Linus Torvalds. Tux by Larry Ewing, Simon Budig and Garrett LeSage. Windows is a trademark of the Microsoft group of companies. Android is a trademark of Google LLC; the Android robot is reproduced from work created and shared by Google under the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>.</span>
     </div>
   </div>
 </footer>

@@ -122,6 +122,9 @@ landing=${landing//@URL@/$url}
 printf '%s\n' "$landing" > "$output/index.html"
 # Its link preview (Open Graph and Twitter card), made by assets/social/make_landing_card.py.
 cp "$root/assets/social/nt-social-14-landing-1200x630.png" "$output/"
+# The OS logos of the platform cards.
+mkdir -p "$output/logos"
+cp "$root"/third_party/os-logos/*.svg "$output/logos/"
 
 printf '{"latest": %s, "versions": [%s]}\n' "$(json_string "${latest:-dev}")" "$entries" > "$output/versions.json"
 

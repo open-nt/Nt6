@@ -2103,7 +2103,7 @@ endif()
 # Nt Flags: national flags drawn from shapes as images, SVG or painter output. The flags whose emblem cannot be
 # constructed are public-domain SVG files from Wikimedia Commons (third_party/flag-emblems), compiled in as resources
 # and drawn with Nt SVG.
-if(NOT NT_ANDROID AND NOT NT_ZEPHYR AND TARGET NtSvg)
+if(NOT NT_ZEPHYR AND TARGET NtSvg)
     add_library(NtFlags
         src/flags/qcountryflag.cpp
     )

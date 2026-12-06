@@ -147,7 +147,7 @@ nav.links a:hover { color: var(--neon); opacity: 1; }
 .reasons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .reason { background: var(--card); padding: 30px 28px; display: grid; gap: 12px; align-content: start; min-width: 0; }
 .reason .ico { width: 44px; height: 44px; }
-.reason img.ico { object-fit: contain; object-position: left center; }
+.reason img.ico { width: auto; max-width: 100%; object-fit: contain; object-position: left center; }
 .reason p { color: var(--fg-muted); font-size: 16px; }
 .reason a { font-weight: 600; text-decoration: none; font-size: 15px; }
 .reason a:hover { text-decoration: underline; }
@@ -424,7 +424,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <a href="@DOCS@nt-material3.html">Material 3 Expressive style &rarr;</a>
       </div>
     </div>
-    <div class="reasons" style="margin-top:24px">
+    <div class="reasons four" style="margin-top:24px">
       <div class="reason">
         <img class="ico" src="logos/Tux.svg" alt="Tux, the Linux mascot" width="44" height="44" loading="lazy">
         <h3>Linux</h3>
@@ -442,6 +442,12 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <h3>Android</h3>
         <p>Built with the NDK into a Qt 6 style APK. Applications get the Material 3 Expressive style, and there is a native camera, location and speech engine.</p>
         <a href="@DOCS@nt-android.html">Android port &rarr;</a>
+      </div>
+      <div class="reason">
+        <img class="ico" src="logos/Zephyr_logo.svg" alt="Zephyr logo" width="86" height="44" loading="lazy">
+        <h3>Zephyr</h3>
+        <p>Nt Core and Nt Network build as a Zephyr module for Cortex-M boards, with the same event loop, timers, TCP and TLS, headless on an RTOS.</p>
+        <a href="@DOCS@nt-zephyr.html">Zephyr port &rarr;</a>
       </div>
     </div>
   </div>
@@ -820,7 +826,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
     <div class="legal">
       <span>&copy; 2026 The Nt project. Released under the MIT License.</span>
       <span>Nt is not affiliated with The Qt Company. Qt is a trademark of The Qt Company Ltd.</span>
-      <span>Logos belong to their owners and name platforms only; Nt is not endorsed by them. Linux is the registered trademark of Linus Torvalds. Tux by Larry Ewing, Simon Budig and Garrett LeSage. Windows is a trademark of the Microsoft group of companies. Android is a trademark of Google LLC; the Android robot is reproduced from work created and shared by Google under the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>.</span>
+      <span>Logos belong to their owners and name platforms only; Nt is not endorsed by them. Linux is the registered trademark of Linus Torvalds. Tux by Larry Ewing, Simon Budig and Garrett LeSage. Windows is a trademark of the Microsoft group of companies. Android is a trademark of Google LLC; the Android robot is reproduced from work created and shared by Google under the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>. The Zephyr logo is a trademark of the Zephyr Project, a Series of LF Projects, LLC, and is used under the Apache License 2.0.</span>
     </div>
   </div>
 </footer>

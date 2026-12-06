@@ -152,6 +152,9 @@ nav.links a:hover { color: var(--neon); opacity: 1; }
 .reason a:hover { text-decoration: underline; }
 @media (max-width: 960px) { .reasons { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 620px) { .reasons { grid-template-columns: 1fr; } }
+.reasons.four { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 1100px) { .reasons.four { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 620px) { .reasons.four { grid-template-columns: 1fr; } }
 
 /* Split feature rows */
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
@@ -394,7 +397,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <h2>Looks right on Linux, Windows and Android</h2>
       <p class="lede">The same Nt Widgets code is drawn in the style of each desktop. An application can follow the system, or ask for a style by name.</p>
     </div>
-    <div class="reasons">
+    <div class="reasons four">
       <div class="reason">
         <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="7" y="9" width="30" height="26" rx="4" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M7 17h30" stroke="#13977F" stroke-width="2.5"/></svg>
         <h3>Fusion</h3>
@@ -413,6 +416,12 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <p>The look of Windows 11: rounded controls, an accent for what is primary, light and dark themes. It is the default on Windows, under the key <code>windows11</code>.</p>
         <a href="@DOCS@nt-fluent.html">Fluent style &rarr;</a>
       </div>
+      <div class="reason">
+        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="6" y="13" width="32" height="18" rx="9" fill="none" stroke="#13977F" stroke-width="2.5"/><circle cx="28" cy="22" r="4" fill="#13977F"/></svg>
+        <h3>Material 3 Expressive</h3>
+        <p>Google's design, drawn from one seed colour: rounded shapes, large touch targets and motion, light and dark. It is the look of Android, and <code>-style Material3</code> asks for it on any platform.</p>
+        <a href="@DOCS@nt-material3.html">Material 3 Expressive style &rarr;</a>
+      </div>
     </div>
     <div class="reasons" style="margin-top:24px">
       <div class="reason">
@@ -430,7 +439,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <div class="reason">
         <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="12" y="14" width="20" height="22" rx="4" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M16 8l3 5M28 8l-3 5M18 22h.01M26 22h.01" stroke="#13977F" stroke-width="2.5" stroke-linecap="round"/></svg>
         <h3>Android</h3>
-        <p>Built with the NDK into a Qt 6 style APK. Applications get the Material 3 style, and there is a native camera, location and speech engine.</p>
+        <p>Built with the NDK into a Qt 6 style APK. Applications get the Material 3 Expressive style, and there is a native camera, location and speech engine.</p>
         <a href="@DOCS@nt-android.html">Android port &rarr;</a>
       </div>
     </div>

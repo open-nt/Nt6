@@ -268,5 +268,13 @@ Left for later: dragging a widget into another container (reparent), dragging be
 box, a window frame around the form, and the dialogs of `ntdesigner` as `.ui` files (they are code; `ntuic` is only
 built for the build machine, which is why they are not made with it yet).
 
-Next: milestone 4, layouts.
+Milestone 4, layouts (2026-12-10): `src/designer/formlayout.cpp`. Lay out horizontally, vertically, in a grid (edge
+clustering), in a form layout and in a splitter, for selected widgets (a `layoutWidget` or `splitter` wrapper is made) or
+for a container; break layout; adjust size; simplify grid; widget box categories Layouts and Spacers; the drop
+indicator and drops into box, grid and form layouts; moving widgets into, out of and between layouts and containers;
+layout margins, spacing and stretch in the property editor (resettable); the red frame of layouts; layouts, spacers and
+the "no layout" marker in the object inspector; actions with Qt's shortcuts. A layout edit is one command that swaps the
+whole tree. Left for later: selecting spacers (the selection is widgets only), minimum sizes of rows and columns in the
+editor, and a layout edit that keeps the other widgets instead of rebuilding the form.
 
+Next: milestone 5.

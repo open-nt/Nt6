@@ -411,8 +411,239 @@ static void testPanels() {
     const QStringList classes = box.classNames();
     CHECK(classes.contains(QStringLiteral("QPushButton")) && classes.contains(QStringLiteral("QGroupBox")));
     // The box offers only what the form builder can make.
-    for (const QString &c : classes)
+    for (const QString &c : classes) {
+        if (c.startsWith(QLatin1Char('@')) || QtUiPrivate::UiBuilder::layoutClasses().contains(c))
+            continue;
         CHECK(QtUiPrivate::UiBuilder::widgetClasses().contains(c));
+    }
+}
+
+static QWidget *addAt(FormWindow &form, const char *cls, int x, int y) {
+    return form.insertWidget(QString::fromLatin1(cls), form.mainContainer(), QPoint(x, y));
+}
+
+static void testLayouts() {
+    // Several widgets: a layout widget with a horizontal layout, ordered by position.
+    {
+        FormWindow form;
+        load(form, kBlank);
+        form.resize(form.sizeHint());
+        form.show();
+        QWidget *c = addAt(form, "QPushButton", 200, 20);
+        QWidget *a = addAt(form, "QPushButton", 20, 20);
+        QWidget *b = addAt(form, "QPushButton", 110, 20);
+        form.setSelection({a, b, c});
+        CHECK(form.canLayOut());
+        form.layOut(LayoutKind::Horizontal);
+        QWidget *wrapper = form.widgetNamed(QStringLiteral("layoutWidget"));
+        CHECK(wrapper && wrapper->layout() && qobject_cast<QHBoxLayout *>(wrapper->layout()));
+        a = form.widgetNamed(QStringLiteral("pushButton_2"));
+        CHECK(a && a->parentWidget() == wrapper && form.isLaidOut(a));
+        auto *box = qobject_cast<QBoxLayout *>(wrapper->layout());
+        CHECK(box && box->count() == 3 && box->itemAt(0)->widget() == a);
+        CHECK(box->itemAt(2)->widget() == form.widgetNamed(QStringLiteral("pushButton")));
+        const QString xml = form.contents();
+        CHECK(xml.contains(QLatin1String("<layout class=\"QHBoxLayout\" name=\"horizontalLayout\">")));
+        CHECK(xml.contains(QLatin1String("<widget class=\"QWidget\" name=\"layoutWidget\">")));
+        CHECK(form.selectedWidgets() == QList<QWidget *>{wrapper});
+        // The widgets in a layout have no geometry of their own, and are not moved by hand.
+        const QPoint where = a->pos();
+        form.setSelection({a});
+        form.moveSelection(QPoint(10, 10));
+        CHECK(a->pos() == where);
+        // Break it: the widgets are back, where they were laid out.
+        form.setSelection({wrapper});
+        CHECK(form.canBreakLayout());
+        form.breakLayout();
+        CHECK(form.widgetNamed(QStringLiteral("layoutWidget")) == nullptr);
+        a = form.widgetNamed(QStringLiteral("pushButton_2"));
+        CHECK(a && a->parentWidget() == form.mainContainer() && !form.isLaidOut(a));
+        CHECK(form.contents().contains(QStringLiteral("<x>") + QString::number(a->x()) + QStringLiteral("</x>")));
+        // Everything undoes.
+        form.commandHistory()->undo();
+        CHECK(form.widgetNamed(QStringLiteral("layoutWidget")) != nullptr);
+        form.commandHistory()->undo();
+        CHECK(form.widgetNamed(QStringLiteral("layoutWidget")) == nullptr);
+        CHECK(form.widgetNamed(QStringLiteral("pushButton_2"))->pos() == QPoint(20, 20));
+        CHECK(!form.contents().contains(QLatin1String("QHBoxLayout")));
+        form.commandHistory()->redo();
+        CHECK(form.widgetNamed(QStringLiteral("layoutWidget")) != nullptr);
+    }
+    // The container itself: its widgets are laid out in it.
+    {
+        FormWindow form;
+        load(form, kBlank);
+        form.resize(form.sizeHint());
+        form.show();
+        addAt(form, "QLabel", 20, 20);
+        addAt(form, "QLineEdit", 140, 20);
+        addAt(form, "QLabel", 20, 140);
+        addAt(form, "QLineEdit", 140, 140);
+        form.setSelection({form.mainContainer()});
+        CHECK(form.canLayOut());
+        form.layOut(LayoutKind::Grid);
+        auto *grid = qobject_cast<QGridLayout *>(form.mainContainer()->layout());
+        CHECK(grid && grid->rowCount() == 2 && grid->columnCount() == 2);
+        CHECK(grid->itemAtPosition(1, 1) &&
+              grid->itemAtPosition(1, 1)->widget() == form.widgetNamed(QStringLiteral("lineEdit_2")));
+        CHECK(form.contents().contains(QLatin1String("<layout class=\"QGridLayout\" name=\"gridLayout\">")));
+        CHECK(form.contents().contains(QLatin1String("<item row=\"1\" column=\"1\">")));
+        // The inspector lists the layout, and the property editor the layout's own properties.
+        ObjectInspector inspector;
+        inspector.setFormWindow(&form);
+        PropertyEditor editor;
+        editor.setFormWindow(&form);
+        form.setSelection({form.mainContainer()});
+        CHECK(inspector.objectCount() == 1 + 1 + 4);
+        CHECK(editor.itemFor(QStringLiteral("layout:leftMargin")) ==
+              nullptr); // that is the key of the row, not a property
+        bool layoutGroup = false;
+        for (int i = 0; i < editor.tree()->topLevelItemCount(); ++i)
+            layoutGroup = layoutGroup || editor.tree()->topLevelItem(i)->text(0) == QLatin1String("Layout");
+        CHECK(layoutGroup);
+        // A margin changes the layout, and is written.
+        form.setLayoutProperty(form.mainContainer(), QStringLiteral("leftMargin"), 17);
+        CHECK(form.mainContainer()->layout()->contentsMargins().left() == 17);
+        CHECK(form.isLayoutPropertyChanged(form.mainContainer(), QStringLiteral("leftMargin")));
+        CHECK(form.contents().contains(QLatin1String("<property name=\"leftMargin\">")));
+        form.resetLayoutProperty(form.mainContainer(), QStringLiteral("leftMargin"));
+        CHECK(!form.isLayoutPropertyChanged(form.mainContainer(), QStringLiteral("leftMargin")));
+        form.setLayoutProperty(form.mainContainer(), QStringLiteral("rowstretch"), QStringLiteral("1,2"));
+        CHECK(form.contents().contains(QLatin1String("rowstretch=\"1,2\"")));
+        form.commandHistory()->undo();
+        // Delete a widget of the layout, and get it back.
+        form.setSelection({form.widgetNamed(QStringLiteral("label_2"))});
+        form.deleteSelection();
+        CHECK(form.widgetNamed(QStringLiteral("label_2")) == nullptr &&
+              qobject_cast<QGridLayout *>(form.mainContainer()->layout()));
+        form.commandHistory()->undo();
+        CHECK(form.widgetNamed(QStringLiteral("label_2")) != nullptr);
+        // Simplify: a grid with an empty column and row loses them.
+        form.setSelection({form.widgetNamed(QStringLiteral("label_2"))});
+        form.deleteSelection();
+        form.setSelection({form.widgetNamed(QStringLiteral("lineEdit_2"))});
+        form.deleteSelection();
+        form.setSelection({form.mainContainer()});
+        CHECK(form.canSimplifyGrid());
+        form.simplifyGrid();
+        auto *simple = qobject_cast<QGridLayout *>(form.mainContainer()->layout());
+        CHECK(simple && simple->rowCount() == 1 && simple->columnCount() == 2);
+    }
+    // A form layout and splitters.
+    {
+        FormWindow form;
+        load(form, kBlank);
+        form.resize(form.sizeHint());
+        form.show();
+        addAt(form, "QLabel", 20, 20);
+        addAt(form, "QLineEdit", 140, 20);
+        addAt(form, "QLabel", 20, 140);
+        addAt(form, "QLineEdit", 140, 140);
+        form.setSelection({form.mainContainer()});
+        form.layOut(LayoutKind::Form);
+        auto *fl = qobject_cast<QFormLayout *>(form.mainContainer()->layout());
+        CHECK(fl && fl->rowCount() == 2);
+        form.commandHistory()->undo();
+        form.setSelection(
+            {form.widgetNamed(QStringLiteral("lineEdit")), form.widgetNamed(QStringLiteral("lineEdit_2"))});
+        CHECK(form.canLayOut());
+        form.layOut(LayoutKind::SplitterVertical);
+        auto *splitter = qobject_cast<QSplitter *>(form.widgetNamed(QStringLiteral("splitter")));
+        CHECK(splitter && splitter->orientation() == Qt::Vertical && splitter->count() == 2);
+        CHECK(form.contents().contains(QLatin1String("<widget class=\"QSplitter\" name=\"splitter\">")));
+        form.breakLayout();
+        CHECK(form.widgetNamed(QStringLiteral("splitter")) == nullptr);
+        CHECK(form.widgetNamed(QStringLiteral("lineEdit"))->parentWidget() == form.mainContainer());
+    }
+    // Dropping into a layout, and moving into and out of one.
+    {
+        FormWindow form;
+        load(form, kBlank);
+        form.resize(form.sizeHint());
+        form.show();
+        addAt(form, "QPushButton", 20, 20);
+        addAt(form, "QPushButton", 20, 70);
+        form.setSelection({form.mainContainer()});
+        form.layOut(LayoutKind::Vertical);
+        form.mainContainer()->layout()->activate();
+        QWidget *main = form.mainContainer();
+        const QRect first = form.widgetNamed(QStringLiteral("pushButton"))->geometry();
+        // Above the first button: index 0; below the last: index 2.
+        DropSlot top = form.dropSlotAt(main, QPoint(first.center().x(), first.top() + 1));
+        CHECK(top.kind == DropSlot::Box && top.index == 0 && top.indicator.isValid());
+        DropSlot bottom = form.dropSlotAt(main, QPoint(first.center().x(), main->height() - 2));
+        CHECK(bottom.kind == DropSlot::Box && bottom.index == 2);
+        QWidget *label = form.insertIntoLayout(QStringLiteral("QLabel"), top);
+        CHECK(label && label &&
+              qobject_cast<QBoxLayout *>(form.mainContainer()->layout())->itemAt(0)->widget() == label);
+        CHECK(form.isLaidOut(label) && form.contents().contains(QLatin1String("TextLabel")));
+        form.insertIntoLayout(QStringLiteral("@VerticalSpacer"), bottom);
+        CHECK(form.contents().contains(QLatin1String("<spacer name=\"verticalSpacer\">")));
+        CHECK(qobject_cast<QBoxLayout *>(form.mainContainer()->layout())->count() == 4);
+        form.insertIntoLayout(QStringLiteral("QHBoxLayout"), form.dropSlotAt(form.mainContainer(), QPoint(10, 10)));
+        CHECK(form.contents().contains(QLatin1String("name=\"horizontalLayout\"")));
+        // The drop on a widget of a layout, by the mouse.
+        QWidget *overlay = overlayOf(form);
+        QMimeData mime;
+        mime.setData(QLatin1String(WidgetMimeType), "QCheckBox");
+        form.mainContainer()->layout()->activate();
+        QDragMoveEvent move(QPoint(40, form.mainContainer()->height() - 4), Qt::CopyAction, &mime, Qt::LeftButton,
+                            Qt::NoModifier);
+        QCoreApplication::sendEvent(overlay, &move);
+        CHECK(move.isAccepted());
+        QDropEvent drop(QPointF(40, form.mainContainer()->height() - 4), Qt::CopyAction, &mime, Qt::LeftButton,
+                        Qt::NoModifier);
+        QCoreApplication::sendEvent(overlay, &drop);
+        QWidget *box = form.widgetNamed(QStringLiteral("checkBox"));
+        CHECK(box && form.isLaidOut(box));
+        // Move a laid out widget into an absolute container and back into the layout.
+        form.setSelection({form.mainContainer()});
+        form.breakLayout();
+        CHECK(!form.mainContainer()->layout());
+    }
+    // A layout dropped on a container with no layout makes a layout widget.
+    {
+        FormWindow form;
+        load(form, kBlank);
+        QWidget *w = form.insertWidget(QStringLiteral("QVBoxLayout"), form.mainContainer(), QPoint(30, 30));
+        CHECK(w && w->objectName() == QLatin1String("layoutWidget") && qobject_cast<QVBoxLayout *>(w->layout()));
+        CHECK(form.contents().contains(QLatin1String("<layout class=\"QVBoxLayout\" name=\"verticalLayout\">")));
+        // A spacer is only for layouts.
+        CHECK(form.insertWidget(QStringLiteral("@HorizontalSpacer"), form.mainContainer(), QPoint(30, 30)) == nullptr);
+        // Dropping into that layout adds to it.
+        form.show();
+        w->layout()->activate();
+        const DropSlot slot = form.dropSlotAt(w, QPoint(10, 10));
+        CHECK(slot.kind == DropSlot::Box && slot.index == 0);
+        QWidget *button = form.insertIntoLayout(QStringLiteral("QPushButton"), slot);
+        w = form.widgetNamed(QStringLiteral("layoutWidget"));
+        CHECK(button && w && button->parentWidget() == w);
+        // Moving widgets between containers.
+        QWidget *loose = addAt(form, "QCheckBox", 200, 200);
+        w->layout()->activate();
+        form.moveWidgets({loose}, w, {}, form.dropSlotAt(w, QPoint(10, 40)));
+        w = form.widgetNamed(QStringLiteral("layoutWidget"));
+        loose = form.widgetNamed(QStringLiteral("checkBox"));
+        CHECK(loose && loose->parentWidget() == w && form.isLaidOut(loose));
+        form.moveWidgets({loose}, form.mainContainer(), {QRect(150, 150, 80, 24)}, DropSlot());
+        loose = form.widgetNamed(QStringLiteral("checkBox"));
+        CHECK(loose && loose->parentWidget() == form.mainContainer() && loose->geometry() == QRect(150, 150, 80, 24));
+        form.commandHistory()->undo();
+        CHECK(form.widgetNamed(QStringLiteral("checkBox"))->parentWidget() ==
+              form.widgetNamed(QStringLiteral("layoutWidget")));
+    }
+    // Adjust size.
+    {
+        FormWindow form;
+        load(form, kBlank);
+        QWidget *b = addAt(form, "QPushButton", 20, 20);
+        form.setPropertyValue({b}, QStringLiteral("text"), QStringLiteral("A rather long caption indeed"));
+        b = form.widgetNamed(QStringLiteral("pushButton"));
+        form.setSelection({b});
+        form.adjustSelectionSize();
+        b = form.widgetNamed(QStringLiteral("pushButton"));
+        CHECK(b->width() >= b->sizeHint().width());
+    }
 }
 
 int main(int argc, char **argv) {
@@ -424,6 +655,7 @@ int main(int argc, char **argv) {
     testMouseAndKeys();
     testDrop();
     testPanels();
+    testLayouts();
     std::printf(g_failures ? "%d failure(s)\n" : "all designer tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

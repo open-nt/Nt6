@@ -4,9 +4,13 @@
 #include "formwindow_p.h"
 #include "propertysheet_p.h"
 
+#include <QtCore/qtimer.h>
 #include <QtGui/qpalette.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qcombobox.h>
+#include <QtWidgets/qboxlayout.h>
+#include <QtWidgets/qformlayout.h>
+#include <QtWidgets/qgridlayout.h>
 #include <QtWidgets/qheaderview.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qmenu.h>
@@ -278,6 +282,51 @@ void PropertyEditor::rebuild() {
             item->setFont(0, f);
             m_items.insert(info.name, item);
         }
+        // The layout of a container: its margins, spacing and stretch.
+        if (QLayout *layout = w->layout();
+            layout && m_form->nodeOf(w) && m_form->nodeOf(w)->child(QStringLiteral("layout"))) {
+            QTreeWidgetItem *layoutGroup = new QTreeWidgetItem(m_tree);
+            layoutGroup->setText(0, tr("Layout"));
+            layoutGroup->setData(0, KindRole, Group);
+            layoutGroup->setFirstColumnSpanned(true);
+            layoutGroup->setFlags(Qt::ItemIsEnabled);
+            QFont gf = layoutGroup->font(0);
+            gf.setBold(true);
+            layoutGroup->setFont(0, gf);
+            layoutGroup->setBackground(0, pal.color(QPalette::Mid).lighter(130));
+            layoutGroup->setBackground(1, pal.color(QPalette::Mid).lighter(130));
+            auto add = [&](const QString &label, const QString &key, const QVariant &value) {
+                auto *item = new QTreeWidgetItem(layoutGroup);
+                item->setText(0, label);
+                item->setData(0, PropertyRole, QStringLiteral("layout:") + key);
+                item->setData(0, KindRole, Plain);
+                item->setData(1, Qt::EditRole, value);
+                item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable);
+                QFont f = item->font(0);
+                f.setBold(m_form->isLayoutPropertyChanged(w, key));
+                item->setFont(0, f);
+            };
+            const QMargins m = layout->contentsMargins();
+            add(tr("layoutLeftMargin"), QStringLiteral("leftMargin"), m.left());
+            add(tr("layoutTopMargin"), QStringLiteral("topMargin"), m.top());
+            add(tr("layoutRightMargin"), QStringLiteral("rightMargin"), m.right());
+            add(tr("layoutBottomMargin"), QStringLiteral("bottomMargin"), m.bottom());
+            const QtUiPrivate::DomNode *layoutNode = m_form->nodeOf(w)->child(QStringLiteral("layout"));
+            if (qobject_cast<QGridLayout *>(layout) || qobject_cast<QFormLayout *>(layout)) {
+                add(tr("layoutHorizontalSpacing"), QStringLiteral("horizontalSpacing"), layout->spacing());
+                add(tr("layoutVerticalSpacing"), QStringLiteral("verticalSpacing"), layout->spacing());
+                if (qobject_cast<QGridLayout *>(layout)) {
+                    add(tr("layoutRowStretch"), QStringLiteral("rowstretch"),
+                        layoutNode->attribute(QStringLiteral("rowstretch")));
+                    add(tr("layoutColumnStretch"), QStringLiteral("columnstretch"),
+                        layoutNode->attribute(QStringLiteral("columnstretch")));
+                }
+            } else {
+                add(tr("layoutSpacing"), QStringLiteral("spacing"), layout->spacing());
+                add(tr("layoutStretch"), QStringLiteral("stretch"), layoutNode->attribute(QStringLiteral("stretch")));
+            }
+            layoutGroup->setExpanded(true);
+        }
         // objectName is not a property of the file: it is the name of the widget, and always shown as changed.
         if (QTreeWidgetItem *name = m_items.value(QStringLiteral("objectName"))) {
             QFont f = name->font(0);
@@ -330,6 +379,17 @@ void PropertyEditor::itemChanged(QTreeWidgetItem *item, int column) {
     const QString property = item->data(0, PropertyRole).toString();
     if (property.isEmpty())
         return;
+    if (property.startsWith(QLatin1String("layout:"))) {
+        // A change of the layout builds the form again, and with it this tree: after the signal is done.
+        const QString name = property.mid(7);
+        const QVariant value = item->data(1, Qt::EditRole);
+        QPointer<FormWindow> form = m_form;
+        QTimer::singleShot(0, this, [form, w = QPointer<QWidget>(w), name, value] {
+            if (form && w)
+                form->setLayoutProperty(w, name, value);
+        });
+        return;
+    }
     switch (kind) {
     case Plain:
         editValue(property, item->data(1, Qt::EditRole));
@@ -387,6 +447,12 @@ void PropertyEditor::contextMenu(const QPoint &pos) {
     QMenu menu;
     QAction *reset = menu.addAction(tr("Reset"));
     reset->setEnabled(m_form->isPropertyChanged(m_form->currentWidget(), property));
+    if (property.startsWith(QLatin1String("layout:"))) {
+        reset->setEnabled(m_form->isLayoutPropertyChanged(m_form->currentWidget(), property.mid(7)));
+        if (menu.exec(m_tree->viewport()->mapToGlobal(pos)) == reset)
+            m_form->resetLayoutProperty(m_form->currentWidget(), property.mid(7));
+        return;
+    }
     if (menu.exec(m_tree->viewport()->mapToGlobal(pos)) == reset)
         m_form->resetProperty(m_form->selectedWidgets(), property);
 }

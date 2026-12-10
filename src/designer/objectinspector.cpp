@@ -3,6 +3,8 @@
 
 #include "formwindow_p.h"
 
+#include <QtCore/qset.h>
+#include <QtGui/qcolor.h>
 #include <QtWidgets/qlineedit.h>
 #include <functional>
 #include <QtWidgets/qtreewidget.h>
@@ -14,7 +16,8 @@ namespace QtDesignerPrivate {
 
 namespace {
 constexpr int NameRole = Qt::UserRole;
-}
+constexpr int LayoutRole = Qt::UserRole + 1;
+} // namespace
 
 ObjectInspector::ObjectInspector(QWidget *parent)
     : QWidget(parent), m_filter(new QLineEdit(this)), m_tree(new QTreeWidget(this)) {
@@ -76,6 +79,26 @@ void ObjectInspector::rebuild() {
                 here->setText(1, n.attribute(QStringLiteral("class")));
                 here->setData(0, NameRole, n.attribute(QStringLiteral("name")));
                 here->setExpanded(true);
+                // A container that holds widgets without a layout: they stay where they are when it is resized.
+                static const QSet<QString> containers{QStringLiteral("QWidget"), QStringLiteral("QFrame"),
+                                                      QStringLiteral("QGroupBox"), QStringLiteral("QDialog")};
+                if (containers.contains(n.attribute(QStringLiteral("class"))) &&
+                    n.child(QStringLiteral("layout")) == nullptr &&
+                    !n.childrenNamed(QStringLiteral("widget")).isEmpty()) {
+                    here->setForeground(1, QColor(0xcc, 0x22, 0x22));
+                    here->setToolTip(1, tr("This container has no layout"));
+                }
+            } else if (n.tag == QLatin1String("layout") || n.tag == QLatin1String("spacer")) {
+                here = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(m_tree);
+                here->setText(0, n.attribute(QStringLiteral("name")));
+                here->setText(1, n.tag == QLatin1String("spacer") ? QStringLiteral("Spacer")
+                                                                  : n.attribute(QStringLiteral("class")));
+                // Selecting a layout selects the widget that has it.
+                QTreeWidgetItem *owner = parent;
+                while (owner && owner->data(0, LayoutRole).toBool())
+                    owner = owner->parent();
+                here->setData(0, NameRole, owner ? owner->data(0, NameRole) : QVariant());
+                here->setData(0, LayoutRole, true);
             }
             for (const auto &c : n.children)
                 walk(*c, here);
@@ -98,7 +121,7 @@ void ObjectInspector::syncSelection() {
         for (QWidget *w : m_form->selectedWidgets()) {
             QTreeWidgetItemIterator it(m_tree);
             while (*it) {
-                if ((*it)->data(0, NameRole).toString() == w->objectName()) {
+                if (!(*it)->data(0, LayoutRole).toBool() && (*it)->data(0, NameRole).toString() == w->objectName()) {
                     (*it)->setSelected(true);
                     break;
                 }

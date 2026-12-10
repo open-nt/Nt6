@@ -227,6 +227,15 @@ void DesignerMainWindow::createActions() {
     m_snapAction = make(tr("&Snap to Grid"), QKeySequence());
     m_snapAction->setCheckable(true);
     m_snapAction->setChecked(true);
+    m_layoutH = make(tr("Lay Out &Horizontally"), QKeySequence(Qt::CTRL | Qt::Key_1));
+    m_layoutV = make(tr("Lay Out &Vertically"), QKeySequence(Qt::CTRL | Qt::Key_2));
+    m_splitterH = make(tr("Lay Out Horizontally in S&plitter"), QKeySequence(Qt::CTRL | Qt::Key_3));
+    m_splitterV = make(tr("Lay Out Vertically in Sp&litter"), QKeySequence(Qt::CTRL | Qt::Key_4));
+    m_layoutGrid = make(tr("Lay Out in a &Grid"), QKeySequence(Qt::CTRL | Qt::Key_5));
+    m_layoutForm = make(tr("Lay Out in a &Form Layout"), QKeySequence(Qt::CTRL | Qt::Key_6));
+    m_breakLayout = make(tr("&Break Layout"), QKeySequence(Qt::CTRL | Qt::Key_0));
+    m_adjustSize = make(tr("&Adjust Size"), QKeySequence(Qt::CTRL | Qt::Key_J));
+    m_simplifyGrid = make(tr("Si&mplify Grid Layout"), QKeySequence());
     m_cascadeAction = make(tr("&Cascade"), QKeySequence());
     m_tileAction = make(tr("&Tile"), QKeySequence());
     m_aboutAction = make(tr("&About Nt Designer"), QKeySequence());
@@ -259,6 +268,21 @@ void DesignerMainWindow::createActions() {
     onForm(m_selectAllAction, &FormWindow::selectAll);
     onForm(m_raiseAction, &FormWindow::raiseSelection);
     onForm(m_lowerAction, &FormWindow::lowerSelection);
+    auto layoutAction = [this](QAction *a, LayoutKind kind) {
+        connect(a, &QAction::triggered, this, [this, kind] {
+            if (m_current)
+                m_current->layOut(kind);
+        });
+    };
+    layoutAction(m_layoutH, LayoutKind::Horizontal);
+    layoutAction(m_layoutV, LayoutKind::Vertical);
+    layoutAction(m_splitterH, LayoutKind::SplitterHorizontal);
+    layoutAction(m_splitterV, LayoutKind::SplitterVertical);
+    layoutAction(m_layoutGrid, LayoutKind::Grid);
+    layoutAction(m_layoutForm, LayoutKind::Form);
+    onForm(m_breakLayout, &FormWindow::breakLayout);
+    onForm(m_adjustSize, &FormWindow::adjustSelectionSize);
+    onForm(m_simplifyGrid, &FormWindow::simplifyGrid);
     connect(m_previewAction, &QAction::triggered, this, &DesignerMainWindow::preview);
     connect(m_gridAction, &QAction::toggled, this, [this](bool on) {
         for (FormWindow *f : forms())
@@ -300,6 +324,16 @@ void DesignerMainWindow::createMenus() {
     form->addAction(m_raiseAction);
     form->addAction(m_lowerAction);
     form->addSeparator();
+    form->addAction(m_layoutH);
+    form->addAction(m_layoutV);
+    form->addAction(m_splitterH);
+    form->addAction(m_splitterV);
+    form->addAction(m_layoutGrid);
+    form->addAction(m_layoutForm);
+    form->addAction(m_breakLayout);
+    form->addAction(m_adjustSize);
+    form->addAction(m_simplifyGrid);
+    form->addSeparator();
     form->addAction(m_gridAction);
     form->addAction(m_snapAction);
     QMenu *window = menuBar()->addMenu(tr("&Window"));
@@ -312,6 +346,11 @@ void DesignerMainWindow::createMenus() {
     fileBar->addAction(m_newAction);
     fileBar->addAction(m_openAction);
     fileBar->addAction(m_saveAction);
+    QToolBar *formBar = addToolBar(tr("Form"));
+    formBar->setObjectName(QStringLiteral("formToolBar"));
+    for (QAction *a :
+         {m_layoutH, m_layoutV, m_splitterH, m_splitterV, m_layoutGrid, m_layoutForm, m_breakLayout, m_adjustSize})
+        formBar->addAction(a);
     QToolBar *editBar = addToolBar(tr("Edit"));
     editBar->setObjectName(QStringLiteral("editToolBar"));
     editBar->addAction(m_undoAction);
@@ -488,6 +527,15 @@ void DesignerMainWindow::updateActions() {
         a->setEnabled(have);
     for (QAction *a : {m_cutAction, m_copyAction, m_deleteAction, m_raiseAction, m_lowerAction})
         a->setEnabled(selected);
+    const bool layoutable = have && f->canLayOut();
+    for (QAction *a : {m_layoutH, m_layoutV, m_layoutGrid, m_layoutForm})
+        a->setEnabled(layoutable);
+    // A splitter needs more than one widget.
+    for (QAction *a : {m_splitterH, m_splitterV})
+        a->setEnabled(have && f->selectedWidgets().size() > 1 && f->canLayOut());
+    m_breakLayout->setEnabled(have && f->canBreakLayout());
+    m_adjustSize->setEnabled(selected);
+    m_simplifyGrid->setEnabled(have && f->canSimplifyGrid());
     setWindowModified(have && f->isDirty());
     setWindowTitle(
         have ? tr("Nt Designer - %1[*]").arg(f->mainContainer() ? f->mainContainer()->objectName() : QString())

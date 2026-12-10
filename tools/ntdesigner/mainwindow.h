@@ -71,5 +71,7 @@ private:
     QAction *m_undoAction, *m_redoAction, *m_cutAction, *m_copyAction, *m_pasteAction, *m_deleteAction,
         *m_selectAllAction;
     QAction *m_previewAction, *m_raiseAction, *m_lowerAction, *m_gridAction, *m_snapAction;
+    QAction *m_layoutH, *m_layoutV, *m_splitterH, *m_splitterV, *m_layoutGrid, *m_layoutForm, *m_breakLayout,
+        *m_adjustSize, *m_simplifyGrid;
     QAction *m_cascadeAction, *m_tileAction, *m_aboutAction;
 };

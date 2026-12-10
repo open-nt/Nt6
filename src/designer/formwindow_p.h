@@ -13,6 +13,7 @@
 #include <QtCore/qset.h>
 #include <QtCore/qvariant.h>
 
+#include <functional>
 #include <memory>
 
 class QUndoStack;
@@ -20,6 +21,23 @@ class QUndoStack;
 namespace QtDesignerPrivate {
 
 class FormOverlay;
+
+// How the widgets that are selected are laid out.
+enum class LayoutKind { Horizontal, Vertical, Grid, Form, SplitterHorizontal, SplitterVertical };
+
+// Where a widget dropped into a layout goes.
+struct DropSlot {
+    enum Kind { None, Box, Grid, Form } kind = None;
+    QString layout;                         // the name of the layout
+    int index = 0;                          // a box layout: the place among the items; a form layout: the row
+    int row = 0, column = 0;                // a grid layout: the cell
+    bool newRow = false, newColumn = false; // a grid layout: a row or column is made before the cell
+    QRect indicator;                        // what to draw, in the coordinates of the form window
+    bool isValid() const { return kind != None; }
+};
+
+// The mime type of widgets of the form that are dragged inside it: their names, one to a line.
+inline constexpr const char *MoveMimeType = "application/x-ntdesigner-move";
 
 // The mime type of a widget that is dragged out of the widget box: the class name as text.
 inline constexpr const char *WidgetMimeType = "application/x-ntdesigner-widget";
@@ -61,6 +79,9 @@ public:
     bool isLaidOut(const QWidget *widget) const;
     // Whether a widget can be dropped into the widget: a plain container without a layout.
     bool acceptsChildren(const QWidget *widget) const;
+    // Whether the widget is of a class that holds other widgets by itself (a plain container), with or without a
+    // layout.
+    bool isContainerWidget(const QWidget *widget) const;
     // The innermost widget of the form at `pos` (in the coordinates of the form window), or null.
     QWidget *widgetAt(const QPoint &pos) const;
     // The same widget's rectangle in the coordinates of the form window.
@@ -99,6 +120,36 @@ public:
     bool gridVisible() const { return m_gridVisible; }
     void setGridVisible(bool visible);
 
+    // Structural edits: laying out, breaking layouts, dropping into layouts and moving between containers. Each is
+    // one undo step that swaps the whole tree of the form.
+    bool canLayOut() const;
+    void layOut(LayoutKind kind);
+    bool canBreakLayout() const;
+    void breakLayout();
+    void adjustSelectionSize();
+    bool canSimplifyGrid() const;
+    void simplifyGrid();
+    // The layout of a container as the property editor shows it (margins, spacing, stretch), by the names of the
+    // elements of the form: leftMargin, topMargin, rightMargin, bottomMargin, spacing, horizontalSpacing,
+    // verticalSpacing, stretch, rowstretch and columnstretch.
+    void setLayoutProperty(QWidget *container, const QString &name, const QVariant &value);
+    void resetLayoutProperty(QWidget *container, const QString &name);
+    bool isLayoutPropertyChanged(const QWidget *container, const QString &name) const;
+    // Where a drop at `pos` (in the coordinates of `container`) goes in the layout of the container.
+    DropSlot dropSlotAt(QWidget *container, const QPoint &pos) const;
+    QWidget *insertIntoLayout(const QString &className, const DropSlot &slot);
+    // Moves widgets of the form into the container: into its layout at the slot, or by the rectangles (in the
+    // coordinates of the container) if it has none.
+    void moveWidgets(const QList<QWidget *> &widgets, QWidget *target, const QList<QRect> &rects, const DropSlot &slot);
+    // The class names that the widget box makes layouts and spacers of.
+    static bool isLayoutClass(const QString &className);
+    static bool isSpacerClass(const QString &className);
+    void replaceUi(const QtUiPrivate::DomPtr &ui, const QStringList &selectedNames);
+    // Deletes widgets, those in layouts as well: one step that swaps the tree.
+    void deleteInModel(const QList<QWidget *> &widgets);
+    void raiseOverlay();
+    QWidget *insertLayoutWidget(const QString &className, QWidget *parent, const QPoint &pos);
+
     // The form window as a window of its own, for the preview: the form built again from the saved text.
     QWidget *createPreview(QWidget *parent = nullptr) const;
 
@@ -125,6 +176,12 @@ private:
     void rebuild();
     void registerWidgets(const QHash<const QtUiPrivate::DomNode *, QWidget *> &made);
     void forgetSubtree(const QtUiPrivate::DomNode &node);
+    void rebuildWidgets(const QStringList &selectedNames);
+    bool resolveLayoutTarget(LayoutKind kind, QWidget **container, QList<QWidget *> *group) const;
+    // Runs `transform` on a copy of the tree; if it returns true (and fills in what to select), the copy replaces
+    // the tree, as one undo step.
+    void pushModelEdit(const QString &text,
+                       const std::function<bool(QtUiPrivate::DomNode &top, QStringList &selection)> &transform);
     QHash<QString, QString> promotedClasses() const;
     void fitToMain();
     void updateModified();

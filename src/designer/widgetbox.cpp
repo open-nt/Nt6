@@ -19,6 +19,11 @@ QList<WidgetBoxCategory> defaultWidgetBox() {
         return WidgetBoxEntry{QString::fromLatin1(cls), QString::fromLatin1(title)};
     };
     QList<WidgetBoxCategory> all = {
+        {QStringLiteral("Layouts"),
+         {entry("QVBoxLayout", "Vertical Layout"), entry("QHBoxLayout", "Horizontal Layout"),
+          entry("QGridLayout", "Grid Layout"), entry("QFormLayout", "Form Layout")}},
+        {QStringLiteral("Spacers"),
+         {entry("@HorizontalSpacer", "Horizontal Spacer"), entry("@VerticalSpacer", "Vertical Spacer")}},
         {QStringLiteral("Buttons"),
          {entry("QPushButton", "Push Button"), entry("QToolButton", "Tool Button"),
           entry("QRadioButton", "Radio Button"), entry("QCheckBox", "Check Box"),
@@ -44,8 +49,12 @@ QList<WidgetBoxCategory> defaultWidgetBox() {
           entry("QCalendarWidget", "Calendar Widget"), entry("QLCDNumber", "LCD Number"),
           entry("QProgressBar", "Progress Bar")}}};
     // Only the classes that the form builder makes.
+    const QStringList layouts = QtUiPrivate::UiBuilder::layoutClasses();
     for (auto &c : all)
-        c.entries.removeIf([&](const WidgetBoxEntry &e) { return !known.contains(e.className); });
+        c.entries.removeIf([&](const WidgetBoxEntry &e) {
+            return !known.contains(e.className) && !layouts.contains(e.className) &&
+                   !e.className.startsWith(QLatin1Char('@'));
+        });
     all.removeIf([](const WidgetBoxCategory &c) { return c.entries.isEmpty(); });
     return all;
 }

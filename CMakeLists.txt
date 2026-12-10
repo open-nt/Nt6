@@ -1437,6 +1437,7 @@ nt_set_compile_options(NtUiTools)
 add_library(NtDesigner
     src/designer/qdesignerformwindowinterface.cpp
     src/designer/formwindow.cpp
+    src/designer/formlayout.cpp
     src/designer/propertysheet.cpp
     src/designer/widgetbox.cpp
     src/designer/objectinspector.cpp

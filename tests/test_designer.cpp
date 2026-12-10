@@ -687,6 +687,46 @@ static void testRichProperties() {
         form.commandHistory()->undo();
     CHECK(form.contents() == xmlBefore);
     QFile::remove(png);
+    // A palette is written whole and read back.
+    {
+        QPalette pal = form.widgetNamed(QStringLiteral("pushButton"))->palette();
+        pal.setColor(QPalette::Active, QPalette::Button, QColor(10, 20, 30));
+        form.setPropertyValue({form.widgetNamed(QStringLiteral("pushButton"))}, QStringLiteral("palette"),
+                              QVariant::fromValue(pal));
+        CHECK(form.contents().contains(QLatin1String("<colorrole role=\"Button\">")));
+        CHECK(form.widgetNamed(QStringLiteral("pushButton"))->palette().color(QPalette::Active, QPalette::Button) ==
+              QColor(10, 20, 30));
+        FormWindow third;
+        third.setContents(form.contents());
+        QWidget *b3 = third.widgetNamed(QStringLiteral("pushButton"));
+        CHECK(b3 && b3->palette().color(QPalette::Active, QPalette::Button) == QColor(10, 20, 30));
+        form.commandHistory()->undo();
+    }
+    // Dynamic properties.
+    {
+        QWidget *d = form.widgetNamed(QStringLiteral("pushButton"));
+        CHECK(!form.addDynamicProperty(d, QStringLiteral("text"), 1)); // a real property
+        CHECK(form.addDynamicProperty(d, QStringLiteral("uid"), 42));
+        CHECK(form.dynamicPropertyNames(d) == QStringList{QStringLiteral("uid")});
+        CHECK(d->property("uid").toInt() == 42);
+        CHECK(form.contents().contains(QLatin1String("<property name=\"uid\" stdset=\"0\">")));
+        form.setPropertyValue({d}, QStringLiteral("uid"), 7);
+        CHECK(d->property("uid").toInt() == 7);
+        PropertyEditor dyn;
+        dyn.setFormWindow(&form);
+        form.setSelection({form.widgetNamed(QStringLiteral("pushButton"))});
+        CHECK(dyn.itemFor(QStringLiteral("uid")) != nullptr);
+        FormWindow fourth;
+        fourth.setContents(form.contents());
+        CHECK(fourth.widgetNamed(QStringLiteral("pushButton"))->property("uid").toInt() == 7);
+        form.removeDynamicProperty(d, QStringLiteral("uid"));
+        CHECK(form.dynamicPropertyNames(d).isEmpty() && !d->property("uid").isValid());
+        form.commandHistory()->undo();
+        CHECK(d->property("uid").toInt() == 7);
+        form.commandHistory()->undo();
+        form.commandHistory()->undo();
+        CHECK(form.dynamicPropertyNames(d).isEmpty() && !d->property("uid").isValid());
+    }
     // The editor: dialog rows for these types.
     PropertyEditor editor;
     editor.setFormWindow(&form);

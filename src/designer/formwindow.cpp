@@ -1390,6 +1390,8 @@ void FormWindow::applyProperty(QWidget *widget, const QString &name, const QVari
         return;
     if (value.isValid())
         widget->setProperty(name.toUtf8().constData(), value);
+    else if (widget->metaObject()->indexOfProperty(name.toUtf8().constData()) < 0)
+        widget->setProperty(name.toUtf8().constData(), QVariant()); // a dynamic property goes away
     const int i = propertyIndex(*n, name);
     if (i >= 0)
         n->children.removeAt(i);
@@ -1442,6 +1444,12 @@ void FormWindow::setPropertyValue(const QList<QWidget *> &widgets, const QString
         setGeometries(widgets, rs, true);
         return;
     }
+    if (widgets.first()->metaObject()->indexOfProperty(name.toUtf8().constData()) < 0) {
+        for (QWidget *w : widgets)
+            if (dynamicPropertyNames(w).contains(name))
+                addDynamicProperty(w, name, value);
+        return;
+    }
     QList<PropertyCommand::Entry> entries;
     for (QWidget *w : widgets) {
         const int index = w->metaObject()->indexOfProperty(name.toUtf8().constData());
@@ -1477,6 +1485,89 @@ void FormWindow::setPropertyValue(const QList<QWidget *> &widgets, const QString
     m_stack->push(new PropertyCommand(this, name, entries, text));
     if (entries.size() > 1)
         m_stack->endMacro();
+}
+
+QStringList FormWindow::dynamicPropertyNames(const QObject *object) const {
+    QStringList names;
+    const auto *w = qobject_cast<const QWidget *>(object);
+    const DomNode *n = w ? nodeOf(w) : nullptr;
+    if (n)
+        for (const DomNode *p : n->childrenNamed(QStringLiteral("property")))
+            if (p->attribute(QStringLiteral("stdset")) == QLatin1String("0"))
+                names << p->attribute(QStringLiteral("name"));
+    return names;
+}
+
+namespace {
+
+DomPtr dynamicElement(const QString &name, const QVariant &value) {
+    auto p = std::make_shared<DomNode>();
+    p->tag = QStringLiteral("property");
+    p->setAttribute(QStringLiteral("name"), name);
+    p->setAttribute(QStringLiteral("stdset"), QStringLiteral("0"));
+    auto v = std::make_shared<DomNode>();
+    switch (value.metaType().id()) {
+    case QMetaType::Bool:
+        v->tag = QStringLiteral("bool");
+        v->text = value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+        break;
+    case QMetaType::Int:
+        v->tag = QStringLiteral("number");
+        v->text = QString::number(value.toInt());
+        break;
+    case QMetaType::Double:
+        v->tag = QStringLiteral("double");
+        v->text = QString::number(value.toDouble(), 'g', 15);
+        break;
+    case QMetaType::QColor: {
+        const QColor c = value.value<QColor>();
+        v->tag = QStringLiteral("color");
+        for (const auto &part :
+             {std::pair<const char *, int>{"red", c.red()}, {"green", c.green()}, {"blue", c.blue()}})
+            v->append(QString::fromLatin1(part.first), QString::number(part.second));
+        break;
+    }
+    default:
+        v->tag = QStringLiteral("string");
+        v->text = value.toString();
+        break;
+    }
+    p->children.append(v);
+    return p;
+}
+
+} // namespace
+
+bool FormWindow::addDynamicProperty(QWidget *widget, const QString &name, const QVariant &value) {
+    DomNode *n = widget ? nodeOf(widget) : nullptr;
+    if (!n || name.isEmpty() || !value.isValid() ||
+        widget->metaObject()->indexOfProperty(name.toUtf8().constData()) >= 0)
+        return false;
+    PropertyCommand::Entry e;
+    e.widget = widget->objectName();
+    const int pi = propertyIndex(*n, name);
+    if (pi >= 0) {
+        if (n->children.at(pi)->attribute(QStringLiteral("stdset")) != QLatin1String("0"))
+            return false;
+        e.oldElement = n->children.at(pi);
+        e.oldValue = widget->property(name.toUtf8().constData());
+    }
+    e.newValue = value;
+    e.newElement = dynamicElement(name, value);
+    m_stack->push(new PropertyCommand(this, name, {e}, tr("Change %1").arg(name), pi < 0 ? false : true));
+    return true;
+}
+
+void FormWindow::removeDynamicProperty(QWidget *widget, const QString &name) {
+    DomNode *n = widget ? nodeOf(widget) : nullptr;
+    const int pi = n ? propertyIndex(*n, name) : -1;
+    if (pi < 0 || n->children.at(pi)->attribute(QStringLiteral("stdset")) != QLatin1String("0"))
+        return;
+    PropertyCommand::Entry e;
+    e.widget = widget->objectName();
+    e.oldElement = n->children.at(pi);
+    e.oldValue = widget->property(name.toUtf8().constData());
+    m_stack->push(new PropertyCommand(this, name, {e}, tr("Remove %1").arg(name), false));
 }
 
 bool FormWindow::isTranslatable(const QObject *object, const QString &name) const {

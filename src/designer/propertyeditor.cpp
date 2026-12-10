@@ -30,6 +30,7 @@
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qsizepolicy.h>
 #include <QtWidgets/qstyleditemdelegate.h>
+#include <QtWidgets/qtablewidget.h>
 #include <QtWidgets/qtreewidget.h>
 #include <QtWidgets/qboxlayout.h>
 
@@ -52,6 +53,51 @@ enum Kind { Group, Plain, Bool, Enum, Flags, FlagBit, Size, Point, Rect, Policy,
 bool isLongText(const QMetaProperty &p) {
     const QByteArray n = p.name();
     return n == "styleSheet" || n == "toolTip" || n == "whatsThis" || n == "statusTip" || n == "accessibleDescription";
+}
+
+// A table of the colour roles in the three groups; a double click on a cell chooses its colour.
+QPalette editPalette(QWidget *parent, QPalette palette) {
+    const QPalette original = palette;
+    static const char *const roleNames[] = {
+        "WindowText", "Button",      "Light",         "Midlight", "Dark",        "Mid",         "Text",
+        "BrightText", "ButtonText",  "Base",          "Window",   "Shadow",      "Highlight",   "HighlightedText",
+        "Link",       "LinkVisited", "AlternateBase", "NoRole",   "ToolTipBase", "ToolTipText", "PlaceholderText"};
+    const QPalette::ColorGroup groups[] = {QPalette::Active, QPalette::Inactive, QPalette::Disabled};
+    QDialog dialog(parent);
+    dialog.setWindowTitle(QObject::tr("Edit Palette"));
+    auto *table = new QTableWidget(QPalette::NColorRoles - 1, 3, &dialog);
+    table->setHorizontalHeaderLabels({QObject::tr("Active"), QObject::tr("Inactive"), QObject::tr("Disabled")});
+    QList<int> roles;
+    for (int r = 0; r < QPalette::NColorRoles; ++r)
+        if (r != QPalette::NoRole && r < int(sizeof roleNames / sizeof *roleNames))
+            roles << r;
+    table->setRowCount(int(roles.size()));
+    for (int row = 0; row < roles.size(); ++row) {
+        table->setVerticalHeaderItem(row, new QTableWidgetItem(QString::fromLatin1(roleNames[roles.at(row)])));
+        for (int col = 0; col < 3; ++col) {
+            auto *item = new QTableWidgetItem;
+            item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+            item->setBackground(palette.brush(groups[col], static_cast<QPalette::ColorRole>(roles.at(row))));
+            table->setItem(row, col, item);
+        }
+    }
+    QObject::connect(table, &QTableWidget::cellDoubleClicked, &dialog, [&](int row, int col) {
+        const auto role = static_cast<QPalette::ColorRole>(roles.at(row));
+        const QColor c = QColorDialog::getColor(palette.color(groups[col], role), &dialog, QString(),
+                                                QColorDialog::ShowAlphaChannel);
+        if (!c.isValid())
+            return;
+        palette.setColor(groups[col], role, c);
+        table->item(row, col)->setBackground(QBrush(c));
+    });
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *box = new QVBoxLayout(&dialog);
+    box->addWidget(table);
+    box->addWidget(buttons);
+    dialog.resize(420, 520);
+    return dialog.exec() == QDialog::Accepted ? palette : original;
 }
 
 QString dialogText(const QVariant &value, int type) {
@@ -77,6 +123,8 @@ QString dialogText(const QVariant &value, int type) {
         return value.value<QKeySequence>().toString();
     case QMetaType::QPixmap:
         return value.value<QPixmap>().isNull() ? QString() : QStringLiteral("[Pixmap]");
+    case QMetaType::QPalette:
+        return QStringLiteral("[Palette]");
     default:
         return value.value<QIcon>().isNull() ? QString() : QStringLiteral("[Icon]");
     }
@@ -290,7 +338,7 @@ void PropertyEditor::fill(QTreeWidgetItem *item, const QVariant &value, const QM
         item->setFlags(flags);
     } else if (type == QMetaType::QStringList || type == QMetaType::QColor || type == QMetaType::QFont ||
                type == QMetaType::QCursor || type == QMetaType::QKeySequence || type == QMetaType::QPixmap ||
-               type == QMetaType::QIcon) {
+               type == QMetaType::QIcon || type == QMetaType::QPalette) {
         // These are edited in a dialog: double click the value, or press Enter.
         item->setData(0, KindRole, Dialog);
         item->setText(1, dialogText(value, type));
@@ -386,6 +434,39 @@ void PropertyEditor::rebuild() {
                 add(tr("layoutStretch"), QStringLiteral("stretch"), layoutNode->attribute(QStringLiteral("stretch")));
             }
             layoutGroup->setExpanded(true);
+        }
+        // The dynamic properties that the form gives the widget.
+        if (const QStringList dynamic = m_form->dynamicPropertyNames(w); !dynamic.isEmpty()) {
+            auto *dynGroup = new QTreeWidgetItem(m_tree);
+            dynGroup->setText(0, tr("Dynamic Properties"));
+            dynGroup->setData(0, KindRole, Group);
+            dynGroup->setFirstColumnSpanned(true);
+            dynGroup->setFlags(Qt::ItemIsEnabled);
+            QFont gf = dynGroup->font(0);
+            gf.setBold(true);
+            dynGroup->setFont(0, gf);
+            dynGroup->setBackground(0, pal.color(QPalette::Mid).lighter(130));
+            dynGroup->setBackground(1, pal.color(QPalette::Mid).lighter(130));
+            for (const QString &name : dynamic) {
+                const QVariant value = w->property(name.toUtf8().constData());
+                auto *item = new QTreeWidgetItem(dynGroup);
+                item->setText(0, name);
+                item->setData(0, PropertyRole, name);
+                item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable);
+                if (value.metaType().id() == QMetaType::Bool) {
+                    item->setData(0, KindRole, Bool);
+                    item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+                    item->setCheckState(1, value.toBool() ? Qt::Checked : Qt::Unchecked);
+                } else {
+                    item->setData(0, KindRole, Plain);
+                    item->setData(1, Qt::EditRole, value);
+                }
+                QFont f = item->font(0);
+                f.setBold(true);
+                item->setFont(0, f);
+                m_items.insert(name, item);
+            }
+            dynGroup->setExpanded(true);
         }
         // objectName is not a property of the file: it is the name of the widget, and always shown as changed.
         if (QTreeWidgetItem *name = m_items.value(QStringLiteral("objectName"))) {
@@ -521,6 +602,10 @@ void PropertyEditor::openDialog(QTreeWidgetItem *item, int column) {
         const QFont f = QFontDialog::getFont(&ok, current.value<QFont>(), this);
         if (ok)
             result = QVariant::fromValue(f);
+    } else if (type == QMetaType::QPalette) {
+        const QPalette edited = editPalette(this, current.value<QPalette>());
+        if (edited != current.value<QPalette>())
+            result = QVariant::fromValue(edited);
     } else if (type == QMetaType::QString) {
         bool ok = false;
         const QString text =
@@ -576,11 +661,41 @@ void PropertyEditor::openDialog(QTreeWidgetItem *item, int column) {
 
 void PropertyEditor::contextMenu(const QPoint &pos) {
     QTreeWidgetItem *item = m_tree->itemAt(pos);
-    if (!item || !m_form || !m_form->currentWidget())
+    if (!m_form || !m_form->currentWidget())
         return;
-    const QString property = item->data(0, PropertyRole).toString();
-    if (property.isEmpty())
+    const QString property = item ? item->data(0, PropertyRole).toString() : QString();
+    QWidget *current = m_form->currentWidget();
+    const bool isDynamic = !property.isEmpty() && m_form->dynamicPropertyNames(current).contains(property);
+    if (property.isEmpty() || isDynamic) {
+        // Not a property of the class: only dynamic properties can be added, or removed.
+        QMenu dyn;
+        QAction *add = dyn.addAction(tr("Add Dynamic Property..."));
+        QAction *remove = isDynamic ? dyn.addAction(tr("Remove Dynamic Property")) : nullptr;
+        QAction *chosen = dyn.exec(m_tree->viewport()->mapToGlobal(pos));
+        if (chosen == remove && remove) {
+            m_form->removeDynamicProperty(current, property);
+        } else if (chosen == add) {
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, tr("Add Dynamic Property"), tr("Property name:"),
+                                                       QLineEdit::Normal, QString(), &ok);
+            if (!ok || name.isEmpty())
+                return;
+            const QString type =
+                QInputDialog::getItem(this, tr("Add Dynamic Property"), tr("Type:"),
+                                      {tr("String"), tr("Integer"), tr("Bool"), tr("Double")}, 0, false, &ok);
+            if (!ok)
+                return;
+            QVariant value = QString();
+            if (type == tr("Integer"))
+                value = 0;
+            else if (type == tr("Bool"))
+                value = false;
+            else if (type == tr("Double"))
+                value = 0.0;
+            m_form->addDynamicProperty(current, name, value);
+        }
         return;
+    }
     QMenu menu;
     QAction *reset = menu.addAction(tr("Reset"));
     reset->setEnabled(m_form->isPropertyChanged(m_form->currentWidget(), property));

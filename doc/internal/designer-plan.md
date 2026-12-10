@@ -283,4 +283,10 @@ list, pixmap and icon (double click the value or press Enter), written as Design
 F2, Enter commits, Escape cancels). Left in milestone 5: palette, style sheet and rich text editors, locale (the form
 builder does not read `locale` yet), dynamic properties, the translation sub-properties (`notr`, `comment`, `id`).
 
-Next: the rest of milestone 5.
+Milestone 5, part 2 (2026-12-10): palette editor (a table of the roles in the three groups, written whole), the
+translation settings of strings (`notr`, `comment`: context menu of the property editor), multi-line editing of style
+sheets and tool tips, dynamic properties (`stdset="0"`: add and remove in the context menu, edit in the editor).
+Left from milestone 5: locale (the form builder does not read `locale` yet), the translation `id`, rich text with
+formatting tools (the dialog edits the HTML as text), a palette editor with "detect from widget".
+
+Next: milestone 6.

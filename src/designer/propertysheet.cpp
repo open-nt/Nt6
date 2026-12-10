@@ -10,6 +10,7 @@
 #include <QtGui/qfont.h>
 #include <QtGui/qicon.h>
 #include <QtGui/qkeysequence.h>
+#include <QtGui/qpalette.h>
 #include <QtGui/qpixmap.h>
 #include <QtWidgets/qsizepolicy.h>
 #include <QtWidgets/qwidget.h>
@@ -41,6 +42,7 @@ bool isScalar(int type) {
     case QMetaType::QKeySequence:
     case QMetaType::QPixmap:
     case QMetaType::QIcon:
+    case QMetaType::QPalette:
         return true;
     default:
         return false;
@@ -237,6 +239,37 @@ DomPtr propertyElement(const QMetaProperty &property, const QVariant &value, con
                                    QStringLiteral("Qt::") + QString::fromLatin1(key ? key : "ArrowCursor")));
     } else if (type == QMetaType::QKeySequence) {
         p->children.append(element(QStringLiteral("string"), value.value<QKeySequence>().toString()));
+    } else if (type == QMetaType::QPalette) {
+        static const char *const roles[] = {
+            "WindowText", "Button",      "Light",         "Midlight", "Dark",        "Mid",         "Text",
+            "BrightText", "ButtonText",  "Base",          "Window",   "Shadow",      "Highlight",   "HighlightedText",
+            "Link",       "LinkVisited", "AlternateBase", "NoRole",   "ToolTipBase", "ToolTipText", "PlaceholderText"};
+        const auto pal = value.value<QPalette>();
+        auto root = element(QStringLiteral("palette"));
+        const std::pair<const char *, QPalette::ColorGroup> groups[] = {
+            {"active", QPalette::Active}, {"inactive", QPalette::Inactive}, {"disabled", QPalette::Disabled}};
+        for (const auto &g : groups) {
+            auto group = element(QString::fromLatin1(g.first));
+            for (int r = 0; r < int(sizeof roles / sizeof *roles) && r < QPalette::NColorRoles; ++r) {
+                if (r == QPalette::NoRole)
+                    continue;
+                const QBrush &b = pal.brush(g.second, static_cast<QPalette::ColorRole>(r));
+                auto role = element(QStringLiteral("colorrole"));
+                role->setAttribute(QStringLiteral("role"), QString::fromLatin1(roles[r]));
+                auto brush = element(QStringLiteral("brush"));
+                brush->setAttribute(QStringLiteral("brushstyle"), QStringLiteral("SolidPattern"));
+                auto color = element(QStringLiteral("color"));
+                color->setAttribute(QStringLiteral("alpha"), QString::number(b.color().alpha()));
+                numberChild(*color, "red", b.color().red());
+                numberChild(*color, "green", b.color().green());
+                numberChild(*color, "blue", b.color().blue());
+                brush->children.append(color);
+                role->children.append(brush);
+                group->children.append(role);
+            }
+            root->children.append(group);
+        }
+        p->children.append(root);
     } else if (type == QMetaType::QPixmap) {
         // The editor gives the path of the file; a pixmap does not know where it came from.
         p->children.append(element(QStringLiteral("pixmap"), value.toString()));

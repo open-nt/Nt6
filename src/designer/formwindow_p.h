@@ -113,6 +113,11 @@ public:
     void resetProperty(const QList<QWidget *> &widgets, const QString &name);
     // Whether the property is written for the object: the form has an element for it.
     bool isPropertyChanged(const QObject *object, const QString &name) const;
+    // Dynamic properties of a widget, the ones that the form stores with stdset="0": their names, and adding (or
+    // changing the value of) one and removing one. A value is a bool, int, double, string or color.
+    QStringList dynamicPropertyNames(const QObject *object) const;
+    bool addDynamicProperty(QWidget *widget, const QString &name, const QVariant &value);
+    void removeDynamicProperty(QWidget *widget, const QString &name);
     // The translation settings of a string property as the form has them: whether the string is translated (not
     // marked notr) and its comment for the translator.
     bool isTranslatable(const QObject *object, const QString &name) const;

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -25,6 +26,11 @@ constexpr UINT_PTR kModalLoopTimer = 1;
 
 // DWMWA_USE_IMMERSIVE_DARK_MODE, which older headers do not name.
 constexpr DWORD kDarkTitleBar = 20;
+
+// A maximum size from here on is no maximum (QWIDGETSIZE_MAX).
+constexpr int kNoMaximum = 16777215;
+
+quint64 g_shown = 0;
 
 const wchar_t *wide(const QString &text) { return reinterpret_cast<const wchar_t *>(text.utf16()); }
 
@@ -224,6 +230,12 @@ HICON createIcon(const QImage &image) {
 QWindowsWindow::QWindowsWindow(QWindow *window, QWindowsContext *context)
     : QPlatformWindow(window), m_context(context), m_geometry(window->geometry()), m_flags(window->flags()) {
     m_normalPlacement.length = sizeof m_normalPlacement;
+    // What the widget asked of the window before there was a platform window.
+    m_minimum = window->property("_nt_minimumSize").toSize();
+    m_maximum = window->property("_nt_maximumSize").toSize();
+    m_modal = window->property("_nt_modal").toBool();
+    if (const QVariant opacity = window->property("_nt_opacity"); opacity.isValid())
+        m_opacity = std::clamp(opacity.toDouble(), 0.0, 1.0);
     if (const QWindowsScreen *screen = m_context->screenFor(m_geometry))
         if (QScreen *s = screen->screen())
             window->setScreen(s);
@@ -235,8 +247,8 @@ QWindowsWindow::QWindowsWindow(QWindow *window, QWindowsContext *context)
         if (const QScreen *s = owner->screen()) {
             // the title bar stays on the screen
             const QRect area = s->availableGeometry();
-            at.setX(std::max(at.x(), area.left()));
-            at.setY(std::max(at.y(), area.top() + 32));
+            at.setX(std::max(std::min(at.x(), area.right() + 1 - m_geometry.width()), area.left()));
+            at.setY(std::max(std::min(at.y(), area.bottom() + 1 - m_geometry.height()), area.top() + 32));
         }
         m_geometry.moveTopLeft(at);
         QtPrivate::GuiAccess::applyGeometry(window, m_geometry);
@@ -258,10 +270,14 @@ QWindowsWindow::QWindowsWindow(QWindow *window, QWindowsContext *context)
     ::SetWindowLongPtrW(m_handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     m_context->add(this);
     applyDarkTitleBar(QWindowsContext::systemColorScheme() == Qt::ColorScheme::Dark);
+    applyOpacity();
+    applyStyle(); // the close button, which is not part of the style
 }
 
 QWindowsWindow::~QWindowsWindow() {
     m_context->remove(this);
+    if (m_modal && m_visible)
+        updateModalBlocks(m_context);
     if (m_handle) {
         ::SetWindowLongPtrW(m_handle, GWLP_USERDATA, 0);
         ::DestroyWindow(m_handle);
@@ -282,9 +298,32 @@ DWORD QWindowsWindow::style() const {
     if (m_flags.testFlag(Qt::FramelessWindowHint) || type == Qt::Popup || type == Qt::ToolTip ||
         type == Qt::SplashScreen)
         return result | WS_POPUP;
-    if (type == Qt::Dialog || type == Qt::Tool)
-        return result | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
-    return result | WS_OVERLAPPEDWINDOW;
+    result |= type == Qt::Dialog || type == Qt::Tool ? WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
+                                                     : WS_OVERLAPPEDWINDOW;
+    // Flags that name the buttons of the title bar are taken at their word: the ones that are not named are left out.
+    if (customizedButtons()) {
+        result &= ~DWORD(WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
+        if (m_flags.testFlag(Qt::WindowMinimizeButtonHint))
+            result |= WS_MINIMIZEBOX;
+        if (m_flags.testFlag(Qt::WindowMaximizeButtonHint))
+            result |= WS_MAXIMIZEBOX;
+        // Windows shows no button at all without the system menu.
+        if (m_flags & (Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint | Qt::WindowMinimizeButtonHint |
+                       Qt::WindowMaximizeButtonHint))
+            result |= WS_SYSMENU;
+    }
+    if (fixedSize())
+        result &= ~DWORD(WS_THICKFRAME | WS_MAXIMIZEBOX);
+    return result;
+}
+
+bool QWindowsWindow::customizedButtons() const {
+    return (m_flags & (Qt::CustomizeWindowHint | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+                       Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint | Qt::WindowCloseButtonHint)) != 0;
+}
+
+bool QWindowsWindow::fixedSize() const {
+    return m_minimum.width() > 0 && m_minimum.height() > 0 && m_minimum == m_maximum;
 }
 
 DWORD QWindowsWindow::extendedStyle() const {
@@ -294,6 +333,8 @@ DWORD QWindowsWindow::extendedStyle() const {
         result |= WS_EX_TOOLWINDOW;
     if (m_flags.testFlag(Qt::WindowDoesNotAcceptFocus) || type == Qt::ToolTip)
         result |= WS_EX_NOACTIVATE;
+    if (m_opacity < 1.0 && !m_child)
+        result |= WS_EX_LAYERED;
     return result;
 }
 
@@ -317,7 +358,102 @@ void QWindowsWindow::applyStyle() {
         return;
     const DWORD visible = m_visible ? WS_VISIBLE : 0;
     ::SetWindowLongPtrW(m_handle, GWL_STYLE, static_cast<LONG_PTR>(style() | visible));
-    ::SetWindowLongPtrW(m_handle, GWL_EXSTYLE, static_cast<LONG_PTR>(extendedStyle()));
+    // Topmost is kept by SetWindowPos(), not by the style that is written here.
+    const LONG_PTR topmost = ::GetWindowLongPtrW(m_handle, GWL_EXSTYLE) & WS_EX_TOPMOST;
+    ::SetWindowLongPtrW(m_handle, GWL_EXSTYLE, static_cast<LONG_PTR>(extendedStyle()) | topmost);
+    if (m_opacity < 1.0 && !m_child)
+        ::SetLayeredWindowAttributes(m_handle, 0, static_cast<BYTE>(std::lround(m_opacity * 255.0)), LWA_ALPHA);
+    // A title bar whose flags leave the close button out has it greyed: Windows cannot take it away.
+    if (!m_child)
+        if (const HMENU menu = ::GetSystemMenu(m_handle, FALSE)) {
+            const bool closable = !customizedButtons() || m_flags.testFlag(Qt::WindowCloseButtonHint);
+            ::EnableMenuItem(menu, SC_CLOSE, MF_BYCOMMAND | (closable ? MF_ENABLED : MF_GRAYED));
+        }
+}
+
+void QWindowsWindow::applyOpacity() {
+    if (!m_handle || m_child)
+        return;
+    const LONG_PTR style = ::GetWindowLongPtrW(m_handle, GWL_EXSTYLE);
+    if (m_opacity < 1.0) {
+        ::SetWindowLongPtrW(m_handle, GWL_EXSTYLE, style | WS_EX_LAYERED);
+        ::SetLayeredWindowAttributes(m_handle, 0, static_cast<BYTE>(std::lround(m_opacity * 255.0)), LWA_ALPHA);
+    } else if (style & WS_EX_LAYERED) {
+        ::SetWindowLongPtrW(m_handle, GWL_EXSTYLE, style & ~LONG_PTR(WS_EX_LAYERED));
+    }
+}
+
+void QWindowsWindow::setOpacity(qreal level) {
+    m_opacity = std::clamp(level, 0.0, 1.0);
+    applyOpacity();
+}
+
+void QWindowsWindow::setSizeLimits(const QSize &minimum, const QSize &maximum) {
+    if (minimum == m_minimum && maximum == m_maximum)
+        return;
+    const bool wasFixed = fixedSize();
+    m_minimum = minimum;
+    m_maximum = maximum;
+    if (!m_handle || m_child || wasFixed == fixedSize() || m_fullScreen)
+        return;
+    // The frame of a window of one size has no sizing border, and is thinner for it.
+    applyStyle();
+    ::SetWindowPos(m_handle, nullptr, 0, 0, 0, 0,
+                   SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (!m_placedByWindows)
+        setGeometry(m_geometry);
+}
+
+QMargins QWindowsWindow::frameMargins() const {
+    if (m_child || m_fullScreen)
+        return QMargins();
+    const qreal scale = ratio();
+    RECT frame{0, 0, 0, 0};
+    ::AdjustWindowRectExForDpi(&frame, style(), FALSE, extendedStyle(), static_cast<UINT>(std::lround(scale * 96.0)));
+    return QMargins(
+        static_cast<int>(std::lround(-frame.left / scale)), static_cast<int>(std::lround(-frame.top / scale)),
+        static_cast<int>(std::lround(frame.right / scale)), static_cast<int>(std::lround(frame.bottom / scale)));
+}
+
+void QWindowsWindow::setModal(bool modal) {
+    if (m_modal == modal)
+        return;
+    m_modal = modal;
+    if (m_visible)
+        updateModalBlocks(m_context);
+}
+
+// Windows knows nothing of modality: a window that a modal one is in front of is disabled for as long, so that a
+// click on it neither reaches it nor brings it over the modal window. A window that is shown after the modal one,
+// such as a dialog of that dialog, is not blocked by it.
+void QWindowsWindow::updateModalBlocks(QWindowsContext *context) {
+    for (QWindowsWindow *w : context->windows()) {
+        if (!w->m_handle || w->m_child)
+            continue;
+        const int type = static_cast<int>(w->m_flags & Qt::WindowType_Mask);
+        if (type == Qt::Popup || type == Qt::ToolTip)
+            continue;
+        bool blocked = false;
+        for (const QWindowsWindow *modal : context->windows())
+            if (modal != w && modal->m_modal && modal->m_visible && !modal->m_child && modal->m_shown > w->m_shown)
+                blocked = true;
+        if ((::IsWindowEnabled(w->m_handle) != FALSE) == blocked)
+            ::EnableWindow(w->m_handle, blocked ? FALSE : TRUE);
+    }
+}
+
+void QWindowsWindow::reportState(WPARAM kind) {
+    if (m_child)
+        return;
+    Qt::WindowStates states = m_states;
+    states.setFlag(Qt::WindowMinimized, kind == SIZE_MINIMIZED);
+    // A minimized window keeps whether it was maximized, and a full screen one is not resized by the user.
+    if (kind != SIZE_MINIMIZED && !m_fullScreen)
+        states.setFlag(Qt::WindowMaximized, kind == SIZE_MAXIMIZED);
+    if (states == m_states)
+        return;
+    m_states = states;
+    QWindowSystemInterface::handleWindowStateChanged(window(), states);
 }
 
 void QWindowsWindow::setGeometry(const QRect &rect) {
@@ -372,10 +508,16 @@ void QWindowsWindow::setVisible(bool visible) {
     if (!m_handle)
         return;
     if (!visible) {
+        // The windows that a modal one blocked are enabled before it goes, or Windows would activate another program.
+        if (m_modal)
+            updateModalBlocks(m_context);
         ::ShowWindow(m_handle, SW_HIDE);
         QWindowSystemInterface::handleExposeEvent(window(), QRegion());
         return;
     }
+    m_shown = ++g_shown;
+    if (m_modal)
+        updateModalBlocks(m_context);
     const bool activate = !(extendedStyle() & WS_EX_NOACTIVATE);
     int command = activate ? SW_SHOW : SW_SHOWNA;
     if (m_states.testFlag(Qt::WindowMinimized))
@@ -676,7 +818,34 @@ LRESULT QWindowsWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam
         // setGeometry() reports the result itself, once both are done.
         if (!m_inSetGeometry && !(message == WM_SIZE && wParam == SIZE_MINIMIZED))
             reportGeometry();
+        // The user minimizes, maximizes and restores with the title bar and the keyboard, too.
+        if (message == WM_SIZE && m_context->windowOf(handle) &&
+            (wParam == SIZE_MINIMIZED || wParam == SIZE_MAXIMIZED || wParam == SIZE_RESTORED))
+            reportState(wParam);
         return 0;
+    case WM_GETMINMAXINFO: {
+        if (m_child || m_fullScreen)
+            break;
+        // The sizes are of the whole window; the limits of the application are of its client area.
+        const qreal scale = ratio();
+        RECT frame{0, 0, 0, 0};
+        ::AdjustWindowRectExForDpi(&frame, style(), FALSE, extendedStyle(),
+                                   static_cast<UINT>(std::lround(scale * 96.0)));
+        const LONG extraWidth = frame.right - frame.left, extraHeight = frame.bottom - frame.top;
+        auto *info = reinterpret_cast<MINMAXINFO *>(lParam);
+        ::DefWindowProcW(handle, message, wParam, lParam);
+        if (m_minimum.width() > 0)
+            info->ptMinTrackSize.x = std::max(info->ptMinTrackSize.x,
+                                              static_cast<LONG>(std::lround(m_minimum.width() * scale)) + extraWidth);
+        if (m_minimum.height() > 0)
+            info->ptMinTrackSize.y = std::max(info->ptMinTrackSize.y,
+                                              static_cast<LONG>(std::lround(m_minimum.height() * scale)) + extraHeight);
+        if (m_maximum.width() > 0 && m_maximum.width() < kNoMaximum)
+            info->ptMaxTrackSize.x = static_cast<LONG>(std::lround(m_maximum.width() * scale)) + extraWidth;
+        if (m_maximum.height() > 0 && m_maximum.height() < kNoMaximum)
+            info->ptMaxTrackSize.y = static_cast<LONG>(std::lround(m_maximum.height() * scale)) + extraHeight;
+        return 0;
+    }
     case WM_DPICHANGED: {
         const RECT *suggested = reinterpret_cast<const RECT *>(lParam);
         // The monitor, and with it the ratio, has to be the new one before the window takes its new size.
@@ -692,6 +861,11 @@ LRESULT QWindowsWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam
     case WM_CLOSE:
         QWindowSystemInterface::handleCloseEvent(window());
         return 0;
+    case WM_ACTIVATEAPP:
+        // Another program came to the front, or this one did.
+        if (!m_child)
+            QtPrivate::GuiAccess::setApplicationState(wParam ? Qt::ApplicationActive : Qt::ApplicationInactive);
+        break;
     case WM_SETFOCUS:
         QWindowSystemInterface::handleWindowActivated(window());
         return 0;

@@ -13,9 +13,10 @@
     and QGuiApplication::screens() all of them. Windows are created on a screen.
 
     \differences
-    Only the geometry, depth and resolution are available. There is no
-    orientation, refresh rate, manufacturer, virtual siblings or
-    \c grabWindow(). The device pixel ratio is always 1.
+    The geometry, depth, resolution, device pixel ratio and refresh rate are available. There is no
+    orientation, manufacturer or model. refreshRate() and grabWindow() are implemented by the windows
+    platform only: elsewhere the rate is 60 and the grabbed pixmap is null. There is no
+    \c refreshRateChanged() signal.
     \enddifferences
 
     \sa QGuiApplication, QWindow
@@ -107,6 +108,49 @@ qreal QScreen::physicalDotsPerInch() const {
     A QWindow, a QScreen and a QWidget measure in these units, whereas a QImage counts pixels.
 */
 qreal QScreen::devicePixelRatio() const { return m_platform->devicePixelRatio(); }
+
+/*!
+    Returns the approximate vertical refresh rate of the screen in Hz: how many times a second it is redrawn.
+
+    \differences
+    Only the windows platform asks the system. Every other platform returns 60, as Qt does when a screen does
+    not tell its rate.
+    \enddifferences
+
+    \sa grabWindow()
+*/
+qreal QScreen::refreshRate() const { return m_platform->refreshRate(); }
+
+/*!
+    Creates and returns a pixmap constructed by grabbing the contents of the given \a window restricted by
+    QRect(\a x, \a y, \a width, \a height). If \a window is 0, then the entire screen will be grabbed.
+
+    The arguments (\a{x}, \a{y}) specify the offset in the window, whereas (\a{width}, \a{height}) specify the
+    area to be copied. If \a width is negative, the function copies everything to the right border of the window.
+    If \a height is negative, the function copies everything to the bottom of the window.
+
+    The offset and size arguments are specified in device independent pixels. The returned pixmap may be larger
+    than the requested size when grabbing from a high-DPI screen. Call QPixmap::devicePixelRatio() to determine
+    if this is the case.
+
+    The window system identifier (\c WId) can be retrieved using the QWidget::winId() or QWindow::winId()
+    function.
+
+    The grab reads what is on the screen, not what the window would paint: windows that lie over the grabbed
+    one are in the pixmap too, and the parts of the window that are off the screen are not. To get the
+    contents of a widget whatever covers it, use QWidget::grab().
+
+    \warning Grabbing the screen can be refused by the system, for privacy. The pixmap is then null.
+
+    \differences
+    Only the windows platform grabs. Every other platform returns a null pixmap.
+    \enddifferences
+
+    \sa QWidget::grab(), QPixmap::devicePixelRatio(), refreshRate()
+*/
+QPixmap QScreen::grabWindow(WId window, int x, int y, int width, int height) {
+    return m_platform->grabWindow(window, x, y, width, height);
+}
 
 /*!
     \since 6.0

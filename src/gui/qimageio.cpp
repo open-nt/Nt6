@@ -119,7 +119,7 @@ const char *NtImageCodecs::writableFormat(const QByteArray &name) {
     case Kind::Png:
         return "png";
 #endif
-#ifdef NT_HAVE_JPEG
+#if defined(NT_HAVE_JPEG) || defined(NT_HAVE_WIC_JPEG)
     case Kind::Jpeg:
         return "jpeg";
 #endif

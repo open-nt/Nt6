@@ -93,7 +93,15 @@ QAction *findShortcut(QWidget *w, int code, std::vector<const QWidget *> &seen, 
 
 } // namespace
 
-QWidgetWindow::QWidgetWindow(QWidget *widget) : m_widget(widget) {}
+QWidgetWindow::QWidgetWindow(QWidget *widget) : m_widget(widget) {
+    // Whoever changed the state, the application or the user with the title bar, the widget is told.
+    QObject::connect(this, &QWindow::windowStateChanged, this, [this] {
+        if (!m_widget)
+            return;
+        QEvent change(QEvent::WindowStateChange);
+        QCoreApplication::sendEvent(m_widget, &change);
+    });
+}
 
 QWidgetWindow::~QWidgetWindow() = default;
 
@@ -516,7 +524,8 @@ void QWidgetWindow::keyPressEvent(QKeyEvent *event) {
     if (!target)
         target = m_widget;
     const bool handled = propagate(target, QPointF(), [&](const QPointF &) {
-        return QKeyEvent(event->type(), event->key(), event->modifiers(), event->text(), event->isAutoRepeat(),
+        return QKeyEvent(event->type(), event->key(), event->modifiers(), event->nativeScanCode(),
+                         event->nativeVirtualKey(), event->nativeModifiers(), event->text(), event->isAutoRepeat(),
                          static_cast<ushort>(event->count()));
     });
     event->setAccepted(handled);
@@ -544,7 +553,8 @@ void QWidgetWindow::keyReleaseEvent(QKeyEvent *event) {
     if (!target)
         target = m_widget;
     const bool handled = propagate(target, QPointF(), [&](const QPointF &) {
-        return QKeyEvent(event->type(), event->key(), event->modifiers(), event->text(), event->isAutoRepeat(),
+        return QKeyEvent(event->type(), event->key(), event->modifiers(), event->nativeScanCode(),
+                         event->nativeVirtualKey(), event->nativeModifiers(), event->text(), event->isAutoRepeat(),
                          static_cast<ushort>(event->count()));
     });
     event->setAccepted(handled);

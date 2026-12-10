@@ -6,6 +6,9 @@
 
 #include "qlocale_data_p.h"
 #include "qunicode_p.h"
+#ifdef _WIN32
+#include "windows/qlocale_windows_p.h"
+#endif
 
 #include <algorithm>
 #include <cerrno>
@@ -151,6 +154,62 @@ bool defaultSet = false;
 QLocale::NumberOptions optionsFor(const QLocaleData *d) {
     return d == cData() ? QLocale::NumberOptions(QLocale::OmitGroupSeparator) : QLocale::NumberOptions(QLocale::DefaultNumberOptions);
 }
+
+#ifdef _WIN32
+// The system locale on Windows: the locale data of Nt for the user's locale, with the formats that Windows has for
+// the user (who may have changed them in the Settings) in place of those of the table. It is read once, so that
+// every QLocale::system() has the same data and they compare equal.
+struct SystemLocale {
+    QLocaleData data;
+    QtPrivate::WindowsLocale windows; // owns the text that `data` points into, so this is never copied
+    bool valid = false;
+
+    SystemLocale() : data(*cData()), windows(QtPrivate::windowsUserLocale()) {
+        const QLocaleData *base = dataForName(windows.name);
+        if (base == cData())
+            return; // no data for the language: the C locale, as for an unknown LANG
+        data = *base;
+        const QtPrivate::WindowsLocale &w = windows;
+        auto take = [](const char16_t *&field, const QString &text) {
+            if (!text.isEmpty())
+                field = text.utf16();
+        };
+        take(data.decimal, w.decimal);
+        take(data.group, w.group);
+        take(data.minus, w.minus);
+        take(data.longDate, w.longDate);
+        take(data.shortDate, w.shortDate);
+        take(data.longTime, w.longTime);
+        take(data.shortTime, w.shortTime);
+        // A locale with a 24 hour clock may have no text for the halves of the day; both are taken or neither.
+        if (!w.am.isEmpty() && !w.pm.isEmpty()) {
+            data.am = w.am.utf16();
+            data.pm = w.pm.utf16();
+        }
+        take(data.currencySymbol, w.currencySymbol);
+        take(data.currencyFormat, w.currencyFormat);
+        if (!w.currencyIso.isEmpty() && w.currencyIso != str(data.currencyIso)) {
+            // another currency than the one of the territory: its English name in the table no longer fits
+            data.currencyIso = w.currencyIso.utf16();
+            data.currencyName = data.currencyIso;
+        }
+        if (w.currencyDigits >= 0)
+            data.currencyDigits = w.currencyDigits;
+        if (w.firstDay >= Qt::Monday && w.firstDay <= Qt::Sunday)
+            data.firstDay = static_cast<Qt::DayOfWeek>(w.firstDay);
+        if (w.measurement >= 0)
+            data.measurement = static_cast<QLocale::MeasurementSystem>(w.measurement);
+        valid = true;
+    }
+    SystemLocale(const SystemLocale &) = delete;
+    SystemLocale &operator=(const SystemLocale &) = delete;
+};
+
+const SystemLocale &systemLocale() {
+    static const SystemLocale sys;
+    return sys;
+}
+#endif
 
 // --- numbers
 
@@ -1443,13 +1502,35 @@ QString QLocale::createSeparatedList(const QStringList &list) const {
     \since 4.8
     Returns the languages to use for translations in this locale, most
     preferred first, with \a separator between the parts of each name: the
-    full name with the territory, then the language alone.
+    full name with the territory, then the language alone. For the system
+    locale on Windows they are the display languages that the user chose.
 
     \sa bcp47Name(), QTranslator::load()
 */
 QStringList QLocale::uiLanguages(TagSeparator separator) const {
     if (d == cData())
         return {QString(u"C")};
+#ifdef _WIN32
+    if (const SystemLocale &sys = systemLocale(); d == &sys.data && !sys.windows.uiLanguages.isEmpty()) {
+        // The display languages that the user chose in Windows, each followed by its language alone unless a more
+        // specific name of that language comes later.
+        QStringList r;
+        const QStringList &names = sys.windows.uiLanguages;
+        for (qsizetype i = 0; i < names.size(); ++i) {
+            QString full = names.at(i);
+            const QString language = full.section(QChar(u'-'), 0, 0);
+            full.replace(QChar(u'-'), QChar(static_cast<char>(separator)));
+            if (!r.contains(full))
+                r.append(full);
+            bool later = false;
+            for (qsizetype k = i + 1; k < names.size() && !later; ++k)
+                later = names.at(k).section(QChar(u'-'), 0, 0) == language;
+            if (!later && !r.contains(language))
+                r.append(language);
+        }
+        return r;
+    }
+#endif
     const QString lang = QString::fromLatin1(languages[d->language].code);
     const QString full = lang + QChar(static_cast<char>(separator)) + QString::fromLatin1(territories[d->territory].code);
     return {full, lang};
@@ -1485,18 +1566,28 @@ QLocale::NumberOptions QLocale::numberOptions() const { return m_options; }
 QLocale QLocale::c() { return QLocale(cData(), OmitGroupSeparator); }
 
 /*!
-    Returns the system locale, taken from the first of the \c LC_ALL,
-    \c LC_NUMERIC and \c LANG environment variables that is set.
+    Returns the system locale. On Windows it is the locale of the user's
+    regional settings, with the number, date, time and currency formats, the
+    first day of the week and the measurement system that the user chose
+    there; it is read once. Elsewhere it is taken from the first of the
+    \c LC_ALL, \c LC_NUMERIC and \c LANG environment variables that is set.
 
-    \sa setDefault()
+    If Nt has no data for the language, this is the C locale.
+
+    \sa setDefault(), uiLanguages()
 */
 QLocale QLocale::system() {
+#ifdef _WIN32
+    const SystemLocale &sys = systemLocale();
+    return sys.valid ? QLocale(&sys.data, DefaultNumberOptions) : c();
+#else
     for (const char *var : {"LC_ALL", "LC_NUMERIC", "LANG"}) {
         const char *value = std::getenv(var);
         if (value && *value)
             return QLocale(QString::fromLatin1(value));
     }
     return c();
+#endif
 }
 
 /*!

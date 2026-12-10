@@ -2,6 +2,7 @@
 //
 // What Nt Core does differently on Windows. Run it on Windows, or under Wine (see CMakeLists.txt); it prints PASS.
 #include <winsock2.h>
+#include <windows.h>
 
 #include <QtCore>
 #include <cstdio>
@@ -179,6 +180,62 @@ int main(int argc, char **argv) {
         QLibrary missing("nt-has-no-such-library");
         CHECK(!missing.load() && !missing.errorString().isEmpty());
         std::printf("library error: %s\n", qPrintable(missing.errorString()));
+    }
+    {
+        // the system locale is the user's locale of Windows, with the formats of the regional settings
+        auto wide = [](const wchar_t *w) { return QString::fromUtf16(reinterpret_cast<const char16_t *>(w)); };
+        auto info = [&](LCTYPE type) {
+            wchar_t buffer[128] = {};
+            GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, type, buffer, 128);
+            return wide(buffer);
+        };
+        wchar_t buffer[128] = {};
+        GetUserDefaultLocaleName(buffer, 128);
+        const QString windowsName = wide(buffer).replace(QChar(u'-'), QChar(u'_'));
+        const QLocale sys = QLocale::system();
+        std::printf("locale: name=%s windows=%s bcp47=%s ui=%s\n", qPrintable(sys.name()), qPrintable(windowsName),
+                    qPrintable(sys.bcp47Name()), qPrintable(sys.uiLanguages().join(QChar(u','))));
+        CHECK(sys.name() != "C");
+        CHECK(sys.name() == windowsName);
+        CHECK(sys == QLocale::system() && QLocale() == sys);
+        CHECK(!sys.uiLanguages().isEmpty() && sys.uiLanguages().first() != "C");
+        std::printf("locale: decimal='%s' group='%s' number=%s currency=%s first day=%d metric=%d\n",
+                    qPrintable(sys.decimalPoint()), qPrintable(sys.groupSeparator()),
+                    qPrintable(sys.toString(1234567.25, 'f', 2)), qPrintable(sys.toCurrencyString(1234.5)),
+                    int(sys.firstDayOfWeek()), int(sys.measurementSystem() == QLocale::MetricSystem));
+        CHECK(sys.decimalPoint() == info(LOCALE_SDECIMAL));
+        CHECK(sys.groupSeparator() == info(LOCALE_STHOUSAND));
+        CHECK(sys.currencySymbol() == info(LOCALE_SCURRENCY));
+        CHECK(sys.amText() == info(LOCALE_S1159) && sys.pmText() == info(LOCALE_S2359));
+        DWORD firstDay = 0;
+        GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_IFIRSTDAYOFWEEK | LOCALE_RETURN_NUMBER,
+                        reinterpret_cast<wchar_t *>(&firstDay), sizeof(firstDay) / sizeof(wchar_t));
+        CHECK(int(sys.firstDayOfWeek()) == int(firstDay) + 1);
+
+        // dates and times come out as Windows itself writes them
+        SYSTEMTIME st = {};
+        st.wYear = 2026, st.wMonth = 3, st.wDay = 7, st.wDayOfWeek = 6, st.wHour = 15, st.wMinute = 4, st.wSecond = 9;
+        const QDate date(2026, 3, 7);
+        const QTime time(15, 4, 9);
+        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_SHORTDATE, &st, nullptr, buffer, 128, nullptr);
+        std::printf("locale: short date %s (%s) windows %s\n", qPrintable(sys.toString(date, QLocale::ShortFormat)),
+                    qPrintable(sys.dateFormat(QLocale::ShortFormat)), qPrintable(wide(buffer)));
+        CHECK(sys.toString(date, QLocale::ShortFormat) == wide(buffer));
+        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_LONGDATE, &st, nullptr, buffer, 128, nullptr);
+        std::printf("locale: long date %s (%s) windows %s\n", qPrintable(sys.toString(date, QLocale::LongFormat)),
+                    qPrintable(sys.dateFormat(QLocale::LongFormat)), qPrintable(wide(buffer)));
+        CHECK(sys.toString(date, QLocale::LongFormat) == wide(buffer));
+        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &st, nullptr, buffer, 128);
+        std::printf("locale: short time %s (%s) windows %s\n", qPrintable(sys.toString(time, QLocale::ShortFormat)),
+                    qPrintable(sys.timeFormat(QLocale::ShortFormat)), qPrintable(wide(buffer)));
+        CHECK(sys.toString(time, QLocale::ShortFormat) == wide(buffer));
+        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &st, nullptr, buffer, 128);
+        std::printf("locale: long time %s (%s) windows %s\n", qPrintable(sys.toString(time, QLocale::LongFormat)),
+                    qPrintable(sys.timeFormat(QLocale::LongFormat)), qPrintable(wide(buffer)));
+        CHECK(sys.toString(time, QLocale::LongFormat) == wide(buffer));
+        // what was written is read back
+        CHECK(sys.toDate(sys.toString(date, QLocale::ShortFormat), QLocale::ShortFormat) == date);
+        CHECK(sys.toDouble(sys.toString(1234567.25, 'f', 2)) == 1234567.25);
     }
     std::printf("temp=%s home=%s data=%s root=%s\nos=%s %s kernel=%s\n", qPrintable(QDir::tempPath()),
                 qPrintable(QDir::homePath()),

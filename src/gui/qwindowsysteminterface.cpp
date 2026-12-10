@@ -38,6 +38,10 @@ void QWindowSystemInterface::handleGeometryChange(QWindow *window, const QRect &
 
 void QWindowSystemInterface::handleCloseEvent(QWindow *window) { window->close(); }
 
+void QWindowSystemInterface::handleWindowStateChanged(QWindow *window, Qt::WindowStates states) {
+    QtPrivate::GuiAccess::windowStatesChanged(window, states);
+}
+
 void QWindowSystemInterface::handleWindowActivated(QWindow *window) {
     if (!QtPrivate::GuiAccess::inputWindowActivated(window))
         return;

@@ -1048,6 +1048,14 @@ void GuiAccess::setFullScreen(QWindow *window, bool fullScreen) { window->setFul
 
 void GuiAccess::setWindowStates(QWindow *window, Qt::WindowStates states) { window->setWindowStates(states); }
 
+void GuiAccess::windowStatesChanged(QWindow *window, Qt::WindowStates states) {
+    states &= ~Qt::WindowStates(Qt::WindowActive);
+    if (window->m_d->states == states)
+        return;
+    window->m_d->states = states;
+    emit window->windowStateChanged(window->windowState());
+}
+
 void GuiAccess::setQuitOnClose(QWindow *window, bool quit) { window->m_d->quitOnClose = quit; }
 
 bool GuiAccess::quitOnClose(const QWindow *window) { return window->m_d->quitOnClose; }

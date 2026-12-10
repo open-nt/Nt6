@@ -218,7 +218,7 @@ QString QImageWriter::errorString() const { return d->errorString; }
 
 /*!
     Returns the formats the writer can write, as lower-case names: \c "bmp", \c "jpeg" and \c "jpg" when Nt GUI is
-    built with libjpeg, and \c "png" when it is built with zlib.
+    built with libjpeg or for Windows (where the Windows Imaging Component writes them), and \c "png" when it is built with zlib.
 */
 QList<QByteArray> QImageWriter::supportedImageFormats() {
     QList<QByteArray> formats;

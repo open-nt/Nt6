@@ -2,6 +2,7 @@
 #include <QtWidgets/qwidget.h>
 
 #include "gui/qpa/qplatformintegration_p.h"
+#include "gui/qpa/qplatformwindow_p.h"
 #include "gui/qwindow_p.h"
 #include "qlayoutmemo_p.h"
 #include "qwidget_p.h"
@@ -435,6 +436,21 @@ using QtPrivate::WidgetAccess;
 namespace {
 
 // Makes the QWindow of the window `w`, if it has none, with the title, flags and screen of the widget.
+// Tells the window of a top-level widget the least and greatest size that the user may give it: the sizes of the
+// widget, and the least size of its layout.
+void syncSizeLimits(QWidget *w) {
+    auto &d = WidgetAccess::data(w);
+    if (!d.window || !w->isWindow())
+        return;
+    QSize least = d.minimumSize;
+    if (d.layout)
+        least = QtPrivate::expandedTo(least, w->minimumSizeHint());
+    d.window->setProperty("_nt_minimumSize", least);
+    d.window->setProperty("_nt_maximumSize", d.maximumSize);
+    if (QPlatformWindow *platform = QtPrivate::GuiAccess::platformWindow(d.window.get()))
+        platform->setSizeLimits(least, d.maximumSize);
+}
+
 void ensureWindow(QWidget *w) {
     auto &d = WidgetAccess::data(w);
     if (d.window)
@@ -451,6 +467,12 @@ void ensureWindow(QWidget *w) {
     if (d.screen)
         d.window->setScreen(d.screen);
     QtPrivate::GuiAccess::setQuitOnClose(d.window.get(), w->testAttribute(Qt::WA_QuitOnClose));
+    // Read by the platform when it makes the native window.
+    if (d.modality != Qt::NonModal)
+        d.window->setProperty("_nt_modal", true);
+    if (d.windowOpacity < 1.0)
+        d.window->setProperty("_nt_opacity", d.windowOpacity);
+    syncSizeLimits(w);
 }
 
 } // namespace
@@ -1096,6 +1118,7 @@ QSize QWidget::maximumSize() const { return m_d->maximumSize; }
 */
 void QWidget::setMinimumSize(const QSize &size) {
     m_d->minimumSize = size;
+    syncSizeLimits(this);
     if (width() < size.width() || height() < size.height())
         resize(QtPrivate::expandedTo(this->size(), size));
     updateGeometry();
@@ -1115,6 +1138,7 @@ void QWidget::setMinimumSize(const QSize &size) {
 */
 void QWidget::setMaximumSize(const QSize &size) {
     m_d->maximumSize = size;
+    syncSizeLimits(this);
     if (width() > size.width() || height() > size.height())
         resize(QtPrivate::boundedTo(this->size(), size));
     updateGeometry();
@@ -1133,6 +1157,7 @@ void QWidget::setMaximumSize(const QSize &size) {
 void QWidget::setFixedSize(const QSize &size) {
     m_d->minimumSize = size;
     m_d->maximumSize = size;
+    syncSizeLimits(this);
     resize(size);
     updateGeometry();
 }
@@ -1150,6 +1175,7 @@ void QWidget::setFixedSize(const QSize &size) {
 void QWidget::setFixedWidth(int w) {
     m_d->minimumSize.setWidth(w);
     m_d->maximumSize.setWidth(w);
+    syncSizeLimits(this);
     resize(w, height());
     updateGeometry();
 }
@@ -1216,6 +1242,7 @@ void QWidget::setMaximumHeight(int maxh) { setMaximumSize(QSize(maximumSize().wi
 void QWidget::setFixedHeight(int h) {
     m_d->minimumSize.setHeight(h);
     m_d->maximumSize.setHeight(h);
+    syncSizeLimits(this);
     resize(width(), h);
     updateGeometry();
 }
@@ -1588,8 +1615,11 @@ void QWidget::setWindowModality(Qt::WindowModality windowModality) {
     if (shown && m_d->modality != Qt::NonModal)
         WidgetAccess::modalHidden(this);
     m_d->modality = windowModality;
-    if (shown && m_d->window)
+    if (m_d->window) {
         m_d->window->setProperty("_nt_modal", windowModality != Qt::NonModal);
+        if (QPlatformWindow *platform = QtPrivate::GuiAccess::platformWindow(m_d->window.get()))
+            platform->setModal(windowModality != Qt::NonModal);
+    }
     if (shown && windowModality != Qt::NonModal)
         WidgetAccess::modalShown(this);
 }
@@ -1935,6 +1965,7 @@ void QWidget::setVisible(bool visible) {
                 return;
             if (!m_d->geometrySet)
                 adjustSize();
+            syncSizeLimits(this); // the layout has its widgets by now
             m_d->window->setGeometry(m_d->geometry);
             WidgetAccess::activateLayout(this);
             WidgetAccess::sendShowEvents(this);

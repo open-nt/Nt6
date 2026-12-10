@@ -57,8 +57,22 @@
 
     The platform has top-level and child windows, window flags and states, full screen, icons, mouse, wheel and
     keyboard input, cursor shapes, several monitors with their own scale factors, the light or dark color scheme
-    with a matching title bar, and a clipboard for text. Timers keep running while a window is moved or resized.
-    Windows places a window that the application has not moved, and a dialog goes over the middle of its owner.
+    with a matching title bar, and a clipboard for text, images, HTML and lists of files. Timers keep running while a
+    window is moved or resized. Windows places a window that the application has not moved, and a dialog goes over the
+    middle of its owner.
+
+    The state of a window follows the user: minimizing, maximizing and restoring with the title bar change
+    QWidget::windowState() and send QEvent::WindowStateChange. The minimum and maximum size of a window hold while the
+    user resizes it, a window of a fixed size has no sizing border and no maximize button, and window flags that
+    name the buttons of the title bar are followed. QWidget::setWindowOpacity() blends the window. A modal window
+    disables the windows it blocks, so that a click on them does not bring them in front of it.
+    QWidget::frameGeometry() includes the frame of Windows; QWidget::pos() and QWidget::move() are still those of the
+    client area, as on the other platforms of Nt, so \c{move(0, 0)} puts the title bar above the screen.
+
+    QScreen::grabWindow() and QScreen::refreshRate() work, the double click interval and the cursor flash time are
+    those of Windows, and QSystemTrayIcon shows an icon in the notification area, with its tool tip, menu and
+    messages. JPEG images are read and written with the Windows Imaging Component and PNG images with a zlib that
+    is built into Nt Core. QLocale::system() is the locale of the user, with the formats the user chose.
     Fonts are the files in \c{C:\Windows\Fonts} and in the user's own font folder; \c{sans-serif} is Segoe UI.
 
     Not there yet:
@@ -68,9 +82,8 @@
     \li pen and touch input of their own (Windows sends touch as the mouse)
     \li an input method interface: text that an input method commits arrives, but there is no pre-edit text and
         the candidate window is not placed at the cursor
-    \li images and other formats than text on the clipboard of Windows, and drag and drop with other programs
+    \li drag and drop with other programs
     \li the file dialog of Windows (QFileDialog shows its own)
-    \li the icon in the notification area: QSystemTrayIcon::isSystemTrayAvailable() returns \c false
     \li accessibility
     \li Mica, Acrylic and motion in the Fluent style (see \l{Fluent (windows11)})
     \endlist

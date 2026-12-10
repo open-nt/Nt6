@@ -2,7 +2,10 @@
 #include <QtWidgets/qlayout.h>
 #include <QtWidgets/qwidget.h>
 
+#include "gui/qpa/qplatformwindow_p.h"
+#include "gui/qwindow_p.h"
 #include "qwidget_p.h"
+#include "qwidgetwindow_p.h"
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdatastream.h>
@@ -135,7 +138,12 @@ bool WidgetAccess::activateGrabbedShortcut(QWidget *top, int code, bool autoRepe
 
     \sa geometry(), frameSize()
 */
-QRect QWidget::frameGeometry() const { return geometry(); }
+QRect QWidget::frameGeometry() const {
+    if (isWindow() && m_d->window)
+        if (const QPlatformWindow *platform = QtPrivate::GuiAccess::platformWindow(m_d->window.get()))
+            return geometry().marginsAdded(platform->frameMargins());
+    return geometry();
+}
 
 /*!
     \fn QSize QWidget::frameSize() const
@@ -545,10 +553,20 @@ qreal QWidget::windowOpacity() const { return window()->m_d->windowOpacity; }
 /*!
     \since 6.0
 
-    Sets the opacity of the window to \a level, kept between 0.0 and 1.0. Nt
-    keeps the value; the window system does not blend the window.
+    Sets the opacity of the window to \a level, kept between 0.0 and 1.0. The
+    window system blends the window on Windows; the other platforms keep the
+    value only.
 */
-void QWidget::setWindowOpacity(qreal level) { window()->m_d->windowOpacity = std::clamp(level, 0.0, 1.0); }
+void QWidget::setWindowOpacity(qreal level) {
+    QWidget *top = window();
+    level = std::clamp(level, 0.0, 1.0);
+    top->m_d->windowOpacity = level;
+    if (!top->m_d->window)
+        return;
+    top->m_d->window->setProperty("_nt_opacity", level);
+    if (QPlatformWindow *platform = QtPrivate::GuiAccess::platformWindow(top->m_d->window.get()))
+        platform->setOpacity(level);
+}
 
 /*!
     \since 6.0

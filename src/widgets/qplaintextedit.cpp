@@ -96,6 +96,8 @@ bool isWordChar(QChar c) { return c.isLetterOrNumber() || c == QChar('_'); }
 */
 QPlainTextEdit::QPlainTextEdit(QWidget *parent) : QAbstractScrollArea(parent) {
     setFocusPolicy(Qt::StrongFocus);
+    if (viewport())
+        viewport()->setCursor(Qt::IBeamCursor);
     m_blockStarts.push_back(0);
     m_lines.push_back(VLine{0, 0, 0});
     layoutText();

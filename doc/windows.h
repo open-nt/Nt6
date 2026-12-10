@@ -12,7 +12,7 @@
     each monitor.
 
     The port is at its first stage. It is cross built with MinGW-w64 from Linux and has been run under Wine 10
-    only, \b not yet on Windows itself. There is no MSVC build, no installation or package, and no continuous
+    and on Windows 11 (build 26100) in a virtual machine. There is no MSVC build, no installation or package, and no continuous
     integration for it.
 
     \section1 What is built
@@ -58,6 +58,7 @@
     The platform has top-level and child windows, window flags and states, full screen, icons, mouse, wheel and
     keyboard input, cursor shapes, several monitors with their own scale factors, the light or dark color scheme
     with a matching title bar, and a clipboard for text. Timers keep running while a window is moved or resized.
+    Windows places a window that the application has not moved, and a dialog goes over the middle of its owner.
     Fonts are the files in \c{C:\Windows\Fonts} and in the user's own font folder; \c{sans-serif} is Segoe UI.
 
     Not there yet:
@@ -82,17 +83,18 @@
     \li QProcess, QFileSystemWatcher, QSharedMemory, QSystemSemaphore and QStorageInfo are left out, and
         \c QT_NO_PROCESS and the matching macros are defined.
     \li QSocketNotifier does not work.
-    \li QLibrary does not load libraries.
+    \li QLibrary loads a DLL with \c LoadLibrary(); the load hints are ignored.
     \li QThread::terminate() is not supported.
     \li Named time zones are not read, as Windows has no zoneinfo database. Local time works from 1970.
-    \li QFile::moveToTrash() fails.
+    \li QFile::moveToTrash() moves the file to the Recycle Bin, and cannot say what its path there is.
     \li QFile::setPermissions() can only change the read-only attribute. QFileInfo::owner() and
         QFileInfo::group() are empty.
     \li QFile::link() needs developer mode or the right to make symbolic links, and QFile::readLink() returns
         the resolved target, not the one that was stored.
     \li QSettings writes INI files, not the registry.
-    \li The directories of QStandardPaths are under \c{%LOCALAPPDATA%} or are the XDG ones below the home
-        directory; they are not yet all the known folders of Windows.
+    \li The desktop, documents, music, videos, pictures, downloads, public and templates directories of
+        QStandardPaths are the known folders of Windows. The others are under \c{%LOCALAPPDATA%} or are the XDG
+        ones below the home directory.
     \endlist
 
     \section1 Testing

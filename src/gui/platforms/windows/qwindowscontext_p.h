@@ -91,6 +91,7 @@ private:
     bool m_child = false;
     bool m_visible = false;
     bool m_inSetGeometry = false;
+    bool m_placedByWindows = false; // made at CW_USEDEFAULT; the position is not reported yet
     bool m_trackingLeave = false;
     bool m_fullScreen = false;
     WINDOWPLACEMENT m_normalPlacement{};

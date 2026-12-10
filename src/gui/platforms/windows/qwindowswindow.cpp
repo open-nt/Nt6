@@ -2,6 +2,7 @@
 #include "qwindowscontext_p.h"
 
 #include "qpa/qwindowsysteminterface_p.h"
+#include "qwindow_p.h"
 #include "windows/qwindowswait_p.h"
 
 #include <QtCore/qcoreapplication.h>
@@ -226,10 +227,29 @@ QWindowsWindow::QWindowsWindow(QWindow *window, QWindowsContext *context)
     if (const QWindowsScreen *screen = m_context->screenFor(m_geometry))
         if (QScreen *s = screen->screen())
             window->setScreen(s);
+    // A dialog that the application has not placed goes over the middle of the window it belongs to.
+    if (QWindow *owner = window->transientParent();
+        owner && owner->isVisible() && QtPrivate::GuiAccess::positionAutomatic(window) &&
+        !(style() & (WS_POPUP | WS_CHILD))) {
+        QPoint at = owner->geometry().center() - QPoint(m_geometry.width() / 2, m_geometry.height() / 2);
+        if (const QScreen *s = owner->screen()) {
+            // the title bar stays on the screen
+            const QRect area = s->availableGeometry();
+            at.setX(std::max(at.x(), area.left()));
+            at.setY(std::max(at.y(), area.top() + 32));
+        }
+        m_geometry.moveTopLeft(at);
+        QtPrivate::GuiAccess::applyGeometry(window, m_geometry);
+        QtPrivate::GuiAccess::setPositionAutomatic(window, false);
+    }
     const RECT frame = frameRect(m_geometry);
-    m_handle = ::CreateWindowExW(extendedStyle(), QWindowsContext::windowClassName(), L"", style(), frame.left,
-                                 frame.top, frame.right - frame.left, frame.bottom - frame.top, nullptr, nullptr,
-                                 m_context->instance(), nullptr);
+    // A window that the application has not placed would have its client area at (0, 0), and so its title bar
+    // above the screen. Windows places such a window instead, as a window manager does on X11. Only an
+    // overlapped window can be made at CW_USEDEFAULT.
+    m_placedByWindows = QtPrivate::GuiAccess::positionAutomatic(window) && !(style() & (WS_POPUP | WS_CHILD));
+    m_handle = ::CreateWindowExW(extendedStyle(), QWindowsContext::windowClassName(), L"", style(),
+                                 m_placedByWindows ? CW_USEDEFAULT : frame.left, frame.top, frame.right - frame.left,
+                                 frame.bottom - frame.top, nullptr, nullptr, m_context->instance(), nullptr);
     if (!m_handle) {
         qWarning("Nt GUI (windows): CreateWindowEx failed: %lu", ::GetLastError());
         return;
@@ -305,10 +325,16 @@ void QWindowsWindow::setGeometry(const QRect &rect) {
     if (!m_handle || m_fullScreen || ::IsZoomed(m_handle) || ::IsIconic(m_handle))
         return;
     const RECT frame = frameRect(rect);
+    // The first geometry of a window that Windows placed still has the position that was never set: keep the
+    // place Windows chose and report it. From then on the window has a position like any other.
+    const bool keepPosition = m_placedByWindows && !m_child && QtPrivate::GuiAccess::positionAutomatic(window());
+    m_placedByWindows = false;
     m_inSetGeometry = true;
     ::SetWindowPos(m_handle, nullptr, frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top,
-                   SWP_NOZORDER | SWP_NOACTIVATE);
+                   SWP_NOZORDER | SWP_NOACTIVATE | (keepPosition ? SWP_NOMOVE : 0));
     m_inSetGeometry = false;
+    if (keepPosition)
+        QtPrivate::GuiAccess::setPositionAutomatic(window(), false);
     // Windows may keep the window from being as small, or as large, as it was asked to be.
     reportGeometry();
 }

@@ -51,7 +51,8 @@ QStringList QStyleFactory::keys() {
 
 /*!
     Returns a new style of the kind called \a key, or \c nullptr if there
-    is no such style. The case of \a key does not matter. The caller owns
+    is no such style. The case of \a key does not matter. The object name of the
+    style is the key in lower case, as in Qt. The caller owns
     the style; QApplication::setStyle() takes it over.
 
     \sa keys()
@@ -60,18 +61,21 @@ QStyle *QStyleFactory::create(const QString &key) {
     if (key.compare(QStringLiteral("Fusion"), Qt::CaseInsensitive) == 0) {
         auto *style = new QFusionStyle;
         style->m_name = QStringLiteral("Fusion");
+        style->setObjectName(QStringLiteral("fusion"));
         return style;
     }
     // Nt only: Material 3 Expressive.
     if (key.compare(QStringLiteral("Material3"), Qt::CaseInsensitive) == 0) {
         auto *style = new QMaterialStyle;
         style->m_name = QStringLiteral("Material3");
+        style->setObjectName(QStringLiteral("material3"));
         return style;
     }
     // Nt only: the style for GNOME.
     if (key.compare(QStringLiteral("NtAdwaita"), Qt::CaseInsensitive) == 0) {
         auto *style = new QNtAdwaitaStyle;
         style->m_name = QStringLiteral("NtAdwaita");
+        style->setObjectName(QStringLiteral("ntadwaita"));
         return style;
     }
     // The style for Windows 11, under the key that Qt has for it; "Fluent" is the same.
@@ -79,6 +83,7 @@ QStyle *QStyleFactory::create(const QString &key) {
         key.compare(QStringLiteral("Fluent"), Qt::CaseInsensitive) == 0) {
         auto *style = new QFluentStyle;
         style->m_name = QStringLiteral("windows11");
+        style->setObjectName(QStringLiteral("windows11"));
         return style;
     }
     return nullptr;

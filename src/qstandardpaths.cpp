@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <string>
 #ifdef _WIN32
@@ -115,6 +116,22 @@ QString withApp(const QString &base) {
 QString userDir(const char *key, const char *fallbackName) {
     const QString home = homeDir();
     QString result;
+#ifdef _WIN32
+    // The folders are those of Windows, which the user may have moved, unless the XDG file names another.
+    if (!g_testMode) {
+        using QtPrivate::KnownFolder;
+        static const struct {
+            const char *key;
+            KnownFolder folder;
+        } folders[] = {{"XDG_DESKTOP_DIR", KnownFolder::Desktop},   {"XDG_DOCUMENTS_DIR", KnownFolder::Documents},
+                       {"XDG_MUSIC_DIR", KnownFolder::Music},       {"XDG_VIDEOS_DIR", KnownFolder::Videos},
+                       {"XDG_PICTURES_DIR", KnownFolder::Pictures}, {"XDG_DOWNLOAD_DIR", KnownFolder::Downloads},
+                       {"XDG_PUBLICSHARE_DIR", KnownFolder::Public}, {"XDG_TEMPLATES_DIR", KnownFolder::Templates}};
+        for (const auto &entry : folders)
+            if (std::strcmp(entry.key, key) == 0)
+                result = QDir::cleanPath(QtPrivate::knownFolder(entry.folder));
+    }
+#endif
     std::ifstream in((configHome() + QString::fromUtf8("/user-dirs.dirs")).toStdString());
     std::string line;
     const std::string prefix = std::string(key) + "=";
@@ -130,7 +147,7 @@ QString userDir(const char *key, const char *fallbackName) {
         QString v = QString::fromStdString(value);
         if (v.startsWith(QString::fromUtf8("$HOME")))
             v = home + v.mid(5);
-        if (v.startsWith(QChar(u'/')))
+        if (QDir::isAbsolutePath(v))
             result = QDir::cleanPath(v);
     }
     if (result.isEmpty() || result == home)

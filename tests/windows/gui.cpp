@@ -73,6 +73,22 @@ int main(int argc, char **argv) {
     w.activateWindow();
     pump(500);
     HWND h = reinterpret_cast<HWND>(w.winId());
+    {
+        // The application did not place the window, so Windows did: the title bar is on the screen, not above it,
+        // and the widget knows where its client area is.
+        RECT fr;
+        GetWindowRect(h, &fr);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof mi;
+        GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+        POINT placed{0, 0};
+        ClientToScreen(h, &placed);
+        std::printf("placed: frame top %ld, work top %ld, client %ld,%ld, widget %d,%d\n", fr.top, mi.rcWork.top,
+                    placed.x, placed.y, w.geometry().x(), w.geometry().y());
+        CHECK(fr.top >= mi.rcWork.top && placed.y > fr.top);
+        CHECK(w.geometry().x() == qRound(placed.x / w.devicePixelRatioF()) &&
+              w.geometry().y() == qRound(placed.y / w.devicePixelRatioF()));
+    }
     CHECK(IsWindow(h));
     CHECK(IsWindowVisible(h));
     wchar_t title[128];

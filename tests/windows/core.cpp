@@ -84,6 +84,41 @@ int main(int argc, char **argv) {
     CHECK(clock.elapsed() >= 55 && clock.elapsed() < 2000);
     CHECK(worker->wait(2000));
     delete worker;
+    {
+        // the folders of the user are those of Windows
+        const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        const QString downloads = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+        const QString desktop = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+        std::printf("documents=%s downloads=%s desktop=%s\n", qPrintable(documents), qPrintable(downloads),
+                    qPrintable(desktop));
+        CHECK(QDir::isAbsolutePath(documents) && QFileInfo(documents).isDir());
+        CHECK(QDir::isAbsolutePath(downloads) && QFileInfo(downloads).isDir());
+        CHECK(QDir::isAbsolutePath(desktop) && !desktop.contains(QChar(u'\\')));
+    }
+    {
+        // the trash is the Recycle Bin
+        const QString doomed = tmp.path() + "/doomed.txt";
+        {
+            QFile f(doomed);
+            CHECK(f.open(QIODevice::WriteOnly) && f.write("x") == 1);
+        }
+        CHECK(QFile::moveToTrash(doomed));
+        CHECK(!QFileInfo::exists(doomed));
+        CHECK(!QFile::moveToTrash(tmp.path() + "/never-there.txt"));
+    }
+    {
+        // libraries load, and their functions are found
+        QLibrary kernel("kernel32");
+        CHECK(kernel.load());
+        CHECK(QLibrary::isLibrary("kernel32.DLL") && !QLibrary::isLibrary("kernel32.txt"));
+        using Tick = unsigned long (__stdcall *)();
+        const auto tick = reinterpret_cast<Tick>(kernel.resolve("GetTickCount"));
+        CHECK(tick && tick() > 0);
+        CHECK(!kernel.resolve("NtHasNoSuchFunction") && !kernel.errorString().isEmpty());
+        QLibrary missing("nt-has-no-such-library");
+        CHECK(!missing.load() && !missing.errorString().isEmpty());
+        std::printf("library error: %s\n", qPrintable(missing.errorString()));
+    }
     std::printf("temp=%s home=%s data=%s root=%s\nos=%s %s kernel=%s\n", qPrintable(QDir::tempPath()),
                 qPrintable(QDir::homePath()),
                 qPrintable(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)),

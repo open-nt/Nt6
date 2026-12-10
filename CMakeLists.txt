@@ -1414,6 +1414,24 @@ target_include_directories(NtSvgWidgets
 target_link_libraries(NtSvgWidgets PUBLIC NtSvg NtWidgets)
 nt_set_compile_options(NtSvgWidgets)
 
+# Nt UI Tools: QUiLoader builds the widgets of a Qt Widgets Designer form (.ui) while the program runs.
+add_library(NtUiTools
+    src/uitools/quiloader.cpp
+    src/uitools/ui_dom.cpp
+    src/uitools/uibuilder.cpp
+)
+add_library(Nt::UiTools ALIAS NtUiTools)
+add_library(Qt6::UiTools ALIAS NtUiTools)
+target_include_directories(NtUiTools
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtUiTools>
+        $<INSTALL_INTERFACE:include/nt6/QtUiTools>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/uitools
+)
+target_link_libraries(NtUiTools PUBLIC NtWidgets)
+nt_set_compile_options(NtUiTools)
+
 # Nt Print Support: QPrinter paints PDF with the engine of QPdfWriter, through the private headers of Nt GUI, and
 # hands it to CUPS through its command line tools on Unix. Other platforms have no printers yet.
 if(NOT NT_ANDROID)
@@ -2067,6 +2085,7 @@ endif()
 nt_moc_library(NtWidgets include/QtWidgets)
 nt_moc_library(NtSvg include/QtSvg)
 nt_moc_library(NtSvgWidgets include/QtSvgWidgets)
+nt_moc_library(NtUiTools include/QtUiTools)
 if(TARGET NtLocation)
     nt_moc_library(NtLocation include/QtLocation)
 endif()
@@ -2874,6 +2893,14 @@ if(NT_BUILD_TESTS)
     nt_set_compile_options(nt_touch_tests)
 
     # The Qt APIs that the ldm programs needed: widgets, item views, icons, context menus, keys and more.
+    add_executable(nt_uitools_tests tests/test_uitools.cpp)
+    target_include_directories(nt_uitools_tests PRIVATE src/uitools)
+    target_compile_definitions(nt_uitools_tests PRIVATE NT_UI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui")
+    target_link_libraries(nt_uitools_tests PRIVATE Nt::UiTools)
+    add_test(NAME nt_uitools_tests COMMAND nt_uitools_tests)
+    set_tests_properties(nt_uitools_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_uitools_tests)
+    nt_enable_automoc(nt_uitools_tests)
     add_executable(nt_widgets_properties_tests tests/test_widgets_properties.cpp)
     target_link_libraries(nt_widgets_properties_tests PRIVATE Nt::Widgets)
     add_test(NAME nt_widgets_properties_tests COMMAND nt_widgets_properties_tests)

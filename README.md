@@ -462,6 +462,22 @@ int words = QtConcurrent::blockingMappedReduced(files, countWords, [](int &total
 
 Differences from Qt: items are handed out in blocks of a fixed size rather than an adaptive one; waiting for a non-blocking map from a thread of a saturated pool does not lend that thread to the pool (the `blocking` functions do work there); results of type `bool` cannot be read from a `QFuture`.
 
+### Nt UI Tools: implemented
+
+Nt UI Tools builds the widgets of a form that Qt Widgets Designer saved (a `.ui` file, version 4.0) while the program runs. `Nt::UiTools` (or `Qt6::UiTools`); include `<QtUiTools>`.
+
+```cpp
+QUiLoader loader;
+QFile file(":/forms/settings.ui");
+file.open(QFile::ReadOnly);
+QWidget *form = loader.load(&file, parent);
+auto *name = form->findChild<QLineEdit *>("nameEdit");
+```
+
+It makes the widgets of the Designer widget box and the box, grid, form and stacked layouts, with their properties (enumerations, sets, sizes, size policies, fonts, icons, palettes), layout margins, spacing and stretch, pages of tab widgets, tool boxes and stacked widgets, main windows with menus, tool bars, dock widgets and actions, the items of combo boxes and list, tree and table widgets, button groups, buddies, tab order, signal and slot connections, translations (`QCoreApplication::translate()` with the class of the form as context) and promoted widgets (made as the class they extend, or by a reimplemented `createWidget()`).
+
+Differences from Qt: there are no Designer plug-ins to load; the `locale` property, the `resources` element and language change handling are not used. `ntuic`, which compiles a `.ui` file to C++, is planned (`doc/internal/designer-plan.md`).
+
 ### Nt XML: implemented
 
 Nt XML is the document object model: a whole XML document in memory as a tree that a program walks, searches, changes and writes out again. It reads with `QXmlStreamReader` of Nt Core and needs nothing else. `Nt::Xml` (or `Qt6::Xml`); include `<QtXml>`.
@@ -713,7 +729,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | (none, [Nt Only](#nt-only)) | Nt Twin | ✔ (geodesy, entities, DIS) |
 | (none, [Nt Only](#nt-only)) | Nt Twin Network | ✔ |
 | (none, [Nt Only](#nt-only)) | Nt Comms | ✔ |
-| Qt UI Tools | Nt UI Tools |  |
+| Qt UI Tools | Nt UI Tools | ✔ (`QUiLoader`; see [Nt UI Tools](#nt-ui-tools-implemented)) |
 | Qt Virtual Keyboard | Nt Virtual Keyboard |  |
 | Qt Wayland Compositor | Nt Wayland Compositor |  |
 | Qt WebChannel | Nt WebChannel |  |

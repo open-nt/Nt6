@@ -231,4 +231,26 @@ Left from the audit, to decide as the form code needs them: `QTextEdit` is a `QP
 `QCalendarWidget::firstDayOfWeek`; they change what a saved form writes, not what it means); the `Qt::` subset enums
 (`Key`, `WidgetAttribute`, `WindowType`, `BrushStyle`, ...).
 
-Next: finish milestone 0 (`./check.sh`, commit), then milestone 1.
+Milestone 1, `QUiLoader` (2026-12-10), committed after milestone 0:
+
+* `NtUiTools` (`include/QtUiTools/`, `src/uitools/`). The document tree is a generic one (`ui_dom_p.h`: tag,
+  attributes, text, children) with a reader and a writer that gives back the bytes of a Designer file; the typed
+  parts are read where they are used. This is simpler than the typed DOM of "Shape" above and loses nothing, since
+  the writer keeps every element it does not know. `UiBuilder` (`uibuilder_p.h`) turns the tree into widgets with
+  virtual `createWidget()`, `createLayout()`, `createAction()` and `createActionGroup()`; `QUiLoader` forwards to
+  its own virtuals.
+* Done: all widgets of the widget box that Nt has, the five layouts with margins, spacing, stretch, spans and
+  alignment, spacers, properties of every type but `locale`, translations, containers (tab widget, tool box,
+  stacked widget, scroll area, splitter, dock widget, MDI area, main window with menu bar, tool bars and status
+  bar), actions and groups, items of combo boxes and list, tree and table widgets, header attributes, button
+  groups, buddies, tab order, connections, promoted widgets.
+* Checked against Qt: `~/.cache/nt-check/uidump` loads `.ui` files with Qt's `QUiLoader` and Nt's, dumps the widget
+  trees and diffs them (`run.sh`). The 13 real forms on this machine (wpa_gui, ldmx, ToolX, bit monitor) load in
+  both and agree on classes, names, items, layouts and set properties; what is left are library defaults (below).
+* Test: `tests/test_uitools.cpp` with the forms in `tests/ui/`.
+* Library differences the comparison shows, none of them in the loader: `QSpinBox` and a few other widgets have
+  another default size policy (Preferred, Qt: Minimum), `QGroupBox` puts the title into its layout's margins,
+  `QListWidget` makes row 0 current, the default `dragDropMode`/`selectionRectVisible` of list widgets, the view
+  scroll modes (per pixel against per item), `QMainWindow` and `QToolBar` have layouts of their own class.
+
+Next: milestone 2, `ntuic` and `NtUic.cmake`.

@@ -109,8 +109,8 @@ void QAction::setText(const QString &text) {
 }
 
 /*!
-    Returns the text of the action without the mnemonic marks: \c{"&Open"} gives \c{"Open"}, unless setIconText() set
-    another one.
+    Returns the text of the action without the mnemonic marks and a trailing ellipsis: \c{"&Open..."} gives
+    \c{"Open"}, unless setIconText() set another one.
 */
 QString QAction::iconText() const {
     if (!m_iconText.isEmpty())
@@ -127,6 +127,8 @@ QString QAction::iconText() const {
         }
         plain += m_text.at(i);
     }
+    if (plain.endsWith(QLatin1String("...")))
+        plain.chop(3);
     return plain;
 }
 

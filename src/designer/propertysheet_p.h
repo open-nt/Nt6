@@ -36,6 +36,9 @@ QVariant defaultValue(const QString &className, const QString &name);
 QtUiPrivate::DomPtr propertyElement(const QMetaProperty &property, const QVariant &value,
                                     const QtUiPrivate::DomNode *previous = nullptr);
 
+// The value to write to an object: a path that the editor gives for a pixmap or an icon becomes the pixmap or icon.
+QVariant propertyValueFor(const QMetaProperty &property, const QVariant &value);
+
 // The text of an enumeration or flags value as the form writes it ("Qt::AlignmentFlag::AlignLeft|...").
 QString enumText(const QMetaProperty &property, const QVariant &value);
 

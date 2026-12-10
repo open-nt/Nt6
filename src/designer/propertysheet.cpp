@@ -6,6 +6,11 @@
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qset.h>
 #include <QtGui/qcolor.h>
+#include <QtGui/qcursor.h>
+#include <QtGui/qfont.h>
+#include <QtGui/qicon.h>
+#include <QtGui/qkeysequence.h>
+#include <QtGui/qpixmap.h>
 #include <QtWidgets/qsizepolicy.h>
 #include <QtWidgets/qwidget.h>
 
@@ -31,6 +36,11 @@ bool isScalar(int type) {
     case QMetaType::QPoint:
     case QMetaType::QStringList:
     case QMetaType::QColor:
+    case QMetaType::QFont:
+    case QMetaType::QCursor:
+    case QMetaType::QKeySequence:
+    case QMetaType::QPixmap:
+    case QMetaType::QIcon:
         return true;
     default:
         return false;
@@ -204,6 +214,36 @@ DomPtr propertyElement(const QMetaProperty &property, const QVariant &value, con
         numberChild(*s, "green", c.green());
         numberChild(*s, "blue", c.blue());
         p->children.append(s);
+    } else if (type == QMetaType::QFont) {
+        const QFont f = value.value<QFont>();
+        auto s = element(QStringLiteral("font"));
+        if (!f.family().isEmpty())
+            s->append(QStringLiteral("family"), f.family());
+        if (f.pointSize() > 0)
+            numberChild(*s, "pointsize", f.pointSize());
+        else if (f.pixelSize() > 0)
+            numberChild(*s, "pixelsize", f.pixelSize());
+        for (const auto &flag : {std::pair<const char *, bool>{"bold", f.bold()},
+                                 {"italic", f.italic()},
+                                 {"underline", f.underline()},
+                                 {"strikeout", f.strikeOut()}})
+            if (flag.second)
+                s->append(QString::fromLatin1(flag.first), QStringLiteral("true"));
+        p->children.append(s);
+    } else if (type == QMetaType::QCursor) {
+        const QMetaEnum e = Qt::staticMetaObject.enumerator(Qt::staticMetaObject.indexOfEnumerator("CursorShape"));
+        const char *key = e.valueToKey(value.value<QCursor>().shape());
+        p->children.append(element(QStringLiteral("cursorShape"),
+                                   QStringLiteral("Qt::") + QString::fromLatin1(key ? key : "ArrowCursor")));
+    } else if (type == QMetaType::QKeySequence) {
+        p->children.append(element(QStringLiteral("string"), value.value<QKeySequence>().toString()));
+    } else if (type == QMetaType::QPixmap) {
+        // The editor gives the path of the file; a pixmap does not know where it came from.
+        p->children.append(element(QStringLiteral("pixmap"), value.toString()));
+    } else if (type == QMetaType::QIcon) {
+        auto icon = element(QStringLiteral("iconset"));
+        icon->append(QStringLiteral("normaloff"), value.toString());
+        p->children.append(icon);
     } else if (type == qMetaTypeId<QSizePolicy>()) {
         const auto sp = value.value<QSizePolicy>();
         auto s = element(QStringLiteral("sizepolicy"));
@@ -216,6 +256,17 @@ DomPtr propertyElement(const QMetaProperty &property, const QVariant &value, con
         return nullptr;
     }
     return p;
+}
+
+QVariant propertyValueFor(const QMetaProperty &property, const QVariant &value) {
+    const int type = property.metaType().id();
+    if (value.metaType().id() == QMetaType::QString) {
+        if (type == QMetaType::QPixmap)
+            return QVariant::fromValue(QPixmap(value.toString()));
+        if (type == QMetaType::QIcon)
+            return QVariant::fromValue(QIcon(value.toString()));
+    }
+    return value;
 }
 
 QString uniqueName(const QString &className, const QSet<QString> &used) {

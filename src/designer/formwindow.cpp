@@ -15,6 +15,7 @@
 #include <QtGui/qpainter.h>
 #include <QtGui/qundostack.h>
 #include <QtUiTools/quiloader.h>
+#include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qgroupbox.h>
 #include <QtWidgets/qlayout.h>
@@ -679,7 +680,16 @@ public:
         update();
     }
 
+    void mouseDoubleClickEvent(QMouseEvent *e) override {
+        if (e->button() == Qt::LeftButton)
+            m_fw->editText(m_fw->widgetAt(e->position().toPoint()));
+    }
+
     void keyPressEvent(QKeyEvent *e) override {
+        if (e->key() == Qt::Key_F2 && m_fw->currentWidget()) {
+            m_fw->editText(m_fw->currentWidget());
+            return;
+        }
         const bool shift = e->modifiers() & Qt::ShiftModifier;
         const bool control = e->modifiers() & Qt::ControlModifier;
         const QSize g = m_fw->snapToGrid() && !control ? m_fw->grid() : QSize(1, 1);
@@ -834,6 +844,71 @@ void FormWindow::updateModified() {
 }
 
 void FormWindow::raiseOverlay() { m_overlay->raise(); }
+
+namespace {
+
+// The line edit of in-place editing: Escape gives it up, focus out and Enter commit.
+class InPlaceEdit : public QLineEdit {
+public:
+    using QLineEdit::QLineEdit;
+    bool cancelled = false;
+
+protected:
+    void keyPressEvent(QKeyEvent *e) override {
+        if (e->key() == Qt::Key_Escape) {
+            cancelled = true;
+            deleteLater();
+            hide();
+            return;
+        }
+        QLineEdit::keyPressEvent(e);
+    }
+};
+
+QString textPropertyOf(const QWidget *w) {
+    if (qobject_cast<const QGroupBox *>(w))
+        return QStringLiteral("title");
+    const int i = w->metaObject()->indexOfProperty("text");
+    if (i >= 0 && w->metaObject()->property(i).metaType().id() == QMetaType::QString &&
+        w->metaObject()->property(i).isWritable())
+        return QStringLiteral("text");
+    return QString();
+}
+
+} // namespace
+
+QLineEdit *FormWindow::textEditor() const { return findChild<InPlaceEdit *>(QStringLiteral("ntdesigner_inplace")); }
+
+bool FormWindow::editText(QWidget *widget) {
+    if (!widget || widget == m_main || !formWidgets().contains(widget))
+        return false;
+    const QString property = textPropertyOf(widget);
+    if (property.isEmpty())
+        return false;
+    delete textEditor();
+    auto *edit = new InPlaceEdit(widget->property(property.toUtf8().constData()).toString(), this);
+    edit->setObjectName(QStringLiteral("ntdesigner_inplace"));
+    QRect r(widget->mapTo(this, QPoint(0, 0)), widget->size());
+    r.setHeight(qMax(r.height(), edit->sizeHint().height()));
+    r.setWidth(qMax(r.width(), 60));
+    edit->setGeometry(r);
+    edit->show();
+    edit->raise();
+    edit->setFocus();
+    edit->selectAll();
+    const QString name = widget->objectName();
+    connect(edit, &QLineEdit::editingFinished, this, [this, edit, name, property] {
+        if (edit->cancelled)
+            return;
+        edit->cancelled = true;
+        // The widgets are made again by some edits: the name finds the one.
+        if (QWidget *w = widgetNamed(name))
+            setPropertyValue({w}, property, edit->text());
+        edit->deleteLater();
+        edit->hide();
+    });
+    return true;
+}
 
 bool FormWindow::isDirty() const { return !m_stack->isClean(); }
 
@@ -1379,7 +1454,7 @@ void FormWindow::setPropertyValue(const QList<QWidget *> &widgets, const QString
             if (pi >= 0)
                 e.oldElement = n->children.at(pi);
         }
-        e.newValue = value;
+        e.newValue = propertyValueFor(meta, value);
         const QVariant def = defaultValue(classNameOf(*nodeOf(w)), name);
         if (def.isValid() && valuesEqual(meta, value, def))
             e.newElement = nullptr; // the default is not written

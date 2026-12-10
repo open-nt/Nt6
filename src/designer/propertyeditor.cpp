@@ -4,16 +4,30 @@
 #include "formwindow_p.h"
 #include "propertysheet_p.h"
 
+#include <QtCore/qmetaobject.h>
 #include <QtCore/qtimer.h>
+#include <QtGui/qcolor.h>
+#include <QtGui/qcursor.h>
+#include <QtGui/qfont.h>
+#include <QtGui/qicon.h>
+#include <QtGui/qkeysequence.h>
+#include <QtGui/qpixmap.h>
 #include <QtGui/qpalette.h>
 #include <QtWidgets/qapplication.h>
+#include <QtWidgets/qcolordialog.h>
 #include <QtWidgets/qcombobox.h>
+#include <QtWidgets/qdialogbuttonbox.h>
+#include <QtWidgets/qfiledialog.h>
+#include <QtWidgets/qfontdialog.h>
+#include <QtWidgets/qinputdialog.h>
+#include <QtWidgets/qkeysequenceedit.h>
 #include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qformlayout.h>
 #include <QtWidgets/qgridlayout.h>
 #include <QtWidgets/qheaderview.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qmenu.h>
+#include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qsizepolicy.h>
 #include <QtWidgets/qstyleditemdelegate.h>
 #include <QtWidgets/qtreewidget.h>
@@ -32,7 +46,35 @@ enum Roles {
     ValuesRole = Qt::UserRole + 5     // their values
 };
 
-enum Kind { Group, Plain, Bool, Enum, Flags, FlagBit, Size, Point, Rect, Policy, PolicyPart, Part, ReadOnly };
+enum Kind { Group, Plain, Bool, Enum, Flags, FlagBit, Size, Point, Rect, Policy, PolicyPart, Part, ReadOnly, Dialog };
+
+QString dialogText(const QVariant &value, int type) {
+    switch (type) {
+    case QMetaType::QStringList:
+        return value.toStringList().join(QStringLiteral(", "));
+    case QMetaType::QColor: {
+        const QColor c = value.value<QColor>();
+        return c.isValid() ? QStringLiteral("[%1, %2, %3]").arg(c.red()).arg(c.green()).arg(c.blue()) : QString();
+    }
+    case QMetaType::QFont: {
+        const QFont f = value.value<QFont>();
+        QString t = f.family();
+        if (f.pointSize() > 0)
+            t += QStringLiteral(", ") + QString::number(f.pointSize());
+        return QStringLiteral("[%1]").arg(t);
+    }
+    case QMetaType::QCursor: {
+        const QMetaEnum e = Qt::staticMetaObject.enumerator(Qt::staticMetaObject.indexOfEnumerator("CursorShape"));
+        return QString::fromLatin1(e.valueToKey(value.value<QCursor>().shape()));
+    }
+    case QMetaType::QKeySequence:
+        return value.value<QKeySequence>().toString();
+    case QMetaType::QPixmap:
+        return value.value<QPixmap>().isNull() ? QString() : QStringLiteral("[Pixmap]");
+    default:
+        return value.value<QIcon>().isNull() ? QString() : QStringLiteral("[Icon]");
+    }
+}
 
 const char *const policyNames[] = {"Fixed",     "Minimum", "Maximum", "Preferred", "MinimumExpanding",
                                    "Expanding", "Ignored"};
@@ -108,6 +150,8 @@ PropertyEditor::PropertyEditor(QWidget *parent)
     layout->addWidget(m_filter);
     layout->addWidget(m_tree);
     connect(m_tree, &QTreeWidget::itemChanged, this, &PropertyEditor::itemChanged);
+    connect(m_tree, &QTreeWidget::itemActivated, this, &PropertyEditor::openDialog);
+    connect(m_tree, &QTreeWidget::itemDoubleClicked, this, &PropertyEditor::openDialog);
     connect(m_tree, &QWidget::customContextMenuRequested, this, &PropertyEditor::contextMenu);
     connect(m_filter, &QLineEdit::textChanged, this, &PropertyEditor::applyFilter);
 }
@@ -234,14 +278,20 @@ void PropertyEditor::fill(QTreeWidgetItem *item, const QVariant &value, const QM
         }
         child(tr("Horizontal Stretch"), Part, 2)->setData(1, Qt::EditRole, sp.horizontalStretch());
         child(tr("Vertical Stretch"), Part, 3)->setData(1, Qt::EditRole, sp.verticalStretch());
-    } else if (type == QMetaType::QStringList) {
-        item->setData(0, KindRole, ReadOnly);
-        item->setText(1, value.toStringList().join(QStringLiteral(", ")));
-        item->setFlags(Qt::ItemIsEnabled);
-    } else if (type == QMetaType::QColor) {
-        item->setData(0, KindRole, ReadOnly);
-        item->setText(1, value.value<QColor>().name());
-        item->setFlags(Qt::ItemIsEnabled);
+    } else if (type == QMetaType::QStringList || type == QMetaType::QColor || type == QMetaType::QFont ||
+               type == QMetaType::QCursor || type == QMetaType::QKeySequence || type == QMetaType::QPixmap ||
+               type == QMetaType::QIcon) {
+        // These are edited in a dialog: double click the value, or press Enter.
+        item->setData(0, KindRole, Dialog);
+        item->setText(1, dialogText(value, type));
+        item->setFlags(flags);
+        if (type == QMetaType::QColor) {
+            QPixmap swatch(12, 12);
+            swatch.fill(value.value<QColor>());
+            item->setData(1, Qt::DecorationRole, QVariant::fromValue(QIcon(swatch)));
+        } else {
+            item->setData(1, Qt::DecorationRole, QVariant());
+        }
     } else {
         item->setData(0, KindRole, Plain);
         item->setData(1, Qt::EditRole, value);
@@ -434,6 +484,77 @@ void PropertyEditor::itemChanged(QTreeWidgetItem *item, int column) {
         break;
     }
     // What the form made of it, or refused: show the value that the widget has now.
+    updateItem(property);
+}
+
+void PropertyEditor::openDialog(QTreeWidgetItem *item, int column) {
+    if (column != 1 || !m_form || item->data(0, KindRole).toInt() != Dialog)
+        return;
+    QWidget *w = m_form->currentWidget();
+    const QString property = item->data(0, PropertyRole).toString();
+    if (!w || property.isEmpty())
+        return;
+    const int index = w->metaObject()->indexOfProperty(property.toUtf8().constData());
+    if (index < 0)
+        return;
+    const QMetaProperty meta = w->metaObject()->property(index);
+    const QVariant current = meta.read(w);
+    const int type = meta.metaType().id();
+    QVariant result;
+    if (type == QMetaType::QColor) {
+        const QColor c =
+            QColorDialog::getColor(current.value<QColor>(), this, tr("Select a Color"), QColorDialog::ShowAlphaChannel);
+        if (c.isValid())
+            result = QVariant::fromValue(c);
+    } else if (type == QMetaType::QFont) {
+        bool ok = false;
+        const QFont f = QFontDialog::getFont(&ok, current.value<QFont>(), this);
+        if (ok)
+            result = QVariant::fromValue(f);
+    } else if (type == QMetaType::QStringList) {
+        bool ok = false;
+        const QString text = QInputDialog::getMultiLineText(this, tr("Edit List"), tr("One entry on each line:"),
+                                                            current.toStringList().join(QLatin1Char('\n')), &ok);
+        if (ok) {
+            QStringList list = text.split(QLatin1Char('\n'));
+            if (list.size() == 1 && list.first().isEmpty())
+                list.clear();
+            result = list;
+        }
+    } else if (type == QMetaType::QCursor) {
+        const QMetaEnum e = Qt::staticMetaObject.enumerator(Qt::staticMetaObject.indexOfEnumerator("CursorShape"));
+        QStringList keys;
+        for (int i = 0; i < e.keyCount(); ++i)
+            keys << QString::fromLatin1(e.key(i));
+        bool ok = false;
+        const QString key = QInputDialog::getItem(
+            this, tr("Select a Cursor"), tr("Cursor:"), keys,
+            int(keys.indexOf(QString::fromLatin1(e.valueToKey(current.value<QCursor>().shape())))), false, &ok);
+        if (ok)
+            result =
+                QVariant::fromValue(QCursor(static_cast<Qt::CursorShape>(e.keyToValue(key.toLatin1().constData()))));
+    } else if (type == QMetaType::QKeySequence) {
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("Edit Shortcut"));
+        auto *edit = new QKeySequenceEdit(current.value<QKeySequence>(), &dialog);
+        auto *buttons =
+            new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Reset, &dialog);
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        connect(buttons->button(QDialogButtonBox::Reset), &QAbstractButton::clicked, edit, &QKeySequenceEdit::clear);
+        auto *box = new QVBoxLayout(&dialog);
+        box->addWidget(edit);
+        box->addWidget(buttons);
+        if (dialog.exec() == QDialog::Accepted)
+            result = QVariant::fromValue(edit->keySequence());
+    } else if (type == QMetaType::QPixmap || type == QMetaType::QIcon) {
+        const QString path = QFileDialog::getOpenFileName(
+            this, tr("Choose an Image"), QString(), tr("Images (*.png *.jpg *.jpeg *.bmp *.svg *.xpm);;All Files (*)"));
+        if (!path.isEmpty())
+            result = path;
+    }
+    if (result.isValid())
+        editValue(property, result);
     updateItem(property);
 }
 

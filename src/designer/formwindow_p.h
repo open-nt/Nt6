@@ -17,6 +17,7 @@
 #include <memory>
 
 class QUndoStack;
+class QLineEdit;
 
 namespace QtDesignerPrivate {
 
@@ -148,6 +149,11 @@ public:
     // Deletes widgets, those in layouts as well: one step that swaps the tree.
     void deleteInModel(const QList<QWidget *> &widgets);
     void raiseOverlay();
+    // Edits the text of a widget (its text, or title for a group box) in a line edit over it, as a double click does.
+    // Returns false if the widget has no text to edit.
+    bool editText(QWidget *widget);
+    // The line edit of editText(), or null, for tests.
+    QLineEdit *textEditor() const;
     QWidget *insertLayoutWidget(const QString &className, QWidget *parent, const QPoint &pos);
 
     // The form window as a window of its own, for the preview: the form built again from the saved text.

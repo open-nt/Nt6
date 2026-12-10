@@ -277,4 +277,10 @@ the "no layout" marker in the object inspector; actions with Qt's shortcuts. A l
 whole tree. Left for later: selecting spacers (the selection is widgets only), minimum sizes of rows and columns in the
 editor, and a layout edit that keeps the other widgets instead of rebuilding the form.
 
-Next: milestone 5.
+Milestone 5, part 1 (2026-12-10): dialog editors in the property editor for font, color, cursor, key sequence, string
+list, pixmap and icon (double click the value or press Enter), written as Designer writes them (`font`, `color`,
+`cursorShape`, `string`, `stringlist`, `pixmap`, `iconset`); in-place editing of the text of a widget (double click or
+F2, Enter commits, Escape cancels). Left in milestone 5: palette, style sheet and rich text editors, locale (the form
+builder does not read `locale` yet), dynamic properties, the translation sub-properties (`notr`, `comment`, `id`).
+
+Next: the rest of milestone 5.

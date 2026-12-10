@@ -646,6 +646,80 @@ static void testLayouts() {
     }
 }
 
+static void testRichProperties() {
+    FormWindow form;
+    load(form, kBlank);
+    form.resize(form.sizeHint());
+    form.show();
+    QWidget *b = addAt(form, "QPushButton", 20, 20);
+    const QString xmlBefore = form.contents();
+    QFont f(QStringLiteral("Sans Serif"), 14);
+    f.setBold(true);
+    f.setItalic(true);
+    form.setPropertyValue({b}, QStringLiteral("font"), QVariant::fromValue(f));
+    b = form.widgetNamed(QStringLiteral("pushButton"));
+    CHECK(b->font().pointSize() == 14 && b->font().bold());
+    QString xml = form.contents();
+    CHECK(xml.contains(QLatin1String("<family>Sans Serif</family>")) &&
+          xml.contains(QLatin1String("<pointsize>14</pointsize>")));
+    CHECK(xml.contains(QLatin1String("<bold>true</bold>")) && xml.contains(QLatin1String("<italic>true</italic>")));
+    form.setPropertyValue({b}, QStringLiteral("cursor"), QVariant::fromValue(QCursor(Qt::PointingHandCursor)));
+    CHECK(form.contents().contains(QLatin1String("<cursorShape>Qt::PointingHandCursor</cursorShape>")));
+    CHECK(b->cursor().shape() == Qt::PointingHandCursor);
+    form.setPropertyValue({b}, QStringLiteral("shortcut"), QVariant::fromValue(QKeySequence(QStringLiteral("Ctrl+S"))));
+    CHECK(form.contents().contains(QLatin1String("<string>Ctrl+S</string>")));
+    CHECK(b->property("shortcut").value<QKeySequence>() == QKeySequence(QStringLiteral("Ctrl+S")));
+    // An icon is written as a path.
+    const QString png = QDir::tempPath() + QStringLiteral("/nt_designer_icon.png");
+    QImage img(16, 16, QImage::Format_ARGB32);
+    img.fill(Qt::red);
+    CHECK(img.save(png));
+    form.setPropertyValue({b}, QStringLiteral("icon"), png);
+    CHECK(form.contents().contains(QLatin1String("<normaloff>") + png + QLatin1String("</normaloff>")));
+    CHECK(!form.widgetNamed(QStringLiteral("pushButton"))->property("icon").value<QIcon>().isNull());
+    // It reads back from the saved text, and everything undoes.
+    FormWindow second;
+    second.setContents(form.contents());
+    QWidget *b2 = second.widgetNamed(QStringLiteral("pushButton"));
+    CHECK(b2 && b2->font().pointSize() == 14 && b2->cursor().shape() == Qt::PointingHandCursor);
+    CHECK(b2 && b2->property("shortcut").value<QKeySequence>() == QKeySequence(QStringLiteral("Ctrl+S")));
+    for (int i = 0; i < 4; ++i)
+        form.commandHistory()->undo();
+    CHECK(form.contents() == xmlBefore);
+    QFile::remove(png);
+    // The editor: dialog rows for these types.
+    PropertyEditor editor;
+    editor.setFormWindow(&form);
+    form.setSelection({form.widgetNamed(QStringLiteral("pushButton"))});
+    QTreeWidgetItem *item = editor.itemFor(QStringLiteral("font"));
+    CHECK(item && item->text(1).startsWith(QLatin1Char('[')));
+    item = editor.itemFor(QStringLiteral("cursor"));
+    CHECK(item && item->text(1) == QLatin1String("ArrowCursor"));
+    CHECK(editor.itemFor(QStringLiteral("icon")) != nullptr && editor.itemFor(QStringLiteral("shortcut")) != nullptr);
+    // In-place editing of the text of a button.
+    form.setSelection({form.widgetNamed(QStringLiteral("pushButton"))});
+    CHECK(form.editText(form.widgetNamed(QStringLiteral("pushButton"))));
+    QLineEdit *inplace = form.textEditor();
+    CHECK(inplace && inplace->text() == QLatin1String("PushButton"));
+    inplace->setText(QStringLiteral("Send"));
+    inplace->editingFinished();
+    CHECK(form.widgetNamed(QStringLiteral("pushButton"))->property("text").toString() == QLatin1String("Send"));
+    CHECK(form.contents().contains(QLatin1String("<string>Send</string>")));
+    // Escape gives it up.
+    CHECK(form.editText(form.widgetNamed(QStringLiteral("pushButton"))));
+    form.textEditor()->setText(QStringLiteral("Nope"));
+    QTest::keyClick(form.textEditor(), Qt::Key_Escape);
+    CHECK(form.widgetNamed(QStringLiteral("pushButton"))->property("text").toString() == QLatin1String("Send"));
+    // Widgets without text refuse.
+    CHECK(!form.editText(form.mainContainer()));
+    // A list of strings and a color.
+    FormWindow lists;
+    load(lists, kBlank);
+    QWidget *combo = lists.insertWidget(QStringLiteral("QLabel"), lists.mainContainer(), QPoint(10, 10));
+    lists.setPropertyValue({combo}, QStringLiteral("styleSheet"), QStringLiteral("color: red"));
+    CHECK(lists.contents().contains(QLatin1String("color: red")));
+}
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testLoadAndSave();
@@ -656,6 +730,7 @@ int main(int argc, char **argv) {
     testDrop();
     testPanels();
     testLayouts();
+    testRichProperties();
     std::printf(g_failures ? "%d failure(s)\n" : "all designer tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

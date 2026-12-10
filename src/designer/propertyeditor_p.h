@@ -31,6 +31,7 @@ private:
     void updateItem(const QString &property);
     void fill(QTreeWidgetItem *item, const QVariant &value, const QMetaProperty &meta, bool editable);
     void itemChanged(QTreeWidgetItem *item, int column);
+    void openDialog(QTreeWidgetItem *item, int column);
     void contextMenu(const QPoint &pos);
     void applyFilter(const QString &text);
 

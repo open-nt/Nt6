@@ -14,6 +14,7 @@
 #include <QtWidgets/qgraphicsscene.h>
 #include <QtWidgets/qgraphicssceneevent.h>
 #include <QtWidgets/qgraphicsview.h>
+#include <QtWidgets/qscrollbar.h>
 #include <QtWidgets/qstyleoption.h>
 
 #include "platforms/offscreen/qoffscreenintegration_p.h"
@@ -438,6 +439,33 @@ void TestGraphicsView::fitInViewAndMapping() {
     view.rotate(90);
     view.resetTransform();
     QVERIFY(!view.isTransformed());
+
+    // The transformation keeps the middle of the view where it is.
+    view.centerOn(500, 300);
+    view.scale(2, 2);
+    const QPointF kept = view.mapToScene(view.viewport()->rect().center());
+    QVERIFY(qAbs(kept.x() - 500) <= 1 && qAbs(kept.y() - 300) <= 1);
+    view.resetTransform();
+
+    // With AnchorViewCenter a scene around the origin opens with the origin in the middle, and a resize keeps the
+    // middle; a diagram editor relies on it.
+    QGraphicsScene wide(-2000, -2000, 4000, 4000);
+    QGraphicsView anchored(&wide);
+    anchored.setResizeAnchor(QGraphicsView::AnchorViewCenter);
+    anchored.resize(400, 300);
+    anchored.show();
+    QCoreApplication::processEvents();
+    const auto middle = [&] { return anchored.mapToScene(anchored.viewport()->rect().center()); };
+    QVERIFY(qAbs(middle().x()) <= 1 && qAbs(middle().y()) <= 1);
+    anchored.centerOn(300, -200);
+    anchored.resize(520, 410);
+    QCoreApplication::processEvents();
+    QVERIFY(qAbs(middle().x() - 300) <= 1 && qAbs(middle().y() + 200) <= 1);
+    // Scrolling moves the point that is kept.
+    anchored.horizontalScrollBar()->setValue(anchored.horizontalScrollBar()->value() + 100);
+    anchored.resize(600, 300);
+    QCoreApplication::processEvents();
+    QVERIFY(qAbs(middle().x() - 400) <= 1 && qAbs(middle().y() + 200) <= 1);
 }
 
 void TestGraphicsView::deletionCleansUp() {

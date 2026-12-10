@@ -4,6 +4,7 @@
 #include "qgraphicsscene_p.h"
 
 #include <QtCore/qcoreapplication.h>
+#include <QtGui/qcursor.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qpainter.h>
@@ -391,8 +392,22 @@ bool QGraphicsView::isTransformed() const { return !d->matrix.isIdentity(); }
     Sets the transformation of the view to \a matrix, or combines it with the current one if \a combine.
 */
 void QGraphicsView::setTransform(const QTransform &matrix, bool combine) {
+    const QPointF center = d->lastCenter;
+    // With AnchorUnderMouse the scene point under the pointer stays under it, if the pointer is over the view.
+    const QPoint mouse = viewport()->mapFromGlobal(QCursor::pos());
+    const bool underMouse = d->transformationAnchor == AnchorUnderMouse && isVisible() &&
+                            viewport()->rect().contains(mouse);
+    const QPointF anchor = underMouse ? mapToScene(mouse) : QPointF();
     d->matrix = combine ? matrix * d->matrix : matrix;
     updateScrollBars();
+    if (underMouse) {
+        const QPointF mapped = d->matrix.map(anchor);
+        horizontalScrollBar()->setValue(static_cast<int>(std::lround(mapped.x() - mouse.x())));
+        verticalScrollBar()->setValue(static_cast<int>(std::lround(mapped.y() - mouse.y())));
+    } else if (d->transformationAnchor != NoAnchor) {
+        // The point in the middle of the view stays there, as transformationAnchor() says by default.
+        centerOn(center);
+    }
     viewport()->update();
 }
 
@@ -435,8 +450,12 @@ void QGraphicsView::translate(qreal dx, qreal dy) { setTransform(QTransform::fro
 void QGraphicsView::centerOn(const QPointF &pos) {
     const QPointF mapped = d->matrix.map(pos);
     const QSize vp = viewport()->size();
+    d->keepCenter = true;
     horizontalScrollBar()->setValue(static_cast<int>(std::lround(mapped.x() - vp.width() / 2.0)));
     verticalScrollBar()->setValue(static_cast<int>(std::lround(mapped.y() - vp.height() / 2.0)));
+    d->keepCenter = false;
+    // What was asked for, which the anchors go back to, also where the scroll bars cannot reach it yet.
+    d->lastCenter = pos;
 }
 
 /*!
@@ -681,7 +700,22 @@ void QGraphicsView::updateSceneRect(const QRectF &rect) {
     viewport()->update();
 }
 
+namespace {
+
+// The scene point in the very middle of the viewport, between two pixels when its size is even, so that going
+// there with centerOn() does not move the view.
+QPointF viewCenter(const QGraphicsView *view) {
+    const QSize vp = view->viewport()->size();
+    return view->viewportTransform().inverted().map(QPointF(vp.width() / 2.0, vp.height() / 2.0));
+}
+
+} // namespace
+
 void QGraphicsView::updateScrollBars() {
+    // A new range may move the values; that is not the user scrolling, so the center that is kept stays.
+    const bool kept = d->keepCenter;
+    d->keepCenter = true;
+    const auto done = [this, kept] { d->keepCenter = kept; };
     const QRectF mapped = d->matrix.mapRect(sceneRect());
     const QSize vp = viewport()->size();
     QScrollBar *h = horizontalScrollBar();
@@ -702,6 +736,7 @@ void QGraphicsView::updateScrollBars() {
     } else {
         v->setRange(0, 0);
     }
+    done();
 }
 
 /*!
@@ -740,6 +775,8 @@ bool QGraphicsView::viewportEvent(QEvent *event) {
 void QGraphicsView::scrollContentsBy(int dx, int dy) {
     (void)dx;
     (void)dy;
+    if (!d->keepCenter)
+        d->lastCenter = viewCenter(this);
     viewport()->update();
 }
 
@@ -786,8 +823,17 @@ void QGraphicsView::paintEvent(QPaintEvent *event) {
     \reimp
 */
 void QGraphicsView::resizeEvent(QResizeEvent *event) {
+    const QPointF center = d->lastCenter;
     updateScrollBars();
     QAbstractScrollArea::resizeEvent(event);
+    updateScrollBars(); // the viewport has its new size now
+    // With AnchorViewCenter the scene point in the middle stays there: (0, 0) until the view has been scrolled, so a
+    // scene around the origin opens centered. Otherwise the top left corner stays, and the middle is a new point.
+    // A view that is not shown yet is only being set up, with sizes that are not its own: its middle does not count.
+    if (d->resizeAnchor == AnchorViewCenter)
+        centerOn(center);
+    else if (isVisible())
+        d->lastCenter = viewCenter(this);
 }
 
 /*!

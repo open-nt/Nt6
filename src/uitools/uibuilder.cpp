@@ -508,6 +508,7 @@ QWidget *UiBuilder::widget(const DomNode &node, QWidget *parent, QWidget *) {
     if (w->objectName().isEmpty() && !name.isEmpty())
         w->setObjectName(name);
     m_objects.insert(name, w);
+    nodeWidgets.insert(&node, w);
 
     applyProperties(w, node, className, true);
 
@@ -936,6 +937,8 @@ void UiBuilder::finish(const DomNode &ui) {
         }
     }
     // Connections.
+    if (designMode)
+        return;
     if (const DomNode *connections = ui.child(QStringLiteral("connections"))) {
         for (const DomNode *c : connections->childrenNamed(QStringLiteral("connection"))) {
             QObject *sender = m_objects.value(childText(*c, "sender"));
@@ -948,8 +951,15 @@ void UiBuilder::finish(const DomNode &ui) {
     }
 }
 
+QWidget *UiBuilder::buildWidget(const DomNode &widgetNode, QWidget *parent, const QHash<QString, QString> &promoted) {
+    errorText.clear();
+    m_extends = promoted;
+    return widget(widgetNode, parent, nullptr);
+}
+
 QWidget *UiBuilder::build(const DomNode &ui, QWidget *parentWidget) {
     errorText.clear();
+    nodeWidgets.clear();
     m_objects.clear();
     m_buddies.clear();
     m_buttonGroups.clear();

@@ -1,0 +1,429 @@
+// MIT License - see LICENSE
+//
+// Tests for the form window of Nt Designer: loading and saving a form, inserting, moving, resizing, deleting and
+// pasting widgets, changing properties, the undo stack, the keys and the mouse on the overlay and a drop from the
+// widget box. The widgets are on the offscreen platform.
+#include <QtCore/QtCore>
+#include <QtGui/QtGui>
+#include <QtTest/QtTest>
+#include <QtWidgets/QtWidgets>
+
+#include "formwindow_p.h"
+#include "uibuilder_p.h"
+#include "objectinspector_p.h"
+#include "propertyeditor_p.h"
+#include "propertysheet_p.h"
+#include "widgetbox_p.h"
+
+#include <cstdio>
+
+using namespace QtDesignerPrivate;
+
+static int g_failures = 0;
+#define CHECK(cond)                                                                                                    \
+    do {                                                                                                               \
+        if (!(cond)) {                                                                                                 \
+            std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);                                                \
+            ++g_failures;                                                                                              \
+        }                                                                                                              \
+    } while (0)
+
+static const char *kBlank = R"(<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>Form</class>
+ <widget class="QWidget" name="Form">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>400</width>
+    <height>300</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Form</string>
+  </property>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
+)";
+
+static QByteArray readFile(const QString &name) {
+    QFile f(QStringLiteral(NT_UI_DIR "/") + name);
+    CHECK(f.open(QIODevice::ReadOnly));
+    return f.readAll();
+}
+
+static void load(FormWindow &form, const QByteArray &bytes) {
+    QBuffer buffer;
+    buffer.setData(bytes);
+    buffer.open(QIODevice::ReadOnly);
+    QString error;
+    CHECK(form.setContents(&buffer, &error));
+    if (!error.isEmpty())
+        std::printf("error: %s\n", qPrintable(error));
+}
+
+static QWidget *overlayOf(FormWindow &form) {
+    // The overlay is the last child widget of the form window.
+    const auto kids = form.findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly);
+    return kids.last();
+}
+
+static void testLoadAndSave() {
+    FormWindow form;
+    load(form, readFile(QStringLiteral("dialog.ui")));
+    CHECK(form.mainContainer() && form.mainContainer()->objectName() == QLatin1String("SettingsDialog"));
+    CHECK(form.widgetNamed(QStringLiteral("nameEdit")));
+    CHECK(form.formParent(form.widgetNamed(QStringLiteral("nameEdit"))) == form.mainContainer());
+    CHECK(form.nodeOf(form.widgetNamed(QStringLiteral("nameEdit"))));
+    CHECK(!form.isDirty());
+    // An untouched form is written as it was read.
+    CHECK(form.contents().toUtf8() == readFile(QStringLiteral("dialog.ui")));
+    CHECK(form.mainContainer()->size() == QSize(420, 300));
+
+    // The widgets of a form with a layout cannot take a drop, and are not moved by hand.
+    CHECK(!form.acceptsChildren(form.mainContainer()));
+    CHECK(form.isLaidOut(form.widgetNamed(QStringLiteral("nameEdit"))));
+
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("saved.ui"));
+    QString error;
+    CHECK(form.saveAs(path, &error));
+    QFile saved(path);
+    CHECK(saved.open(QIODevice::ReadOnly) && saved.readAll() == readFile(QStringLiteral("dialog.ui")));
+    CHECK(form.fileName() == path);
+
+    QWidget *preview = form.createPreview();
+    CHECK(preview && preview->findChild<QLineEdit *>(QStringLiteral("nameEdit")));
+    delete preview;
+
+    // A main window loads as well, and is written as it was read.
+    FormWindow window;
+    load(window, readFile(QStringLiteral("mainwindow.ui")));
+    CHECK(window.mainContainer() && window.mainContainer()->inherits("QMainWindow"));
+    CHECK(window.contents().toUtf8() == readFile(QStringLiteral("mainwindow.ui")));
+    CHECK(window.widgetNamed(QStringLiteral("promoted")));
+
+    FormWindow bad;
+    QBuffer broken;
+    broken.setData("<ui><oops></ui>");
+    broken.open(QIODevice::ReadOnly);
+    QString message;
+    CHECK(!bad.setContents(&broken, &message) && !message.isEmpty());
+}
+
+static void testInsertMoveResizeDelete() {
+    FormWindow form;
+    load(form, kBlank);
+    CHECK(form.acceptsChildren(form.mainContainer()));
+    QWidget *button = form.insertWidget(QStringLiteral("QPushButton"), form.mainContainer(), QPoint(23, 38));
+    CHECK(button && button->objectName() == QLatin1String("pushButton"));
+    CHECK(button->parentWidget() == form.mainContainer());
+    CHECK(button->pos() == QPoint(20, 40)); // on the grid
+    CHECK(qobject_cast<QPushButton *>(button)->text() == QLatin1String("PushButton"));
+    CHECK(form.selectedWidgets() == QList<QWidget *>{button});
+    CHECK(form.isDirty());
+    CHECK(form.contents().contains(QLatin1String("<widget class=\"QPushButton\" name=\"pushButton\">")));
+
+    QWidget *second = form.insertWidget(QStringLiteral("QPushButton"), form.mainContainer(), QPoint(100, 100));
+    CHECK(second && second->objectName() == QLatin1String("pushButton_2"));
+
+    // Moving and resizing, with the keys.
+    form.setSelection({button});
+    const QPoint p0 = button->pos();
+    form.moveSelection(QPoint(10, 0));
+    CHECK(button->pos() == p0 + QPoint(10, 0));
+    form.moveSelection(QPoint(10, 0)); // merges with the last
+    CHECK(button->pos() == p0 + QPoint(20, 0));
+    form.commandHistory()->undo();
+    CHECK(button->pos() == p0);
+    form.commandHistory()->redo();
+    CHECK(button->pos() == p0 + QPoint(20, 0));
+    const QSize s0 = button->size();
+    form.resizeSelection(QSize(10, 20), false);
+    CHECK(button->size() == s0 + QSize(10, 20));
+    CHECK(form.contents().contains(QStringLiteral("<width>%1</width>").arg(s0.width() + 10)));
+    form.commandHistory()->undo();
+    CHECK(button->size() == s0);
+
+    // Undo of an insertion removes the widget, redo makes it again.
+    const int count = int(form.formWidgets().size());
+    form.commandHistory()->undo(); // the move
+    form.commandHistory()->undo(); // the second button
+    CHECK(form.widgetNamed(QStringLiteral("pushButton_2")) == nullptr);
+    CHECK(int(form.formWidgets().size()) == count - 1);
+    form.commandHistory()->redo();
+    CHECK(form.widgetNamed(QStringLiteral("pushButton_2")) != nullptr);
+
+    // Deleting and getting it back.
+    form.setSelection({form.widgetNamed(QStringLiteral("pushButton"))});
+    form.deleteSelection();
+    CHECK(form.widgetNamed(QStringLiteral("pushButton")) == nullptr);
+    CHECK(!form.contents().contains(QLatin1String("name=\"pushButton\"")));
+    form.commandHistory()->undo();
+    CHECK(form.widgetNamed(QStringLiteral("pushButton")) != nullptr);
+    CHECK(form.selectedWidgets().size() == 1);
+
+    // Back to the saved state: not dirty.
+    form.setDirty(false);
+    CHECK(!form.isDirty());
+    form.moveSelection(QPoint(10, 10), false);
+    CHECK(form.isDirty());
+    form.commandHistory()->undo();
+    CHECK(!form.isDirty());
+}
+
+static void testProperties() {
+    FormWindow form;
+    load(form, kBlank);
+    QWidget *edit = form.insertWidget(QStringLiteral("QLineEdit"), form.mainContainer(), QPoint(10, 10));
+    CHECK(edit);
+    CHECK(!form.isPropertyChanged(edit, QStringLiteral("text")));
+    form.setPropertyValue({edit}, QStringLiteral("text"), QStringLiteral("hello"));
+    CHECK(qobject_cast<QLineEdit *>(edit)->text() == QLatin1String("hello"));
+    CHECK(form.isPropertyChanged(edit, QStringLiteral("text")));
+    CHECK(form.contents().contains(QLatin1String("<string>hello</string>")));
+    form.setPropertyValue({edit}, QStringLiteral("text"), QStringLiteral("hello world"));
+    form.setPropertyValue({edit}, QStringLiteral("enabled"), false);
+    CHECK(!edit->isEnabled());
+    CHECK(form.contents().contains(QLatin1String("<bool>false</bool>")));
+    // The same property twice merges into one step; undo goes to the text before.
+    form.commandHistory()->undo();
+    CHECK(edit->isEnabled());
+    form.commandHistory()->undo();
+    CHECK(qobject_cast<QLineEdit *>(edit)->text().isEmpty());
+    form.commandHistory()->redo();
+    form.setPropertyValue({edit}, QStringLiteral("echoMode"), int(QLineEdit::Password));
+    CHECK(qobject_cast<QLineEdit *>(edit)->echoMode() == QLineEdit::Password);
+    CHECK(form.contents().contains(QLatin1String("<enum>QLineEdit::EchoMode::Password</enum>")));
+    form.resetProperty({edit}, QStringLiteral("echoMode"));
+    CHECK(qobject_cast<QLineEdit *>(edit)->echoMode() == QLineEdit::Normal);
+    CHECK(!form.isPropertyChanged(edit, QStringLiteral("echoMode")));
+    // A value equal to the default is not written.
+    form.setPropertyValue({edit}, QStringLiteral("readOnly"), false);
+    CHECK(!form.isPropertyChanged(edit, QStringLiteral("readOnly")));
+
+    // A rename follows into the tab order and the connections.
+    form.setPropertyValue({edit}, QStringLiteral("objectName"), QStringLiteral("nameEdit"));
+    CHECK(edit->objectName() == QLatin1String("nameEdit"));
+    CHECK(form.widgetNamed(QStringLiteral("lineEdit")) == nullptr);
+    form.commandHistory()->undo();
+    CHECK(edit->objectName() == QLatin1String("lineEdit"));
+    // A name that is in use is refused.
+    QWidget *other = form.insertWidget(QStringLiteral("QLabel"), form.mainContainer(), QPoint(10, 100));
+    form.setPropertyValue({other}, QStringLiteral("objectName"), QStringLiteral("lineEdit"));
+    CHECK(other->objectName() == QLatin1String("label"));
+
+    // The property list: designable, writable, base classes first.
+    const auto list = propertiesOf(edit);
+    CHECK(!list.isEmpty() && list.first().name == QLatin1String("objectName"));
+    bool sawText = false;
+    for (const auto &p : list)
+        if (p.name == QLatin1String("text") && p.group == QLatin1String("QLineEdit") && p.editable)
+            sawText = true;
+    CHECK(sawText);
+    CHECK(defaultValue(QStringLiteral("QLineEdit"), QStringLiteral("text")).toString().isEmpty());
+}
+
+static void testClipboardAndOrder() {
+    FormWindow form;
+    load(form, kBlank);
+    QWidget *a = form.insertWidget(QStringLiteral("QPushButton"), form.mainContainer(), QPoint(10, 10));
+    QWidget *b = form.insertWidget(QStringLiteral("QCheckBox"), form.mainContainer(), QPoint(100, 10));
+    form.setSelection({a, b});
+    form.copy();
+    form.paste();
+    CHECK(form.formWidgets().size() == 5);
+    CHECK(form.widgetNamed(QStringLiteral("pushButton_2")) && form.widgetNamed(QStringLiteral("checkBox_2")));
+    CHECK(form.widgetNamed(QStringLiteral("pushButton_2"))->pos() == a->pos() + QPoint(10, 10));
+    CHECK(form.selectedWidgets().size() == 2);
+    form.commandHistory()->undo(); // the whole paste
+    CHECK(form.formWidgets().size() == 3);
+    form.setSelection({a});
+    form.cut();
+    CHECK(form.widgetNamed(QStringLiteral("pushButton")) == nullptr);
+    form.paste();
+    CHECK(form.widgetNamed(QStringLiteral("pushButton")) != nullptr);
+
+    // Raise and lower change the order of the file.
+    QWidget *x = form.widgetNamed(QStringLiteral("checkBox"));
+    form.setSelection({x});
+    form.raiseSelection();
+    CHECK(form.contents().indexOf(QLatin1String("name=\"checkBox\"")) >
+          form.contents().indexOf(QLatin1String("name=\"pushButton\"")));
+    form.commandHistory()->undo();
+    CHECK(form.contents().indexOf(QLatin1String("name=\"checkBox\"")) <
+          form.contents().indexOf(QLatin1String("name=\"pushButton\"")));
+    form.lowerSelection();
+    CHECK(form.contents().indexOf(QLatin1String("name=\"checkBox\"")) <
+          form.contents().indexOf(QLatin1String("name=\"pushButton\"")));
+}
+
+static void testMouseAndKeys() {
+    FormWindow form;
+    load(form, kBlank);
+    form.resize(form.sizeHint());
+    form.show();
+    QWidget *overlay = overlayOf(form);
+    QWidget *button = form.insertWidget(QStringLiteral("QPushButton"), form.mainContainer(), QPoint(40, 40));
+    form.clearSelection();
+    const QPoint inside = button->geometry().center();
+    QTest::mouseClick(overlay, Qt::LeftButton, Qt::NoModifier, inside);
+    CHECK(form.selectedWidgets() == QList<QWidget *>{button});
+
+    // Drag by 33, 17: the position goes to the grid.
+    const QPoint p0 = button->pos();
+    QTest::mousePress(overlay, Qt::LeftButton, Qt::NoModifier, inside);
+    QTest::mouseMove(overlay, inside + QPoint(15, 8));
+    QTest::mouseMove(overlay, inside + QPoint(33, 17));
+    QTest::mouseRelease(overlay, Qt::LeftButton, Qt::NoModifier, inside + QPoint(33, 17));
+    CHECK(button->pos() == QPoint(p0.x() + 30, p0.y() + 20));
+    form.commandHistory()->undo();
+    CHECK(button->pos() == p0);
+
+    // Resize with the handle at the bottom right.
+    const QSize s0 = button->size();
+    const QPoint corner = form.formRect(button).bottomRight();
+    QTest::mousePress(overlay, Qt::LeftButton, Qt::NoModifier, corner);
+    QTest::mouseMove(overlay, corner + QPoint(12, 6));
+    QTest::mouseMove(overlay, corner + QPoint(31, 19));
+    QTest::mouseRelease(overlay, Qt::LeftButton, Qt::NoModifier, corner + QPoint(31, 19));
+    CHECK(button->size().width() > s0.width() && button->size().height() > s0.height());
+    CHECK(button->geometry().right() % 10 == 9 || (button->geometry().right() + 1) % 10 == 0);
+
+    // The keys: an arrow moves by the grid, Ctrl by one pixel, Shift resizes, Delete deletes.
+    form.setSelection({button});
+    const QPoint q0 = button->pos();
+    QTest::keyClick(overlay, Qt::Key_Right);
+    CHECK(button->pos() == q0 + QPoint(10, 0));
+    QTest::keyClick(overlay, Qt::Key_Down, Qt::ControlModifier);
+    CHECK(button->pos() == q0 + QPoint(10, 1));
+    const QSize s1 = button->size();
+    QTest::keyClick(overlay, Qt::Key_Right, Qt::ShiftModifier);
+    CHECK(button->size() == s1 + QSize(10, 0));
+    QTest::keyClick(overlay, Qt::Key_Delete);
+    CHECK(form.widgetNamed(QStringLiteral("pushButton")) == nullptr);
+
+    // A rubber band picks up the widgets inside it.
+    QWidget *c1 = form.insertWidget(QStringLiteral("QCheckBox"), form.mainContainer(), QPoint(200, 200));
+    QWidget *c2 = form.insertWidget(QStringLiteral("QCheckBox"), form.mainContainer(), QPoint(200, 240));
+    form.clearSelection();
+    QTest::mousePress(overlay, Qt::LeftButton, Qt::NoModifier, QPoint(190, 190));
+    QTest::mouseMove(overlay, QPoint(250, 230));
+    QTest::mouseMove(overlay, QPoint(300, 280));
+    QTest::mouseRelease(overlay, Qt::LeftButton, Qt::NoModifier, QPoint(300, 280));
+    CHECK(form.selectedWidgets().contains(c1) && form.selectedWidgets().contains(c2));
+}
+
+static void testDrop() {
+    FormWindow form;
+    load(form, kBlank);
+    form.resize(form.sizeHint());
+    form.show();
+    QWidget *overlay = overlayOf(form);
+    QMimeData mime;
+    mime.setData(QLatin1String(WidgetMimeType), "QGroupBox");
+    QDragEnterEvent enter(QPoint(60, 60), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(overlay, &enter);
+    CHECK(enter.isAccepted());
+    QDropEvent drop(QPointF(63, 61), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(overlay, &drop);
+    QWidget *box = form.widgetNamed(QStringLiteral("groupBox"));
+    CHECK(box && box->pos() == QPoint(60, 60));
+    CHECK(form.acceptsChildren(box));
+    // A drop into the group box lands in it.
+    QDropEvent inner(QPointF(box->geometry().center()), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    mime.setData(QLatin1String(WidgetMimeType), "QLabel");
+    QCoreApplication::sendEvent(overlay, &inner);
+    QWidget *label = form.widgetNamed(QStringLiteral("label"));
+    CHECK(label && label->parentWidget() == box && form.formParent(label) == box);
+}
+
+static void testPanels() {
+    FormWindow form;
+    load(form, kBlank);
+    form.resize(form.sizeHint());
+    form.show();
+    ObjectInspector inspector;
+    inspector.setFormWindow(&form);
+    PropertyEditor editor;
+    editor.setFormWindow(&form);
+    CHECK(inspector.objectCount() == 1);
+    CHECK(editor.itemFor(QStringLiteral("objectName")) == nullptr); // nothing is selected
+
+    QWidget *button = form.insertWidget(QStringLiteral("QPushButton"), form.mainContainer(), QPoint(20, 20));
+    CHECK(inspector.objectCount() == 2);
+    // The new widget is selected: the editor lists it, the changed ones in bold.
+    QTreeWidgetItem *name = editor.itemFor(QStringLiteral("objectName"));
+    CHECK(name && name->text(1) == QLatin1String("pushButton"));
+    QTreeWidgetItem *text = editor.itemFor(QStringLiteral("text"));
+    CHECK(text && text->text(1) == QLatin1String("PushButton") && text->font(0).bold());
+    CHECK(editor.itemFor(QStringLiteral("checkable")) && !editor.itemFor(QStringLiteral("checkable"))->font(0).bold());
+    CHECK(editor.itemFor(QStringLiteral("geometry")) && editor.itemFor(QStringLiteral("geometry"))->childCount() == 4);
+    CHECK(editor.itemFor(QStringLiteral("sizePolicy")) &&
+          editor.itemFor(QStringLiteral("sizePolicy"))->childCount() == 4);
+    CHECK(editor.itemFor(QStringLiteral("alignment")) == nullptr);
+
+    // An edit of the cell goes through the undo stack.
+    editor.tree()->setCurrentItem(text);
+    text->setData(1, Qt::EditRole, QStringLiteral("Go"));
+    CHECK(qobject_cast<QPushButton *>(button)->text() == QLatin1String("Go"));
+    form.commandHistory()->undo();
+    CHECK(qobject_cast<QPushButton *>(button)->text() == QLatin1String("PushButton"));
+    CHECK(editor.itemFor(QStringLiteral("text"))->text(1) == QLatin1String("PushButton"));
+
+    // A check box, a part of a size and a flag.
+    QTreeWidgetItem *checkable = editor.itemFor(QStringLiteral("checkable"));
+    checkable->setCheckState(1, Qt::Checked);
+    CHECK(qobject_cast<QPushButton *>(button)->isCheckable());
+    CHECK(editor.itemFor(QStringLiteral("checkable"))->font(0).bold());
+    QTreeWidgetItem *geometry = editor.itemFor(QStringLiteral("geometry"));
+    geometry->child(2)->setData(1, Qt::EditRole, 200); // the width
+    CHECK(button->width() == 200);
+    CHECK(form.contents().contains(QLatin1String("<width>200</width>")));
+    form.commandHistory()->undo();
+    CHECK(button->width() != 200);
+
+    // Drag moves update the geometry row.
+    form.moveSelection(QPoint(10, 10), false);
+    CHECK(editor.itemFor(QStringLiteral("geometry"))->text(1).startsWith(QStringLiteral("[(30, 30)")));
+
+    // Selecting in the inspector selects in the form.
+    QTreeWidget *tree = inspector.findChild<QTreeWidget *>();
+    CHECK(tree);
+    tree->setCurrentItem(tree->topLevelItem(0));
+    CHECK(form.selectedWidgets() == QList<QWidget *>{form.mainContainer()});
+    CHECK(editor.itemFor(QStringLiteral("objectName"))->text(1) == QLatin1String("Form"));
+
+    // A rename shows in the inspector.
+    form.setPropertyValue({button}, QStringLiteral("objectName"), QStringLiteral("okButton"));
+    bool found = false;
+    QTreeWidgetItemIterator it(tree);
+    while (*it) {
+        found = found || (*it)->text(0) == QLatin1String("okButton");
+        ++it;
+    }
+    CHECK(found);
+
+    WidgetBox box;
+    const QStringList classes = box.classNames();
+    CHECK(classes.contains(QStringLiteral("QPushButton")) && classes.contains(QStringLiteral("QGroupBox")));
+    // The box offers only what the form builder can make.
+    for (const QString &c : classes)
+        CHECK(QtUiPrivate::UiBuilder::widgetClasses().contains(c));
+}
+
+int main(int argc, char **argv) {
+    QApplication app(argc, argv);
+    testLoadAndSave();
+    testInsertMoveResizeDelete();
+    testProperties();
+    testClipboardAndOrder();
+    testMouseAndKeys();
+    testDrop();
+    testPanels();
+    std::printf(g_failures ? "%d failure(s)\n" : "all designer tests passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

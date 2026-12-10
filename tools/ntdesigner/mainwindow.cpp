@@ -1,0 +1,548 @@
+// MIT License - see LICENSE
+#include "mainwindow.h"
+
+#include "formwindow_p.h"
+#include "objectinspector_p.h"
+#include "propertyeditor_p.h"
+#include "templates.h"
+#include "widgetbox_p.h"
+
+#include <QtCore/qbuffer.h>
+#include <QtCore/qfileinfo.h>
+#include <QtCore/qsettings.h>
+#include <QtGui/qaction.h>
+#include <QtGui/qevent.h>
+#include <QtGui/qundogroup.h>
+#include <QtGui/qundostack.h>
+#include <QtUiTools/quiloader.h>
+#include <QtWidgets/qapplication.h>
+#include <QtWidgets/qboxlayout.h>
+#include <QtWidgets/qcheckbox.h>
+#include <QtWidgets/qdialog.h>
+#include <QtWidgets/qdockwidget.h>
+#include <QtWidgets/qfiledialog.h>
+#include <QtWidgets/qlabel.h>
+#include <QtWidgets/qmdiarea.h>
+#include <QtWidgets/qmdisubwindow.h>
+#include <QtWidgets/qmenu.h>
+#include <QtWidgets/qmenubar.h>
+#include <QtWidgets/qmessagebox.h>
+#include <QtWidgets/qpushbutton.h>
+#include <QtWidgets/qstatusbar.h>
+#include <QtWidgets/qtoolbar.h>
+#include <QtWidgets/qtreewidget.h>
+
+using namespace QtDesignerPrivate;
+
+namespace {
+
+QSettings &settings() {
+    static QSettings s(QStringLiteral("Nt"), QStringLiteral("ntdesigner"));
+    return s;
+}
+
+FormWindow *formOf(QMdiSubWindow *window) { return window ? qobject_cast<FormWindow *>(window->widget()) : nullptr; }
+
+// The dialog at startup: the templates on the left, what they look like on the right.
+class NewFormDialog : public QDialog {
+public:
+    explicit NewFormDialog(DesignerMainWindow *main) : QDialog(main), m_main(main) {
+        setWindowTitle(tr("New Form"));
+        m_tree = new QTreeWidget(this);
+        m_tree->setHeaderHidden(true);
+        m_preview = new QLabel(this);
+        m_preview->setAlignment(Qt::AlignCenter);
+        m_preview->setMinimumSize(300, 260);
+        m_preview->setFrameShape(QFrame::StyledPanel);
+        auto *forms = new QTreeWidgetItem(m_tree, QStringList{tr("templates/forms")});
+        for (const FormTemplate &t : formTemplates()) {
+            auto *item = new QTreeWidgetItem(forms, QStringList{t.name});
+            item->setData(0, Qt::UserRole, t.contents);
+        }
+        auto *widgets = new QTreeWidgetItem(m_tree, QStringList{tr("widget")});
+        for (const QString &cls : main->widgetBox()->classNames()) {
+            auto *item = new QTreeWidgetItem(widgets, QStringList{cls});
+            item->setData(0, Qt::UserRole, templateForClass(cls));
+        }
+        forms->setExpanded(true);
+        m_startup = new QCheckBox(tr("Show this Dialog on Startup"), this);
+        m_startup->setChecked(settings().value(QStringLiteral("showNewFormDialog"), true).toBool());
+        auto *create = new QPushButton(tr("Create"), this);
+        create->setDefault(true);
+        auto *open = new QPushButton(tr("Open..."), this);
+        auto *recent = new QPushButton(tr("Recent"), this);
+        auto *close = new QPushButton(tr("Close"), this);
+        auto *recentMenu = new QMenu(recent);
+        for (const QString &f : settings().value(QStringLiteral("recentFiles")).toStringList())
+            connect(recentMenu->addAction(f), &QAction::triggered, this, [this, f] {
+                if (m_main->openFile(f))
+                    accept();
+            });
+        recent->setMenu(recentMenu);
+        recent->setEnabled(!recentMenu->isEmpty());
+        auto *top = new QHBoxLayout;
+        top->addWidget(m_tree, 1);
+        top->addWidget(m_preview, 2);
+        auto *buttons = new QHBoxLayout;
+        buttons->addWidget(m_startup);
+        buttons->addStretch();
+        buttons->addWidget(create);
+        buttons->addWidget(open);
+        buttons->addWidget(recent);
+        buttons->addWidget(close);
+        auto *layout = new QVBoxLayout(this);
+        layout->addLayout(top);
+        layout->addLayout(buttons);
+        resize(640, 400);
+        connect(m_tree, &QTreeWidget::currentItemChanged, this, [this] { updatePreview(); });
+        connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this] { createForm(); });
+        connect(create, &QPushButton::clicked, this, [this] { createForm(); });
+        connect(open, &QPushButton::clicked, this, [this] {
+            const QString f = QFileDialog::getOpenFileName(this, tr("Open Form"), QString(),
+                                                           tr("Designer Forms (*.ui);;All Files (*)"));
+            if (!f.isEmpty() && m_main->openFile(f))
+                accept();
+        });
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(this, &QDialog::finished, this,
+                [this] { settings().setValue(QStringLiteral("showNewFormDialog"), m_startup->isChecked()); });
+        m_tree->setCurrentItem(forms->child(0));
+    }
+
+private:
+    void createForm() {
+        QTreeWidgetItem *item = m_tree->currentItem();
+        if (!item || !item->parent())
+            return;
+        if (m_main->newForm(item->data(0, Qt::UserRole).toString()))
+            accept();
+    }
+    void updatePreview() {
+        QTreeWidgetItem *item = m_tree->currentItem();
+        m_preview->clear();
+        if (!item || !item->parent())
+            return;
+        QBuffer buffer;
+        buffer.setData(item->data(0, Qt::UserRole).toString().toUtf8());
+        buffer.open(QIODevice::ReadOnly);
+        QUiLoader loader;
+        std::unique_ptr<QWidget> form(loader.load(&buffer));
+        if (!form)
+            return;
+        form->setAttribute(Qt::WA_DontShowOnScreen);
+        QPixmap pixmap = form->grab();
+        m_preview->setPixmap(
+            pixmap.scaled(m_preview->size() - QSize(8, 8), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    }
+
+    DesignerMainWindow *m_main;
+    QTreeWidget *m_tree;
+    QLabel *m_preview;
+    QCheckBox *m_startup;
+};
+
+} // namespace
+
+// A form window in the MDI area. Closing it asks about unsaved changes.
+class FormSubWindow : public QMdiSubWindow {
+public:
+    FormSubWindow(DesignerMainWindow *main, FormWindow *form) : m_main(main) {
+        setWidget(form);
+        setAttribute(Qt::WA_DeleteOnClose);
+    }
+
+protected:
+    void closeEvent(QCloseEvent *event) override {
+        if (FormWindow *f = formOf(this); f && !m_main->maybeSave(f)) {
+            event->ignore();
+            return;
+        }
+        QMdiSubWindow::closeEvent(event);
+    }
+
+private:
+    DesignerMainWindow *m_main;
+};
+
+DesignerMainWindow::DesignerMainWindow(QWidget *parent)
+    : QMainWindow(parent), m_area(new QMdiArea(this)), m_undoGroup(new QUndoGroup(this)) {
+    setWindowTitle(tr("Nt Designer"));
+    setCentralWidget(m_area);
+    createDocks();
+    createActions();
+    createMenus();
+    statusBar()->showMessage(tr("Ready"));
+    connect(m_area, &QMdiArea::subWindowActivated, this, &DesignerMainWindow::formActivated);
+    resize(1280, 800);
+    updateActions();
+}
+
+DesignerMainWindow::~DesignerMainWindow() = default;
+
+void DesignerMainWindow::createDocks() {
+    auto dock = [this](const QString &title, const QString &name, QWidget *w, Qt::DockWidgetArea area) {
+        auto *d = new QDockWidget(title, this);
+        d->setObjectName(name);
+        d->setWidget(w);
+        addDockWidget(area, d);
+        return d;
+    };
+    m_widgetBox = new WidgetBox(this);
+    m_inspector = new ObjectInspector(this);
+    m_properties = new PropertyEditor(this);
+    dock(tr("Widget Box"), QStringLiteral("widgetBox"), m_widgetBox, Qt::LeftDockWidgetArea);
+    dock(tr("Object Inspector"), QStringLiteral("objectInspector"), m_inspector, Qt::RightDockWidgetArea);
+    dock(tr("Property Editor"), QStringLiteral("propertyEditor"), m_properties, Qt::RightDockWidgetArea);
+    connect(m_widgetBox, &WidgetBox::widgetActivated, this, &DesignerMainWindow::insertFromBox);
+}
+
+void DesignerMainWindow::createActions() {
+    auto make = [this](const QString &text, const QKeySequence &shortcut) {
+        auto *a = new QAction(text, this);
+        if (!shortcut.isEmpty())
+            a->setShortcut(shortcut);
+        return a;
+    };
+    m_newAction = make(tr("&New..."), QKeySequence::New);
+    m_openAction = make(tr("&Open..."), QKeySequence::Open);
+    m_saveAction = make(tr("&Save"), QKeySequence::Save);
+    m_saveAsAction = make(tr("Save &As..."), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    m_closeAction = make(tr("&Close"), QKeySequence::Close);
+    m_quitAction = make(tr("&Quit"), QKeySequence::Quit);
+    m_undoAction = m_undoGroup->createUndoAction(this, tr("Undo"));
+    m_undoAction->setShortcut(QKeySequence::Undo);
+    m_redoAction = m_undoGroup->createRedoAction(this, tr("Redo"));
+    m_redoAction->setShortcut(QKeySequence::Redo);
+    m_cutAction = make(tr("Cu&t"), QKeySequence::Cut);
+    m_copyAction = make(tr("&Copy"), QKeySequence::Copy);
+    m_pasteAction = make(tr("&Paste"), QKeySequence::Paste);
+    m_deleteAction = make(tr("&Delete"), QKeySequence());
+    m_selectAllAction = make(tr("Select &All"), QKeySequence::SelectAll);
+    m_previewAction = make(tr("&Preview..."), QKeySequence(Qt::CTRL | Qt::Key_R));
+    m_raiseAction = make(tr("Bring to &Front"), QKeySequence());
+    m_lowerAction = make(tr("Send to &Back"), QKeySequence());
+    m_gridAction = make(tr("Show &Grid"), QKeySequence());
+    m_gridAction->setCheckable(true);
+    m_gridAction->setChecked(true);
+    m_snapAction = make(tr("&Snap to Grid"), QKeySequence());
+    m_snapAction->setCheckable(true);
+    m_snapAction->setChecked(true);
+    m_cascadeAction = make(tr("&Cascade"), QKeySequence());
+    m_tileAction = make(tr("&Tile"), QKeySequence());
+    m_aboutAction = make(tr("&About Nt Designer"), QKeySequence());
+
+    connect(m_newAction, &QAction::triggered, this, &DesignerMainWindow::newFormFromDialog);
+    connect(m_openAction, &QAction::triggered, this, &DesignerMainWindow::openDialog);
+    connect(m_saveAction, &QAction::triggered, this, [this] {
+        if (m_current)
+            save(m_current);
+    });
+    connect(m_saveAsAction, &QAction::triggered, this, [this] {
+        if (m_current)
+            saveAs(m_current);
+    });
+    connect(m_closeAction, &QAction::triggered, this, [this] {
+        if (QMdiSubWindow *w = m_area->activeSubWindow())
+            w->close();
+    });
+    connect(m_quitAction, &QAction::triggered, this, &QWidget::close);
+    auto onForm = [this](QAction *a, void (FormWindow::*fn)()) {
+        connect(a, &QAction::triggered, this, [this, fn] {
+            if (m_current)
+                (m_current->*fn)();
+        });
+    };
+    onForm(m_cutAction, &FormWindow::cut);
+    onForm(m_copyAction, &FormWindow::copy);
+    onForm(m_pasteAction, &FormWindow::paste);
+    onForm(m_deleteAction, &FormWindow::deleteSelection);
+    onForm(m_selectAllAction, &FormWindow::selectAll);
+    onForm(m_raiseAction, &FormWindow::raiseSelection);
+    onForm(m_lowerAction, &FormWindow::lowerSelection);
+    connect(m_previewAction, &QAction::triggered, this, &DesignerMainWindow::preview);
+    connect(m_gridAction, &QAction::toggled, this, [this](bool on) {
+        for (FormWindow *f : forms())
+            f->setGridVisible(on);
+    });
+    connect(m_snapAction, &QAction::toggled, this, [this](bool on) {
+        for (FormWindow *f : forms())
+            f->setSnapToGrid(on);
+    });
+    connect(m_cascadeAction, &QAction::triggered, m_area, &QMdiArea::cascadeSubWindows);
+    connect(m_tileAction, &QAction::triggered, m_area, &QMdiArea::tileSubWindows);
+    connect(m_aboutAction, &QAction::triggered, this, &DesignerMainWindow::about);
+}
+
+void DesignerMainWindow::createMenus() {
+    QMenu *file = menuBar()->addMenu(tr("&File"));
+    file->addAction(m_newAction);
+    file->addAction(m_openAction);
+    m_recentMenu = file->addMenu(tr("&Recent Forms"));
+    file->addSeparator();
+    file->addAction(m_saveAction);
+    file->addAction(m_saveAsAction);
+    file->addSeparator();
+    file->addAction(m_closeAction);
+    file->addAction(m_quitAction);
+    QMenu *edit = menuBar()->addMenu(tr("&Edit"));
+    edit->addAction(m_undoAction);
+    edit->addAction(m_redoAction);
+    edit->addSeparator();
+    edit->addAction(m_cutAction);
+    edit->addAction(m_copyAction);
+    edit->addAction(m_pasteAction);
+    edit->addAction(m_deleteAction);
+    edit->addSeparator();
+    edit->addAction(m_selectAllAction);
+    QMenu *form = menuBar()->addMenu(tr("F&orm"));
+    form->addAction(m_previewAction);
+    form->addSeparator();
+    form->addAction(m_raiseAction);
+    form->addAction(m_lowerAction);
+    form->addSeparator();
+    form->addAction(m_gridAction);
+    form->addAction(m_snapAction);
+    QMenu *window = menuBar()->addMenu(tr("&Window"));
+    window->addAction(m_cascadeAction);
+    window->addAction(m_tileAction);
+    QMenu *help = menuBar()->addMenu(tr("&Help"));
+    help->addAction(m_aboutAction);
+    QToolBar *fileBar = addToolBar(tr("File"));
+    fileBar->setObjectName(QStringLiteral("fileToolBar"));
+    fileBar->addAction(m_newAction);
+    fileBar->addAction(m_openAction);
+    fileBar->addAction(m_saveAction);
+    QToolBar *editBar = addToolBar(tr("Edit"));
+    editBar->setObjectName(QStringLiteral("editToolBar"));
+    editBar->addAction(m_undoAction);
+    editBar->addAction(m_redoAction);
+    editBar->addSeparator();
+    editBar->addAction(m_cutAction);
+    editBar->addAction(m_copyAction);
+    editBar->addAction(m_pasteAction);
+    updateRecent();
+}
+
+QList<FormWindow *> DesignerMainWindow::forms() const {
+    QList<FormWindow *> result;
+    for (QMdiSubWindow *w : m_area->subWindowList())
+        if (FormWindow *f = formOf(w))
+            result << f;
+    return result;
+}
+
+FormWindow *DesignerMainWindow::currentForm() const { return m_current; }
+
+void DesignerMainWindow::addForm(FormWindow *form) {
+    form->setGridVisible(m_gridAction->isChecked());
+    form->setSnapToGrid(m_snapAction->isChecked());
+    m_undoGroup->addStack(form->commandHistory());
+    auto *window = new FormSubWindow(this, form);
+    m_area->addSubWindow(window);
+    connect(form, &FormWindow::fileNameChanged, this, [this, window] { updateTitle(window); });
+    connect(form, &FormWindow::windowModifiedChanged, this, [this, window] { updateTitle(window); });
+    connect(form, &FormWindow::changed, this, [this] { updateActions(); });
+    connect(form, &FormWindow::selectionChanged, this, [this] { updateActions(); });
+    updateTitle(window);
+    if (form->mainContainer())
+        form->setSelection({form->mainContainer()});
+    window->show();
+    window->adjustSize();
+    m_area->setActiveSubWindow(window);
+    form->setFocus();
+}
+
+void DesignerMainWindow::updateTitle(QMdiSubWindow *window) {
+    FormWindow *f = formOf(window);
+    if (!f)
+        return;
+    QString name = f->fileName().isEmpty() ? (f->mainContainer() ? f->mainContainer()->objectName() : tr("Untitled"))
+                                           : QFileInfo(f->fileName()).fileName();
+    window->setWindowTitle(f->isDirty() ? name + QStringLiteral(" *") : name);
+}
+
+FormWindow *DesignerMainWindow::newForm(const QString &contents) {
+    auto *form = new FormWindow;
+    QString error;
+    QBuffer buffer;
+    buffer.setData(contents.toUtf8());
+    buffer.open(QIODevice::ReadOnly);
+    if (!form->setContents(&buffer, &error)) {
+        QMessageBox::warning(this, tr("New Form"), error);
+        delete form;
+        return nullptr;
+    }
+    form->setDirty(true);
+    addForm(form);
+    return form;
+}
+
+FormWindow *DesignerMainWindow::openFile(const QString &fileName) {
+    const QString canonical = QFileInfo(fileName).absoluteFilePath();
+    for (QMdiSubWindow *w : m_area->subWindowList())
+        if (FormWindow *f = formOf(w); f && f->fileName() == canonical) {
+            m_area->setActiveSubWindow(w);
+            return f;
+        }
+    QFile file(canonical);
+    if (!file.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, tr("Open Form"), tr("Cannot read %1: %2").arg(canonical, file.errorString()));
+        return nullptr;
+    }
+    auto *form = new FormWindow;
+    QString error;
+    if (!form->setContents(&file, &error)) {
+        QMessageBox::warning(this, tr("Open Form"), tr("%1 is not a form: %2").arg(canonical, error));
+        delete form;
+        return nullptr;
+    }
+    form->setFileName(canonical);
+    addForm(form);
+    addRecent(canonical);
+    return form;
+}
+
+void DesignerMainWindow::openDialog() {
+    const QStringList files =
+        QFileDialog::getOpenFileNames(this, tr("Open Form"), QString(), tr("Designer Forms (*.ui);;All Files (*)"));
+    for (const QString &f : files)
+        openFile(f);
+}
+
+bool DesignerMainWindow::showNewFormDialog() {
+    NewFormDialog dialog(this);
+    return dialog.exec() == QDialog::Accepted;
+}
+
+void DesignerMainWindow::newFormFromDialog() { showNewFormDialog(); }
+
+bool DesignerMainWindow::save(FormWindow *form) {
+    if (form->fileName().isEmpty())
+        return saveAs(form);
+    QString error;
+    if (!form->save(&error)) {
+        QMessageBox::warning(this, tr("Save Form"), error);
+        return false;
+    }
+    statusBar()->showMessage(tr("Saved %1").arg(form->fileName()), 3000);
+    return true;
+}
+
+bool DesignerMainWindow::saveAs(FormWindow *form) {
+    QString suggested = form->fileName();
+    if (suggested.isEmpty() && form->mainContainer())
+        suggested = form->mainContainer()->objectName().toLower() + QStringLiteral(".ui");
+    const QString file = QFileDialog::getSaveFileName(this, tr("Save Form As"), suggested, tr("Designer Forms (*.ui)"));
+    if (file.isEmpty())
+        return false;
+    QString error;
+    if (!form->saveAs(file, &error)) {
+        QMessageBox::warning(this, tr("Save Form"), error);
+        return false;
+    }
+    addRecent(file);
+    return true;
+}
+
+bool DesignerMainWindow::maybeSave(FormWindow *form) {
+    if (!form->isDirty())
+        return true;
+    const QString name =
+        form->fileName().isEmpty() ? form->mainContainer()->objectName() : QFileInfo(form->fileName()).fileName();
+    const auto answer = QMessageBox::warning(this, tr("Save Changes"),
+                                             tr("%1 has been modified.\nDo you want to save the changes?").arg(name),
+                                             QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    if (answer == QMessageBox::Cancel)
+        return false;
+    return answer == QMessageBox::Discard || save(form);
+}
+
+bool DesignerMainWindow::closeAllForms() {
+    for (QMdiSubWindow *w : m_area->subWindowList())
+        if (!w->close())
+            return false;
+    return true;
+}
+
+void DesignerMainWindow::closeEvent(QCloseEvent *event) {
+    if (closeAllForms())
+        event->accept();
+    else
+        event->ignore();
+}
+
+void DesignerMainWindow::formActivated(QMdiSubWindow *window) {
+    FormWindow *f = formOf(window);
+    m_current = f;
+    m_undoGroup->setActiveStack(f ? f->commandHistory() : nullptr);
+    m_inspector->setFormWindow(f);
+    m_properties->setFormWindow(f);
+    updateActions();
+}
+
+void DesignerMainWindow::updateActions() {
+    FormWindow *f = m_current;
+    const bool have = f != nullptr;
+    const bool selected = have && !f->selectedWidgets().isEmpty();
+    for (QAction *a : {m_saveAction, m_saveAsAction, m_closeAction, m_pasteAction, m_selectAllAction, m_previewAction})
+        a->setEnabled(have);
+    for (QAction *a : {m_cutAction, m_copyAction, m_deleteAction, m_raiseAction, m_lowerAction})
+        a->setEnabled(selected);
+    setWindowModified(have && f->isDirty());
+    setWindowTitle(
+        have ? tr("Nt Designer - %1[*]").arg(f->mainContainer() ? f->mainContainer()->objectName() : QString())
+             : tr("Nt Designer"));
+}
+
+void DesignerMainWindow::preview() {
+    if (!m_current)
+        return;
+    QWidget *w = m_current->createPreview();
+    if (!w) {
+        QMessageBox::warning(this, tr("Preview"), tr("The form cannot be built."));
+        return;
+    }
+    w->setAttribute(Qt::WA_DeleteOnClose);
+    w->setWindowTitle(tr("%1 - [Preview]").arg(w->windowTitle()));
+    w->show();
+}
+
+void DesignerMainWindow::insertFromBox(const QString &className) {
+    FormWindow *f = m_current;
+    if (!f)
+        return;
+    QWidget *target = f->currentWidget();
+    while (target && !f->acceptsChildren(target))
+        target = f->formParent(target);
+    if (!target)
+        target = f->mainContainer();
+    if (!f->acceptsChildren(target)) {
+        statusBar()->showMessage(tr("This form is laid out: widgets cannot be added by hand yet."), 4000);
+        return;
+    }
+    f->insertWidget(className, target, QPoint(10, 10));
+    f->setFocus();
+}
+
+void DesignerMainWindow::addRecent(const QString &fileName) {
+    QStringList recent = settings().value(QStringLiteral("recentFiles")).toStringList();
+    recent.removeAll(fileName);
+    recent.prepend(fileName);
+    while (recent.size() > 10)
+        recent.removeLast();
+    settings().setValue(QStringLiteral("recentFiles"), recent);
+    updateRecent();
+}
+
+void DesignerMainWindow::updateRecent() {
+    m_recentMenu->clear();
+    for (const QString &f : settings().value(QStringLiteral("recentFiles")).toStringList())
+        connect(m_recentMenu->addAction(f), &QAction::triggered, this, [this, f] { openFile(f); });
+    m_recentMenu->setEnabled(!m_recentMenu->isEmpty());
+}
+
+void DesignerMainWindow::about() {
+    QMessageBox::about(this, tr("About Nt Designer"),
+                       tr("<h3>Nt Designer</h3><p>A form editor for Qt Widgets Designer forms, built on Nt.</p>"
+                          "<p>MIT licensed.</p>"));
+}

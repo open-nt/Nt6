@@ -257,4 +257,16 @@ Milestone 2 (`ntuic`, `cmake/NtUic.cmake`, test `tests/test_uic.cpp`): done. `nt
 `qt_wrap_ui()` shims work; the generated `setupUi()` builds the same tree as QUiLoader for the test forms. Not done: a
 cross build has no host `ntuic` (`cmake/NtHostTools.cmake` knows only ntmoc, ntrcc and ntprotobufgen).
 
-Next: milestone 3, the editor.
+Milestone 3, the editor (2026-12-10): `NtDesigner` (`src/designer/`, public `QDesignerFormWindowInterface` only) and
+`ntdesigner` (`tools/ntdesigner/`), tests `nt_designer_tests` and `nt_designer_app_tests`. The form is the `.ui` tree
+itself: every edit changes the tree and the widgets that the builder made from it, so what the editor does not know is
+written back as it was read. Done: form window with the overlay (select, rubber band, handles, move, resize, keys, drop
+from the widget box, context menu), commands for insert, delete, geometry, property, rename and order, clipboard in
+Designer's format, widget box, object inspector, property editor for plain types, main window with MDI, docks, New Form
+dialog, recent files, preview. `--grab FILE` and `--select NAME` of `ntdesigner` make a picture of the window.
+Left for later: dragging a widget into another container (reparent), dragging between forms, icons for the widget
+box, a window frame around the form, and the dialogs of `ntdesigner` as `.ui` files (they are code; `ntuic` is only
+built for the build machine, which is why they are not made with it yet).
+
+Next: milestone 4, layouts.
+

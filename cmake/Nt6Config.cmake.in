@@ -83,7 +83,7 @@ if(CMAKE_CROSSCOMPILING)
     endif()
 endif()
 
-set(_nt_modules Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets Svg SvgWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes SerialBus Mqtt Cast Device Twin Comms TwinNetwork Multimedia MultimediaWidgets Concurrent Xml UiTools Test MaterialSymbols BrandIcons FontAwesome IconPacks)
+set(_nt_modules Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets Svg SvgWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes SerialBus Mqtt Cast Device Twin Comms TwinNetwork Multimedia MultimediaWidgets Concurrent Xml UiTools Designer Test MaterialSymbols BrandIcons FontAwesome IconPacks)
 if(TARGET Nt6::WaylandCompositor)
     list(APPEND _nt_modules WaylandCompositor)
 endif()

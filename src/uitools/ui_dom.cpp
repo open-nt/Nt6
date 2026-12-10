@@ -231,4 +231,14 @@ DomValue readValue(const DomNode &property) {
     return v;
 }
 
+DomPtr cloneNode(const DomNode &node) {
+    auto copy = std::make_shared<DomNode>();
+    copy->tag = node.tag;
+    copy->attributes = node.attributes;
+    copy->text = node.text;
+    for (const auto &c : node.children)
+        copy->children.append(cloneNode(*c));
+    return copy;
+}
+
 } // namespace QtUiPrivate

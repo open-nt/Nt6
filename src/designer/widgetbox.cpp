@@ -1,0 +1,143 @@
+// MIT License - see LICENSE
+#include "widgetbox_p.h"
+
+#include "formwindow_p.h"
+#include "uibuilder_p.h"
+
+#include <QtCore/qmimedata.h>
+#include <QtGui/qdrag.h>
+#include <QtGui/qevent.h>
+#include <QtWidgets/qapplication.h>
+#include <QtWidgets/qlineedit.h>
+#include <QtWidgets/qboxlayout.h>
+
+namespace QtDesignerPrivate {
+
+QList<WidgetBoxCategory> defaultWidgetBox() {
+    const QStringList known = QtUiPrivate::UiBuilder::widgetClasses();
+    auto entry = [](const char *cls, const char *title) {
+        return WidgetBoxEntry{QString::fromLatin1(cls), QString::fromLatin1(title)};
+    };
+    QList<WidgetBoxCategory> all = {
+        {QStringLiteral("Buttons"),
+         {entry("QPushButton", "Push Button"), entry("QToolButton", "Tool Button"),
+          entry("QRadioButton", "Radio Button"), entry("QCheckBox", "Check Box"),
+          entry("QCommandLinkButton", "Command Link Button"), entry("QDialogButtonBox", "Button Box")}},
+        {QStringLiteral("Item Views (Model-Based)"),
+         {entry("QListView", "List View"), entry("QTreeView", "Tree View"), entry("QTableView", "Table View"),
+          entry("QColumnView", "Column View"), entry("QUndoView", "Undo View")}},
+        {QStringLiteral("Item Widgets (Item-Based)"),
+         {entry("QListWidget", "List Widget"), entry("QTreeWidget", "Tree Widget"),
+          entry("QTableWidget", "Table Widget")}},
+        {QStringLiteral("Containers"),
+         {entry("QGroupBox", "Group Box"), entry("QScrollArea", "Scroll Area"), entry("QToolBox", "Tool Box"),
+          entry("QTabWidget", "Tab Widget"), entry("QStackedWidget", "Stacked Widget"), entry("QFrame", "Frame"),
+          entry("QWidget", "Widget"), entry("QMdiArea", "MDI Area"), entry("QDockWidget", "Dock Widget")}},
+        {QStringLiteral("Input Widgets"),
+         {entry("QComboBox", "Combo Box"), entry("QFontComboBox", "Font Combo Box"), entry("QLineEdit", "Line Edit"),
+          entry("QTextEdit", "Text Edit"), entry("QPlainTextEdit", "Plain Text Edit"), entry("QSpinBox", "Spin Box"),
+          entry("QDoubleSpinBox", "Double Spin Box"), entry("QTimeEdit", "Time Edit"), entry("QDateEdit", "Date Edit"),
+          entry("QDateTimeEdit", "Date/Time Edit"), entry("QDial", "Dial"), entry("QScrollBar", "Scroll Bar"),
+          entry("QSlider", "Slider"), entry("QKeySequenceEdit", "Key Sequence Edit")}},
+        {QStringLiteral("Display Widgets"),
+         {entry("QLabel", "Label"), entry("QTextBrowser", "Text Browser"), entry("QGraphicsView", "Graphics View"),
+          entry("QCalendarWidget", "Calendar Widget"), entry("QLCDNumber", "LCD Number"),
+          entry("QProgressBar", "Progress Bar")}}};
+    // Only the classes that the form builder makes.
+    for (auto &c : all)
+        c.entries.removeIf([&](const WidgetBoxEntry &e) { return !known.contains(e.className); });
+    all.removeIf([](const WidgetBoxCategory &c) { return c.entries.isEmpty(); });
+    return all;
+}
+
+WidgetBoxTree::WidgetBoxTree(QWidget *parent) : QTreeWidget(parent) {
+    setHeaderHidden(true);
+    setRootIsDecorated(true);
+    setIndentation(12);
+    setSelectionMode(QAbstractItemView::SingleSelection);
+}
+
+void WidgetBoxTree::mousePressEvent(QMouseEvent *event) {
+    QTreeWidget::mousePressEvent(event);
+    m_press = event->pos();
+    QTreeWidgetItem *item = itemAt(event->pos());
+    m_pressed = item && item->parent() ? item->data(0, Qt::UserRole).toString() : QString();
+}
+
+void WidgetBoxTree::mouseMoveEvent(QMouseEvent *event) {
+    if (!(event->buttons() & Qt::LeftButton) || m_pressed.isEmpty() ||
+        (event->pos() - m_press).manhattanLength() < QApplication::startDragDistance()) {
+        QTreeWidget::mouseMoveEvent(event);
+        return;
+    }
+    auto *mime = new QMimeData;
+    mime->setData(QLatin1String(WidgetMimeType), m_pressed.toUtf8());
+    mime->setText(m_pressed);
+    auto *drag = new QDrag(this);
+    drag->setMimeData(mime);
+    m_pressed.clear();
+    drag->exec(Qt::CopyAction);
+}
+
+WidgetBox::WidgetBox(QWidget *parent)
+    : QWidget(parent), m_filter(new QLineEdit(this)), m_tree(new WidgetBoxTree(this)) {
+    m_filter->setPlaceholderText(tr("Filter"));
+    m_filter->setClearButtonEnabled(true);
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(m_filter);
+    layout->addWidget(m_tree);
+    connect(m_filter, &QLineEdit::textChanged, this, &WidgetBox::filter);
+    connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) {
+        if (item->parent())
+            emit widgetActivated(item->data(0, Qt::UserRole).toString());
+    });
+    setCategories(defaultWidgetBox());
+}
+
+void WidgetBox::setCategories(const QList<WidgetBoxCategory> &categories) {
+    m_tree->clear();
+    for (const WidgetBoxCategory &c : categories) {
+        auto *top = new QTreeWidgetItem(m_tree, QStringList{c.name});
+        top->setFlags(Qt::ItemIsEnabled);
+        QFont f = top->font(0);
+        f.setBold(true);
+        top->setFont(0, f);
+        for (const WidgetBoxEntry &e : c.entries) {
+            auto *item = new QTreeWidgetItem(top, QStringList{e.title});
+            item->setData(0, Qt::UserRole, e.className);
+            item->setToolTip(0, e.className);
+        }
+        top->setExpanded(true);
+    }
+}
+
+QStringList WidgetBox::classNames() const {
+    QStringList names;
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
+        for (int j = 0; j < m_tree->topLevelItem(i)->childCount(); ++j)
+            names << m_tree->topLevelItem(i)->child(j)->data(0, Qt::UserRole).toString();
+    return names;
+}
+
+void WidgetBox::filter(const QString &text) {
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem *top = m_tree->topLevelItem(i);
+        bool any = false;
+        for (int j = 0; j < top->childCount(); ++j) {
+            QTreeWidgetItem *c = top->child(j);
+            const bool match = text.isEmpty() || c->text(0).contains(text, Qt::CaseInsensitive) ||
+                               c->data(0, Qt::UserRole).toString().contains(text, Qt::CaseInsensitive);
+            c->setHidden(!match);
+            any = any || match;
+        }
+        top->setHidden(!any);
+        if (any && !text.isEmpty())
+            top->setExpanded(true);
+    }
+}
+
+} // namespace QtDesignerPrivate
+
+#include "moc_widgetbox_p.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

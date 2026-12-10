@@ -478,6 +478,10 @@ It makes the widgets of the Designer widget box and the box, grid, form and stac
 
 Differences from Qt: there are no Designer plug-ins to load; the `locale` property, the `resources` element and language change handling are not used. `ntuic` compiles a `.ui` file to C++ (see [ntuic](#ntuic-mit-uic-replacement)).
 
+### Nt Designer: in progress
+
+`ntdesigner` is a form editor for Qt Widgets Designer forms (`.ui` files), and `Nt::Designer` (or `Qt6::Designer`) is the library under it. Forms it saves open in Qt's Designer and the other way round; the plan is `doc/internal/designer-plan.md`. What works: the New Form dialog with templates, opening and saving, recent files, form windows in an MDI area, the widget box (drag a class onto a form, or double click), select, rubber band, move and resize with the mouse and the keys (arrows by the grid, `Ctrl` by one pixel, `Shift` resizes), the grid with snapping, cut, copy, paste (the text that Designer puts on the clipboard), delete, raise and lower, the object inspector, the property editor (strings, numbers, booleans, enumerations, flags, sizes, rectangles, size policies, reset, changed values in bold), undo and redo for all of it, and preview with `QUiLoader`. Forms keep everything the editor does not know (layouts, icons, palettes, actions, connections), so a form that is only edited in part is written back whole. Not yet: laying out, the property editors of fonts, palettes and icons, container pages, signal and slot editing, plug-ins.
+
 ### Nt XML: implemented
 
 Nt XML is the document object model: a whole XML document in memory as a tree that a program walks, searches, changes and writes out again. It reads with `QXmlStreamReader` of Nt Core and needs nothing else. `Nt::Xml` (or `Qt6::Xml`); include `<QtXml>`.
@@ -730,6 +734,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | (none, [Nt Only](#nt-only)) | Nt Twin Network | ✔ |
 | (none, [Nt Only](#nt-only)) | Nt Comms | ✔ |
 | Qt UI Tools | Nt UI Tools | ✔ (`QUiLoader`; see [Nt UI Tools](#nt-ui-tools-implemented)) |
+| Qt Designer | Nt Designer | partly (the form editor `ntdesigner`; see [Nt Designer](#nt-designer-in-progress)) |
 | Qt Virtual Keyboard | Nt Virtual Keyboard |  |
 | Qt Wayland Compositor | Nt Wayland Compositor |  |
 | Qt WebChannel | Nt WebChannel |  |

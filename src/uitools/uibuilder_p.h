@@ -37,6 +37,14 @@ public:
     // Builds the form of `ui` (the <ui> element) under `parentWidget`. Returns null and sets errorString() if it
     // cannot.
     QWidget *build(const DomNode &ui, QWidget *parentWidget);
+    // Builds one <widget> element and what is below it under `parent`, with no buddies, button groups, tab order or
+    // connections: the pieces of a form that the editor adds to a form it already has. `promoted` maps the names of
+    // promoted classes to the classes they extend.
+    QWidget *buildWidget(const DomNode &widgetNode, QWidget *parent, const QHash<QString, QString> &promoted = {});
+    // The widget that was made for each <widget> element.
+    QHash<const DomNode *, QWidget *> nodeWidgets;
+    // Builds for editing: connections are not made.
+    bool designMode = false;
 
     QDir workingDirectory;
     bool translationEnabled = true;

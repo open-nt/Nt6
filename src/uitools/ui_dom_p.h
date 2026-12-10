@@ -33,6 +33,9 @@ struct DomNode {
 
 using DomPtr = std::shared_ptr<DomNode>;
 
+// A deep copy of the element and everything below it.
+DomPtr cloneNode(const DomNode &node);
+
 // Reads a .ui document into a tree rooted at <ui>. Returns null and sets *error ("line 3: ...") if the document is not
 // well-formed or its root is not <ui>.
 DomPtr readUi(QIODevice *device, QString *error);

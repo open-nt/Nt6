@@ -1,0 +1,75 @@
+// MIT License - see LICENSE
+#pragma once
+
+#include <QtCore/qpointer.h>
+#include <QtWidgets/qmainwindow.h>
+
+class QAction;
+class QMdiArea;
+class QMdiSubWindow;
+class QMenu;
+class QUndoGroup;
+
+namespace QtDesignerPrivate {
+class FormWindow;
+class ObjectInspector;
+class PropertyEditor;
+class WidgetBox;
+} // namespace QtDesignerPrivate
+
+// The main window of ntdesigner: the form windows in an MDI area and the docks around them.
+class DesignerMainWindow : public QMainWindow {
+    Q_OBJECT
+public:
+    explicit DesignerMainWindow(QWidget *parent = nullptr);
+    ~DesignerMainWindow() override;
+
+    // Opens a form from a file, or activates its window if it is open. Returns the window, or null with a message.
+    QtDesignerPrivate::FormWindow *openFile(const QString &fileName);
+    QtDesignerPrivate::FormWindow *newForm(const QString &contents);
+    QtDesignerPrivate::FormWindow *currentForm() const;
+    QList<QtDesignerPrivate::FormWindow *> forms() const;
+    QtDesignerPrivate::WidgetBox *widgetBox() const { return m_widgetBox; }
+    QtDesignerPrivate::ObjectInspector *objectInspector() const { return m_inspector; }
+    QtDesignerPrivate::PropertyEditor *propertyEditor() const { return m_properties; }
+    // The dialog of templates; true if a form was made or opened.
+    bool showNewFormDialog();
+    // Closes every form window, asking about those with changes. Returns false if the user cancelled.
+    bool closeAllForms();
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
+
+private:
+    void createActions();
+    void createMenus();
+    void createDocks();
+    void formActivated(QMdiSubWindow *window);
+    void addForm(QtDesignerPrivate::FormWindow *form);
+    void newFormFromDialog();
+    void openDialog();
+    bool save(QtDesignerPrivate::FormWindow *form);
+    bool saveAs(QtDesignerPrivate::FormWindow *form);
+    bool maybeSave(QtDesignerPrivate::FormWindow *form);
+    void preview();
+    void addRecent(const QString &fileName);
+    void updateRecent();
+    void updateActions();
+    void about();
+    void insertFromBox(const QString &className);
+    void updateTitle(QMdiSubWindow *window);
+
+    friend class FormSubWindow;
+    QMdiArea *m_area;
+    QUndoGroup *m_undoGroup;
+    QtDesignerPrivate::WidgetBox *m_widgetBox = nullptr;
+    QtDesignerPrivate::ObjectInspector *m_inspector = nullptr;
+    QtDesignerPrivate::PropertyEditor *m_properties = nullptr;
+    QMenu *m_recentMenu = nullptr;
+    QPointer<QtDesignerPrivate::FormWindow> m_current;
+    QAction *m_newAction, *m_openAction, *m_saveAction, *m_saveAsAction, *m_closeAction, *m_quitAction;
+    QAction *m_undoAction, *m_redoAction, *m_cutAction, *m_copyAction, *m_pasteAction, *m_deleteAction,
+        *m_selectAllAction;
+    QAction *m_previewAction, *m_raiseAction, *m_lowerAction, *m_gridAction, *m_snapAction;
+    QAction *m_cascadeAction, *m_tileAction, *m_aboutAction;
+};

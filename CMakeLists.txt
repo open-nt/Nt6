@@ -1432,6 +1432,40 @@ target_include_directories(NtUiTools
 target_link_libraries(NtUiTools PUBLIC NtWidgets)
 nt_set_compile_options(NtUiTools)
 
+# Nt Designer: the form editor of Qt Widgets Designer, as a library (the form window, the property sheet, the widget box,
+# the object inspector and the property editor) and the program ntdesigner around it.
+add_library(NtDesigner
+    src/designer/qdesignerformwindowinterface.cpp
+    src/designer/formwindow.cpp
+    src/designer/propertysheet.cpp
+    src/designer/widgetbox.cpp
+    src/designer/objectinspector.cpp
+    src/designer/propertyeditor.cpp
+)
+add_library(Nt::Designer ALIAS NtDesigner)
+add_library(Qt6::Designer ALIAS NtDesigner)
+target_include_directories(NtDesigner
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtDesigner>
+        $<INSTALL_INTERFACE:include/nt6/QtDesigner>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/designer
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/uitools
+)
+target_link_libraries(NtDesigner PUBLIC NtWidgets NtUiTools)
+nt_set_compile_options(NtDesigner)
+
+# ntdesigner: the form editor, a main window of form windows around NtDesigner.
+add_executable(ntdesigner
+    tools/ntdesigner/main.cpp
+    tools/ntdesigner/mainwindow.cpp
+    tools/ntdesigner/templates.cpp
+)
+target_include_directories(ntdesigner PRIVATE src/designer src/uitools tools/ntdesigner)
+target_compile_definitions(ntdesigner PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+target_link_libraries(ntdesigner PRIVATE NtDesigner)
+nt_set_compile_options(ntdesigner)
+
 # Nt Print Support: QPrinter paints PDF with the engine of QPdfWriter, through the private headers of Nt GUI, and
 # hands it to CUPS through its command line tools on Unix. Other platforms have no printers yet.
 if(NOT NT_ANDROID)
@@ -2086,6 +2120,9 @@ nt_moc_library(NtWidgets include/QtWidgets)
 nt_moc_library(NtSvg include/QtSvg)
 nt_moc_library(NtSvgWidgets include/QtSvgWidgets)
 nt_moc_library(NtUiTools include/QtUiTools)
+nt_moc_library(NtDesigner include/QtDesigner)
+nt_enable_automoc(NtDesigner)
+nt_enable_automoc(ntdesigner)
 if(TARGET NtLocation)
     nt_moc_library(NtLocation include/QtLocation)
 endif()
@@ -2911,6 +2948,22 @@ if(NT_BUILD_TESTS)
     set_tests_properties(nt_uitools_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_uitools_tests)
     nt_enable_automoc(nt_uitools_tests)
+
+    add_executable(nt_designer_tests tests/test_designer.cpp)
+    target_include_directories(nt_designer_tests PRIVATE src/designer src/uitools)
+    target_compile_definitions(nt_designer_tests PRIVATE NT_UI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui")
+    target_link_libraries(nt_designer_tests PRIVATE Nt::Designer Nt::Test)
+    add_test(NAME nt_designer_tests COMMAND nt_designer_tests)
+    set_tests_properties(nt_designer_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_designer_tests)
+
+    add_executable(nt_designer_app_tests tests/test_designer_app.cpp tools/ntdesigner/mainwindow.cpp tools/ntdesigner/templates.cpp)
+    target_include_directories(nt_designer_app_tests PRIVATE src/designer src/uitools tools/ntdesigner)
+    target_link_libraries(nt_designer_app_tests PRIVATE Nt::Designer)
+    add_test(NAME nt_designer_app_tests COMMAND nt_designer_app_tests)
+    set_tests_properties(nt_designer_app_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_designer_app_tests)
+    nt_enable_automoc(nt_designer_app_tests)
 
     if(TARGET ntuic)
         nt_wrap_ui(NT_UIC_TEST_HEADERS tests/ui/dialog.ui tests/ui/mainwindow.ui)

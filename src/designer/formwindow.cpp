@@ -1,0 +1,1513 @@
+// MIT License - see LICENSE
+#include "formwindow_p.h"
+
+#include "propertysheet_p.h"
+#include "uibuilder_p.h"
+
+#include <QtCore/qbuffer.h>
+#include <QtCore/qmimedata.h>
+#include <QtCore/qsavefile.h>
+#include <QtGui/qclipboard.h>
+#include <QtGui/qevent.h>
+#include <QtGui/qguiapplication.h>
+#include <QtGui/qpainter.h>
+#include <QtGui/qundostack.h>
+#include <QtUiTools/quiloader.h>
+#include <QtWidgets/qapplication.h>
+#include <QtWidgets/qgroupbox.h>
+#include <QtWidgets/qlayout.h>
+#include <QtWidgets/qmenu.h>
+#include <QtWidgets/qtabbar.h>
+#include <QtWidgets/qtabwidget.h>
+
+#include <algorithm>
+#include <functional>
+
+using namespace QtUiPrivate;
+
+namespace QtDesignerPrivate {
+
+namespace {
+
+const QString kFakeTopLevel = QStringLiteral("__qt_fake_top_level");
+
+DomNode *findParent(DomNode &root, const DomNode *node) {
+    for (const auto &c : root.children) {
+        if (c.get() == node)
+            return &root;
+        if (DomNode *p = findParent(*c, node))
+            return p;
+    }
+    return nullptr;
+}
+
+DomPtr sharedIn(const DomPtr &root, const DomNode *node) {
+    for (const auto &c : root->children) {
+        if (c.get() == node)
+            return c;
+        if (DomPtr found = sharedIn(c, node))
+            return found;
+    }
+    return nullptr;
+}
+
+int propertyIndex(const DomNode &widget, const QString &name) {
+    for (int i = 0; i < widget.children.size(); ++i) {
+        const DomNode &c = *widget.children.at(i);
+        if (c.tag == QLatin1String("property") && c.attribute(QStringLiteral("name")) == name)
+            return i;
+    }
+    return -1;
+}
+
+// Properties come first among the children of a widget, then the attributes, the layout and the widgets.
+int propertyInsertPosition(const DomNode &widget) {
+    int i = 0;
+    while (i < widget.children.size() && widget.children.at(i)->tag == QLatin1String("property"))
+        ++i;
+    return i;
+}
+
+DomPtr rectElement(const QString &name, const QRect &r) {
+    auto p = std::make_shared<DomNode>();
+    p->tag = QStringLiteral("property");
+    p->setAttribute(QStringLiteral("name"), name);
+    DomNode *rect = p->append(QStringLiteral("rect"));
+    rect->append(QStringLiteral("x"), QString::number(r.x()));
+    rect->append(QStringLiteral("y"), QString::number(r.y()));
+    rect->append(QStringLiteral("width"), QString::number(r.width()));
+    rect->append(QStringLiteral("height"), QString::number(r.height()));
+    return p;
+}
+
+QRect geometryOf(const DomNode &widget) {
+    const int i = propertyIndex(widget, QStringLiteral("geometry"));
+    if (i < 0)
+        return {};
+    const DomValue v = readValue(*widget.children.at(i));
+    return QRect(int(v.x), int(v.y), int(v.w), int(v.h));
+}
+
+void collectNames(const DomNode &n, QSet<QString> &names) {
+    static const QSet<QString> tags{QStringLiteral("widget"),      QStringLiteral("layout"),
+                                    QStringLiteral("action"),      QStringLiteral("actiongroup"),
+                                    QStringLiteral("buttongroup"), QStringLiteral("spacer")};
+    if (tags.contains(n.tag) && n.hasAttribute(QStringLiteral("name")))
+        names.insert(n.attribute(QStringLiteral("name")));
+    for (const auto &c : n.children)
+        collectNames(*c, names);
+}
+
+void collectWidgetNodes(const DomNode &n, QList<const DomNode *> &out) {
+    if (n.tag == QLatin1String("widget"))
+        out.append(&n);
+    for (const auto &c : n.children)
+        collectWidgetNodes(*c, out);
+}
+
+QString defaultText(const QString &className) {
+    static const QHash<QString, QString> texts{
+        {QStringLiteral("QPushButton"), QStringLiteral("PushButton")},
+        {QStringLiteral("QToolButton"), QStringLiteral("...")},
+        {QStringLiteral("QLabel"), QStringLiteral("TextLabel")},
+        {QStringLiteral("QCheckBox"), QStringLiteral("CheckBox")},
+        {QStringLiteral("QRadioButton"), QStringLiteral("RadioButton")},
+        {QStringLiteral("QGroupBox"), QStringLiteral("GroupBox")},
+        {QStringLiteral("QCommandLinkButton"), QStringLiteral("CommandLinkButton")}};
+    return texts.value(className);
+}
+
+QSize initialSize(const QString &className, const QString &text) {
+    UiBuilder builder;
+    std::unique_ptr<QWidget> w(builder.createWidget(className, nullptr, QString()));
+    if (!w)
+        return QSize(100, 30);
+    if (!text.isEmpty())
+        w->setProperty("text", text);
+    if (auto *box = qobject_cast<QGroupBox *>(w.get()))
+        box->setTitle(text);
+    QSize hint = w->sizeHint();
+    static const QSet<QString> containers{QStringLiteral("QWidget"),        QStringLiteral("QFrame"),
+                                          QStringLiteral("QGroupBox"),      QStringLiteral("QTabWidget"),
+                                          QStringLiteral("QStackedWidget"), QStringLiteral("QToolBox"),
+                                          QStringLiteral("QScrollArea"),    QStringLiteral("QMdiArea")};
+    if (!hint.isValid() || hint.width() < 20 || hint.height() < 20)
+        hint = hint.expandedTo(QSize(100, 100));
+    else if (containers.contains(className))
+        hint = hint.expandedTo(QSize(100, 80));
+    return hint;
+}
+
+int snapValue(int v, int grid) {
+    if (grid <= 1)
+        return v;
+    return int(std::lround(double(v) / grid)) * grid;
+}
+
+bool valuesEqual(const QMetaProperty &p, const QVariant &a, const QVariant &b) {
+    if (a == b)
+        return true;
+    if (p.isEnumType() || p.isFlagType())
+        return a.toInt() == b.toInt();
+    return a.metaType() != b.metaType() && a.toString() == b.toString();
+}
+
+} // namespace
+
+QString classNameOf(const DomNode &widgetNode) { return widgetNode.attribute(QStringLiteral("class")); }
+
+// ------------------------------------------------------------------------------------------------ undo commands
+
+namespace {
+
+enum CommandId { GeometryId = 0x4e01, PropertyId = 0x4e02 };
+
+// Adds or removes the widgets of one subtree. The removal remembers what the form said about the widgets that
+// were in it (the tab order and the connections), so that undo gives it back.
+class AddRemoveCommand : public QUndoCommand {
+public:
+    AddRemoveCommand(FormWindow *fw, bool add, DomNode *parent, int index, DomPtr node, const QString &text)
+        : QUndoCommand(text), m_fw(fw), m_add(add),
+          m_parentName(parent ? parent->attribute(QStringLiteral("name")) : QString()), m_index(index),
+          m_node(std::move(node)) {
+        if (!add) {
+            DomNode *p = findParent(*fw->rootNode(), m_node.get());
+            m_parentName = p ? p->attribute(QStringLiteral("name")) : QString();
+            m_index = p ? int(std::find_if(p->children.begin(), p->children.end(),
+                                           [&](const DomPtr &c) { return c == m_node; }) -
+                              p->children.begin())
+                        : 0;
+            for (const char *tag : {"tabstops", "connections"})
+                if (const DomNode *s = fw->rootNode()->child(QString::fromLatin1(tag)))
+                    m_sections.append(cloneNode(*s));
+        }
+    }
+    void redo() override { m_add ? attach() : detach(); }
+    void undo() override { m_add ? detach() : attach(); }
+
+private:
+    DomNode *parentNode() const {
+        // The form's own widget has the name of its class in <class>; look the parent up by name.
+        QWidget *w = m_fw->widgetNamed(m_parentName);
+        return w ? m_fw->nodeOf(w) : nullptr;
+    }
+    void attach() {
+        DomNode *p = parentNode();
+        if (!p)
+            return;
+        if (m_index < 0 || m_index > p->children.size())
+            m_index = int(p->children.size());
+        QWidget *w = m_fw->attach(p, m_index, m_node);
+        if (!m_add) {
+            // Undo of a deletion: the form's own references come back.
+            DomNode *ui = m_fw->rootNode();
+            for (const DomPtr &s : m_sections) {
+                bool done = false;
+                for (auto &c : ui->children)
+                    if (c->tag == s->tag) {
+                        c = cloneNode(*s);
+                        done = true;
+                    }
+                if (!done)
+                    ui->children.append(cloneNode(*s));
+            }
+            m_fw->noteStructureChanged();
+        }
+        if (w)
+            m_fw->setSelection({w});
+    }
+    void detach() {
+        QSet<QString> names;
+        collectNames(*m_node, names);
+        m_fw->detach(m_node.get());
+        if (!m_add) {
+            // The references to the widgets go with them.
+            DomNode *ui = m_fw->rootNode();
+            if (DomNode *stops = ui->child(QStringLiteral("tabstops")))
+                stops->children.removeIf([&](const DomPtr &c) { return names.contains(c->text.trimmed()); });
+            if (DomNode *connections = ui->child(QStringLiteral("connections")))
+                connections->children.removeIf([&](const DomPtr &c) {
+                    for (const char *tag : {"sender", "receiver"})
+                        if (const DomNode *e = c->child(QString::fromLatin1(tag)))
+                            if (names.contains(e->text.trimmed()))
+                                return true;
+                    return false;
+                });
+        }
+        m_fw->setSelection({});
+    }
+
+    FormWindow *m_fw;
+    bool m_add;
+    QString m_parentName;
+    int m_index;
+    DomPtr m_node;
+    QList<DomPtr> m_sections;
+};
+
+class GeometryCommand : public QUndoCommand {
+public:
+    GeometryCommand(FormWindow *fw, const QList<QWidget *> &widgets, const QList<QRect> &geometries, bool merge)
+        : QUndoCommand(widgets.size() == 1 ? QStringLiteral("Move or resize %1").arg(widgets.first()->objectName())
+                                           : QStringLiteral("Move or resize widgets")),
+          m_fw(fw), m_merge(merge) {
+        for (int i = 0; i < widgets.size(); ++i) {
+            m_names << widgets.at(i)->objectName();
+            m_old << widgets.at(i)->geometry();
+            m_new << geometries.at(i);
+        }
+        // The previous geometry is the geometry that the form has: for the main container the saved one.
+        for (int i = 0; i < widgets.size(); ++i)
+            if (fw->isMainContainer(widgets.at(i))) {
+                const QRect saved = geometryOf(*fw->nodeOf(widgets.at(i)));
+                m_old[i] = QRect(saved.topLeft(), widgets.at(i)->size());
+            }
+    }
+    int id() const override { return m_merge ? GeometryId : -1; }
+    bool mergeWith(const QUndoCommand *other) override {
+        const auto *o = dynamic_cast<const GeometryCommand *>(other);
+        if (!o || !m_merge || !o->m_merge || o->m_names != m_names)
+            return false;
+        m_new = o->m_new;
+        return true;
+    }
+    void redo() override { apply(m_new); }
+    void undo() override { apply(m_old); }
+
+private:
+    void apply(const QList<QRect> &rects) {
+        for (int i = 0; i < m_names.size(); ++i)
+            if (QWidget *w = m_fw->widgetNamed(m_names.at(i)))
+                m_fw->applyGeometry(w, rects.at(i));
+        emit m_fw->geometryChanged();
+    }
+    FormWindow *m_fw;
+    bool m_merge;
+    QStringList m_names;
+    QList<QRect> m_old, m_new;
+};
+
+class PropertyCommand : public QUndoCommand {
+public:
+    struct Entry {
+        QString widget;
+        DomPtr oldElement, newElement;
+        QVariant oldValue, newValue;
+    };
+    PropertyCommand(FormWindow *fw, QString property, QList<Entry> entries, const QString &text)
+        : QUndoCommand(text), m_fw(fw), m_property(std::move(property)), m_entries(std::move(entries)) {}
+    int id() const override { return PropertyId; }
+    bool mergeWith(const QUndoCommand *other) override {
+        const auto *o = dynamic_cast<const PropertyCommand *>(other);
+        if (!o || o->m_property != m_property || o->m_entries.size() != m_entries.size())
+            return false;
+        for (int i = 0; i < m_entries.size(); ++i)
+            if (o->m_entries.at(i).widget != m_entries.at(i).widget)
+                return false;
+        for (int i = 0; i < m_entries.size(); ++i) {
+            m_entries[i].newElement = o->m_entries.at(i).newElement;
+            m_entries[i].newValue = o->m_entries.at(i).newValue;
+        }
+        return true;
+    }
+    void redo() override {
+        for (const Entry &e : m_entries)
+            if (QWidget *w = m_fw->widgetNamed(e.widget))
+                m_fw->applyProperty(w, m_property, e.newValue, e.newElement);
+    }
+    void undo() override {
+        for (const Entry &e : m_entries)
+            if (QWidget *w = m_fw->widgetNamed(e.widget))
+                m_fw->applyProperty(w, m_property, e.oldValue, e.oldElement);
+    }
+
+private:
+    FormWindow *m_fw;
+    QString m_property;
+    QList<Entry> m_entries;
+};
+
+class RenameCommand : public QUndoCommand {
+public:
+    RenameCommand(FormWindow *fw, QString from, QString to)
+        : QUndoCommand(QStringLiteral("Rename %1").arg(from)), m_fw(fw), m_from(std::move(from)), m_to(std::move(to)) {}
+    void redo() override { rename(m_from, m_to); }
+    void undo() override { rename(m_to, m_from); }
+
+private:
+    void rename(const QString &from, const QString &to) {
+        if (QWidget *w = m_fw->widgetNamed(from))
+            m_fw->renameWidget(w, to);
+    }
+    FormWindow *m_fw;
+    QString m_from, m_to;
+};
+
+// Moves a widget in the order of its siblings: the stacking order and the order of the file.
+class ReorderCommand : public QUndoCommand {
+public:
+    ReorderCommand(FormWindow *fw, const QString &name, bool toFront)
+        : QUndoCommand(toFront ? QStringLiteral("Raise %1").arg(name) : QStringLiteral("Lower %1").arg(name)), m_fw(fw),
+          m_name(name), m_front(toFront) {
+        DomNode *n = nodeFor();
+        DomNode *p = n ? findParent(*fw->rootNode(), n) : nullptr;
+        if (p)
+            for (int i = 0; i < p->children.size(); ++i)
+                if (p->children.at(i).get() == n)
+                    m_old = i;
+    }
+    bool isNoop() const {
+        DomNode *n = nodeFor();
+        DomNode *p = n ? findParent(*m_fw->rootNode(), n) : nullptr;
+        return !p || m_old < 0 || target(*p) == m_old;
+    }
+    void redo() override { move(true); }
+    void undo() override { move(false); }
+
+private:
+    DomNode *nodeFor() const {
+        QWidget *w = m_fw->widgetNamed(m_name);
+        return w ? m_fw->nodeOf(w) : nullptr;
+    }
+    int target(const DomNode &parent) const {
+        int first = -1, last = -1;
+        for (int i = 0; i < parent.children.size(); ++i)
+            if (parent.children.at(i)->tag == QLatin1String("widget")) {
+                if (first < 0)
+                    first = i;
+                last = i;
+            }
+        return m_front ? last : first;
+    }
+    void move(bool forward) {
+        QWidget *w = m_fw->widgetNamed(m_name);
+        DomNode *n = nodeFor();
+        DomNode *p = n ? findParent(*m_fw->rootNode(), n) : nullptr;
+        if (!w || !p)
+            return;
+        int from = -1;
+        for (int i = 0; i < p->children.size(); ++i)
+            if (p->children.at(i).get() == n)
+                from = i;
+        const int to = forward ? target(*p) : m_old;
+        DomPtr keep = p->children.at(from);
+        p->children.removeAt(from);
+        p->children.insert(to, keep);
+        if (forward ? m_front : !m_front)
+            w->raise();
+        else
+            w->lower();
+        m_fw->noteStructureChanged();
+        m_fw->update();
+    }
+    FormWindow *m_fw;
+    QString m_name;
+    bool m_front;
+    int m_old = -1;
+};
+
+} // namespace
+
+// ----------------------------------------------------------------------------------------------------- overlay
+
+class FormOverlay : public QWidget {
+public:
+    explicit FormOverlay(FormWindow *fw) : QWidget(fw), m_fw(fw) {
+        setFocusPolicy(Qt::StrongFocus);
+        setMouseTracking(true);
+        setAcceptDrops(true);
+    }
+
+    static constexpr int HandleSize = 7;
+    enum Handle { None = -1, TopLeft, Top, TopRight, Right, BottomRight, Bottom, BottomLeft, Left };
+
+    QRect handleRect(const QRect &r, int handle) const {
+        QPoint c;
+        switch (handle) {
+        case TopLeft:
+            c = r.topLeft();
+            break;
+        case Top:
+            c = QPoint(r.center().x(), r.top());
+            break;
+        case TopRight:
+            c = r.topRight();
+            break;
+        case Right:
+            c = QPoint(r.right(), r.center().y());
+            break;
+        case BottomRight:
+            c = r.bottomRight();
+            break;
+        case Bottom:
+            c = QPoint(r.center().x(), r.bottom());
+            break;
+        case BottomLeft:
+            c = r.bottomLeft();
+            break;
+        default:
+            c = QPoint(r.left(), r.center().y());
+            break;
+        }
+        return QRect(c.x() - HandleSize / 2, c.y() - HandleSize / 2, HandleSize, HandleSize);
+    }
+
+    // The handle of the one selected widget under pos.
+    int handleAt(const QPoint &pos) const {
+        QWidget *w = m_fw->currentWidget();
+        if (!w || m_fw->selectedWidgets().size() != 1 || m_fw->isLaidOut(w))
+            return None;
+        const QRect r = m_fw->formRect(w);
+        for (int h = TopLeft; h <= Left; ++h) {
+            if (m_fw->isMainContainer(w) && h != Right && h != BottomRight && h != Bottom)
+                continue;
+            if (handleRect(r, h).adjusted(-2, -2, 2, 2).contains(pos))
+                return h;
+        }
+        return None;
+    }
+
+    static Qt::CursorShape cursorFor(int handle) {
+        switch (handle) {
+        case TopLeft:
+        case BottomRight:
+            return Qt::SizeFDiagCursor;
+        case TopRight:
+        case BottomLeft:
+            return Qt::SizeBDiagCursor;
+        case Top:
+        case Bottom:
+            return Qt::SizeVerCursor;
+        default:
+            return Qt::SizeHorCursor;
+        }
+    }
+
+    QWidget *dropContainer(const QPoint &pos) const {
+        QWidget *w = m_fw->widgetAt(pos);
+        while (w && !m_fw->acceptsChildren(w))
+            w = m_fw->formParent(w);
+        return w;
+    }
+
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        if (m_fw->gridVisible() && m_fw->m_main) {
+            QRegion free(m_fw->m_main->geometry());
+            for (QObject *c : m_fw->m_main->children())
+                if (auto *cw = qobject_cast<QWidget *>(c); cw && cw->isVisible())
+                    free -= cw->geometry().translated(m_fw->m_main->pos());
+            p.setClipRegion(free);
+            p.setPen(QColor(0, 0, 0, 110));
+            const QSize g = m_fw->grid();
+            const QRect m = m_fw->m_main->geometry();
+            for (int y = m.top() + g.height(); y < m.bottom(); y += g.height())
+                for (int x = m.left() + g.width(); x < m.right(); x += g.width())
+                    p.drawPoint(x, y);
+            p.setClipping(false);
+        }
+        if (m_dropTarget) {
+            p.setPen(QPen(QColor(0x2a, 0x82, 0xda), 2, Qt::DashLine));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(m_fw->formRect(m_dropTarget).adjusted(1, 1, -2, -2));
+        }
+        const auto selection = m_fw->selectedWidgets();
+        for (QWidget *w : selection) {
+            if (!w)
+                continue;
+            const bool current = w == m_fw->currentWidget();
+            const QRect r = m_fw->formRect(w);
+            p.setPen(QPen(current ? QColor(0x2a, 0x82, 0xda) : QColor(0x55, 0x55, 0x55), 1));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(r.adjusted(0, 0, -1, -1));
+            for (int h = TopLeft; h <= Left; ++h) {
+                if (m_fw->isMainContainer(w) && h != Right && h != BottomRight && h != Bottom)
+                    continue;
+                if (m_fw->isLaidOut(w))
+                    break;
+                p.setPen(QColor(0x22, 0x22, 0x22));
+                p.setBrush(current ? QColor(0x2a, 0x82, 0xda) : Qt::white);
+                p.drawRect(handleRect(r, h));
+            }
+        }
+        if (m_band) {
+            p.setPen(QPen(QColor(0x2a, 0x82, 0xda), 1, Qt::DashLine));
+            p.setBrush(QColor(0x2a, 0x82, 0xda, 40));
+            p.drawRect(QRect(m_bandStart, m_bandNow).normalized());
+        }
+    }
+
+    void mousePressEvent(QMouseEvent *e) override {
+        setFocus();
+        if (e->button() != Qt::LeftButton)
+            return;
+        const QPoint pos = e->position().toPoint();
+        m_press = pos;
+        m_moved = false;
+        m_handle = handleAt(pos);
+        if (m_handle != None) {
+            m_resizing = true;
+            m_target = m_fw->currentWidget();
+            m_startRect = m_target->geometry();
+            return;
+        }
+        QWidget *hit = m_fw->widgetAt(pos);
+        if (!hit)
+            return;
+        // A click on the tabs of a tab widget changes the page.
+        if (QWidget *inner = m_fw->m_main->childAt(m_fw->m_main->mapFrom(m_fw, pos)))
+            if (auto *bar = qobject_cast<QTabBar *>(inner))
+                if (auto *tabs = qobject_cast<QTabWidget *>(bar->parentWidget())) {
+                    const int index = bar->tabAt(bar->mapFrom(m_fw, pos));
+                    if (index >= 0)
+                        tabs->setCurrentIndex(index);
+                }
+        const bool toggle = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
+        if (hit == m_fw->m_main && !toggle) {
+            m_fw->clearSelection();
+            m_band = true;
+            m_bandStart = m_bandNow = pos;
+            m_bandContainer = hit;
+            update();
+            return;
+        }
+        if (toggle) {
+            m_fw->selectWidget(hit, !m_fw->isSelected(hit));
+            return;
+        }
+        if (!m_fw->isSelected(hit))
+            m_fw->setSelection({hit});
+        else if (m_fw->currentWidget() != hit) {
+            QList<QWidget *> s = m_fw->selectedWidgets();
+            s.removeAll(hit);
+            s.append(hit);
+            m_fw->setSelection(s);
+        }
+        beginMove();
+    }
+
+    void beginMove() {
+        m_moving = false;
+        m_moveWidgets.clear();
+        m_moveStart.clear();
+        for (QWidget *w : m_fw->topLevelSelection())
+            if (!m_fw->isMainContainer(w) && !m_fw->isLaidOut(w)) {
+                m_moveWidgets << w;
+                m_moveStart << w->geometry();
+            }
+        m_moving = !m_moveWidgets.isEmpty();
+    }
+
+    void mouseMoveEvent(QMouseEvent *e) override {
+        const QPoint pos = e->position().toPoint();
+        if (!(e->buttons() & Qt::LeftButton)) {
+            const int h = handleAt(pos);
+            setCursor(h == None ? QCursor(Qt::ArrowCursor) : QCursor(cursorFor(h)));
+            return;
+        }
+        if (m_band) {
+            m_bandNow = pos;
+            update();
+            return;
+        }
+        if ((pos - m_press).manhattanLength() < QApplication::startDragDistance() && !m_moved)
+            return;
+        m_moved = true;
+        const QSize g = m_fw->snapToGrid() ? m_fw->grid() : QSize(1, 1);
+        if (m_resizing && m_target) {
+            QRect r = m_startRect;
+            const QPoint d = pos - m_press;
+            if (m_handle == TopLeft || m_handle == Left || m_handle == BottomLeft)
+                r.setLeft(snapValue(r.left() + d.x(), g.width()));
+            if (m_handle == TopRight || m_handle == Right || m_handle == BottomRight)
+                r.setRight(snapValue(r.right() + 1 + d.x(), g.width()) - 1);
+            if (m_handle == TopLeft || m_handle == Top || m_handle == TopRight)
+                r.setTop(snapValue(r.top() + d.y(), g.height()));
+            if (m_handle == BottomLeft || m_handle == Bottom || m_handle == BottomRight)
+                r.setBottom(snapValue(r.bottom() + 1 + d.y(), g.height()) - 1);
+            if (r.width() < 1)
+                r.setWidth(1);
+            if (r.height() < 1)
+                r.setHeight(1);
+            if (m_fw->isMainContainer(m_target))
+                m_fw->m_main->resize(r.size());
+            else
+                m_target->setGeometry(r);
+            m_fw->fitToMain();
+            update();
+            return;
+        }
+        if (m_moving) {
+            QPoint d = pos - m_press;
+            // The first widget goes to a point of the grid and the others move with it.
+            const QRect first = m_moveStart.first();
+            d.setX(snapValue(first.x() + d.x(), g.width()) - first.x());
+            d.setY(snapValue(first.y() + d.y(), g.height()) - first.y());
+            for (int i = 0; i < m_moveWidgets.size(); ++i)
+                m_moveWidgets.at(i)->move(m_moveStart.at(i).topLeft() + d);
+            update();
+        }
+    }
+
+    void mouseReleaseEvent(QMouseEvent *e) override {
+        if (e->button() != Qt::LeftButton)
+            return;
+        if (m_band) {
+            const QRect band = QRect(m_bandStart, m_bandNow).normalized();
+            m_band = false;
+            QList<QWidget *> picked;
+            for (QWidget *w : m_fw->formWidgets())
+                if (w != m_bandContainer && m_fw->formParent(w) == m_bandContainer &&
+                    m_fw->formRect(w).intersects(band))
+                    picked << w;
+            m_fw->setSelection(picked);
+            update();
+            return;
+        }
+        if (m_resizing && m_target) {
+            const QRect now =
+                m_fw->isMainContainer(m_target) ? QRect(m_target->pos(), m_fw->m_main->size()) : m_target->geometry();
+            QWidget *t = m_target;
+            m_resizing = false;
+            m_target = nullptr;
+            if (m_moved) {
+                if (m_fw->isMainContainer(t)) {
+                    m_fw->m_main->resize(m_startRect.size());
+                    m_fw->setGeometries(
+                        {t}, {QRect(m_fw->nodeOf(t) ? geometryOf(*m_fw->nodeOf(t)).topLeft() : QPoint(), now.size())});
+                } else {
+                    t->setGeometry(m_startRect);
+                    m_fw->setGeometries({t}, {now});
+                }
+            }
+            update();
+            return;
+        }
+        if (m_moving && m_moved) {
+            QList<QRect> now;
+            for (QWidget *w : m_moveWidgets)
+                now << w->geometry();
+            for (int i = 0; i < m_moveWidgets.size(); ++i)
+                m_moveWidgets.at(i)->setGeometry(m_moveStart.at(i));
+            m_fw->setGeometries(m_moveWidgets, now);
+        }
+        m_moving = false;
+        update();
+    }
+
+    void keyPressEvent(QKeyEvent *e) override {
+        const bool shift = e->modifiers() & Qt::ShiftModifier;
+        const bool control = e->modifiers() & Qt::ControlModifier;
+        const QSize g = m_fw->snapToGrid() && !control ? m_fw->grid() : QSize(1, 1);
+        QPoint d;
+        switch (e->key()) {
+        case Qt::Key_Left:
+            d = QPoint(-1, 0);
+            break;
+        case Qt::Key_Right:
+            d = QPoint(1, 0);
+            break;
+        case Qt::Key_Up:
+            d = QPoint(0, -1);
+            break;
+        case Qt::Key_Down:
+            d = QPoint(0, 1);
+            break;
+        case Qt::Key_Delete:
+        case Qt::Key_Backspace:
+            m_fw->deleteSelection();
+            return;
+        case Qt::Key_Escape:
+            if (QWidget *p = m_fw->currentWidget() ? m_fw->formParent(m_fw->currentWidget()) : nullptr)
+                m_fw->setSelection({p});
+            else
+                m_fw->clearSelection();
+            return;
+        default:
+            QWidget::keyPressEvent(e);
+            return;
+        }
+        const QPoint step(d.x() * g.width(), d.y() * g.height());
+        if (shift)
+            m_fw->resizeSelection(QSize(step.x(), step.y()));
+        else
+            m_fw->moveSelection(step);
+    }
+
+    void contextMenuEvent(QContextMenuEvent *e) override {
+        QWidget *hit = m_fw->widgetAt(e->pos());
+        if (hit && !m_fw->isSelected(hit))
+            m_fw->setSelection({hit});
+        QMenu menu;
+        const bool any = !m_fw->selectedWidgets().isEmpty();
+        menu.addAction(tr("Cut"), m_fw, &FormWindow::cut)->setEnabled(any);
+        menu.addAction(tr("Copy"), m_fw, &FormWindow::copy)->setEnabled(any);
+        menu.addAction(tr("Paste"), m_fw, &FormWindow::paste);
+        menu.addAction(tr("Delete"), m_fw, &FormWindow::deleteSelection)->setEnabled(any);
+        menu.addSeparator();
+        menu.addAction(tr("Bring to Front"), m_fw, &FormWindow::raiseSelection)->setEnabled(any);
+        menu.addAction(tr("Send to Back"), m_fw, &FormWindow::lowerSelection)->setEnabled(any);
+        menu.addSeparator();
+        menu.addAction(tr("Select All"), m_fw, &FormWindow::selectAll);
+        menu.exec(e->globalPos());
+    }
+
+    void dragEnterEvent(QDragEnterEvent *e) override {
+        if (e->mimeData()->hasFormat(QLatin1String(WidgetMimeType)))
+            e->acceptProposedAction();
+    }
+    void dragMoveEvent(QDragMoveEvent *e) override {
+        QWidget *c = dropContainer(e->position().toPoint());
+        if (c != m_dropTarget) {
+            m_dropTarget = c;
+            update();
+        }
+        if (c)
+            e->acceptProposedAction();
+        else
+            e->ignore();
+    }
+    void dragLeaveEvent(QDragLeaveEvent *) override {
+        m_dropTarget = nullptr;
+        update();
+    }
+    void dropEvent(QDropEvent *e) override {
+        QWidget *c = dropContainer(e->position().toPoint());
+        m_dropTarget = nullptr;
+        if (!c)
+            return;
+        const QString cls = QString::fromUtf8(e->mimeData()->data(QLatin1String(WidgetMimeType)));
+        m_fw->insertWidget(cls, c, c->mapFrom(m_fw, e->position().toPoint()));
+        e->acceptProposedAction();
+        setFocus();
+        update();
+    }
+
+private:
+    FormWindow *m_fw;
+    QPoint m_press;
+    bool m_moved = false;
+    bool m_moving = false;
+    bool m_resizing = false;
+    int m_handle = None;
+    QWidget *m_target = nullptr;
+    QRect m_startRect;
+    QList<QWidget *> m_moveWidgets;
+    QList<QRect> m_moveStart;
+    bool m_band = false;
+    QPoint m_bandStart, m_bandNow;
+    QWidget *m_bandContainer = nullptr;
+    QWidget *m_dropTarget = nullptr;
+};
+
+// ------------------------------------------------------------------------------------------------- form window
+
+FormWindow::FormWindow(QWidget *parent) : QDesignerFormWindowInterface(parent), m_stack(new QUndoStack(this)) {
+    m_overlay = new FormOverlay(this);
+    connect(m_stack, &QUndoStack::cleanChanged, this, [this] { updateModified(); });
+    connect(m_stack, &QUndoStack::indexChanged, this, [this] { emit changed(); });
+    setFocusProxy(m_overlay);
+}
+
+FormWindow::~FormWindow() = default;
+
+QSize FormWindow::sizeHint() const { return m_main ? m_main->size() : QSize(400, 300); }
+
+void FormWindow::updateModified() {
+    emit windowModifiedChanged();
+    emit changed();
+}
+
+bool FormWindow::isDirty() const { return !m_stack->isClean(); }
+
+void FormWindow::setDirty(bool dirty) {
+    if (dirty)
+        m_stack->resetClean();
+    else
+        m_stack->setClean();
+}
+
+void FormWindow::setFileName(const QString &fileName) {
+    if (m_fileName == fileName)
+        return;
+    m_fileName = fileName;
+    emit fileNameChanged(fileName);
+}
+
+QString FormWindow::contents() const { return m_ui ? QString::fromUtf8(writeUi(*m_ui)) : QString(); }
+
+bool FormWindow::setContents(const QString &contents) {
+    QBuffer buffer;
+    buffer.setData(contents.toUtf8());
+    buffer.open(QIODevice::ReadOnly);
+    return setContents(&buffer, nullptr);
+}
+
+QHash<QString, QString> FormWindow::promotedClasses() const {
+    QHash<QString, QString> promoted;
+    if (!m_ui)
+        return promoted;
+    if (const DomNode *custom = m_ui->child(QStringLiteral("customwidgets")))
+        for (const DomNode *c : custom->childrenNamed(QStringLiteral("customwidget"))) {
+            const DomNode *cls = c->child(QStringLiteral("class"));
+            const DomNode *ext = c->child(QStringLiteral("extends"));
+            if (cls && ext && !ext->text.trimmed().isEmpty())
+                promoted.insert(cls->text.trimmed(), ext->text.trimmed());
+        }
+    return promoted;
+}
+
+bool FormWindow::setContents(QIODevice *device, QString *errorMessage) {
+    QString error;
+    DomPtr ui = readUi(device, &error);
+    UiBuilder builder;
+    builder.designMode = true;
+    QWidget *main = nullptr;
+    if (ui) {
+        main = builder.build(*ui, this);
+        if (!main)
+            error = builder.errorText;
+    }
+    if (!main) {
+        if (errorMessage)
+            *errorMessage = error;
+        return false;
+    }
+    clearSelection(false);
+    m_stack->clear();
+    m_nodeOf.clear();
+    m_widgetOf.clear();
+    delete m_main;
+    m_ui = ui;
+    m_main = main;
+    main->setWindowFlags(Qt::Widget);
+    main->move(0, 0);
+    registerWidgets(builder.nodeWidgets);
+    main->show();
+    m_overlay->raise();
+    fitToMain();
+    m_stack->setClean();
+    emit mainContainerChanged(m_main);
+    emit structureChanged();
+    emit changed();
+    return true;
+}
+
+void FormWindow::registerWidgets(const QHash<const DomNode *, QWidget *> &made) {
+    for (auto it = made.cbegin(); it != made.cend(); ++it) {
+        m_widgetOf.insert(it.key(), it.value());
+        m_nodeOf.insert(it.value(), const_cast<DomNode *>(it.key()));
+    }
+}
+
+void FormWindow::fitToMain() {
+    if (!m_main)
+        return;
+    setMinimumSize(m_main->size());
+    resize(m_main->size().expandedTo(size()));
+    updateGeometry();
+    m_overlay->setGeometry(rect());
+    update();
+}
+
+void FormWindow::resizeEvent(QResizeEvent *) { m_overlay->setGeometry(rect()); }
+
+bool FormWindow::save(QString *errorMessage) { return saveAs(m_fileName, errorMessage); }
+
+bool FormWindow::saveAs(const QString &fileName, QString *errorMessage) {
+    if (!m_ui || fileName.isEmpty()) {
+        if (errorMessage)
+            *errorMessage = tr("There is no file name.");
+        return false;
+    }
+    QSaveFile file(fileName);
+    if (!file.open(QIODevice::WriteOnly) || !writeUi(*m_ui, &file) || !file.commit()) {
+        if (errorMessage)
+            *errorMessage = file.errorString();
+        return false;
+    }
+    setFileName(fileName);
+    m_stack->setClean();
+    return true;
+}
+
+QWidget *FormWindow::widgetNamed(const QString &name) const {
+    for (auto it = m_nodeOf.cbegin(); it != m_nodeOf.cend(); ++it)
+        if (it.key()->objectName() == name)
+            return const_cast<QWidget *>(it.key());
+    return nullptr;
+}
+
+QWidget *FormWindow::formParent(const QWidget *widget) const {
+    for (QWidget *p = widget ? widget->parentWidget() : nullptr; p; p = p->parentWidget())
+        if (m_nodeOf.contains(p))
+            return p;
+    return nullptr;
+}
+
+QList<QWidget *> FormWindow::formWidgets() const {
+    QList<QWidget *> result;
+    if (!m_ui)
+        return result;
+    QList<const DomNode *> nodes;
+    collectWidgetNodes(*m_ui, nodes);
+    for (const DomNode *n : nodes)
+        if (QWidget *w = m_widgetOf.value(n))
+            result << w;
+    return result;
+}
+
+QSet<QString> FormWindow::usedNames() const {
+    QSet<QString> names;
+    if (m_ui) {
+        collectNames(*m_ui, names);
+        if (const DomNode *cls = m_ui->child(QStringLiteral("class")))
+            names.insert(cls->text.trimmed());
+    }
+    return names;
+}
+
+bool FormWindow::isLaidOut(const QWidget *widget) const {
+    const QWidget *p = widget ? widget->parentWidget() : nullptr;
+    if (!p || !p->layout())
+        return false;
+    std::function<bool(QLayout *)> contains = [&](QLayout *l) {
+        for (int i = 0; i < l->count(); ++i) {
+            QLayoutItem *item = l->itemAt(i);
+            if (item->widget() == widget)
+                return true;
+            if (item->layout() && contains(item->layout()))
+                return true;
+        }
+        return false;
+    };
+    return contains(p->layout());
+}
+
+bool FormWindow::acceptsChildren(const QWidget *widget) const {
+    const DomNode *n = nodeOf(widget);
+    if (!n || widget->layout())
+        return false;
+    QString cls = classNameOf(*n);
+    const auto promoted = promotedClasses();
+    while (promoted.contains(cls))
+        cls = promoted.value(cls);
+    static const QSet<QString> containers{QStringLiteral("QWidget"), QStringLiteral("QFrame"),
+                                          QStringLiteral("QGroupBox"), QStringLiteral("QDialog")};
+    return containers.contains(cls);
+}
+
+QWidget *FormWindow::widgetAt(const QPoint &pos) const {
+    if (!m_main || !m_main->geometry().contains(pos))
+        return nullptr;
+    QWidget *w = m_main->childAt(pos - m_main->pos());
+    if (!w)
+        w = m_main;
+    while (w && !m_nodeOf.contains(w))
+        w = w->parentWidget();
+    return w;
+}
+
+QRect FormWindow::formRect(const QWidget *widget) const {
+    return QRect(widget->mapTo(const_cast<FormWindow *>(this), QPoint(0, 0)), widget->size());
+}
+
+// -------------------------------------------------------------------------------------------------- selection
+
+void FormWindow::setSelection(const QList<QWidget *> &widgets) {
+    QList<QWidget *> next;
+    for (QWidget *w : widgets)
+        if (w && m_nodeOf.contains(w) && !next.contains(w))
+            next << w;
+    if (next == m_selection)
+        return;
+    m_selection = next;
+    m_overlay->update();
+    emit selectionChanged();
+}
+
+void FormWindow::selectWidget(QWidget *widget, bool select) {
+    QList<QWidget *> s = m_selection;
+    s.removeAll(widget);
+    if (select)
+        s.append(widget);
+    setSelection(s);
+}
+
+void FormWindow::clearSelection(bool update) {
+    setSelection({});
+    if (update)
+        m_overlay->update();
+}
+
+void FormWindow::selectAll() {
+    QWidget *container = currentWidget() ? formParent(currentWidget()) : m_main;
+    if (!container)
+        container = m_main;
+    QList<QWidget *> all;
+    for (QWidget *w : formWidgets())
+        if (w != m_main && formParent(w) == container)
+            all << w;
+    setSelection(all);
+}
+
+QList<QWidget *> FormWindow::topLevelSelection() const {
+    QList<QWidget *> result;
+    for (QWidget *w : m_selection) {
+        bool inner = false;
+        for (QWidget *p = formParent(w); p && !inner; p = formParent(p))
+            inner = m_selection.contains(p);
+        if (!inner)
+            result << w;
+    }
+    return result;
+}
+
+// ----------------------------------------------------------------------------------------------------- tree
+
+QWidget *FormWindow::attach(DomNode *parentNode, int index, const DomPtr &subtree) {
+    QWidget *parentWidget = widgetOf(parentNode);
+    if (!parentWidget)
+        return nullptr;
+    index = std::clamp(index, 0, int(parentNode->children.size()));
+    parentNode->children.insert(index, subtree);
+    UiBuilder builder;
+    builder.designMode = true;
+    QWidget *w = builder.buildWidget(*subtree, parentWidget, promotedClasses());
+    if (!w) {
+        parentNode->children.removeAt(index);
+        return nullptr;
+    }
+    registerWidgets(builder.nodeWidgets);
+    // Keep the stacking order of the file.
+    for (int i = index + 1; i < parentNode->children.size(); ++i)
+        if (QWidget *next = widgetOf(parentNode->children.at(i).get())) {
+            w->stackUnder(next);
+            break;
+        }
+    w->show();
+    m_overlay->raise();
+    noteStructureChanged();
+    return w;
+}
+
+void FormWindow::forgetSubtree(const DomNode &node) {
+    if (node.tag == QLatin1String("widget"))
+        if (QWidget *w = m_widgetOf.value(&node)) {
+            emit objectRemoved(w);
+            m_selection.removeAll(w);
+            m_nodeOf.remove(w);
+            m_widgetOf.remove(&node);
+        }
+    for (const auto &c : node.children)
+        forgetSubtree(*c);
+}
+
+void FormWindow::detach(DomNode *node) {
+    QWidget *w = widgetOf(node);
+    DomNode *parent = findParent(*m_ui, node);
+    const QList<QWidget *> before = m_selection;
+    forgetSubtree(*node);
+    delete w;
+    if (parent)
+        for (int i = 0; i < parent->children.size(); ++i)
+            if (parent->children.at(i).get() == node) {
+                parent->children.removeAt(i);
+                break;
+            }
+    if (before != m_selection)
+        emit selectionChanged();
+    m_overlay->update();
+    noteStructureChanged();
+}
+
+void FormWindow::noteStructureChanged() {
+    emit structureChanged();
+    emit changed();
+}
+
+void FormWindow::notePropertyChanged(QObject *object, const QString &name) {
+    emit propertyChanged(object, name);
+    emit changed();
+}
+
+// ------------------------------------------------------------------------------------------------- editing
+
+QWidget *FormWindow::insertWidget(const QString &className, QWidget *parent, const QPoint &pos) {
+    if (!parent || !acceptsChildren(parent))
+        return nullptr;
+    const QString text = defaultText(className);
+    const QSize size = initialSize(className, text);
+    const QSize g = m_snap ? m_grid : QSize(1, 1);
+    const QPoint at(snapValue(pos.x(), g.width()), snapValue(pos.y(), g.height()));
+    const QString name = uniqueName(className, usedNames());
+    auto node = std::make_shared<DomNode>();
+    node->tag = QStringLiteral("widget");
+    node->setAttribute(QStringLiteral("class"), className);
+    node->setAttribute(QStringLiteral("name"), name);
+    node->children.append(rectElement(QStringLiteral("geometry"), QRect(at, size)));
+    if (!text.isEmpty()) {
+        auto p = std::make_shared<DomNode>();
+        p->tag = QStringLiteral("property");
+        p->setAttribute(QStringLiteral("name"),
+                        className == QLatin1String("QGroupBox") ? QStringLiteral("title") : QStringLiteral("text"));
+        p->append(QStringLiteral("string"), text);
+        node->children.append(p);
+    }
+    DomNode *parentNode = nodeOf(parent);
+    m_stack->push(new AddRemoveCommand(this, true, parentNode, int(parentNode->children.size()), node,
+                                       tr("Insert %1").arg(name)));
+    QWidget *w = widgetOf(node.get());
+    if (w)
+        setSelection({w});
+    return w;
+}
+
+void FormWindow::deleteSelection() {
+    QList<QWidget *> targets;
+    for (QWidget *w : topLevelSelection())
+        if (w != m_main)
+            targets << w;
+    if (targets.isEmpty())
+        return;
+    if (targets.size() > 1)
+        m_stack->beginMacro(tr("Delete %1 widgets").arg(targets.size()));
+    for (QWidget *w : targets) {
+        DomNode *n = nodeOf(w);
+        m_stack->push(
+            new AddRemoveCommand(this, false, nullptr, 0, sharedNode(n), tr("Delete %1").arg(w->objectName())));
+    }
+    if (targets.size() > 1)
+        m_stack->endMacro();
+}
+
+DomPtr FormWindow::sharedNode(const DomNode *node) const { return sharedIn(m_ui, node); }
+
+void FormWindow::raiseSelection() {
+    const auto targets = topLevelSelection();
+    if (targets.isEmpty())
+        return;
+    m_stack->beginMacro(tr("Bring to Front"));
+    for (QWidget *w : targets)
+        if (w != m_main) {
+            auto *c = new ReorderCommand(this, w->objectName(), true);
+            if (c->isNoop())
+                delete c;
+            else
+                m_stack->push(c);
+        }
+    m_stack->endMacro();
+}
+
+void FormWindow::lowerSelection() {
+    const auto targets = topLevelSelection();
+    if (targets.isEmpty())
+        return;
+    m_stack->beginMacro(tr("Send to Back"));
+    for (QWidget *w : targets)
+        if (w != m_main) {
+            auto *c = new ReorderCommand(this, w->objectName(), false);
+            if (c->isNoop())
+                delete c;
+            else
+                m_stack->push(c);
+        }
+    m_stack->endMacro();
+}
+
+void FormWindow::setGeometries(const QList<QWidget *> &widgets, const QList<QRect> &geometries, bool merge) {
+    QList<QWidget *> ws;
+    QList<QRect> rs;
+    for (int i = 0; i < widgets.size(); ++i)
+        if (!isLaidOut(widgets.at(i)) && widgets.at(i)->geometry() != geometries.at(i) &&
+            !(isMainContainer(widgets.at(i)) && widgets.at(i)->size() == geometries.at(i).size())) {
+            ws << widgets.at(i);
+            rs << geometries.at(i);
+        }
+    if (ws.isEmpty())
+        return;
+    m_stack->push(new GeometryCommand(this, ws, rs, merge));
+}
+
+void FormWindow::moveSelection(const QPoint &delta, bool merge) {
+    QList<QWidget *> ws;
+    QList<QRect> rs;
+    for (QWidget *w : topLevelSelection())
+        if (w != m_main && !isLaidOut(w)) {
+            ws << w;
+            rs << w->geometry().translated(delta);
+        }
+    setGeometries(ws, rs, merge);
+}
+
+void FormWindow::resizeSelection(const QSize &delta, bool merge) {
+    QList<QWidget *> ws;
+    QList<QRect> rs;
+    for (QWidget *w : topLevelSelection())
+        if (!isLaidOut(w)) {
+            QRect r = w->geometry();
+            r.setSize((r.size() + delta).expandedTo(QSize(1, 1)));
+            ws << w;
+            rs << r;
+        }
+    setGeometries(ws, rs, merge);
+}
+
+void FormWindow::applyGeometry(QWidget *widget, const QRect &rect) {
+    DomNode *n = nodeOf(widget);
+    if (!n)
+        return;
+    QRect saved = rect;
+    if (widget == m_main) {
+        saved = QRect(geometryOf(*n).topLeft(), rect.size());
+        m_main->resize(rect.size());
+        fitToMain();
+    } else {
+        widget->setGeometry(rect);
+    }
+    const int i = propertyIndex(*n, QStringLiteral("geometry"));
+    if (i >= 0)
+        n->children[i] = rectElement(QStringLiteral("geometry"), saved);
+    else
+        n->children.insert(propertyInsertPosition(*n), rectElement(QStringLiteral("geometry"), saved));
+    m_overlay->update();
+    notePropertyChanged(widget, QStringLiteral("geometry"));
+}
+
+bool FormWindow::isPropertyChanged(const QObject *object, const QString &name) const {
+    const auto *w = qobject_cast<const QWidget *>(object);
+    const DomNode *n = w ? nodeOf(w) : nullptr;
+    return n && propertyIndex(*n, name) >= 0;
+}
+
+void FormWindow::applyProperty(QWidget *widget, const QString &name, const QVariant &value, const DomPtr &element) {
+    DomNode *n = nodeOf(widget);
+    if (!n)
+        return;
+    if (value.isValid())
+        widget->setProperty(name.toUtf8().constData(), value);
+    const int i = propertyIndex(*n, name);
+    if (i >= 0)
+        n->children.removeAt(i);
+    if (element)
+        n->children.insert(i >= 0 ? i : propertyInsertPosition(*n), element);
+    m_overlay->update();
+    notePropertyChanged(widget, name);
+}
+
+void FormWindow::renameWidget(QWidget *widget, const QString &name) {
+    DomNode *n = nodeOf(widget);
+    if (!n)
+        return;
+    const QString old = widget->objectName();
+    widget->setObjectName(name);
+    n->setAttribute(QStringLiteral("name"), name);
+    // What the form says about the widget by name follows it.
+    std::function<void(DomNode &)> walk = [&](DomNode &d) {
+        if ((d.tag == QLatin1String("tabstop") || d.tag == QLatin1String("sender") ||
+             d.tag == QLatin1String("receiver") || d.tag == QLatin1String("buddy")) &&
+            d.text.trimmed() == old)
+            d.text = name;
+        if (d.tag == QLatin1String("property") && d.attribute(QStringLiteral("name")) == QLatin1String("buddy"))
+            for (const auto &c : d.children)
+                if (c->text.trimmed() == old)
+                    c->text = name;
+        for (const auto &c : d.children)
+            walk(*c);
+    };
+    walk(*m_ui);
+    notePropertyChanged(widget, QStringLiteral("objectName"));
+    emit structureChanged();
+}
+
+void FormWindow::setPropertyValue(const QList<QWidget *> &widgets, const QString &name, const QVariant &value) {
+    if (widgets.isEmpty())
+        return;
+    if (name == QLatin1String("objectName")) {
+        const QString to = value.toString();
+        QWidget *w = widgets.first();
+        if (to.isEmpty() || to == w->objectName() || usedNames().contains(to))
+            return;
+        m_stack->push(new RenameCommand(this, w->objectName(), to));
+        return;
+    }
+    if (name == QLatin1String("geometry")) {
+        QList<QRect> rs;
+        for (int i = 0; i < widgets.size(); ++i)
+            rs << value.toRect();
+        setGeometries(widgets, rs, true);
+        return;
+    }
+    QList<PropertyCommand::Entry> entries;
+    for (QWidget *w : widgets) {
+        const int index = w->metaObject()->indexOfProperty(name.toUtf8().constData());
+        if (index < 0)
+            continue;
+        const QMetaProperty meta = w->metaObject()->property(index);
+        PropertyCommand::Entry e;
+        e.widget = w->objectName();
+        e.oldValue = meta.read(w);
+        if (const DomNode *n = nodeOf(w)) {
+            const int pi = propertyIndex(*n, name);
+            if (pi >= 0)
+                e.oldElement = n->children.at(pi);
+        }
+        e.newValue = value;
+        const QVariant def = defaultValue(classNameOf(*nodeOf(w)), name);
+        if (def.isValid() && valuesEqual(meta, value, def))
+            e.newElement = nullptr; // the default is not written
+        else
+            e.newElement = propertyElement(meta, value, e.oldElement.get());
+        if (!e.newElement && !(def.isValid() && valuesEqual(meta, value, def)))
+            continue; // a type that the form cannot store
+        if (valuesEqual(meta, e.oldValue, value) && ((e.oldElement == nullptr) == (e.newElement == nullptr)))
+            continue;
+        entries << e;
+    }
+    if (entries.isEmpty())
+        return;
+    const QString text = tr("Change %1").arg(name);
+    if (entries.size() > 1)
+        m_stack->beginMacro(text);
+    // One command per widget would not merge; one command holds them all.
+    m_stack->push(new PropertyCommand(this, name, entries, text));
+    if (entries.size() > 1)
+        m_stack->endMacro();
+}
+
+void FormWindow::resetProperty(const QList<QWidget *> &widgets, const QString &name) {
+    QList<PropertyCommand::Entry> entries;
+    for (QWidget *w : widgets) {
+        const DomNode *n = nodeOf(w);
+        if (!n)
+            continue;
+        const int pi = propertyIndex(*n, name);
+        if (pi < 0)
+            continue;
+        const int index = w->metaObject()->indexOfProperty(name.toUtf8().constData());
+        if (index < 0)
+            continue;
+        PropertyCommand::Entry e;
+        e.widget = w->objectName();
+        e.oldElement = n->children.at(pi);
+        e.oldValue = w->metaObject()->property(index).read(w);
+        e.newValue = defaultValue(classNameOf(*n), name);
+        entries << e;
+    }
+    if (entries.isEmpty())
+        return;
+    m_stack->push(new PropertyCommand(this, name, entries, tr("Reset %1").arg(name)));
+}
+
+void FormWindow::setGrid(const QSize &grid) {
+    m_grid = grid.expandedTo(QSize(1, 1));
+    m_overlay->update();
+}
+
+void FormWindow::setSnapToGrid(bool snap) { m_snap = snap; }
+
+void FormWindow::setGridVisible(bool visible) {
+    m_gridVisible = visible;
+    m_overlay->update();
+}
+
+// ---------------------------------------------------------------------------------------- clipboard and preview
+
+void FormWindow::copy() {
+    const auto targets = topLevelSelection();
+    if (targets.isEmpty())
+        return;
+    DomNode ui;
+    ui.tag = QStringLiteral("ui");
+    ui.setAttribute(QStringLiteral("version"), QStringLiteral("4.0"));
+    ui.setAttribute(QStringLiteral("language"), QStringLiteral("c++"));
+    DomNode *top = ui.append(QStringLiteral("widget"));
+    top->setAttribute(QStringLiteral("class"), QStringLiteral("QWidget"));
+    top->setAttribute(QStringLiteral("name"), kFakeTopLevel);
+    for (QWidget *w : targets)
+        if (w != m_main)
+            top->children.append(cloneNode(*nodeOf(w)));
+    if (top->children.isEmpty())
+        return;
+    QGuiApplication::clipboard()->setText(QString::fromUtf8(writeUi(ui)));
+}
+
+void FormWindow::cut() {
+    copy();
+    deleteSelection();
+}
+
+void FormWindow::paste() {
+    const QString text = QGuiApplication::clipboard()->text();
+    if (!text.contains(kFakeTopLevel))
+        return;
+    QBuffer buffer;
+    buffer.setData(text.toUtf8());
+    buffer.open(QIODevice::ReadOnly);
+    QString error;
+    DomPtr ui = readUi(&buffer, &error);
+    const DomNode *top = ui ? ui->child(QStringLiteral("widget")) : nullptr;
+    if (!top)
+        return;
+    QWidget *target = currentWidget();
+    while (target && !acceptsChildren(target))
+        target = formParent(target);
+    if (!target && acceptsChildren(m_main))
+        target = m_main;
+    if (!target)
+        return;
+    DomNode *parentNode = nodeOf(target);
+    QSet<QString> used = usedNames();
+    QList<QWidget *> pasted;
+    const auto widgets = top->childrenNamed(QStringLiteral("widget"));
+    if (widgets.size() > 1)
+        m_stack->beginMacro(tr("Paste %1 widgets").arg(widgets.size()));
+    for (const DomNode *source : widgets) {
+        DomPtr copy = cloneNode(*source);
+        // Names that the form has are made new, in the whole subtree.
+        std::function<void(DomNode &)> rename = [&](DomNode &d) {
+            if ((d.tag == QLatin1String("widget") || d.tag == QLatin1String("layout") ||
+                 d.tag == QLatin1String("spacer")) &&
+                d.hasAttribute(QStringLiteral("name"))) {
+                QString name = d.attribute(QStringLiteral("name"));
+                if (used.contains(name))
+                    name = uniqueName(d.attribute(QStringLiteral("class"), d.tag == QLatin1String("spacer")
+                                                                               ? QStringLiteral("spacer")
+                                                                               : QStringLiteral("layout")),
+                                      used);
+                used.insert(name);
+                d.setAttribute(QStringLiteral("name"), name);
+            }
+            for (const auto &c : d.children)
+                rename(*c);
+        };
+        rename(*copy);
+        const int gi = propertyIndex(*copy, QStringLiteral("geometry"));
+        if (gi >= 0) {
+            const QRect g = geometryOf(*copy).translated(m_grid.width(), m_grid.height());
+            copy->children[gi] = rectElement(QStringLiteral("geometry"), g);
+        }
+        m_stack->push(new AddRemoveCommand(this, true, parentNode, int(parentNode->children.size()), copy,
+                                           tr("Paste %1").arg(copy->attribute(QStringLiteral("name")))));
+        if (QWidget *w = widgetOf(copy.get()))
+            pasted << w;
+    }
+    if (widgets.size() > 1)
+        m_stack->endMacro();
+    setSelection(pasted);
+}
+
+QWidget *FormWindow::createPreview(QWidget *parent) const {
+    QBuffer buffer;
+    buffer.setData(contents().toUtf8());
+    buffer.open(QIODevice::ReadOnly);
+    QUiLoader loader;
+    QWidget *w = loader.load(&buffer, nullptr);
+    if (w && parent)
+        w->setParent(parent, w->windowFlags() | Qt::Window);
+    return w;
+}
+
+} // namespace QtDesignerPrivate
+
+#include "moc_formwindow_p.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

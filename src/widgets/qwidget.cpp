@@ -2016,6 +2016,27 @@ void QWidget::raise() {
     if (QWidget *p = WidgetAccess::up(this)) {
         QObject::setParent(nullptr);
         QObject::setParent(p);
+        // An open popup, a menu with its submenus, is part of its window in Nt: it stays above the widget that was
+        // raised, as a popup window does (a main window raises the tabs of its dock widgets when it lays them out).
+        const QWidget *top = window();
+        QWidget *popup = top->m_d->window ? top->m_d->window->popup() : nullptr;
+        const auto inPopup = [popup](const QWidget *w) {
+            for (; w; w = w->m_d->popupParent.data())
+                if (w == popup)
+                    return true;
+            return false;
+        };
+        if (popup && popup->isVisible() && !inPopup(this)) {
+            const QObjectList siblings = p->children(); // a copy: the order changes below
+            for (QObject *child : siblings) {
+                auto *w = dynamic_cast<QWidget *>(child);
+                if (w && w != this && w->isVisible() && inPopup(w)) {
+                    w->QObject::setParent(nullptr);
+                    w->QObject::setParent(p);
+                    w->update();
+                }
+            }
+        }
         update();
     } else if (m_d->window) {
         m_d->window->raise();

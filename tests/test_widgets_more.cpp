@@ -921,6 +921,30 @@ static void testTabsAndMainWindow() {
     settle();
     CHECK(activated.count() == 1 && left->width() > 0 && other->width() == 0);
 
+    // An open menu stays above the tabs of the dock widgets, which the window raises when it lays them out.
+    {
+        QMenu over(&window);
+        over.addAction(QStringLiteral("One"));
+        over.addAction(QStringLiteral("Two"));
+        over.popup(window.mapToGlobal(dockTabs->geometry().topLeft() - QPoint(0, 10)));
+        settle();
+        const auto topmost = [&] {
+            QWidget *last = nullptr;
+            for (QObject *child : window.children())
+                if (auto *w = qobject_cast<QWidget *>(child); w && w->isVisible())
+                    last = w;
+            return last;
+        };
+        CHECK(over.isVisible() && over.geometry().intersects(dockTabs->geometry()) && topmost() == &over);
+        window.resize(610, 400); // lays the dock widgets out again
+        settle();
+        CHECK(over.isVisible() && topmost() == &over);
+        dockTabs->raise();
+        CHECK(topmost() == &over);
+        over.hide();
+        settle();
+    }
+
     const QByteArray state = window.saveState(3);
     window.removeDockWidget(other);
     CHECK(window.tabifiedDockWidgets(left).isEmpty());

@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtoolbutton.h>
 #include "qmaterialstyle_p.h"
+#include "qstylesheet_p.h"
 #include <QtWidgets/qmaterialstyle.h>
 
 #include <QtGui/qevent.h>
@@ -236,6 +237,11 @@ void QToolButton::paintEvent(QPaintEvent *event) {
         ink =
             material->drawSplitButton(&option, &painter, this, menuArrowRect(), isDown() && activeMenu()->isVisible());
         content.setRight(menuArrowRect().left() - 3);
+    } else if (const QtPrivate::StyleSheetRule sheet = QtPrivate::styleSheetRule(this, true); sheet.hasBox()) {
+        // A style sheet with a background or a border drew the box before this, as for a push button: the panel of
+        // the style would cover it. Only the label is left, in the color the sheet gives, if any.
+        if (sheet.color)
+            ink = *sheet.color;
     } else {
         style()->drawPrimitive(QStyle::PE_PanelButtonCommand, &option, &painter, this);
         if (material) {

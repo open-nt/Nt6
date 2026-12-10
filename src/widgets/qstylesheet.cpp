@@ -11,6 +11,7 @@
 #include <QtWidgets/qframe.h>
 #include <QtWidgets/qmainwindow.h>
 #include <QtWidgets/qpushbutton.h>
+#include <QtWidgets/qtoolbutton.h>
 #include <QtWidgets/qstatusbar.h>
 
 #include <algorithm>
@@ -336,7 +337,8 @@ void apply(const Declaration &d, StyleSheetRule *rule) {
 // The widgets that draw a box of their own for a sheet; others, as in Qt, only do so when subclassed to.
 bool drawsBox(const QWidget *widget) {
     return widget->metaObject() == &QWidget::staticMetaObject || qobject_cast<const QFrame *>(widget) ||
-           qobject_cast<const QPushButton *>(widget) || qobject_cast<const QDialog *>(widget) ||
+           qobject_cast<const QPushButton *>(widget) || qobject_cast<const QToolButton *>(widget) ||
+           qobject_cast<const QDialog *>(widget) ||
            qobject_cast<const QMainWindow *>(widget) || qobject_cast<const QStatusBar *>(widget) ||
            widget->testAttribute(Qt::WA_StyledBackground);
 }
@@ -433,7 +435,9 @@ void WidgetAccess::polishStyleSheet(QWidget *widget) {
             widget->update();
     }
     const StyleSheetRule rule = styleSheetRule(widget, false);
-    const bool boxed = !qobject_cast<QPushButton *>(widget) && drawsBox(widget) && !rule.boxMargins().isNull();
+    // The buttons place their label themselves.
+    const bool boxed = !qobject_cast<QPushButton *>(widget) && !qobject_cast<QToolButton *>(widget) &&
+                       drawsBox(widget) && !rule.boxMargins().isNull();
     if (!rule.color && !rule.hasFont() && !boxed)
         return;
     auto saved = std::make_unique<StyleSheetSaved>();

@@ -8,6 +8,7 @@
 #include <QtGui/qstylehints.h>
 #include <QtGui/qwindow.h>
 #include <QtWidgets/qstatusbar.h>
+#include <QtWidgets/qtoolbutton.h>
 #include <QtWidgets/qabstractbutton.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
@@ -2181,6 +2182,21 @@ static void testStyleSheets() {
     button->setChecked(true);
     CHECK(buttonInk(button) == QColor(7, 8, 9));
     top.setStyleSheet(QString());
+
+    // A tool button with a background from a style sheet shows it, also when checked: a color swatch.
+    QToolButton swatch;
+    swatch.setCheckable(true);
+    swatch.setFixedSize(22, 22);
+    swatch.setStyleSheet(QStringLiteral("QToolButton{background:#2e7d32;border:1px solid #666;}"
+                                        "QToolButton:checked{border:3px solid #0072ff;}"));
+    swatch.show();
+    QCoreApplication::processEvents();
+    QImage shown = swatch.grab().toImage();
+    CHECK(shown.pixelColor(11, 11) == QColor(0x2e, 0x7d, 0x32) && shown.pixelColor(0, 11) == QColor(0x66, 0x66, 0x66));
+    swatch.setChecked(true);
+    QCoreApplication::processEvents();
+    shown = swatch.grab().toImage();
+    CHECK(shown.pixelColor(11, 11) == QColor(0x2e, 0x7d, 0x32) && shown.pixelColor(1, 11) == QColor(0x00, 0x72, 0xff));
 }
 
 static void testStatusBarWidths() {

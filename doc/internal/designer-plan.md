@@ -289,4 +289,12 @@ sheets and tool tips, dynamic properties (`stdset="0"`: add and remove in the co
 Left from milestone 5: locale (the form builder does not read `locale` yet), the translation `id`, rich text with
 formatting tools (the dialog edits the HTML as text), a palette editor with "detect from widget".
 
-Next: milestone 6.
+Milestone 6, part 1 (2026-12-10), in `formlayout.cpp`: pages of `QTabWidget`, `QStackedWidget` and `QToolBox` (insert
+before and after, delete, move; the context menu of the container or of a page), "Edit Items..." for `QComboBox` and
+`QListWidget`, "Morph into" for buttons, line and text edits, spin boxes and sliders, combo boxes, item views and
+containers, "Promote to..." and "Demote" with the custom widgets of the form, "Change objectName...". Left in
+milestone 6: pages of `QMdiArea` and `QWizard`, dock widgets, the "Type Here" editing of the menu bar of a
+`QMainWindow`, tool bars and the status bar, the item editors of `QTreeWidget` and `QTableWidget` and icons in items,
+the promoted widgets dialog (a list of promoted classes to choose from).
+
+Next: the rest of milestone 6.

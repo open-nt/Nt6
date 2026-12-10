@@ -4,14 +4,22 @@
 // widgets again, so that the widgets are always what the tree says.
 #include "formdom_p.h"
 #include "formwindow_p.h"
+#include "uibuilder_p.h"
 
+#include <QtCore/qregularexpression.h>
 #include <QtGui/qundostack.h>
 #include <QtWidgets/qboxlayout.h>
+#include <QtWidgets/qcombobox.h>
 #include <QtWidgets/qformlayout.h>
 #include <QtWidgets/qgridlayout.h>
+#include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qsplitter.h>
+#include <QtWidgets/qstackedwidget.h>
+#include <QtWidgets/qtabwidget.h>
+#include <QtWidgets/qtoolbox.h>
 
 #include <algorithm>
+#include <memory>
 
 namespace QtDesignerPrivate {
 
@@ -460,6 +468,374 @@ void FormWindow::pushModelEdit(const QString &text,
     for (const QWidget *w : m_selection)
         selBefore << w->objectName();
     m_stack->push(new ModelCommand(this, before, after, selBefore, selAfter, text));
+}
+
+// ---------------------------------------------------------------------------------------------------- pages
+
+namespace {
+
+enum class PageKind { None, Tab, Stack, Box };
+
+PageKind pageKindOf(const QWidget *w) {
+    if (qobject_cast<const QTabWidget *>(w))
+        return PageKind::Tab;
+    if (qobject_cast<const QStackedWidget *>(w))
+        return PageKind::Stack;
+    if (qobject_cast<const QToolBox *>(w))
+        return PageKind::Box;
+    return PageKind::None;
+}
+
+QList<DomNode *> pageNodes(DomNode &owner) {
+    QList<DomNode *> pages;
+    for (const DomPtr &c : owner.children)
+        if (c->tag == QLatin1String("widget"))
+            pages << c.get();
+    return pages;
+}
+
+void setCurrentIndexNode(DomNode &owner, int index) {
+    const int i = propertyIndex(owner, QStringLiteral("currentIndex"));
+    if (i >= 0)
+        owner.children.removeAt(i);
+    if (index > 0)
+        owner.children.insert(i >= 0 ? i : propertyInsertPosition(owner),
+                              numberProperty(QStringLiteral("currentIndex"), index));
+}
+
+DomPtr attributeNode(const QString &name, const QString &text) {
+    DomPtr a = makeNode(QStringLiteral("attribute"));
+    a->setAttribute(QStringLiteral("name"), name);
+    a->append(QStringLiteral("string"), text);
+    return a;
+}
+
+} // namespace
+
+QWidget *FormWindow::pagesOwner(QWidget *widget) const {
+    if (!widget)
+        return nullptr;
+    if (pageKindOf(widget) != PageKind::None)
+        return widget;
+    QWidget *p = formParent(widget);
+    return p && pageKindOf(p) != PageKind::None ? p : nullptr;
+}
+
+int FormWindow::pageIndex(QWidget *page) const {
+    QWidget *owner = pagesOwner(page);
+    if (!owner || owner == page)
+        return -1;
+    if (auto *tabs = qobject_cast<QTabWidget *>(owner))
+        return tabs->indexOf(page);
+    if (auto *stack = qobject_cast<QStackedWidget *>(owner))
+        return stack->indexOf(page);
+    return qobject_cast<QToolBox *>(owner)->indexOf(page);
+}
+
+QWidget *FormWindow::insertPage(QWidget *owner, int index) {
+    const PageKind kind = pageKindOf(owner);
+    if (kind == PageKind::None || !nodeOf(owner))
+        return nullptr;
+    const QString ownerName = owner->objectName();
+    QString newName;
+    pushModelEdit(tr("Add Page"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *o = findWidget(ui, ownerName);
+        if (!o)
+            return false;
+        const QList<DomNode *> pages = pageNodes(*o);
+        const int at = index < 0 || index > pages.size() ? int(pages.size()) : index;
+        newName = freeName(kind == PageKind::Tab ? QStringLiteral("tab") : QStringLiteral("page"), allNames(ui));
+        DomPtr page = widgetNode(QStringLiteral("QWidget"), newName, nullptr);
+        const QString number = QString::number(pages.size() + 1);
+        if (kind == PageKind::Tab)
+            page->children.append(attributeNode(QStringLiteral("title"), tr("Tab %1").arg(number)));
+        else if (kind == PageKind::Box)
+            page->children.append(attributeNode(QStringLiteral("label"), tr("Page %1").arg(number)));
+        // Before the page that is there, or after the last widget child.
+        auto childIndex = [&](const DomNode *n) {
+            for (qsizetype i = 0; i < o->children.size(); ++i)
+                if (o->children.at(i).get() == n)
+                    return i;
+            return qsizetype(o->children.size() - 1);
+        };
+        qsizetype position = o->children.size();
+        if (at < pages.size())
+            position = childIndex(pages.at(at));
+        else if (!pages.isEmpty())
+            position = childIndex(pages.last()) + 1;
+        o->children.insert(position, page);
+        setCurrentIndexNode(*o, at);
+        selection = {newName};
+        return true;
+    });
+    return widgetNamed(newName);
+}
+
+void FormWindow::removePage(QWidget *owner, int index) {
+    if (pageKindOf(owner) == PageKind::None || !nodeOf(owner))
+        return;
+    const QString ownerName = owner->objectName();
+    pushModelEdit(tr("Delete Page"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *o = findWidget(ui, ownerName);
+        if (!o)
+            return false;
+        const QList<DomNode *> pages = pageNodes(*o);
+        if (index < 0 || index >= pages.size())
+            return false;
+        QSet<QString> gone;
+        std::function<void(const DomNode &)> collect = [&](const DomNode &n) {
+            if (n.tag == QLatin1String("widget"))
+                gone.insert(nameOf(n));
+            for (const DomPtr &c : n.children)
+                collect(*c);
+        };
+        collect(*pages.at(index));
+        DomNode *victim = pages.at(index);
+        o->children.removeIf([&](const DomPtr &c) { return c.get() == victim; });
+        pruneReferences(ui, gone);
+        setCurrentIndexNode(*o, qMin(index, int(pages.size()) - 2));
+        selection = {ownerName};
+        return true;
+    });
+}
+
+void FormWindow::movePage(QWidget *owner, int from, int to) {
+    if (pageKindOf(owner) == PageKind::None || !nodeOf(owner))
+        return;
+    const QString ownerName = owner->objectName();
+    pushModelEdit(tr("Change Page Order"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *o = findWidget(ui, ownerName);
+        if (!o)
+            return false;
+        const QList<DomNode *> pages = pageNodes(*o);
+        if (from == to || from < 0 || to < 0 || from >= pages.size() || to >= pages.size())
+            return false;
+        QList<DomPtr> order;
+        for (DomNode *p : pages)
+            for (const DomPtr &c : o->children)
+                if (c.get() == p)
+                    order << c;
+        order.move(from, to);
+        // The widget children keep their places among the other children.
+        qsizetype k = 0;
+        for (DomPtr &c : o->children)
+            if (c->tag == QLatin1String("widget"))
+                c = order.at(k++);
+        setCurrentIndexNode(*o, to);
+        selection = {order.at(to)->attribute(QStringLiteral("name"))};
+        return true;
+    });
+}
+
+// ------------------------------------------------------------------------------------------------------ promote
+
+QString FormWindow::promotedBase(const QWidget *widget) const {
+    const DomNode *n = nodeOf(widget);
+    return n ? promotedClasses().value(classNameOf(*n)) : QString();
+}
+
+bool FormWindow::promote(QWidget *widget, const QString &className, const QString &header) {
+    const DomNode *current = nodeOf(widget);
+    if (!current || widget == m_main || !promotedBase(widget).isEmpty())
+        return false;
+    static const QRegularExpression identifier(QStringLiteral("^[A-Za-z_][A-Za-z0-9_:]*$"));
+    if (!identifier.match(className).hasMatch() || QtUiPrivate::UiBuilder::widgetClasses().contains(className) ||
+        header.trimmed().isEmpty())
+        return false;
+    const QString base = classNameOf(*current);
+    // Only the classes that the editor can make are bases; a class that the form already promotes keeps its base.
+    if (const QString known = promotedClasses().value(className); !known.isEmpty() && known != base)
+        return false;
+    const QString name = widget->objectName();
+    pushModelEdit(tr("Promote %1 to %2").arg(name, className), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, name);
+        if (!w)
+            return false;
+        w->setAttribute(QStringLiteral("class"), className);
+        DomNode *custom = ui.child(QStringLiteral("customwidgets"));
+        if (!custom) {
+            DomPtr created = makeNode(QStringLiteral("customwidgets"));
+            qsizetype at = ui.children.size();
+            for (qsizetype i = 0; i < ui.children.size(); ++i) {
+                const QString &tag = ui.children.at(i)->tag;
+                if (tag == QLatin1String("tabstops") || tag == QLatin1String("resources") ||
+                    tag == QLatin1String("connections") || tag == QLatin1String("designerdata")) {
+                    at = i;
+                    break;
+                }
+            }
+            ui.children.insert(at, created);
+            custom = created.get();
+        }
+        bool listed = false;
+        for (const DomNode *c : custom->childrenNamed(QStringLiteral("customwidget")))
+            if (const DomNode *cls = c->child(QStringLiteral("class")); cls && cls->text.trimmed() == className)
+                listed = true;
+        if (!listed) {
+            DomPtr entry = makeNode(QStringLiteral("customwidget"));
+            entry->append(QStringLiteral("class"), className);
+            entry->append(QStringLiteral("extends"), base);
+            entry->append(QStringLiteral("header"), header.trimmed());
+            custom->children.append(entry);
+        }
+        selection = {name};
+        return true;
+    });
+    return true;
+}
+
+void FormWindow::demote(QWidget *widget) {
+    const QString base = promotedBase(widget);
+    if (base.isEmpty())
+        return;
+    const QString name = widget->objectName();
+    pushModelEdit(tr("Demote %1").arg(name), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, name);
+        if (!w)
+            return false;
+        const QString promoted = w->attribute(QStringLiteral("class"));
+        w->setAttribute(QStringLiteral("class"), base);
+        // The entry goes when no other widget uses the class.
+        bool used = false;
+        std::function<void(const DomNode &)> look = [&](const DomNode &n) {
+            if (n.tag == QLatin1String("widget") && n.attribute(QStringLiteral("class")) == promoted)
+                used = true;
+            for (const DomPtr &c : n.children)
+                look(*c);
+        };
+        look(ui);
+        if (!used)
+            if (DomNode *custom = ui.child(QStringLiteral("customwidgets"))) {
+                custom->children.removeIf([&](const DomPtr &c) {
+                    const DomNode *cls = c->child(QStringLiteral("class"));
+                    return cls && cls->text.trimmed() == promoted;
+                });
+                if (custom->children.isEmpty())
+                    ui.children.removeIf([&](const DomPtr &c) { return c.get() == custom; });
+            }
+        selection = {name};
+        return true;
+    });
+}
+
+// -------------------------------------------------------------------------------------------------------- morph
+
+QStringList FormWindow::morphTargets(const QWidget *widget) const {
+    const DomNode *n = nodeOf(widget);
+    if (!n || widget == m_main)
+        return {};
+    static const QList<QStringList> groups{
+        {QStringLiteral("QPushButton"), QStringLiteral("QToolButton"), QStringLiteral("QCheckBox"),
+         QStringLiteral("QRadioButton"), QStringLiteral("QCommandLinkButton")},
+        {QStringLiteral("QLineEdit"), QStringLiteral("QTextEdit"), QStringLiteral("QPlainTextEdit")},
+        {QStringLiteral("QSpinBox"), QStringLiteral("QDoubleSpinBox"), QStringLiteral("QSlider"),
+         QStringLiteral("QDial"), QStringLiteral("QScrollBar")},
+        {QStringLiteral("QComboBox"), QStringLiteral("QFontComboBox")},
+        {QStringLiteral("QListView"), QStringLiteral("QTreeView"), QStringLiteral("QTableView"),
+         QStringLiteral("QColumnView"), QStringLiteral("QListWidget"), QStringLiteral("QTreeWidget"),
+         QStringLiteral("QTableWidget")},
+        {QStringLiteral("QWidget"), QStringLiteral("QFrame"), QStringLiteral("QGroupBox")}};
+    const QString cls = classNameOf(*n);
+    const QStringList available = QtUiPrivate::UiBuilder::widgetClasses();
+    for (const QStringList &g : groups)
+        if (g.contains(cls)) {
+            QStringList out;
+            for (const QString &c : g)
+                if (c != cls && available.contains(c))
+                    out << c;
+            return out;
+        }
+    return {};
+}
+
+void FormWindow::morph(QWidget *widget, const QString &className) {
+    if (!morphTargets(widget).contains(className))
+        return;
+    const QString name = widget->objectName();
+    // A new widget of the class knows which properties exist.
+    QtUiPrivate::UiBuilder probeBuilder;
+    std::unique_ptr<QWidget> probe(probeBuilder.createWidget(className, nullptr, QString()));
+    if (!probe)
+        return;
+    pushModelEdit(tr("Morph %1 into %2").arg(name, className), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, name);
+        if (!w)
+            return false;
+        w->setAttribute(QStringLiteral("class"), className);
+        w->children.removeIf([&](const DomPtr &c) {
+            if (c->tag != QLatin1String("property") || c->attribute(QStringLiteral("stdset")) == QLatin1String("0"))
+                return false;
+            const QByteArray prop = c->attribute(QStringLiteral("name")).toUtf8();
+            return probe->metaObject()->indexOfProperty(prop.constData()) < 0;
+        });
+        selection = {name};
+        return true;
+    });
+}
+
+// -------------------------------------------------------------------------------------------------------- items
+
+bool FormWindow::hasItems(const QWidget *widget) const {
+    return qobject_cast<const QComboBox *>(widget) || qobject_cast<const QListWidget *>(widget);
+}
+
+QStringList FormWindow::items(const QWidget *widget) const {
+    QStringList texts;
+    const DomNode *n = nodeOf(widget);
+    if (!n || !hasItems(widget))
+        return texts;
+    for (const DomNode *item : n->childrenNamed(QStringLiteral("item"))) {
+        QString text;
+        for (const DomNode *p : item->childrenNamed(QStringLiteral("property")))
+            if (p->attribute(QStringLiteral("name")) == QLatin1String("text"))
+                if (const DomNode *s = p->child(QStringLiteral("string")))
+                    text = s->text;
+        texts << text;
+    }
+    return texts;
+}
+
+void FormWindow::setItems(QWidget *widget, const QStringList &texts) {
+    if (!hasItems(widget) || !nodeOf(widget) || items(widget) == texts)
+        return;
+    const QString name = widget->objectName();
+    pushModelEdit(tr("Change Items of %1").arg(name), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, name);
+        if (!w)
+            return false;
+        QList<DomPtr> old;
+        for (const DomPtr &c : w->children)
+            if (c->tag == QLatin1String("item"))
+                old << c;
+        qsizetype first = w->children.size();
+        for (qsizetype i = 0; i < w->children.size(); ++i)
+            if (w->children.at(i)->tag == QLatin1String("item")) {
+                first = i;
+                break;
+            }
+        w->children.removeIf([](const DomPtr &c) { return c->tag == QLatin1String("item"); });
+        qsizetype at = qMin(first, qsizetype(w->children.size()));
+        for (qsizetype i = 0; i < texts.size(); ++i) {
+            DomPtr item = i < old.size() ? old.at(i) : makeNode(QStringLiteral("item"));
+            // The text of the item is the one that changes; its other properties stay.
+            DomNode *textProperty = nullptr;
+            for (const DomPtr &p : item->children)
+                if (p->tag == QLatin1String("property") &&
+                    p->attribute(QStringLiteral("name")) == QLatin1String("text"))
+                    textProperty = p.get();
+            if (!textProperty) {
+                DomPtr p = makeNode(QStringLiteral("property"));
+                p->setAttribute(QStringLiteral("name"), QStringLiteral("text"));
+                p->append(QStringLiteral("string"), texts.at(i));
+                item->children.prepend(p);
+            } else if (DomNode *s = textProperty->child(QStringLiteral("string"))) {
+                s->text = texts.at(i);
+            }
+            w->children.insert(at++, item);
+        }
+        selection = {name};
+        return true;
+    });
 }
 
 // ------------------------------------------------------------------------------------------------- laying out

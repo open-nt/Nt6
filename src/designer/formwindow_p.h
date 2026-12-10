@@ -160,6 +160,29 @@ public:
     // Deletes widgets, those in layouts as well: one step that swaps the tree.
     void deleteInModel(const QList<QWidget *> &widgets);
     void raiseOverlay();
+    // Pages of a QTabWidget, QStackedWidget or QToolBox. pagesOwner() is the widget itself if it has pages, or the
+    // parent of a page, or null. A page is inserted before the page at `index` (the end for -1) and becomes the
+    // current one; the new page is returned, or null.
+    QWidget *pagesOwner(QWidget *widget) const;
+    int pageIndex(QWidget *page) const;
+    QWidget *insertPage(QWidget *owner, int index = -1);
+    void removePage(QWidget *owner, int index);
+    void movePage(QWidget *owner, int from, int to);
+    // The classes that a widget can be changed into ("Morph into"): those of its kind that the editor can make. The
+    // properties that the new class does not have are dropped.
+    QStringList morphTargets(const QWidget *widget) const;
+    void morph(QWidget *widget, const QString &className);
+    // Promoted widgets: a widget of a class that the editor knows becomes a widget of a class of the program, which
+    // extends it and is declared in `header`; the form lists it in its custom widgets. Demoting gives the base class
+    // back. The base class of a promoted widget is promotedBase(), empty for a widget that is not promoted.
+    bool promote(QWidget *widget, const QString &className, const QString &header);
+    void demote(QWidget *widget);
+    QString promotedBase(const QWidget *widget) const;
+    // The items of a QComboBox or QListWidget as the form has them (their texts), and setting them: one undo step.
+    // Other things that an item holds (icons, flags) are kept for the items that stay at the same place.
+    bool hasItems(const QWidget *widget) const;
+    QStringList items(const QWidget *widget) const;
+    void setItems(QWidget *widget, const QStringList &texts);
     // Edits the text of a widget (its text, or title for a group box) in a line edit over it, as a double click does.
     // Returns false if the widget has no text to edit.
     bool editText(QWidget *widget);

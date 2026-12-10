@@ -15,7 +15,10 @@
 #include <QtGui/qpainter.h>
 #include <QtGui/qundostack.h>
 #include <QtUiTools/quiloader.h>
+#include <QtWidgets/qinputdialog.h>
 #include <QtWidgets/qlineedit.h>
+#include <QtWidgets/qstackedwidget.h>
+#include <QtWidgets/qtoolbox.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qgroupbox.h>
 #include <QtWidgets/qlayout.h>
@@ -744,6 +747,92 @@ public:
         menu.addAction(tr("Bring to Front"), m_fw, &FormWindow::raiseSelection)->setEnabled(any);
         menu.addAction(tr("Send to Back"), m_fw, &FormWindow::lowerSelection)->setEnabled(any);
         menu.addSeparator();
+        if (QWidget *owner = m_fw->pagesOwner(m_fw->currentWidget())) {
+            // The page that the menu is for: the selected page, or the current one of the selected container.
+            QWidget *page = m_fw->currentWidget();
+            int at = owner == page ? -1 : m_fw->pageIndex(page);
+            if (at < 0) {
+                if (auto *tabs = qobject_cast<QTabWidget *>(owner))
+                    at = tabs->currentIndex();
+                else if (auto *stack = qobject_cast<QStackedWidget *>(owner))
+                    at = stack->currentIndex();
+                else if (auto *box = qobject_cast<QToolBox *>(owner))
+                    at = box->currentIndex();
+            }
+            const int count = [&] {
+                if (auto *tabs = qobject_cast<QTabWidget *>(owner))
+                    return tabs->count();
+                if (auto *stack = qobject_cast<QStackedWidget *>(owner))
+                    return stack->count();
+                return qobject_cast<QToolBox *>(owner)->count();
+            }();
+            menu.addAction(tr("Insert Page Before Current Page"), m_fw, [=] { m_fw->insertPage(owner, qMax(at, 0)); });
+            menu.addAction(tr("Insert Page After Current Page"), m_fw,
+                           [=] { m_fw->insertPage(owner, at < 0 ? -1 : at + 1); });
+            menu.addAction(tr("Delete Page"), m_fw, [=] { m_fw->removePage(owner, at); })
+                ->setEnabled(at >= 0 && count > 0);
+            menu.addAction(tr("Move Page Left"), m_fw, [=] { m_fw->movePage(owner, at, at - 1); })->setEnabled(at > 0);
+            menu.addAction(tr("Move Page Right"), m_fw, [=] { m_fw->movePage(owner, at, at + 1); })
+                ->setEnabled(at >= 0 && at < count - 1);
+            menu.addSeparator();
+        }
+        if (QWidget *w = m_fw->currentWidget(); w && !m_fw->morphTargets(w).isEmpty()) {
+            QMenu *morph = menu.addMenu(tr("Morph into"));
+            for (const QString &cls : m_fw->morphTargets(w))
+                morph->addAction(cls, m_fw, [fw = m_fw, w = QPointer<QWidget>(w), cls] {
+                    if (w)
+                        fw->morph(w, cls);
+                });
+        }
+        if (QWidget *w = m_fw->currentWidget(); w && w != m_fw->mainContainer()) {
+            if (m_fw->promotedBase(w).isEmpty()) {
+                menu.addAction(tr("Promote to..."), m_fw, [fw = m_fw, w = QPointer<QWidget>(w)] {
+                    if (!w)
+                        return;
+                    bool ok = false;
+                    const QString cls = QInputDialog::getText(fw, tr("Promote to"), tr("Promoted class name:"),
+                                                              QLineEdit::Normal, QString(), &ok);
+                    if (!ok || cls.isEmpty())
+                        return;
+                    const QString header =
+                        QInputDialog::getText(fw, tr("Promote to"), tr("Header file:"), QLineEdit::Normal,
+                                              cls.toLower() + QStringLiteral(".h"), &ok);
+                    if (ok)
+                        fw->promote(w, cls, header);
+                });
+            } else {
+                menu.addAction(tr("Demote to %1").arg(m_fw->promotedBase(w)), m_fw,
+                               [fw = m_fw, w = QPointer<QWidget>(w)] {
+                                   if (w)
+                                       fw->demote(w);
+                               });
+            }
+            menu.addAction(tr("Change objectName..."), m_fw, [fw = m_fw, w = QPointer<QWidget>(w)] {
+                if (!w)
+                    return;
+                bool ok = false;
+                const QString name = QInputDialog::getText(fw, tr("Change Object Name"), tr("Object name:"),
+                                                           QLineEdit::Normal, w->objectName(), &ok);
+                if (ok)
+                    fw->setPropertyValue({w}, QStringLiteral("objectName"), name);
+            });
+        }
+        if (QWidget *w = m_fw->currentWidget(); w && m_fw->hasItems(w)) {
+            menu.addAction(tr("Edit Items..."), m_fw, [fw = m_fw, w = QPointer<QWidget>(w)] {
+                if (!w)
+                    return;
+                bool ok = false;
+                const QString text = QInputDialog::getMultiLineText(fw, tr("Edit Items"), tr("One item on each line:"),
+                                                                    fw->items(w).join(QLatin1Char('\n')), &ok);
+                if (!ok)
+                    return;
+                QStringList list = text.split(QLatin1Char('\n'));
+                if (list.size() == 1 && list.first().isEmpty())
+                    list.clear();
+                fw->setItems(w, list);
+            });
+            menu.addSeparator();
+        }
         menu.addAction(tr("Select All"), m_fw, &FormWindow::selectAll);
         menu.exec(e->globalPos());
     }

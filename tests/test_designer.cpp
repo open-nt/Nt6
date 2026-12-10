@@ -772,6 +772,109 @@ static void testRichProperties() {
     CHECK(lists.contents().contains(QLatin1String("color: red")));
 }
 
+static void testPages() {
+    for (const char *cls : {"QTabWidget", "QStackedWidget", "QToolBox"}) {
+        FormWindow form;
+        load(form, kBlank);
+        form.resize(form.sizeHint());
+        form.show();
+        QWidget *owner = addAt(form, cls, 20, 20);
+        const QString ownerName = owner->objectName();
+        auto count = [&] {
+            QWidget *o = form.widgetNamed(ownerName);
+            if (auto *t = qobject_cast<QTabWidget *>(o))
+                return t->count();
+            if (auto *s = qobject_cast<QStackedWidget *>(o))
+                return s->count();
+            return qobject_cast<QToolBox *>(o)->count();
+        };
+        const int initial = count();
+        QWidget *first = form.insertPage(owner);
+        CHECK(first && count() == initial + 1);
+        QWidget *second = form.insertPage(form.widgetNamed(ownerName), 0);
+        CHECK(second && count() == initial + 2 && form.pageIndex(second) == 0);
+        const QString secondName = second ? second->objectName() : QString();
+        CHECK(form.pagesOwner(second) == form.widgetNamed(ownerName));
+        CHECK(form.contents().contains(QLatin1String(QByteArray(cls) == "QStackedWidget" ? "name=\"page" : "name=\"")));
+        if (QByteArray(cls) == "QTabWidget")
+            CHECK(form.contents().contains(QLatin1String("<attribute name=\"title\">")));
+        if (QByteArray(cls) == "QToolBox")
+            CHECK(form.contents().contains(QLatin1String("<attribute name=\"label\">")));
+        // A widget dropped on a page goes in the page.
+        QWidget *page = form.widgetNamed(secondName);
+        QWidget *inside = form.insertWidget(QStringLiteral("QPushButton"), page, QPoint(8, 8));
+        CHECK(inside && form.formParent(inside) == form.widgetNamed(secondName));
+        // Move the page, then delete it.
+        form.movePage(form.widgetNamed(ownerName), 0, 1);
+        CHECK(form.pageIndex(form.widgetNamed(secondName)) == 1);
+        form.removePage(form.widgetNamed(ownerName), 1);
+        CHECK(count() == initial + 1 && form.widgetNamed(QStringLiteral("pushButton")) == nullptr);
+        form.commandHistory()->undo();
+        CHECK(count() == initial + 2 && form.widgetNamed(QStringLiteral("pushButton")) != nullptr);
+        // Everything undoes.
+        for (int i = 0; i < 4; ++i)
+            form.commandHistory()->undo();
+        CHECK(count() == initial);
+    }
+}
+
+static void testItems() {
+    FormWindow form;
+    load(form, kBlank);
+    form.resize(form.sizeHint());
+    form.show();
+    QWidget *combo = addAt(form, "QComboBox", 20, 20);
+    CHECK(form.hasItems(combo) && form.items(combo).isEmpty());
+    form.setItems(combo, {QStringLiteral("One"), QStringLiteral("Two"), QStringLiteral("Three")});
+    combo = form.widgetNamed(QStringLiteral("comboBox"));
+    CHECK(qobject_cast<QComboBox *>(combo)->count() == 3 &&
+          qobject_cast<QComboBox *>(combo)->itemText(1) == QLatin1String("Two"));
+    CHECK(form.contents().contains(QLatin1String("<string>Three</string>")));
+    form.setItems(combo, {QStringLiteral("One"), QStringLiteral("Zwei")});
+    CHECK(qobject_cast<QComboBox *>(form.widgetNamed(QStringLiteral("comboBox")))->count() == 2);
+    form.commandHistory()->undo();
+    CHECK(form.items(form.widgetNamed(QStringLiteral("comboBox"))).size() == 3);
+    QWidget *list = addAt(form, "QListWidget", 20, 100);
+    form.setItems(list, {QStringLiteral("a"), QStringLiteral("b")});
+    CHECK(qobject_cast<QListWidget *>(form.widgetNamed(QStringLiteral("listWidget")))->count() == 2);
+    CHECK(!form.hasItems(form.mainContainer()));
+    // Morph a button into a check box: the text stays, and what only buttons of the kind have goes.
+    QWidget *push = addAt(form, "QPushButton", 200, 20);
+    form.setPropertyValue({push}, QStringLiteral("text"), QStringLiteral("Go"));
+    push = form.widgetNamed(QStringLiteral("pushButton"));
+    CHECK(form.morphTargets(push).contains(QStringLiteral("QCheckBox")) &&
+          !form.morphTargets(push).contains(QStringLiteral("QPushButton")));
+    CHECK(form.morphTargets(form.mainContainer()).isEmpty());
+    form.morph(push, QStringLiteral("QCheckBox"));
+    QWidget *check = form.widgetNamed(QStringLiteral("pushButton"));
+    CHECK(qobject_cast<QCheckBox *>(check) && check->property("text").toString() == QLatin1String("Go"));
+    CHECK(form.contents().contains(QLatin1String("<widget class=\"QCheckBox\" name=\"pushButton\">")));
+    form.commandHistory()->undo();
+    CHECK(qobject_cast<QPushButton *>(form.widgetNamed(QStringLiteral("pushButton"))));
+    // Promote a button to the class of a program, and demote it again.
+    QWidget *pb = form.widgetNamed(QStringLiteral("pushButton"));
+    CHECK(form.promotedBase(pb).isEmpty());
+    CHECK(!form.promote(pb, QStringLiteral("QCheckBox"), QStringLiteral("x.h"))); // a known class
+    CHECK(!form.promote(pb, QStringLiteral("My Button"), QStringLiteral("x.h")));
+    CHECK(form.promote(pb, QStringLiteral("FancyButton"), QStringLiteral("fancybutton.h")));
+    pb = form.widgetNamed(QStringLiteral("pushButton"));
+    CHECK(form.promotedBase(pb) == QLatin1String("QPushButton") && qobject_cast<QPushButton *>(pb));
+    CHECK(form.contents().contains(QLatin1String("<extends>QPushButton</extends>")) &&
+          form.contents().contains(QLatin1String("<header>fancybutton.h</header>")));
+    CHECK(form.contents().contains(QLatin1String("<widget class=\"FancyButton\" name=\"pushButton\">")));
+    form.demote(pb);
+    CHECK(form.promotedBase(form.widgetNamed(QStringLiteral("pushButton"))).isEmpty() &&
+          !form.contents().contains(QLatin1String("customwidget")));
+    form.commandHistory()->undo();
+    CHECK(form.contents().contains(QLatin1String("<customwidget>")));
+    form.commandHistory()->undo();
+    CHECK(!form.contents().contains(QLatin1String("FancyButton")));
+    FormWindow again;
+    again.setContents(form.contents());
+    CHECK(qobject_cast<QComboBox *>(again.widgetNamed(QStringLiteral("comboBox")))->itemText(2) ==
+          QLatin1String("Three"));
+}
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testLoadAndSave();
@@ -783,6 +886,8 @@ int main(int argc, char **argv) {
     testPanels();
     testLayouts();
     testRichProperties();
+    testPages();
+    testItems();
     std::printf(g_failures ? "%d failure(s)\n" : "all designer tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

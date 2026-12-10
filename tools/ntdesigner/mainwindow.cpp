@@ -13,6 +13,7 @@
 
 #include <QtCore/qbuffer.h>
 #include <QtCore/qregularexpression.h>
+#include <QtDesigner/extension.h>
 #include <QtDesigner/qdesignerformeditorinterface.h>
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qsettings.h>
@@ -274,6 +275,7 @@ void DesignerMainWindow::createDocks() {
     };
     m_core = new QDesignerFormEditorInterface(this);
     m_core->setTopLevel(this);
+    m_core->setExtensionManager(new QExtensionManager(m_core));
     m_plugins = new PluginManager(m_core, this);
     m_plugins->load(PluginManager::defaultPaths());
     m_widgetBox = new WidgetBox(this);

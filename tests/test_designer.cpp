@@ -17,6 +17,7 @@
 #include "propertysheet_p.h"
 #include "actioneditor_p.h"
 #include "pluginmanager_p.h"
+#include <QtDesigner/extension.h>
 #include <QtDesigner/qdesignerformeditorinterface.h>
 #include "qrcfile_p.h"
 #include "resourcebrowser_p.h"
@@ -1184,6 +1185,49 @@ static QPoint centerOf(FormWindow &form, const char *name) {
     return form.formRect(form.widgetNamed(QString::fromLatin1(name))).center();
 }
 
+namespace {
+class TaskExtension : public QObject, public QDesignerTaskMenuExtension {
+public:
+    explicit TaskExtension(QObject *parent)
+        : QObject(parent), m_action(new QAction(QStringLiteral("Edit gizmo"), this)) {}
+    QList<QAction *> taskActions() const override { return {m_action}; }
+    QAction *preferredEditAction() const override { return m_action; }
+
+private:
+    QAction *m_action;
+};
+
+class TaskFactory : public QExtensionFactory {
+public:
+    using QExtensionFactory::QExtensionFactory;
+
+protected:
+    QObject *createExtension(QObject *object, const QString &iid, QObject *parent) const override {
+        if (iid == QLatin1String(QDesignerTaskMenuExtension_iid) && object->inherits("QPushButton"))
+            return new TaskExtension(parent);
+        return nullptr;
+    }
+};
+} // namespace
+
+static void testExtensions() {
+    QDesignerFormEditorInterface core;
+    auto *manager = new QExtensionManager(&core);
+    core.setExtensionManager(manager);
+    CHECK(core.extensionManager() == manager && FormWindow::extensionManager() == manager);
+    QPushButton button;
+    QLabel label;
+    CHECK(!qt_extension<QDesignerTaskMenuExtension>(manager, &button)); // no factory yet
+    auto *factory = new TaskFactory(manager);
+    manager->registerExtensions(factory, QStringLiteral(QDesignerTaskMenuExtension_iid));
+    auto *task = qt_extension<QDesignerTaskMenuExtension>(manager, &button);
+    CHECK(task && task->taskActions().size() == 1 && task->preferredEditAction() == task->taskActions().first());
+    CHECK(task->taskActions().first()->text() == QLatin1String("Edit gizmo"));
+    CHECK(!qt_extension<QDesignerTaskMenuExtension>(manager, &label)); // the factory has none for a label
+    manager->unregisterExtensions(factory, QStringLiteral(QDesignerTaskMenuExtension_iid));
+    CHECK(!qt_extension<QDesignerTaskMenuExtension>(manager, &button));
+}
+
 static void testDragOut() {
     // A widget in a layout is dragged out with a QDrag; the mouse events of the window run it to its end.
     FormWindow form;
@@ -1279,6 +1323,7 @@ int main(int argc, char **argv) {
     testItems();
     testMainWindow();
     testConnections();
+    testExtensions();
     testDragOut();
     testModes();
     testActions();

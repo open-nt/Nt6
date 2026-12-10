@@ -344,6 +344,12 @@ size of a dropped widget), the extension manager (task menu, container, property
 the non-widget-box classes of Nt (`QChartView`, `QVideoWidget`, `QSvgWidget`, ...) as plugins, `Qt6::UiPlugin` as a
 CMake target.
 
+Milestone 8, part 2 (2026-12-11): `domXml()` gives a dropped plugin widget its properties and the size of its geometry
+(`applyPluginDefaults`). The extension manager: `include/QtDesigner/extension.h` has `QExtensionManager`,
+`QExtensionFactory`, `QAbstractExtension*` and `QDesignerTaskMenuExtension` with `qt_extension<T>()`; the editor core
+owns the manager and the form's context menu adds the task actions of the current widget. Left: the container,
+property sheet and member sheet extensions, Nt's own classes as plugins, `Qt6::UiPlugin` as a CMake target.
+
 Next: the rest of milestone 8.
 
 Fixes after milestone 8 part 1: the About box shows the Nt logo and the version; a form layout is built with its

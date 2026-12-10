@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include "formwindow_p.h"
+#include <QtDesigner/extension.h>
 #include <QtCore/qelapsedtimer.h>
 #include <cstdio>
 
@@ -857,6 +858,15 @@ public:
         menu.addAction(tr("Bring to Front"), m_fw, &FormWindow::raiseSelection)->setEnabled(any);
         menu.addAction(tr("Send to Back"), m_fw, &FormWindow::lowerSelection)->setEnabled(any);
         menu.addSeparator();
+        // The task menu of the widget, from the plugins that registered a factory.
+        if (auto *task =
+                qt_extension<QDesignerTaskMenuExtension>(FormWindow::extensionManager(), m_fw->currentWidget())) {
+            const QList<QAction *> actions = task->taskActions();
+            for (QAction *a : actions)
+                menu.addAction(a);
+            if (!actions.isEmpty())
+                menu.addSeparator();
+        }
         if (QWidget *owner = m_fw->pagesOwner(m_fw->currentWidget())) {
             // The page that the menu is for: the selected page, or the current one of the selected container.
             QWidget *page = m_fw->currentWidget();
@@ -1472,6 +1482,15 @@ static QSet<QString> &pluginContainers() {
 }
 
 void FormWindow::setPluginContainerClasses(const QSet<QString> &classes) { pluginContainers() = classes; }
+
+static QExtensionManager *&extensions() {
+    static QExtensionManager *manager = nullptr;
+    return manager;
+}
+
+void FormWindow::setExtensionManager(QExtensionManager *manager) { extensions() = manager; }
+
+QExtensionManager *FormWindow::extensionManager() { return extensions(); }
 
 bool FormWindow::isContainerWidget(const QWidget *widget) const {
     const DomNode *n = nodeOf(widget);

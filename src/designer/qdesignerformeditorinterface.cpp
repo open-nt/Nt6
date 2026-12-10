@@ -1,7 +1,10 @@
 // MIT License - see LICENSE
 #include "qdesignerformeditorinterface.h"
 
+#include <QtDesigner/extension.h>
 #include <QtUiPlugin/customwidget.h>
+
+#include "formwindow_p.h"
 
 /*!
     \module NtUiPlugin
@@ -152,8 +155,8 @@
     \since 6.0
 
     \differences
-    Only topLevel() is declared: the form window manager, the widget box, the extension manager and the other parts of
-    Qt's editor interface are not.
+    Only topLevel() and extensionManager() are declared: the form window manager, the widget box and the other parts
+    of Qt's editor interface are not.
     \enddifferences
 */
 
@@ -181,4 +184,179 @@ QDesignerFormEditorInterface::~QDesignerFormEditorInterface() = default;
     Sets the main window of the editor to \a topLevel.
 
     \sa topLevel()
+*/
+
+/*!
+    \fn QExtensionManager *QDesignerFormEditorInterface::extensionManager() const
+
+    Returns the extension manager of the editor, or \c nullptr.
+
+    \sa setExtensionManager()
+*/
+
+/*!
+    Sets the extension manager of the editor to \a manager. The form windows ask it for the task menu of a widget.
+
+    \sa extensionManager()
+*/
+void QDesignerFormEditorInterface::setExtensionManager(QExtensionManager *manager) {
+    m_extensions = manager;
+    QtDesignerPrivate::FormWindow::setExtensionManager(manager);
+}
+
+/*!
+    \class QAbstractExtensionFactory
+    \inmodule NtDesigner
+    \brief The QAbstractExtensionFactory class is the interface of the factories that make extensions.
+    \since 6.0
+
+    \differences
+    Declared in \c{<QtDesigner/QAbstractExtensionFactory>} and implemented inline.
+    \enddifferences
+*/
+
+/*!
+    \fn QAbstractExtensionFactory::~QAbstractExtensionFactory()
+
+    Destroys the factory.
+*/
+
+/*!
+    \fn QObject *QAbstractExtensionFactory::extension(QObject *object, const QString &iid) const
+
+    Returns the extension of \a object for the interface \a iid, or \c nullptr.
+*/
+
+/*!
+    \class QAbstractExtensionManager
+    \inmodule NtDesigner
+    \brief The QAbstractExtensionManager class is the interface of the extension managers.
+    \since 6.0
+*/
+
+/*!
+    \fn QAbstractExtensionManager::~QAbstractExtensionManager()
+
+    Destroys the manager.
+*/
+
+/*!
+    \fn void QAbstractExtensionManager::registerExtensions(QAbstractExtensionFactory *factory, const QString &iid)
+
+    Registers \a factory for the interface \a iid, or for every interface if \a iid is empty.
+*/
+
+/*!
+    \fn void QAbstractExtensionManager::unregisterExtensions(QAbstractExtensionFactory *factory, const QString &iid)
+
+    Removes \a factory from the factories for \a iid.
+*/
+
+/*!
+    \fn QObject *QAbstractExtensionManager::extension(QObject *object, const QString &iid) const
+
+    Returns the extension of \a object for the interface \a iid, or \c nullptr.
+*/
+
+/*!
+    \class QExtensionManager
+    \inmodule NtDesigner
+    \brief The QExtensionManager class keeps the extension factories of the editor.
+    \since 6.0
+
+    The free function \c qt_extension<T>(manager, object) returns the extension of the class \c T, or \c nullptr.
+    The factory registered last is asked first; the factories that were registered for one interface come before
+    those for every interface.
+
+    \differences
+    The four extension interfaces of Qt are not all there: only QDesignerTaskMenuExtension is consulted; the
+    container, property sheet and member sheet extensions are not declared.
+    \enddifferences
+*/
+
+/*!
+    \fn QExtensionManager::QExtensionManager(QObject *parent)
+
+    Constructs an extension manager with the given \a parent.
+*/
+
+/*!
+    \fn void QExtensionManager::registerExtensions(QAbstractExtensionFactory *factory, const QString &iid)
+
+    \reimp
+*/
+
+/*!
+    \fn void QExtensionManager::unregisterExtensions(QAbstractExtensionFactory *factory, const QString &iid)
+
+    \reimp
+*/
+
+/*!
+    \fn QObject *QExtensionManager::extension(QObject *object, const QString &iid) const
+
+    \reimp
+*/
+
+/*!
+    \class QExtensionFactory
+    \inmodule NtDesigner
+    \brief The QExtensionFactory class is a factory of extensions that a subclass fills in.
+    \since 6.0
+
+    Reimplement createExtension() to return an object that implements the interface, or \c nullptr, and register the
+    factory with the manager.
+*/
+
+/*!
+    \fn QExtensionFactory::QExtensionFactory(QExtensionManager *parent)
+
+    Constructs a factory for \a parent, which is also its manager.
+*/
+
+/*!
+    \fn QObject *QExtensionFactory::extension(QObject *object, const QString &iid) const
+
+    \reimp
+*/
+
+/*!
+    \fn QExtensionManager *QExtensionFactory::extensionManager() const
+
+    Returns the manager that the factory was made for.
+*/
+
+/*!
+    \fn QObject *QExtensionFactory::createExtension(QObject *object, const QString &iid, QObject *parent) const
+
+    Returns a new extension of \a object for the interface \a iid, owned by \a parent, or \c nullptr. The default
+    implementation returns \c nullptr.
+*/
+
+/*!
+    \class QDesignerTaskMenuExtension
+    \inmodule NtDesigner
+    \brief The QDesignerTaskMenuExtension class adds actions to the context menu of a widget on a form.
+    \since 6.0
+
+    The extension object is made by a factory for the interface id \c QDesignerTaskMenuExtension_iid; it is a QObject
+    that also derives from this class.
+*/
+
+/*!
+    \fn QDesignerTaskMenuExtension::~QDesignerTaskMenuExtension()
+
+    Destroys the extension.
+*/
+
+/*!
+    \fn QList<QAction *> QDesignerTaskMenuExtension::taskActions() const
+
+    Returns the actions that the context menu of the widget gets, in order.
+*/
+
+/*!
+    \fn QAction *QDesignerTaskMenuExtension::preferredEditAction() const
+
+    Returns the action that a double click on the widget runs, or \c nullptr. The default returns \c nullptr.
 */

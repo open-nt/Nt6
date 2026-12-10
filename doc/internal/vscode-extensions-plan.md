@@ -4,8 +4,8 @@ A set of VS Code extensions for writing, building, running and debugging Nt appl
 Extension for VS Code (doc.qt.io/vscodeext, source github.com/qt-labs/vscodeext). The extensions live in a new
 repository, **open-nt/nt6-vscode**, next to nt6-examples.
 
-Written 2026-12-10. Milestone 0 has started: `ntpaths` is written (see "Status" at the end); the extension
-repository is not made yet.
+Written 2026-12-10. Milestone 0 has started: `ntpaths` is written and the extension repository is scaffolded
+locally (see "Status" at the end).
 
 ## How Qt does it (the reference)
 
@@ -301,5 +301,15 @@ Users who port from Qt will often have both extensions installed. To keep them f
   prefix holds `lib/cmake/Nt6/Nt6Config.cmake`. It is installed in the `Tool_ntpaths` component (`nt6-tools`).
   Cross builds install no `ntpaths`, so `nt-core` still needs the `Nt6ConfigVersion.cmake` fallback for Android,
   Web and Zephyr prefixes.
-- Next in milestone 0: the `open-nt/nt6-vscode` repository with `nt-lib`, an empty `nt-core` that runs
-  `ntpaths --describe` and shows the version, CI, and publishing to Open VSX.
+- 2026-12-11: the repository is scaffolded locally at `../nt6-vscode` (not on GitHub yet). It has npm workspaces,
+  `nt-lib` (discovery: `ntpaths --describe`, then the CMake package; 13 vitest tests), `open-nt.nt-core` (status bar,
+  Register / Select / Rescan / Show commands, settings `nt.installations` and `nt.activeInstallation`, which are
+  restricted in untrusted workspaces, and API version 1 in `src/api.ts`), and the `open-nt.nt` pack. `./check.sh`
+  covers prettier, eslint, tsc, vitest, the bundles and the `.vsix` files, and `--integration` runs the tests inside
+  VS Code: 3 pass against the installed VS Code. `ci.yml` (Linux with Nt from packages.open-nt.org and xvfb, plus
+  Windows) and `release.yml` (Marketplace and Open VSX, odd minor versions as pre-releases) are written but have not
+  run.
+- Left in milestone 0: create `open-nt/nt6-vscode` on GitHub and push; register the `open-nt` publisher on the
+  Marketplace and the namespace on Open VSX, and add the `VSCE_PAT` and `OVSX_PAT` secrets; give the extensions an
+  icon. The first release with `ntpaths` makes CI exercise the ntpaths path; until then it exercises the CMake
+  fallback.

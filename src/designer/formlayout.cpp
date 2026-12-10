@@ -341,6 +341,7 @@ DomPtr widgetNode(const QString &className, const QString &name, const QRect *ge
         p->append(QStringLiteral("string"), text);
         node->children.append(p);
     }
+    applyPluginDefaults(*node, className);
     return node;
 }
 

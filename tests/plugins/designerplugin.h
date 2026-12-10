@@ -32,6 +32,12 @@ public:
     QString whatsThis() const override { return QString(); }
     QString includeFile() const override { return QStringLiteral("testgauge.h"); }
     QIcon icon() const override { return QIcon(); }
+    QString domXml() const override {
+        return QStringLiteral(
+            "<ui language=\"c++\"><widget class=\"TestGauge\" name=\"testGauge\">"
+            "<property name=\"geometry\"><rect><x>0</x><y>0</y><width>150</width><height>40</height></rect></property>"
+            "<property name=\"level\"><number>9</number></property></widget></ui>");
+    }
     bool isContainer() const override { return false; }
     QWidget *createWidget(QWidget *parent) override { return new TestGauge(parent); }
     bool isInitialized() const override { return m_initialized; }

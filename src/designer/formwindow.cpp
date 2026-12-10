@@ -381,12 +381,15 @@ public:
 
     // The container under pos, not counting the widgets that are being moved, and not those inside them.
     QWidget *containerExcluding(const QPoint &pos, const QList<QWidget *> &moved) const {
-        for (QWidget *w : moved)
-            w->hide();
-        QWidget *c = dropContainer(pos);
-        for (QWidget *w : moved)
-            w->show();
-        return c;
+        // Widgets are not hidden and shown again here: that would lay the form out and paint it on every move of
+        // the mouse. The widget under the pointer is left through its parents until it is none of the moved ones.
+        QWidget *w = m_fw->widgetAt(pos);
+        for (QWidget *p = w; p; p = m_fw->formParent(p))
+            if (moved.contains(p))
+                w = m_fw->formParent(p);
+        while (w && !m_fw->isContainerWidget(w))
+            w = m_fw->formParent(w);
+        return w;
     }
 
     // Where in the container, under the pointer, a drop goes: a slot of its layout, or just the container.
@@ -1547,7 +1550,7 @@ QWidget *FormWindow::insertWidget(const QString &className, QWidget *parent, con
     if (isLayoutClass(className))
         return insertLayoutWidget(className, parent, pos);
     const QString text = defaultText(className);
-    const QSize size = initialSize(className, text);
+    QSize size = initialSize(className, text);
     const QSize g = m_snap ? m_grid : QSize(1, 1);
     const QPoint at(snapValue(pos.x(), g.width()), snapValue(pos.y(), g.height()));
     const QString name = uniqueName(className, usedNames());
@@ -1555,7 +1558,6 @@ QWidget *FormWindow::insertWidget(const QString &className, QWidget *parent, con
     node->tag = QStringLiteral("widget");
     node->setAttribute(QStringLiteral("class"), className);
     node->setAttribute(QStringLiteral("name"), name);
-    node->children.append(rectElement(QStringLiteral("geometry"), QRect(at, size)));
     if (!text.isEmpty()) {
         auto p = std::make_shared<DomNode>();
         p->tag = QStringLiteral("property");
@@ -1564,6 +1566,8 @@ QWidget *FormWindow::insertWidget(const QString &className, QWidget *parent, con
         p->append(QStringLiteral("string"), text);
         node->children.append(p);
     }
+    applyPluginDefaults(*node, className, &size);
+    node->children.prepend(rectElement(QStringLiteral("geometry"), QRect(at, size)));
     DomNode *parentNode = nodeOf(parent);
     m_stack->push(new AddRemoveCommand(this, true, parentNode, int(parentNode->children.size()), node,
                                        tr("Insert %1").arg(name)));

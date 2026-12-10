@@ -7,6 +7,7 @@
 #include "uibuilder_p.h"
 #include "ui_dom_p.h"
 
+#include <QtCore/qbuffer.h>
 #include <QtCore/qhash.h>
 #include <QtCore/qset.h>
 #include <QtWidgets/qgroupbox.h>
@@ -18,6 +19,43 @@
 namespace QtDesignerPrivate {
 
 using namespace QtUiPrivate;
+
+// The domXml() of the plugin classes, by class: the properties and the size that a dropped widget starts with.
+inline QHash<QString, QString> &pluginDomXml() {
+    static QHash<QString, QString> xml;
+    return xml;
+}
+
+// Gives the new widget node the properties of the domXml() of its class; the geometry only sets *size, if given.
+inline void applyPluginDefaults(DomNode &widget, const QString &className, QSize *size = nullptr) {
+    const QString text = pluginDomXml().value(className);
+    if (text.isEmpty())
+        return;
+    QByteArray bytes = text.toUtf8();
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::ReadOnly);
+    const DomPtr ui = readUi(&buffer, nullptr);
+    const DomNode *from = !ui                                  ? nullptr
+                          : ui->tag == QLatin1String("widget") ? ui.get()
+                                                               : ui->child(QStringLiteral("widget"));
+    if (!from)
+        return;
+    for (const DomNode *prop : from->childrenNamed(QStringLiteral("property"))) {
+        const QString name = prop->attribute(QStringLiteral("name"));
+        if (name == QLatin1String("geometry")) {
+            const DomNode *rect = prop->child(QStringLiteral("rect"));
+            const DomNode *w = rect ? rect->child(QStringLiteral("width")) : nullptr;
+            const DomNode *h = rect ? rect->child(QStringLiteral("height")) : nullptr;
+            if (size && w && h && w->text.toInt() > 0 && h->text.toInt() > 0)
+                *size = QSize(w->text.toInt(), h->text.toInt());
+            continue;
+        }
+        widget.children.removeIf([&](const DomPtr &c) {
+            return c->tag == QLatin1String("property") && c->attribute(QStringLiteral("name")) == name;
+        });
+        widget.children.append(std::make_shared<DomNode>(*prop));
+    }
+}
 
 inline DomNode *findParent(DomNode &root, const DomNode *node) {
     for (const auto &c : root.children) {

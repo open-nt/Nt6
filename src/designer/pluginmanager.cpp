@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include "pluginmanager_p.h"
 
+#include "formdom_p.h"
 #include "formwindow_p.h"
 #include "uibuilder_p.h"
 #include "uiplugins_p.h"
@@ -16,8 +17,10 @@ PluginManager::PluginManager(QDesignerFormEditorInterface *core, QObject *parent
     : QObject(parent), m_core(core), m_scanner(new QtUiPrivate::UiPluginScanner) {}
 
 PluginManager::~PluginManager() {
-    for (const PluginInfo &p : std::as_const(m_plugins))
+    for (const PluginInfo &p : std::as_const(m_plugins)) {
         QtUiPrivate::UiBuilder::unregisterWidgetClass(p.className);
+        pluginDomXml().remove(p.className);
+    }
     FormWindow::setPluginContainerClasses({});
 }
 
@@ -51,6 +54,8 @@ int PluginManager::load(const QStringList &folders) {
             QtUiPrivate::UiBuilder::registerWidgetClass(name, [w](QWidget *parent) { return w->createWidget(parent); });
             m_plugins.append({e.fileName, name, w->group().isEmpty() ? tr("Custom Widgets") : w->group(), w->toolTip(),
                               w->icon(), w->isContainer()});
+            if (!w->domXml().isEmpty())
+                pluginDomXml().insert(name, w->domXml());
             if (w->isContainer())
                 m_containers.insert(name);
             ++added;

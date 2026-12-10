@@ -1156,7 +1156,7 @@ static void testPlugins() {
     form.resize(form.sizeHint());
     form.show();
     QWidget *gauge = addAt(form, "TestGauge", 20, 20);
-    CHECK(gauge && gauge->property("level").toInt() == 7);
+    CHECK(gauge && gauge->property("level").toInt() == 9 && gauge->size() == QSize(150, 40)); // from its domXml()
     form.setPropertyValue({gauge}, QStringLiteral("level"), 3);
     QWidget *panel = addAt(form, "TestPanel", 20, 80);
     CHECK(panel && form.isContainerWidget(panel) && form.acceptsChildren(panel));

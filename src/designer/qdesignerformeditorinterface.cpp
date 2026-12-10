@@ -34,8 +34,8 @@
     \endcode
 
     \differences
-    The \c domXml() text is kept but Nt Designer does not use it yet: a widget dropped on a form starts with the
-    default properties of its class. The plugin must be built against Nt; a plugin that was built against Qt does
+    From the \c domXml() text Nt Designer takes the properties and the size of the geometry of a dropped widget;
+    child widgets, layouts and the other elements of it are not used. The plugin must be built against Nt; a plugin that was built against Qt does
     not load.
     \enddifferences
 

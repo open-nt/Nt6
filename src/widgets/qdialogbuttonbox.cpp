@@ -37,6 +37,50 @@ const StandardInfo kStandard[] = {
     {"Restore Defaults", QDialogButtonBox::RestoreDefaults, QDialogButtonBox::ResetRole},
 };
 
+// The standard icon of a standard button, as the style of Qt gives them: the buttons without one have none.
+QStyle::StandardPixmap iconOf(QDialogButtonBox::StandardButton button) {
+    switch (button) {
+    case QDialogButtonBox::Ok:
+        return QStyle::SP_DialogOkButton;
+    case QDialogButtonBox::Save:
+        return QStyle::SP_DialogSaveButton;
+    case QDialogButtonBox::SaveAll:
+        return QStyle::SP_DialogSaveAllButton;
+    case QDialogButtonBox::Open:
+        return QStyle::SP_DialogOpenButton;
+    case QDialogButtonBox::Yes:
+        return QStyle::SP_DialogYesButton;
+    case QDialogButtonBox::YesToAll:
+        return QStyle::SP_DialogYesToAllButton;
+    case QDialogButtonBox::No:
+        return QStyle::SP_DialogNoButton;
+    case QDialogButtonBox::NoToAll:
+        return QStyle::SP_DialogNoToAllButton;
+    case QDialogButtonBox::Abort:
+        return QStyle::SP_DialogAbortButton;
+    case QDialogButtonBox::Retry:
+        return QStyle::SP_DialogRetryButton;
+    case QDialogButtonBox::Ignore:
+        return QStyle::SP_DialogIgnoreButton;
+    case QDialogButtonBox::Close:
+        return QStyle::SP_DialogCloseButton;
+    case QDialogButtonBox::Cancel:
+        return QStyle::SP_DialogCancelButton;
+    case QDialogButtonBox::Discard:
+        return QStyle::SP_DialogDiscardButton;
+    case QDialogButtonBox::Help:
+        return QStyle::SP_DialogHelpButton;
+    case QDialogButtonBox::Apply:
+        return QStyle::SP_DialogApplyButton;
+    case QDialogButtonBox::Reset:
+        return QStyle::SP_DialogResetButton;
+    case QDialogButtonBox::RestoreDefaults:
+        return QStyle::SP_RestoreDefaultsButton;
+    default:
+        return QStyle::SP_CustomBase;
+    }
+}
+
 const StandardInfo *infoOf(QDialogButtonBox::StandardButton button) {
     for (const StandardInfo &info : kStandard)
         if (info.button == button)
@@ -55,6 +99,12 @@ constexpr int kAndroidOrder[] = {
     QDialogButtonBox::HelpRole,   QDialogButtonBox::ResetRole,       -1,
     QDialogButtonBox::ActionRole, QDialogButtonBox::DestructiveRole, QDialogButtonBox::RejectRole,
     QDialogButtonBox::NoRole,     QDialogButtonBox::ApplyRole,       QDialogButtonBox::YesRole,
+    QDialogButtonBox::AcceptRole};
+// The GNOME layout: what dismisses comes before what confirms, which is last.
+constexpr int kGnomeOrder[] = {
+    QDialogButtonBox::HelpRole,   QDialogButtonBox::ResetRole, -1,
+    QDialogButtonBox::ActionRole, QDialogButtonBox::ApplyRole, QDialogButtonBox::DestructiveRole,
+    QDialogButtonBox::RejectRole, QDialogButtonBox::NoRole,    QDialogButtonBox::YesRole,
     QDialogButtonBox::AcceptRole};
 constexpr int kVerticalOrder[] = {QDialogButtonBox::AcceptRole,      QDialogButtonBox::ApplyRole,
                                   QDialogButtonBox::ActionRole,      QDialogButtonBox::YesRole,
@@ -90,8 +140,10 @@ constexpr int kVerticalOrder[] = {QDialogButtonBox::AcceptRole,      QDialogButt
     A row of buttons is in the KDE order of Qt (help and reset buttons at the start, then a stretch, then the yes, no,
     action, accept, apply, destructive and reject buttons) or, where the style asks for it with
     QStyle::SH_DialogButtonLayout, as QMaterialStyle does, in the Android order, which ends with the buttons that
-    confirm. The other layouts of Qt are not there, and a column is always in the KDE order. The texts of the standard buttons have no
-    mnemonics and are not translated, and the buttons have no icons. \c AlternateRole is not used.
+    confirm. The GNOME order of Qt is used on a GNOME desktop, where the standard buttons also have the icons of the
+    icon theme (QStyle::SH_DialogButtonBox_ButtonsHaveIcons). The Windows and macOS layouts are not there, and a
+    column is always in the KDE order. The texts of the standard buttons have no mnemonics and are not translated.
+    \c AlternateRole is not used.
     \enddifferences
 
     \sa QDialog, QMessageBox
@@ -446,6 +498,8 @@ QPushButton *QDialogButtonBox::createStandardButton(StandardButton which) {
     if (!info)
         return nullptr;
     auto *push = new QPushButton(QString::fromUtf8(info->text), this);
+    if (style()->styleHint(QStyle::SH_DialogButtonBox_ButtonsHaveIcons, nullptr, this))
+        push->setIcon(style()->standardIcon(iconOf(which), nullptr, push));
     add(push, info->role, which);
     return push;
 }
@@ -463,9 +517,11 @@ void QDialogButtonBox::relayout() {
                 m_layout->addWidget(entry.button);
     };
     // The style says how a row of buttons is ordered; of the layouts of Qt, Nt has the Android and the KDE one.
-    const bool android = style()->styleHint(QStyle::SH_DialogButtonLayout, nullptr, this) == AndroidLayout;
-    if (horizontal && android) {
-        for (const int role : kAndroidOrder) {
+    const int layoutHint = style()->styleHint(QStyle::SH_DialogButtonLayout, nullptr, this);
+    const bool android = layoutHint == AndroidLayout;
+    const bool gnome = layoutHint == GnomeLayout;
+    if (horizontal && (android || gnome)) {
+        for (const int role : android ? kAndroidOrder : kGnomeOrder) {
             if (role < 0) {
                 if (!m_center)
                     m_layout->addStretch();

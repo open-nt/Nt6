@@ -116,6 +116,9 @@ namespace QtPrivate {
 QStyle *createDefaultStyle();
 // Whether the list of desktops that XDG_CURRENT_DESKTOP holds ("ubuntu:GNOME") has GNOME in it.
 bool desktopIsGnome(const QString &desktop);
+// Whether the program runs on a GNOME desktop: the platform is xcb and XDG_CURRENT_DESKTOP lists GNOME. Qt's GNOME
+// platform theme gives dialog buttons icons and the GNOME order.
+bool runsOnGnomeDesktop();
 
 // Reaches the private parts of QWidget for the window, the layouts and the application.
 struct WidgetAccess {

@@ -17,6 +17,7 @@
 #include <QtWidgets/qcombobox.h>
 #include <QtWidgets/qdialog.h>
 #include <QtWidgets/qdialogbuttonbox.h>
+#include <QtWidgets/qproxystyle.h>
 #include <QtWidgets/qerrormessage.h>
 #include <QtWidgets/qinputdialog.h>
 #include <QtWidgets/qlabel.h>
@@ -979,6 +980,50 @@ void testWizard() {
 }
 } // namespace
 
+// The order and the icons of a GNOME desktop, asked for by the style as Qt's GNOME platform theme does.
+class GnomeButtonsStyle : public QProxyStyle {
+public:
+    using QProxyStyle::QProxyStyle;
+    int styleHint(StyleHint hint, const QStyleOption *option, const QWidget *widget,
+                  QStyleHintReturn *returnData) const override {
+        if (hint == SH_DialogButtonLayout)
+            return QDialogButtonBox::GnomeLayout;
+        if (hint == SH_DialogButtonBox_ButtonsHaveIcons)
+            return 1;
+        return QProxyStyle::styleHint(hint, option, widget, returnData);
+    }
+    // There is no icon theme on the offscreen platform: give the buttons something to show.
+    QIcon standardIcon(StandardPixmap icon, const QStyleOption *option, const QWidget *widget) const override {
+        if (icon == SP_DialogOkButton || icon == SP_DialogCancelButton) {
+            QPixmap pixmap(16, 16);
+            pixmap.fill(Qt::green);
+            return QIcon(pixmap);
+        }
+        return QProxyStyle::standardIcon(icon, option, widget);
+    }
+};
+
+static void testGnomeButtons() {
+    const auto style = std::make_unique<GnomeButtonsStyle>();
+    // The style is asked when a button is made: make the buttons again with it.
+    QDialogButtonBox gnome(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    gnome.setStyle(style.get());
+    gnome.clear();
+    gnome.setStandardButtons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    QPushButton *ok = gnome.button(QDialogButtonBox::Ok), *cancel = gnome.button(QDialogButtonBox::Cancel);
+    CHECK(ok && cancel);
+    gnome.resize(gnome.sizeHint());
+    gnome.show();
+    CHECK(cancel->x() < ok->x()); // what dismisses comes before what confirms
+    CHECK(!ok->icon().isNull() && !cancel->icon().isNull());
+    // The default style of the offscreen platform has no icons, and the KDE order.
+    QDialogButtonBox plain(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    plain.resize(plain.sizeHint());
+    plain.show();
+    CHECK(plain.button(QDialogButtonBox::Ok)->icon().isNull());
+    CHECK(plain.button(QDialogButtonBox::Ok)->x() < plain.button(QDialogButtonBox::Cancel)->x());
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     ::setenv("QT_SCALE_FACTOR", "1", 1);
@@ -988,6 +1033,7 @@ int main(int argc, char **argv) {
     testWindowsWithParents();
     testDialog();
     testButtonBox();
+    testGnomeButtons();
     testMessageBox();
     testInputDialog();
     testProgressDialog();

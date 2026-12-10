@@ -120,6 +120,12 @@ bool desktopIsGnome(const QString &desktop) {
     return false;
 }
 
+bool runsOnGnomeDesktop() {
+    static const bool gnome = QGuiApplication::platformName() == QLatin1String("xcb") &&
+                              desktopIsGnome(QString::fromLocal8Bit(qgetenv("XDG_CURRENT_DESKTOP")));
+    return gnome;
+}
+
 QStyle *createDefaultStyle() {
     if (!g_userStyle.isEmpty()) {
         if (QStyle *style = QStyleFactory::create(g_userStyle))

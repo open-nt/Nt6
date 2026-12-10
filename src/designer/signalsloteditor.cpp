@@ -28,7 +28,9 @@ SignalSlotEditor::SignalSlotEditor(QWidget *parent) : QWidget(parent) {
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(m_addButton);
     buttons->addWidget(m_changeButton);
+    m_slotsButton = new QPushButton(tr("Slots..."), this);
     buttons->addWidget(m_removeButton);
+    buttons->addWidget(m_slotsButton);
     buttons->addStretch();
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -37,6 +39,10 @@ SignalSlotEditor::SignalSlotEditor(QWidget *parent) : QWidget(parent) {
     connect(m_addButton, &QPushButton::clicked, this, &SignalSlotEditor::add);
     connect(m_changeButton, &QPushButton::clicked, this, &SignalSlotEditor::change);
     connect(m_removeButton, &QPushButton::clicked, this, &SignalSlotEditor::remove);
+    connect(m_slotsButton, &QPushButton::clicked, this, [this] {
+        if (m_form)
+            m_form->editDeclared();
+    });
     connect(m_table, &QTableWidget::itemSelectionChanged, this, &SignalSlotEditor::updateButtons);
     connect(m_table, &QTableWidget::cellDoubleClicked, this, [this] { change(); });
     updateButtons();
@@ -73,6 +79,7 @@ void SignalSlotEditor::rebuild() {
 
 void SignalSlotEditor::updateButtons() {
     m_addButton->setEnabled(m_form != nullptr);
+    m_slotsButton->setEnabled(m_form != nullptr);
     const bool any = m_form && m_table->currentRow() >= 0;
     m_changeButton->setEnabled(any);
     m_removeButton->setEnabled(any);
@@ -95,8 +102,8 @@ bool SignalSlotEditor::editConnection(QWidget *parent, FormWindow *form, Connect
         const QString s = signal->currentText(), t = slot->currentText();
         signal->clear();
         slot->clear();
-        signal->addItems(FormWindow::signalsOf(form->widgetNamed(sender->currentText()), inherited->isChecked()));
-        slot->addItems(FormWindow::slotsOf(form->widgetNamed(receiver->currentText()), inherited->isChecked()));
+        signal->addItems(form->signalChoices(form->widgetNamed(sender->currentText()), inherited->isChecked()));
+        slot->addItems(form->slotChoices(form->widgetNamed(receiver->currentText()), inherited->isChecked()));
         if (int i = int(signal->findText(s)); i >= 0)
             signal->setCurrentIndex(i);
         if (int i = int(slot->findText(t)); i >= 0)

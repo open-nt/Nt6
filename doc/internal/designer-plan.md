@@ -319,4 +319,9 @@ sets the buddy and the buddies are drawn as green arrows; in the tab order mode 
 a click puts a widget at the next place (one undo step each). Escape leaves a mode. Left in milestone 7: user-declared
 signals and slots of the form (`<slots>`), the Action Editor, the Resource Browser and the `.qrc` editor.
 
+Milestone 7, part 3 (2026-12-11): the signals and slots that the form declares (`<slots>`: "Slots..." in the Signal/Slot
+Editor, offered by the connection dialog for the main widget) and the Action Editor (`actioneditor.cpp`, a dock: New,
+Edit with name, text, tool tip, shortcut, icon and checkable, Delete, Add to a menu or tool bar; renaming follows into
+the menus). Left in milestone 7: the Resource Browser and the `.qrc` editor, dragging an action onto a menu on the form.
+
 Next: the rest of milestone 7.

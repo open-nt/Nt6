@@ -14,14 +14,17 @@
 #include <QtWidgets/qgridlayout.h>
 #include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qmainwindow.h>
+#include <QtWidgets/qmenu.h>
 #include <QtWidgets/qsplitter.h>
 #include <QtWidgets/qtablewidget.h>
 #include <QtWidgets/qtreewidget.h>
 #include <QtWidgets/qstackedwidget.h>
 #include <QtWidgets/qtabwidget.h>
+#include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtoolbox.h>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 
 namespace QtDesignerPrivate {
@@ -867,6 +870,231 @@ void FormWindow::addMenuAction(QWidget *mainWindow, const QString &menuName, con
         }
         menu->children.append(add);
         selection = {owner};
+        return true;
+    });
+}
+
+// ----------------------------------------------------------------------------------------------------- actions
+
+namespace {
+
+DomNode *actionNodeIn(DomNode &ui, const QString &name) {
+    DomNode *result = nullptr;
+    std::function<void(DomNode &)> walk = [&](DomNode &n) {
+        if (n.tag == QLatin1String("action") && nameOf(n) == name)
+            result = &n;
+        for (const auto &c : n.children)
+            walk(*c);
+    };
+    walk(ui);
+    return result;
+}
+
+void collectActions(const DomNode &n, QList<const DomNode *> &out) {
+    if (n.tag == QLatin1String("action"))
+        out << &n;
+    for (const auto &c : n.children)
+        collectActions(*c, out);
+}
+
+QString propertyText(const DomNode &action, const char *name, const char *tag) {
+    for (const DomNode *p : action.childrenNamed(QStringLiteral("property")))
+        if (p->attribute(QStringLiteral("name")) == QLatin1String(name)) {
+            if (const DomNode *v = p->child(QLatin1String(tag)))
+                return v->text.trimmed();
+            if (const DomNode *icon = p->child(QStringLiteral("iconset")))
+                if (const DomNode *off = icon->child(QStringLiteral("normaloff")))
+                    return off->text.trimmed();
+        }
+    return {};
+}
+
+void writeActionProperties(DomNode &action, const ActionInfo &info) {
+    static const char *const names[] = {"text", "toolTip", "shortcut", "icon", "checkable"};
+    action.children.removeIf([&](const DomPtr &c) {
+        if (c->tag != QLatin1String("property"))
+            return false;
+        const QString n = c->attribute(QStringLiteral("name"));
+        for (const char *known : names)
+            if (n == QLatin1String(known))
+                return true;
+        return false;
+    });
+    auto add = [&](const char *name, const DomPtr &value) {
+        DomPtr p = makeNode(QStringLiteral("property"));
+        p->setAttribute(QStringLiteral("name"), QLatin1String(name));
+        p->children.append(value);
+        action.children.append(p);
+    };
+    if (!info.text.isEmpty())
+        add("text", makeNode(QStringLiteral("string"), info.text));
+    if (!info.toolTip.isEmpty())
+        add("toolTip", makeNode(QStringLiteral("string"), info.toolTip));
+    if (!info.shortcut.isEmpty())
+        add("shortcut", makeNode(QStringLiteral("string"), info.shortcut));
+    if (!info.icon.isEmpty()) {
+        DomPtr icon = makeNode(QStringLiteral("iconset"));
+        icon->append(QStringLiteral("normaloff"), info.icon);
+        add("icon", icon);
+    }
+    if (info.checkable)
+        add("checkable", makeNode(QStringLiteral("bool"), QStringLiteral("true")));
+}
+
+} // namespace
+
+QStringList FormWindow::actionNames() const {
+    QStringList names;
+    QList<const DomNode *> found;
+    if (m_ui)
+        collectActions(*m_ui, found);
+    for (const DomNode *n : found)
+        names << nameOf(*n);
+    return names;
+}
+
+ActionInfo FormWindow::actionInfo(const QString &name) const {
+    ActionInfo info;
+    QList<const DomNode *> found;
+    if (m_ui)
+        collectActions(*m_ui, found);
+    for (const DomNode *n : found)
+        if (nameOf(*n) == name) {
+            info.name = name;
+            info.text = propertyText(*n, "text", "string");
+            info.toolTip = propertyText(*n, "toolTip", "string");
+            info.shortcut = propertyText(*n, "shortcut", "string");
+            info.icon = propertyText(*n, "icon", "iconset");
+            info.checkable = propertyText(*n, "checkable", "bool") == QLatin1String("true");
+        }
+    return info;
+}
+
+QStringList FormWindow::actionUsers(const QString &name) const {
+    QStringList users;
+    std::function<void(const DomNode &, const QString &)> walk = [&](const DomNode &n, const QString &owner) {
+        QString here = owner;
+        if (n.tag == QLatin1String("widget"))
+            here = nameOf(n);
+        if (n.tag == QLatin1String("addaction") && nameOf(n) == name && !users.contains(owner))
+            users << owner;
+        for (const auto &c : n.children)
+            walk(*c, here);
+    };
+    if (m_ui)
+        walk(*m_ui, QString());
+    return users;
+}
+
+QString FormWindow::addAction(const ActionInfo &info) {
+    if (!m_ui || !m_main || (info.name.isEmpty() && info.text.isEmpty()))
+        return {};
+    QString result;
+    pushModelEdit(tr("Add Action"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, m_main->objectName());
+        if (!w)
+            return false;
+        const QSet<QString> used = allNames(ui);
+        if (!info.name.isEmpty() && used.contains(info.name))
+            return false;
+        result = info.name.isEmpty() ? freeName(nameFromTitle(QStringLiteral("action"), info.text), used) : info.name;
+        DomPtr action = makeNode(QStringLiteral("action"));
+        action->setAttribute(QStringLiteral("name"), result);
+        writeActionProperties(*action, info);
+        qsizetype at = 0;
+        for (qsizetype i = 0; i < w->children.size(); ++i)
+            if (w->children.at(i)->tag == QLatin1String("action"))
+                at = i + 1;
+        if (at == 0)
+            at = afterWidgets(*w);
+        w->children.insert(at, action);
+        for (const QWidget *s : selectedWidgets())
+            selection << s->objectName();
+        return true;
+    });
+    return result;
+}
+
+bool FormWindow::changeAction(const QString &name, const ActionInfo &info) {
+    if (!actionNames().contains(name) || info.name.isEmpty())
+        return false;
+    if (info.name != name && allNames(*m_ui).contains(info.name))
+        return false;
+    if (actionInfo(name).text == info.text && actionInfo(name).toolTip == info.toolTip &&
+        actionInfo(name).shortcut == info.shortcut && actionInfo(name).icon == info.icon &&
+        actionInfo(name).checkable == info.checkable && info.name == name)
+        return true;
+    pushModelEdit(tr("Change Action"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *a = actionNodeIn(ui, name);
+        if (!a)
+            return false;
+        writeActionProperties(*a, info);
+        if (info.name != name) {
+            std::function<void(DomNode &)> rename = [&](DomNode &n) {
+                if ((n.tag == QLatin1String("action") || n.tag == QLatin1String("addaction")) && nameOf(n) == name)
+                    n.setAttribute(QStringLiteral("name"), info.name);
+                for (const auto &c : n.children)
+                    rename(*c);
+            };
+            rename(ui);
+        }
+        for (const QWidget *s : selectedWidgets())
+            selection << s->objectName();
+        return true;
+    });
+    return true;
+}
+
+void FormWindow::removeAction(const QString &name) {
+    if (!actionNames().contains(name))
+        return;
+    pushModelEdit(tr("Delete Action"), [&](DomNode &ui, QStringList &selection) {
+        std::function<void(DomNode &)> strip = [&](DomNode &n) {
+            n.children.removeIf([&](const DomPtr &c) {
+                return (c->tag == QLatin1String("action") || c->tag == QLatin1String("addaction")) &&
+                       nameOf(*c) == name;
+            });
+            for (const auto &c : n.children)
+                strip(*c);
+        };
+        strip(ui);
+        for (const QWidget *s : selectedWidgets())
+            selection << s->objectName();
+        return true;
+    });
+}
+
+bool FormWindow::addActionTo(const QString &action, const QString &widgetName) {
+    if (!actionNames().contains(action) || actionUsers(action).contains(widgetName) || !widgetNamed(widgetName))
+        return false;
+    const QWidget *target = widgetNamed(widgetName);
+    if (!qobject_cast<const QMenu *>(target) && !qobject_cast<const QToolBar *>(target))
+        return false;
+    pushModelEdit(tr("Add Action to %1").arg(widgetName), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, widgetName);
+        if (!w)
+            return false;
+        DomPtr add = makeNode(QStringLiteral("addaction"));
+        add->setAttribute(QStringLiteral("name"), action);
+        w->children.append(add);
+        for (const QWidget *s : selectedWidgets())
+            selection << s->objectName();
+        return true;
+    });
+    return true;
+}
+
+void FormWindow::removeActionFrom(const QString &action, const QString &widgetName) {
+    if (!actionUsers(action).contains(widgetName))
+        return;
+    pushModelEdit(tr("Remove Action from %1").arg(widgetName), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, widgetName);
+        if (!w)
+            return false;
+        w->children.removeIf(
+            [&](const DomPtr &c) { return c->tag == QLatin1String("addaction") && nameOf(*c) == action; });
+        for (const QWidget *s : selectedWidgets())
+            selection << s->objectName();
         return true;
     });
 }

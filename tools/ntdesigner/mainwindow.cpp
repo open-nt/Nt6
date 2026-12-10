@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include "mainwindow.h"
 
+#include "actioneditor_p.h"
 #include "formwindow_p.h"
 #include "objectinspector_p.h"
 #include "propertyeditor_p.h"
@@ -196,6 +197,8 @@ void DesignerMainWindow::createDocks() {
     dock(tr("Property Editor"), QStringLiteral("propertyEditor"), m_properties, Qt::RightDockWidgetArea);
     m_signalSlots = new SignalSlotEditor(this);
     dock(tr("Signal/Slot Editor"), QStringLiteral("signalSlotEditor"), m_signalSlots, Qt::BottomDockWidgetArea);
+    m_actions = new ActionEditor(this);
+    dock(tr("Action Editor"), QStringLiteral("actionEditor"), m_actions, Qt::BottomDockWidgetArea);
     connect(m_widgetBox, &WidgetBox::widgetActivated, this, &DesignerMainWindow::insertFromBox);
 }
 
@@ -538,6 +541,7 @@ void DesignerMainWindow::formActivated(QMdiSubWindow *window) {
     m_inspector->setFormWindow(f);
     m_properties->setFormWindow(f);
     m_signalSlots->setFormWindow(f);
+    m_actions->setFormWindow(f);
     if (f)
         connect(f, &FormWindow::editModeChanged, this, &DesignerMainWindow::updateActions, Qt::UniqueConnection);
     updateActions();

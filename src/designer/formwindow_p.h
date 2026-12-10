@@ -52,6 +52,12 @@ struct Connection {
     }
 };
 
+// An action of the form as the Action Editor shows it.
+struct ActionInfo {
+    QString name, text, toolTip, shortcut, icon; // icon: the path of the file
+    bool checkable = false;
+};
+
 // What the mouse does on the form: edit the widgets, drag connections between them, drag buddy lines from labels, or
 // click the widgets in the order of the tab key.
 enum class EditMode { Widgets, SignalsSlots, Buddies, TabOrder };
@@ -193,6 +199,16 @@ public:
     void removeConnection(int index);
     static QStringList signalsOf(const QObject *object, bool inherited = false);
     static QStringList slotsOf(const QObject *object, bool inherited = false);
+    // The signals and slots that the form declares for itself (the `slots` element, for the form's own class), as
+    // signatures, and replacing them: one undo step. signalChoices() and slotChoices() list what a connection can use
+    // on a widget: its own, and for the form's main widget the declared ones too.
+    QStringList declaredSignals() const;
+    QStringList declaredSlots() const;
+    void setDeclared(const QStringList &signalList, const QStringList &slotList);
+    QStringList signalChoices(const QObject *object, bool inherited = false) const;
+    QStringList slotChoices(const QObject *object, bool inherited = false) const;
+    // Asks for the declared signals and slots in a dialog; sets them if accepted.
+    void editDeclared();
     // Buddies: the widget that the label gives the focus to (its name), empty for none.
     QString buddyOf(const QWidget *label) const;
     bool setBuddy(QWidget *label, const QString &buddyName);
@@ -227,6 +243,19 @@ public:
     QObject *addMenu(QWidget *mainWindow, const QString &title);
     // Adds an action with the text to the menu with the name (a separator for an empty text).
     void addMenuAction(QWidget *mainWindow, const QString &menuName, const QString &text);
+    // Actions of the form (the `action` elements) and where they are used. Each change is one undo step. addAction()
+    // makes a free name from the text if the name is empty, and returns the name (empty if it fails); changeAction()
+    // changes the action with the name, renaming it (and what uses it) if info.name is another; removeAction() takes
+    // the action out of the form and out of the menus and tool bars that hold it. addActionTo() puts the action at the
+    // end of a menu or tool bar (by the name of the widget).
+    QStringList actionNames() const;
+    ActionInfo actionInfo(const QString &name) const;
+    QString addAction(const ActionInfo &info);
+    bool changeAction(const QString &name, const ActionInfo &info);
+    void removeAction(const QString &name);
+    bool addActionTo(const QString &action, const QString &widgetName);
+    void removeActionFrom(const QString &action, const QString &widgetName);
+    QStringList actionUsers(const QString &name) const;
     // Promoted widgets: a widget of a class that the editor knows becomes a widget of a class of the program, which
     // extends it and is declared in `header`; the form lists it in its custom widgets. Demoting gives the base class
     // back. The base class of a promoted widget is promotedBase(), empty for a widget that is not promoted.

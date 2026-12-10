@@ -34,6 +34,7 @@ private:
     QPushButton *m_addButton;
     QPushButton *m_changeButton;
     QPushButton *m_removeButton;
+    QPushButton *m_slotsButton;
     QPointer<FormWindow> m_form;
 };
 

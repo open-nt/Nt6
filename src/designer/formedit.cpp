@@ -9,6 +9,8 @@
 #include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qdialog.h>
 #include <QtWidgets/qdialogbuttonbox.h>
+#include <QtWidgets/qinputdialog.h>
+#include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qpushbutton.h>
@@ -132,6 +134,115 @@ void FormWindow::removeConnection(int index) {
             selection << w->objectName();
         return true;
     });
+}
+
+namespace {
+
+QStringList declaredOf(const DomNode *ui, const char *tag) {
+    QStringList list;
+    if (const DomNode *slotsNode = ui ? ui->child(QStringLiteral("slots")) : nullptr)
+        for (const DomNode *n : slotsNode->childrenNamed(QLatin1String(tag)))
+            list << n->text.trimmed();
+    return list;
+}
+
+} // namespace
+
+QStringList FormWindow::declaredSignals() const { return declaredOf(m_ui.get(), "signal"); }
+
+QStringList FormWindow::declaredSlots() const { return declaredOf(m_ui.get(), "slot"); }
+
+void FormWindow::setDeclared(const QStringList &signalList, const QStringList &slotList) {
+    if (signalList == declaredSignals() && slotList == declaredSlots())
+        return;
+    pushModelEdit(tr("Change Signals and Slots of the Form"), [&](DomNode &ui, QStringList &selection) {
+        ui.children.removeIf([](const DomPtr &c) { return c->tag == QLatin1String("slots"); });
+        if (!signalList.isEmpty() || !slotList.isEmpty()) {
+            auto node = std::make_shared<DomNode>();
+            node->tag = QStringLiteral("slots");
+            for (const QString &s : signalList)
+                node->append(QStringLiteral("signal"), s);
+            for (const QString &s : slotList)
+                node->append(QStringLiteral("slot"), s);
+            qsizetype at = ui.children.size();
+            for (qsizetype i = 0; i < ui.children.size(); ++i) {
+                const QString &tag = ui.children.at(i)->tag;
+                if (tag == QLatin1String("buttongroups") || tag == QLatin1String("designerdata")) {
+                    at = i;
+                    break;
+                }
+            }
+            ui.children.insert(at, node);
+        }
+        for (const QWidget *w : selectedWidgets())
+            selection << w->objectName();
+        return true;
+    });
+}
+
+QStringList FormWindow::signalChoices(const QObject *object, bool inherited) const {
+    QStringList list = signalsOf(object, inherited);
+    if (object && object == m_main)
+        list << declaredSignals();
+    return list;
+}
+
+QStringList FormWindow::slotChoices(const QObject *object, bool inherited) const {
+    QStringList list = slotsOf(object, inherited);
+    if (object && object == m_main)
+        list << declaredSlots();
+    return list;
+}
+
+void FormWindow::editDeclared() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Signals and Slots of the Form"));
+    auto *signalList = new QListWidget(&dialog);
+    auto *slotList = new QListWidget(&dialog);
+    signalList->addItems(declaredSignals());
+    slotList->addItems(declaredSlots());
+    auto column = [&](const QString &title, QListWidget *list) {
+        auto *box = new QVBoxLayout;
+        box->addWidget(new QLabel(title, &dialog));
+        box->addWidget(list);
+        auto *add = new QPushButton(tr("Add..."), &dialog);
+        auto *del = new QPushButton(tr("Delete"), &dialog);
+        auto *row = new QHBoxLayout;
+        row->addWidget(add);
+        row->addWidget(del);
+        box->addLayout(row);
+        QDialog *parentDialog = &dialog;
+        connect(add, &QPushButton::clicked, parentDialog, [parentDialog, list] {
+            bool ok = false;
+            const QString sig =
+                QInputDialog::getText(parentDialog, tr("Add"), tr("Signature, such as valueChanged(int):"),
+                                      QLineEdit::Normal, QString(), &ok)
+                    .simplified();
+            if (ok && sig.contains(QLatin1Char('(')) && sig.endsWith(QLatin1Char(')')) &&
+                list->findItems(sig, Qt::MatchExactly).isEmpty())
+                list->addItem(sig);
+        });
+        connect(del, &QPushButton::clicked, parentDialog, [list] { delete list->takeItem(list->currentRow()); });
+        return box;
+    };
+    auto *lists = new QHBoxLayout;
+    lists->addLayout(column(tr("Signals"), signalList));
+    lists->addLayout(column(tr("Slots"), slotList));
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *box = new QVBoxLayout(&dialog);
+    box->addLayout(lists);
+    box->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    auto texts = [](const QListWidget *l) {
+        QStringList out;
+        for (int i = 0; i < l->count(); ++i)
+            out << l->item(i)->text();
+        return out;
+    };
+    setDeclared(texts(signalList), texts(slotList));
 }
 
 QStringList FormWindow::signalsOf(const QObject *object, bool inherited) {
@@ -266,8 +377,8 @@ bool FormWindow::connectWidgets(QWidget *sender, QWidget *receiver) {
     Connection c;
     c.sender = sender->objectName();
     c.receiver = receiver->objectName();
-    c.signal = signalsOf(sender).value(0);
-    c.slot = slotsOf(receiver, true).value(0);
+    c.signal = signalChoices(sender).value(0);
+    c.slot = slotChoices(receiver, true).value(0);
     if (!SignalSlotEditor::editConnection(this, this, &c))
         return false;
     return addConnection(c);

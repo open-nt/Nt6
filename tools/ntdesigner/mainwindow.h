@@ -15,6 +15,7 @@ class FormWindow;
 class ObjectInspector;
 class PropertyEditor;
 class SignalSlotEditor;
+class ActionEditor;
 class WidgetBox;
 } // namespace QtDesignerPrivate
 
@@ -34,6 +35,7 @@ public:
     QtDesignerPrivate::ObjectInspector *objectInspector() const { return m_inspector; }
     QtDesignerPrivate::PropertyEditor *propertyEditor() const { return m_properties; }
     QtDesignerPrivate::SignalSlotEditor *signalSlotEditor() const { return m_signalSlots; }
+    QtDesignerPrivate::ActionEditor *actionEditor() const { return m_actions; }
     // The dialog of templates; true if a form was made or opened.
     bool showNewFormDialog();
     // Closes every form window, asking about those with changes. Returns false if the user cancelled.
@@ -68,6 +70,7 @@ private:
     QtDesignerPrivate::ObjectInspector *m_inspector = nullptr;
     QtDesignerPrivate::PropertyEditor *m_properties = nullptr;
     QtDesignerPrivate::SignalSlotEditor *m_signalSlots = nullptr;
+    QtDesignerPrivate::ActionEditor *m_actions = nullptr;
     QMenu *m_recentMenu = nullptr;
     QPointer<QtDesignerPrivate::FormWindow> m_current;
     QAction *m_newAction, *m_openAction, *m_saveAction, *m_saveAsAction, *m_closeAction, *m_quitAction;

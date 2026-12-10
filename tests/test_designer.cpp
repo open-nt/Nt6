@@ -13,6 +13,7 @@
 #include "objectinspector_p.h"
 #include "propertyeditor_p.h"
 #include "propertysheet_p.h"
+#include "actioneditor_p.h"
 #include "signalsloteditor_p.h"
 #include "widgetbox_p.h"
 
@@ -989,6 +990,25 @@ static void testConnections() {
     CHECK(editor.table()->rowCount() == 0);
     form.commandHistory()->undo();
     CHECK(editor.table()->rowCount() == 1);
+    // Signals and slots that the form declares: the main widget offers them, and they are saved.
+    CHECK(form.declaredSlots().isEmpty());
+    form.setDeclared({QStringLiteral("changed(int)")}, {QStringLiteral("refresh()"), QStringLiteral("setMode(int)")});
+    CHECK(form.slotChoices(form.mainContainer()).contains(QStringLiteral("setMode(int)")));
+    CHECK(form.signalChoices(form.mainContainer()).contains(QStringLiteral("changed(int)")));
+    CHECK(!form.slotChoices(form.widgetNamed(QStringLiteral("lineEdit"))).contains(QStringLiteral("refresh()")));
+    CHECK(form.contents().contains(QLatin1String("<slot>refresh()</slot>")));
+    CHECK(form.addConnection({QStringLiteral("pushButton"), QStringLiteral("clicked()"),
+                              form.mainContainer()->objectName(), QStringLiteral("refresh()")}));
+    FormWindow declared;
+    declared.setContents(form.contents());
+    CHECK(declared.declaredSlots() == form.declaredSlots() && declared.declaredSignals() == form.declaredSignals());
+    form.commandHistory()->undo();
+    form.setDeclared({}, {});
+    CHECK(!form.contents().contains(QLatin1String("<slots>")));
+    form.commandHistory()->undo();
+    CHECK(form.declaredSlots().size() == 2);
+    form.commandHistory()->undo();
+    CHECK(form.declaredSlots().isEmpty());
     // A buddy.
     CHECK(form.buddyOf(form.widgetNamed(QStringLiteral("label"))).isEmpty());
     CHECK(form.setBuddy(form.widgetNamed(QStringLiteral("label")), QStringLiteral("lineEdit")));
@@ -1007,6 +1027,59 @@ static void testConnections() {
     CHECK(form.tabOrder().size() == 2);
     form.commandHistory()->undo();
     CHECK(!form.contents().contains(QLatin1String("<tabstops>")));
+}
+
+static void testActions() {
+    FormWindow form;
+    CHECK(form.setContents(QString::fromUtf8(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0"><class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>500</width><height>400</height></rect></property>
+  <widget class="QWidget" name="centralwidget"/>
+ </widget><resources/><connections/></ui>)")));
+    form.resize(form.sizeHint());
+    form.show();
+    form.setMenuBar(form.mainContainer(), true);
+    form.addMenu(form.mainContainer(), QStringLiteral("File"));
+    form.addToolBar(form.mainContainer());
+    CHECK(form.actionNames().isEmpty());
+    ActionInfo info;
+    info.text = QStringLiteral("Open File");
+    info.shortcut = QStringLiteral("Ctrl+O");
+    info.toolTip = QStringLiteral("Opens a file");
+    info.checkable = true;
+    const QString name = form.addAction(info);
+    CHECK(name == QLatin1String("actionOpenFile") && form.actionNames() == QStringList{name});
+    const ActionInfo back = form.actionInfo(name);
+    CHECK(back.text == info.text && back.shortcut == info.shortcut && back.toolTip == info.toolTip && back.checkable);
+    auto *live = form.mainContainer()->findChild<QAction *>(name);
+    CHECK(live && live->isCheckable() && live->shortcut() == QKeySequence(QStringLiteral("Ctrl+O")));
+    CHECK(form.addActionTo(name, QStringLiteral("menuFile")) && form.addActionTo(name, QStringLiteral("toolBar")));
+    CHECK(!form.addActionTo(name, QStringLiteral("menuFile")) && !form.addActionTo(name, QStringLiteral("MainWindow")));
+    CHECK(form.actionUsers(name) == QStringList({QStringLiteral("menuFile"), QStringLiteral("toolBar")}));
+    // Renaming follows into the menus; the settings change.
+    ActionInfo changed = back;
+    changed.name = QStringLiteral("actionOpen");
+    changed.text = QStringLiteral("Open");
+    changed.checkable = false;
+    CHECK(form.changeAction(name, changed));
+    CHECK(form.actionNames() == QStringList{QStringLiteral("actionOpen")});
+    CHECK(form.actionUsers(QStringLiteral("actionOpen")).size() == 2 && !form.actionInfo(changed.name).checkable);
+    CHECK(!form.changeAction(QStringLiteral("actionOpen"), ActionInfo{QStringLiteral("menuFile"), {}, {}, {}, {}}));
+    form.removeActionFrom(changed.name, QStringLiteral("toolBar"));
+    CHECK(form.actionUsers(changed.name) == QStringList{QStringLiteral("menuFile")});
+    // The editor lists it.
+    ActionEditor editor;
+    editor.setFormWindow(&form);
+    CHECK(editor.table()->rowCount() == 1 && editor.table()->item(0, 1)->text() == QLatin1String("Open"));
+    form.removeAction(changed.name);
+    CHECK(form.actionNames().isEmpty() && editor.table()->rowCount() == 0);
+    CHECK(!form.contents().contains(QLatin1String("actionOpen")));
+    form.commandHistory()->undo();
+    CHECK(form.actionUsers(changed.name) == QStringList{QStringLiteral("menuFile")} && editor.table()->rowCount() == 1);
+    FormWindow again;
+    again.setContents(form.contents());
+    CHECK(again.actionInfo(QStringLiteral("actionOpen")).shortcut == QLatin1String("Ctrl+O"));
 }
 
 static QPoint centerOf(FormWindow &form, const char *name) {
@@ -1075,6 +1148,7 @@ int main(int argc, char **argv) {
     testMainWindow();
     testConnections();
     testModes();
+    testActions();
     std::printf(g_failures ? "%d failure(s)\n" : "all designer tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

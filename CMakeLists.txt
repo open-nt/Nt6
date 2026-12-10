@@ -1444,6 +1444,7 @@ add_library(NtDesigner
     src/designer/objectinspector.cpp
     src/designer/propertyeditor.cpp
     src/designer/signalsloteditor.cpp
+    src/designer/actioneditor.cpp
 )
 add_library(Nt::Designer ALIAS NtDesigner)
 add_library(Qt6::Designer ALIAS NtDesigner)

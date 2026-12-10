@@ -17,9 +17,9 @@
 
     \section1 What is built
 
-    Nt Core, GUI, Widgets, Svg, Svg Widgets, Xml, Concurrent and Test. The other libraries are left out of the
-    default build. Of these eight, Core and Widgets are covered by the tests in \c tests/windows; the other test
-    suites of Nt have not been run on Windows.
+    Nt Core, GUI, Widgets, Svg, Svg Widgets, Xml, Concurrent, Test, Network and WebSockets. The other libraries
+    are left out of the default build. Of these ten, Core, Widgets, Network and WebSockets are covered by the tests
+    in \c tests/windows; the other test suites of Nt have not been run on Windows.
 
     \section1 Building
 
@@ -98,8 +98,24 @@
         ones below the home directory.
     \endlist
 
+    \section1 Differences in Nt Network
+
+    Nt Network is on Winsock. TCP, UDP, host names, the network interfaces and local sockets are there.
+
+    \list
+    \li There is no TLS: the cross build has no OpenSSL, so QSslSocket and \c https: are absent and
+        \c QT_NO_SSL is defined.
+    \li QLocalServer and QLocalSocket use a socket of the \c AF_UNIX family at a path, as on Linux, and not a
+        named pipe as Qt does on Windows: a name without a directory is a file in QDir::tempPath(). The access
+        options of QLocalServer do nothing.
+    \li The name of a QNetworkInterface is the one Windows gives it, such as \c ethernet_32768, as in Qt. The
+        loopback interface has no MTU.
+    \li A socket descriptor is the \c SOCKET of Winsock.
+    \endlist
+
     \section1 Testing
 
-    \c tests/windows is a project of its own, with a test of Nt Core and one of the platform, which clicks,
-    types, resizes and uses the clipboard through the message queue of Windows. \c check.sh does not run it.
+    \c tests/windows is a project of its own, with a test of Nt Core, one of Nt Network and Nt WebSockets on the
+    loopback interface, and one of the platform, which clicks, types, resizes and uses the clipboard through the
+    message queue of Windows. \c check.sh does not run it.
 */

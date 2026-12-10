@@ -442,6 +442,11 @@ if(NT_HAVE_OPENSSL OR NT_HAVE_MBEDTLS)
 else()
     target_compile_definitions(NtNetwork PUBLIC QT_NO_SSL)
 endif()
+if(WIN32)
+    # Winsock, and the list of network adapters.
+    target_link_libraries(NtNetwork PRIVATE ws2_32 iphlpapi)
+    target_compile_definitions(NtNetwork PRIVATE _WIN32_WINNT=0x0A00)
+endif()
 nt_set_compile_options(NtNetwork)
 
 # Nt GPIO: GPIO lines, PWM, ADC, DAC, I2C and SPI. On Linux through the GPIO character device, sysfs
@@ -2302,7 +2307,8 @@ endif()
 # The Windows port is at its first stage: only these libraries are ported. The others stay out of the default build,
 # so that building everything works. See doc/windows.h.
 if(WIN32)
-    set(_nt_windows_targets NtCore NtGui NtWidgets NtConcurrent NtXml NtSvg NtSvgWidgets NtTest)
+    set(_nt_windows_targets NtCore NtGui NtWidgets NtConcurrent NtXml NtSvg NtSvgWidgets NtTest NtNetwork
+        NtWebSockets)
     get_property(_nt_all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     foreach(_nt_target IN LISTS _nt_all_targets)
         get_target_property(_nt_type ${_nt_target} TYPE)

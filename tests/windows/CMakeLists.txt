@@ -4,7 +4,8 @@
 #
 #   cmake -S tests/windows -B build-windows-tests -DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/nt-mingw-w64.toolchain.cmake
 #   cmake --build build-windows-tests
-#   cd build-windows-tests && wine ./nt_windows_core_tests.exe && wine ./nt_windows_gui_tests.exe
+#   cd build-windows-tests && wine ./nt_windows_core_tests.exe && wine ./nt_windows_network_tests.exe && \
+#       wine ./nt_windows_gui_tests.exe
 #
 # The GUI test needs a display. Text needs a font in C:\windows\Fonts, which a new Wine prefix may not have.
 
@@ -20,3 +21,6 @@ target_link_libraries(nt_windows_core_tests PRIVATE Nt::Core ws2_32)
 
 add_executable(nt_windows_gui_tests gui.cpp)
 target_link_libraries(nt_windows_gui_tests PRIVATE Nt::Widgets)
+
+add_executable(nt_windows_network_tests network.cpp)
+target_link_libraries(nt_windows_network_tests PRIVATE Nt::Network Nt::WebSockets)

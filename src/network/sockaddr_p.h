@@ -1,11 +1,7 @@
 // MIT License - see LICENSE
 #pragma once
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
+#include "ntsocket_p.h"
 
 #include <QtNetwork/qhostaddress.h>
 
@@ -23,12 +19,11 @@ namespace QtPrivate {
 inline int prepareSocket(int fd) {
     if (fd < 0)
         return fd;
-    const int flags = ::fcntl(fd, F_GETFL, 0);
-    if (flags < 0 || ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
-        ::close(fd);
+    if (!NtSocket::setNonBlocking(fd)) {
+        NtSocket::close(fd);
         return -1;
     }
-#ifdef FD_CLOEXEC
+#if defined(FD_CLOEXEC) && !defined(_WIN32)
     (void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
 #endif
     return fd;
@@ -37,9 +32,9 @@ inline int prepareSocket(int fd) {
 // socket() for a non-blocking, close-on-exec socket of `type` (SOCK_STREAM or SOCK_DGRAM).
 inline int nonBlockingSocket(int family, int type) {
 #if defined(SOCK_NONBLOCK) && defined(SOCK_CLOEXEC)
-    return ::socket(family, type | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    return NtSocket::socket(family, type | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
 #else
-    return prepareSocket(::socket(family, type, 0));
+    return prepareSocket(NtSocket::socket(family, type, 0));
 #endif
 }
 
@@ -48,11 +43,11 @@ inline int nonBlockingSocket(int family, int type) {
 // leaves the socket IPv6-only, and refuses the read.
 inline bool setV6Only(int fd, bool v6only) {
     const int want = v6only ? 1 : 0;
-    if (::setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &want, sizeof want) != 0)
+    if (NtSocket::setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &want, sizeof want) != 0)
         return false;
     int got = !want;
     socklen_t len = sizeof got;
-    return ::getsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &got, &len) == 0 && got == want;
+    return NtSocket::getsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &got, &len) == 0 && got == want;
 }
 
 // accept() that returns a non-blocking, close-on-exec socket.
@@ -60,7 +55,7 @@ inline int nonBlockingAccept(int listener) {
 #if defined(SOCK_NONBLOCK) && defined(SOCK_CLOEXEC)
     return ::accept4(listener, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
 #else
-    return prepareSocket(::accept(listener, nullptr, nullptr));
+    return prepareSocket(NtSocket::accept(listener, nullptr, nullptr));
 #endif
 }
 

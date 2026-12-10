@@ -1,9 +1,11 @@
 // MIT License - see LICENSE
+#ifndef _WIN32
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <unistd.h>
+#endif
 
 #include "sockaddr_p.h"
 
@@ -259,13 +261,11 @@ void QAbstractSocket::setSocketError(SocketError error, const QString &text) {
     \sa setSocketError()
 */
 void QAbstractSocket::setSocketErrorFromErrno(int err) {
-    setSocketError(mapErrno(err), QString::fromUtf8(std::strerror(err)));
+    setSocketError(mapErrno(err), QString::fromUtf8(NtSocket::errorString(err)));
 }
 
 bool QAbstractSocket::adoptSocket(int fd, int family) {
-    const int fl = ::fcntl(fd, F_GETFL, 0);
-    if (fl >= 0)
-        ::fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+    NtSocket::setNonBlocking(fd);
     m_fd = fd;
     m_family = family;
     m_rn = new QSocketNotifier(fd, QSocketNotifier::Read, this);
@@ -307,7 +307,7 @@ void QAbstractSocket::closeSocket() {
         m_wn = nullptr;
     }
     if (m_fd >= 0) {
-        ::close(m_fd);
+        NtSocket::close(m_fd);
         m_fd = -1;
     }
     m_family = 0;
@@ -331,10 +331,10 @@ void QAbstractSocket::updateAddresses() {
     socklen_t len = sizeof ss;
     // d is created by the constructor and never null.
     // NOLINTBEGIN(clang-analyzer-core.CallAndMessage)
-    if (::getsockname(m_fd, reinterpret_cast<sockaddr *>(&ss), &len) == 0)
+    if (NtSocket::getsockname(m_fd, reinterpret_cast<sockaddr *>(&ss), &len) == 0)
         d->local = QtPrivate::fromSockaddr(ss, &d->localPort);
     len = sizeof ss;
-    if (::getpeername(m_fd, reinterpret_cast<sockaddr *>(&ss), &len) == 0)
+    if (NtSocket::getpeername(m_fd, reinterpret_cast<sockaddr *>(&ss), &len) == 0)
         d->peer = QtPrivate::fromSockaddr(ss, &d->peerPort);
     // NOLINTEND(clang-analyzer-core.CallAndMessage)
 }
@@ -408,7 +408,7 @@ bool QAbstractSocket::setSocketDescriptor(qintptr fd, SocketState state, OpenMod
     m_wbuf.clear();
     sockaddr_storage ss;
     socklen_t len = sizeof ss;
-    if (::getsockname(static_cast<int>(fd), reinterpret_cast<sockaddr *>(&ss), &len) != 0) {
+    if (NtSocket::getsockname(static_cast<int>(fd), reinterpret_cast<sockaddr *>(&ss), &len) != 0) {
         setSocketErrorFromErrno(errno);
         return false;
     }
@@ -458,6 +458,7 @@ void QAbstractSocket::connectToHost(const QString &hostName, quint16 port, OpenM
         hints.ai_socktype = m_type == UdpSocket ? SOCK_DGRAM : SOCK_STREAM;
         addrinfo *res = nullptr;
         const std::string host = hostName.toUtf8().toStdString();
+        NtSocket::startup();
         const int rc = ::getaddrinfo(host.c_str(), nullptr, &hints, &res);
         if (rc == 0) {
             for (addrinfo *p = res; p; p = p->ai_next) {
@@ -520,7 +521,7 @@ void QAbstractSocket::connectNext() {
         sockaddr_storage ss;
         const socklen_t len = QtPrivate::toSockaddr(a, d->connectPort, m_family, &ss);
         setSocketState(ConnectingState);
-        const int r = ::connect(m_fd, reinterpret_cast<sockaddr *>(&ss), len);
+        const int r = NtSocket::connect(m_fd, reinterpret_cast<sockaddr *>(&ss), len);
         if (r == 0) {
             socketConnected();
             return;
@@ -551,7 +552,7 @@ void QAbstractSocket::writeActivated() {
     if (m_state == ConnectingState) {
         int err = 0;
         socklen_t l = sizeof err;
-        if (::getsockopt(m_fd, SOL_SOCKET, SO_ERROR, &err, &l) != 0)
+        if (NtSocket::getsockopt(m_fd, SOL_SOCKET, SO_ERROR, &err, &l) != 0)
             err = errno;
         if (err == 0) {
             socketConnected();
@@ -572,7 +573,7 @@ qint64 QAbstractSocket::flushWrites() {
     qint64 sent = 0;
     int fatal = 0;
     while (!m_wbuf.isEmpty()) {
-        const ssize_t n = ::send(m_fd, m_wbuf.constData(), static_cast<std::size_t>(m_wbuf.size()), MSG_NOSIGNAL);
+        const ssize_t n = NtSocket::send(m_fd, m_wbuf.constData(), static_cast<std::size_t>(m_wbuf.size()), MSG_NOSIGNAL);
         if (n > 0) {
             m_wbuf.remove(0, n);
             sent += n;
@@ -694,7 +695,7 @@ void QAbstractSocket::readActivated() {
     char buf[65536];
     ssize_t n;
     do {
-        n = ::recv(m_fd, buf, sizeof buf, 0);
+        n = NtSocket::recv(m_fd, buf, sizeof buf, 0);
     } while (n < 0 && errno == EINTR);
     if (n > 0) {
         receivedRaw(buf, n);
@@ -911,11 +912,11 @@ bool QAbstractSocket::bind(const QHostAddress &address, quint16 port, BindMode m
     }
     if (mode.testFlag(ShareAddress) || mode.testFlag(ReuseAddressHint)) {
         const int on = 1;
-        ::setsockopt(m_fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+        NtSocket::setsockopt(m_fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
     }
     sockaddr_storage ss;
     const socklen_t len = QtPrivate::toSockaddr(address, port, m_family, &ss);
-    if (::bind(m_fd, reinterpret_cast<sockaddr *>(&ss), len) != 0) {
+    if (NtSocket::bind(m_fd, reinterpret_cast<sockaddr *>(&ss), len) != 0) {
         const int e = errno;
         closeSocket();
         setSocketErrorFromErrno(e);
@@ -983,7 +984,7 @@ void QAbstractSocket::setSocketOption(SocketOption option, const QVariant &value
     bool ok = false;
     int v = value.toInt(&ok);
     if (ok && m_fd >= 0 && socketOptionLevel(option, m_family, &level, &name))
-        ::setsockopt(m_fd, level, name, &v, sizeof v);
+        NtSocket::setsockopt(m_fd, level, name, &v, sizeof v);
 }
 
 /*!
@@ -997,7 +998,7 @@ QVariant QAbstractSocket::socketOption(SocketOption option) {
     int level, name, value = -1;
     socklen_t len = sizeof value;
     if (m_fd >= 0 && socketOptionLevel(option, m_family, &level, &name) &&
-        ::getsockopt(m_fd, level, name, &value, &len) == 0)
+        NtSocket::getsockopt(m_fd, level, name, &value, &len) == 0)
         return QVariant(value);
     return QVariant();
 }
@@ -1005,10 +1006,10 @@ QVariant QAbstractSocket::socketOption(SocketOption option) {
 short QAbstractSocket::pollOnce(short events, int timeoutMs) {
     if (m_fd < 0)
         return 0;
-    pollfd p{m_fd, events, 0};
+    pollfd p = NtSocket::pollEntry(m_fd, events);
     int r;
     do {
-        r = ::poll(&p, 1, timeoutMs);
+        r = NtSocket::poll(&p, 1, timeoutMs);
     } while (r < 0 && errno == EINTR);
     return r > 0 ? p.revents : 0;
 }

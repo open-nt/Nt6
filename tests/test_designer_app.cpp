@@ -92,6 +92,22 @@ int main(int argc, char **argv) {
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     CHECK(window.forms().isEmpty());
 
+    // The grid and the window come back from the settings of the last run.
+    QSettings saved(QStringLiteral("Nt"), QStringLiteral("ntdesigner"));
+    saved.setValue(QStringLiteral("gridX"), 20);
+    saved.setValue(QStringLiteral("gridY"), 16);
+    saved.setValue(QStringLiteral("showGrid"), false);
+    saved.sync();
+    DesignerMainWindow second;
+    second.show();
+    FormWindow *gridded = second.newForm(templates.first().contents);
+    CHECK(gridded && gridded->grid() == QSize(20, 16) && !gridded->gridVisible());
+    gridded->setDirty(false);
+    CHECK(second.close()); // saves the settings
+    QSettings after(QStringLiteral("Nt"), QStringLiteral("ntdesigner"));
+    CHECK(after.value(QStringLiteral("gridX")).toInt() == 20 &&
+          !after.value(QStringLiteral("windowState")).toByteArray().isEmpty());
+
     std::printf(g_failures ? "%d failure(s)\n" : "all designer app tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

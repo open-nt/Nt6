@@ -350,7 +350,11 @@ Milestone 8, part 2 (2026-12-11): `domXml()` gives a dropped plugin widget its p
 owns the manager and the form's context menu adds the task actions of the current widget. Left: the container,
 property sheet and member sheet extensions, Nt's own classes as plugins, `Qt6::UiPlugin` as a CMake target.
 
-Next: the rest of milestone 8.
+Milestone 9, part 1 (2026-12-11): the main window saves its geometry, dock and tool bar state, and the grid settings
+on close and restores them at start; Edit > Preferences has the grid size, its visibility and snapping. Left in 9: form
+settings dialog, the file-changed prompt, crash backups, `doc/designer.h`, README rows, packages.
+
+Next: the rest of milestones 8 and 9.
 
 Fixes after milestone 8 part 1: the About box shows the Nt logo and the version; a form layout is built with its
 items in row order (a drop into a gap left a row out of range); `QDrag::exec` ends the drag when a mouse move

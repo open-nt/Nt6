@@ -63,6 +63,9 @@ private:
     void updateRecent();
     void updateActions();
     void about();
+    void preferences();
+    void loadSettings();
+    void saveSettings();
     void aboutPlugins();
     void insertFromBox(const QString &className);
     void updateTitle(QMdiSubWindow *window);
@@ -87,5 +90,7 @@ private:
     QAction *m_previewAction, *m_raiseAction, *m_lowerAction, *m_gridAction, *m_snapAction;
     QAction *m_layoutH, *m_layoutV, *m_splitterH, *m_splitterV, *m_layoutGrid, *m_layoutForm, *m_breakLayout,
         *m_adjustSize, *m_simplifyGrid;
-    QAction *m_cascadeAction, *m_tileAction, *m_aboutAction, *m_aboutPluginsAction;
+    QAction *m_cascadeAction, *m_tileAction, *m_aboutAction, *m_aboutPluginsAction,
+        *m_preferencesAction;
+    QSize m_gridSize = QSize(10, 10);
 };

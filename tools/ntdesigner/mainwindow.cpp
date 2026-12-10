@@ -30,6 +30,8 @@
 #include <QtWidgets/qformlayout.h>
 #include <QtWidgets/qgroupbox.h>
 #include <QtWidgets/qdialog.h>
+#include <QtWidgets/qdialogbuttonbox.h>
+#include <QtWidgets/qspinbox.h>
 #include <QtWidgets/qdockwidget.h>
 #include <QtWidgets/qfiledialog.h>
 #include <QtWidgets/qlabel.h>
@@ -260,6 +262,7 @@ DesignerMainWindow::DesignerMainWindow(QWidget *parent)
     statusBar()->showMessage(tr("Ready"));
     connect(m_area, &QMdiArea::subWindowActivated, this, &DesignerMainWindow::formActivated);
     resize(1280, 800);
+    loadSettings();
     updateActions();
 }
 
@@ -348,6 +351,7 @@ void DesignerMainWindow::createActions() {
     m_tileAction = make(tr("&Tile"), QKeySequence());
     m_aboutAction = make(tr("&About Nt Designer"), QKeySequence());
     m_aboutPluginsAction = make(tr("About &Plugins..."), QKeySequence());
+    m_preferencesAction = make(tr("&Preferences..."), QKeySequence());
 
     connect(m_newAction, &QAction::triggered, this, &DesignerMainWindow::newFormFromDialog);
     connect(m_openAction, &QAction::triggered, this, &DesignerMainWindow::openDialog);
@@ -410,6 +414,7 @@ void DesignerMainWindow::createActions() {
     connect(m_cascadeAction, &QAction::triggered, m_area, &QMdiArea::cascadeSubWindows);
     connect(m_tileAction, &QAction::triggered, m_area, &QMdiArea::tileSubWindows);
     connect(m_aboutAction, &QAction::triggered, this, &DesignerMainWindow::about);
+    connect(m_preferencesAction, &QAction::triggered, this, &DesignerMainWindow::preferences);
     connect(m_aboutPluginsAction, &QAction::triggered, this, &DesignerMainWindow::aboutPlugins);
 }
 
@@ -437,6 +442,8 @@ void DesignerMainWindow::createMenus() {
     edit->addSeparator();
     for (QAction *a : m_modeActions)
         edit->addAction(a);
+    edit->addSeparator();
+    edit->addAction(m_preferencesAction);
     QMenu *form = menuBar()->addMenu(tr("F&orm"));
     form->addAction(m_previewAction);
     form->addSeparator();
@@ -498,6 +505,7 @@ FormWindow *DesignerMainWindow::currentForm() const { return m_current; }
 void DesignerMainWindow::addForm(FormWindow *form) {
     form->setGridVisible(m_gridAction->isChecked());
     form->setSnapToGrid(m_snapAction->isChecked());
+    form->setGrid(m_gridSize);
     m_undoGroup->addStack(form->commandHistory());
     auto *window = new FormSubWindow(this, form);
     m_area->addSubWindow(window);
@@ -626,10 +634,70 @@ bool DesignerMainWindow::closeAllForms() {
     return true;
 }
 
+// The window state, the grid and the preferences come back from the last run.
+void DesignerMainWindow::loadSettings() {
+    QSettings s(QStringLiteral("Nt"), QStringLiteral("ntdesigner"));
+    m_gridSize = QSize(qBound(2, s.value(QStringLiteral("gridX"), 10).toInt(), 100),
+                       qBound(2, s.value(QStringLiteral("gridY"), 10).toInt(), 100));
+    m_gridAction->setChecked(s.value(QStringLiteral("showGrid"), true).toBool());
+    m_snapAction->setChecked(s.value(QStringLiteral("snapToGrid"), true).toBool());
+    restoreGeometry(s.value(QStringLiteral("windowGeometry")).toByteArray());
+    restoreState(s.value(QStringLiteral("windowState")).toByteArray());
+}
+
+void DesignerMainWindow::saveSettings() {
+    QSettings s(QStringLiteral("Nt"), QStringLiteral("ntdesigner"));
+    s.setValue(QStringLiteral("gridX"), m_gridSize.width());
+    s.setValue(QStringLiteral("gridY"), m_gridSize.height());
+    s.setValue(QStringLiteral("showGrid"), m_gridAction->isChecked());
+    s.setValue(QStringLiteral("snapToGrid"), m_snapAction->isChecked());
+    s.setValue(QStringLiteral("windowGeometry"), saveGeometry());
+    s.setValue(QStringLiteral("windowState"), saveState());
+    s.sync();
+}
+
+void DesignerMainWindow::preferences() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Preferences"));
+    auto *grid = new QGroupBox(tr("Grid"), &dialog);
+    auto *x = new QSpinBox(grid);
+    auto *y = new QSpinBox(grid);
+    for (QSpinBox *b : {x, y}) {
+        b->setRange(2, 100);
+        b->setSuffix(tr(" px"));
+    }
+    x->setValue(m_gridSize.width());
+    y->setValue(m_gridSize.height());
+    auto *show = new QCheckBox(tr("&Visible in forms"), grid);
+    show->setChecked(m_gridAction->isChecked());
+    auto *snap = new QCheckBox(tr("&Snap to grid"), grid);
+    snap->setChecked(m_snapAction->isChecked());
+    auto *gridLayout = new QFormLayout(grid);
+    gridLayout->addRow(tr("&Horizontal:"), x);
+    gridLayout->addRow(tr("&Vertical:"), y);
+    gridLayout->addRow(show);
+    gridLayout->addRow(snap);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(grid);
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_gridSize = QSize(x->value(), y->value());
+    for (FormWindow *f : forms())
+        f->setGrid(m_gridSize);
+    m_gridAction->setChecked(show->isChecked());
+    m_snapAction->setChecked(snap->isChecked());
+    saveSettings();
+}
+
 void DesignerMainWindow::closeEvent(QCloseEvent *event) {
-    if (closeAllForms())
+    if (closeAllForms()) {
+        saveSettings();
         event->accept();
-    else
+    } else
         event->ignore();
 }
 

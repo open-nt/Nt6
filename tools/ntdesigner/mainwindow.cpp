@@ -12,6 +12,7 @@
 #include "widgetbox_p.h"
 
 #include <QtCore/qbuffer.h>
+#include <QtCore/qregularexpression.h>
 #include <QtDesigner/qdesignerformeditorinterface.h>
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qsettings.h>
@@ -24,6 +25,9 @@
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qcheckbox.h>
+#include <QtWidgets/qcombobox.h>
+#include <QtWidgets/qformlayout.h>
+#include <QtWidgets/qgroupbox.h>
 #include <QtWidgets/qdialog.h>
 #include <QtWidgets/qdockwidget.h>
 #include <QtWidgets/qfiledialog.h>
@@ -92,9 +96,29 @@ public:
             });
         recent->setMenu(recentMenu);
         recent->setEnabled(!recentMenu->isEmpty());
+        // Embedded design: the device profiles of Qt Designer are not there, so the device list has only "None"; the
+        // screen size sets the size of the new form.
+        auto *embedded = new QGroupBox(tr("Embedded Design"), this);
+        auto *device = new QComboBox(embedded);
+        device->addItem(tr("None"));
+        device->setEnabled(false);
+        m_screenSize = new QComboBox(embedded);
+        m_screenSize->addItem(tr("Default size"), QSize());
+        for (const auto &s : {std::make_tuple(320, 240, "QVGA, Landscape"), std::make_tuple(240, 320, "QVGA, Portrait"),
+                              std::make_tuple(640, 480, "VGA, Landscape"), std::make_tuple(480, 640, "VGA, Portrait"),
+                              std::make_tuple(800, 600, "SVGA"), std::make_tuple(1024, 768, "XGA")})
+            m_screenSize->addItem(
+                tr("%1x%2 (%3)").arg(std::get<0>(s)).arg(std::get<1>(s)).arg(QLatin1String(std::get<2>(s))),
+                QSize(std::get<0>(s), std::get<1>(s)));
+        auto *embeddedLayout = new QFormLayout(embedded);
+        embeddedLayout->addRow(tr("Device:"), device);
+        embeddedLayout->addRow(tr("Screen Size:"), m_screenSize);
+        auto *right = new QVBoxLayout;
+        right->addWidget(m_preview, 1);
+        right->addWidget(embedded);
         auto *top = new QHBoxLayout;
         top->addWidget(m_tree, 1);
-        top->addWidget(m_preview, 2);
+        top->addLayout(right, 2);
         auto *buttons = new QHBoxLayout;
         buttons->addWidget(m_startup);
         buttons->addStretch();
@@ -107,6 +131,7 @@ public:
         layout->addLayout(buttons);
         resize(640, 400);
         connect(m_tree, &QTreeWidget::currentItemChanged, this, [this] { updatePreview(); });
+        connect(m_screenSize, &QComboBox::currentIndexChanged, this, [this] { updatePreview(); });
         connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this] { createForm(); });
         connect(create, &QPushButton::clicked, this, [this] { createForm(); });
         connect(open, &QPushButton::clicked, this, [this] {
@@ -126,7 +151,7 @@ private:
         QTreeWidgetItem *item = m_tree->currentItem();
         if (!item || !item->parent())
             return;
-        if (m_main->newForm(item->data(0, Qt::UserRole).toString()))
+        if (m_main->newForm(sized(item->data(0, Qt::UserRole).toString())))
             accept();
     }
     void updatePreview() {
@@ -134,9 +159,25 @@ private:
         m_preview->clear();
         if (!item || !item->parent())
             return;
-        const QPixmap pixmap = render(item->data(0, Qt::UserRole).toString(), m_preview->size());
+        const QPixmap pixmap = render(sized(item->data(0, Qt::UserRole).toString()), m_preview->size());
         if (!pixmap.isNull())
             m_preview->setPixmap(pixmap);
+    }
+
+    // The form with the size of the chosen screen: the geometry of its top-level widget (the first in the text).
+    QString sized(QString contents) const {
+        const QSize size = m_screenSize->currentData().toSize();
+        if (!size.isValid())
+            return contents;
+        static const QRegularExpression width(QStringLiteral("<width>\\d+</width>"));
+        static const QRegularExpression height(QStringLiteral("<height>\\d+</height>"));
+        contents.replace(contents.indexOf(width),
+                         contents.indexOf(QLatin1String("</width>")) + 8 - contents.indexOf(width),
+                         QStringLiteral("<width>%1</width>").arg(size.width()));
+        contents.replace(contents.indexOf(height),
+                         contents.indexOf(QLatin1String("</height>")) + 9 - contents.indexOf(height),
+                         QStringLiteral("<height>%1</height>").arg(size.height()));
+        return contents;
     }
 
     // A picture of the form that the text describes, to fit the size.
@@ -182,6 +223,7 @@ private:
     QTreeWidget *m_tree;
     QLabel *m_preview;
     QCheckBox *m_startup;
+    QComboBox *m_screenSize;
 };
 
 } // namespace

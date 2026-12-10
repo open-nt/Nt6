@@ -5,6 +5,7 @@
 #include <QtCore/qlist.h>
 #include <QtCore/qnamespace.h>
 #include <QtCore/qstring.h>
+#include <QtGui/qpalette.h>
 #include <QtGui/qfont.h>
 
 class QClipboard;
@@ -45,6 +46,8 @@ public:
     static QStyleHints *styleHints();
     static QFont font();
     static void setFont(const QFont &font);
+    static QPalette palette();
+    static void setPalette(const QPalette &palette);
     static void setQuitOnLastWindowClosed(bool quit);
     static bool quitOnLastWindowClosed();
     static Qt::ApplicationState applicationState();

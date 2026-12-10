@@ -421,6 +421,39 @@ Qt::MouseButtons QGuiApplication::mouseButtons() { return g_state ? g_state->but
 */
 QFont QGuiApplication::font() { return QtPrivate::applicationFont(); }
 
+namespace QtPrivate {
+namespace {
+QPalette (*g_paletteGetter)() = nullptr;
+void (*g_paletteSetter)(const QPalette &) = nullptr;
+// The palette of an application without widgets.
+QPalette &guiPalette() {
+    static QPalette palette;
+    return palette;
+}
+} // namespace
+
+} // namespace QtPrivate
+
+/*!
+    Returns the palette of the application. With a QApplication it is QApplication::palette(), which the style
+    makes; without one it is the standard palette until setPalette() changes it.
+
+    \sa setPalette()
+*/
+QPalette QGuiApplication::palette() { return QtPrivate::g_paletteGetter ? QtPrivate::g_paletteGetter() : QtPrivate::guiPalette(); }
+
+/*!
+    Sets the palette of the application to \a palette.
+
+    \sa palette()
+*/
+void QGuiApplication::setPalette(const QPalette &palette) {
+    if (QtPrivate::g_paletteSetter)
+        QtPrivate::g_paletteSetter(palette);
+    else
+        QtPrivate::guiPalette() = palette;
+}
+
 /*!
     Sets the default font of the application to \a font. It applies to fonts constructed afterwards.
 
@@ -642,6 +675,11 @@ bool platformAnimationsEnabled() {
 }
 
 void setDesktopSettingsHandler(DesktopSettingsHandler handler) { g_desktopSettingsHandler = handler; }
+
+void setPaletteHandlers(QPalette (*get)(), void (*set)(const QPalette &)) {
+    g_paletteGetter = get;
+    g_paletteSetter = set;
+}
 
 QString withoutMnemonics(const QString &text) {
     QString plain;

@@ -141,6 +141,8 @@ public:
     }
 };
 
+class QPalette;
+
 namespace QtPrivate {
 
 // The accentColor() of the platform in use; invalid without an application.
@@ -159,6 +161,9 @@ bool platformTransparencyEnabled();
 // installs one, which tells the widgets; null removes it.
 using DesktopSettingsHandler = void (*)(bool fontChanged);
 void setDesktopSettingsHandler(DesktopSettingsHandler handler);
+// QGuiApplication::palette() and setPalette() are those of QApplication while there is one: the palette of an
+// application with widgets comes from its style, which Nt GUI knows nothing of. Null takes them back.
+void setPaletteHandlers(QPalette (*get)(), void (*set)(const QPalette &));
 // `text` as it reads: without the '&' that marks a mnemonic, and with "&&" as one '&'.
 QString withoutMnemonics(const QString &text);
 

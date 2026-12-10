@@ -202,6 +202,9 @@ public:
     void setSupportedDragActions(Qt::DropActions actions) { m_dragActions = actions; }
 
     bool showGrid() const { return m_showGrid; }
+    void setSpan(int row, int column, int rowSpan, int columnSpan);
+    int rowSpan(int row, int column) const;
+    int columnSpan(int row, int column) const;
     void setShowGrid(bool show);
 
 public slots:
@@ -322,6 +325,14 @@ private:
     void updateScrollBars();
     void refreshItem(QTableWidgetItem *item);
     void forget(QTableWidgetItem *item);
+    struct Span {
+        int row;
+        int column;
+        int rowSpan;
+        int columnSpan;
+    };
+    std::vector<Span> m_spans;
+    const Span *spanAt(int row, int column) const; // the span that covers the cell, or null
     // Cell widgets keep their cell when rows or columns are inserted or removed before them.
     struct CellWidget {
         int row;

@@ -42,6 +42,21 @@ public:
         QObject::connect(action, &QAction::triggered, action, std::move(functor));
         return action;
     }
+    // The action calls `slot` of `receiver`, a member function or a functor that runs in the context of `receiver`.
+    template <typename Receiver, typename Slot,
+              typename = std::enable_if_t<std::is_base_of_v<QObject, Receiver> && !std::is_convertible_v<Slot, const char *>>>
+    QAction *addAction(const QString &text, Receiver *receiver, Slot slot) {
+        QAction *action = addAction(text);
+        QObject::connect(action, &QAction::triggered, receiver, std::move(slot));
+        return action;
+    }
+    template <typename Receiver, typename Slot,
+              typename = std::enable_if_t<std::is_base_of_v<QObject, Receiver> && !std::is_convertible_v<Slot, const char *>>>
+    QAction *addAction(const QIcon &icon, const QString &text, Receiver *receiver, Slot slot) {
+        QAction *action = addAction(icon, text);
+        QObject::connect(action, &QAction::triggered, receiver, std::move(slot));
+        return action;
+    }
     QAction *addAction(const QString &text, const QObject *receiver, const char *member,
                        const QKeySequence &shortcut = QKeySequence());
     template <typename Receiver, typename Functor,

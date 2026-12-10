@@ -285,6 +285,8 @@ QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv)
     g_app = this;
     QtPrivate::setShortcutContextMatcher(widgetShortcutMatcher);
     QtPrivate::setDesktopSettingsHandler(desktopSettingsChanged);
+    QtPrivate::setPaletteHandlers([] { return QApplication::palette(); },
+                                  [](const QPalette &palette) { QApplication::setPalette(palette); });
     // The user's choice of style replaces one that the program set before it made the application.
     const QString asked = styleAskedFor(arguments());
     if (!asked.isEmpty()) {
@@ -310,6 +312,7 @@ QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv)
 QApplication::~QApplication() {
     QtPrivate::setShortcutContextMatcher(nullptr);
     QtPrivate::setDesktopSettingsHandler(nullptr);
+    QtPrivate::setPaletteHandlers(nullptr, nullptr);
     g_app = nullptr;
     g_style.reset();
     g_userStyle.clear();

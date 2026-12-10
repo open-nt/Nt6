@@ -452,7 +452,7 @@ void QTableWidgetItem::setSelected(bool select) {
 
     \differences
     There is no model and no \c QTableView: the table keeps its items itself. Editing is with editItem() only (no
-    \c setEditTriggers()), and there is no drag and drop and no spans. A single cell is selected, so
+    \c setEditTriggers()), and there is no drag and drop. A single cell is selected, so
     \c selectedItems() has at most one item: every selection mode but \c NoSelection selects the current cell, and
     \c ExtendedSelection is the default, as in Qt; selectRow() makes a cell of the row current. There is no
     selection model. Sorting happens when it is turned on and when a header is clicked, not when an item changes.
@@ -1139,9 +1139,66 @@ void QTableWidget::selectColumn(int column) { setCurrentCell(std::max(0, m_curre
 QRect QTableWidget::cellRect(int row, int column) const {
     if (row < 0 || row >= m_rows || column < 0 || column >= m_columns)
         return QRect();
+    // Every cell of a span has the rectangle of the span.
+    int width = m_hheader->sectionSize(column), height = m_vheader->sectionSize(row);
+    if (const Span *span = spanAt(row, column)) {
+        row = span->row;
+        column = span->column;
+        width = height = 0;
+        for (int c = column; c < column + span->columnSpan && c < m_columns; ++c)
+            width += m_hheader->sectionSize(c);
+        for (int r = row; r < row + span->rowSpan && r < m_rows; ++r)
+            height += m_vheader->sectionSize(r);
+    }
     return QRect(m_hheader->sectionPosition(column) - horizontalScrollBar()->value(),
-                 m_vheader->sectionPosition(row) - verticalScrollBar()->value(), m_hheader->sectionSize(column),
-                 m_vheader->sectionSize(row));
+                 m_vheader->sectionPosition(row) - verticalScrollBar()->value(), width, height);
+}
+
+const QTableWidget::Span *QTableWidget::spanAt(int row, int column) const {
+    for (const Span &s : m_spans)
+        if (row >= s.row && row < s.row + s.rowSpan && column >= s.column && column < s.column + s.columnSpan)
+            return &s;
+    return nullptr;
+}
+
+/*!
+    Makes the cell at \a row and \a column take \a rowSpan rows and \a columnSpan columns, drawn as one cell with
+    the item of that cell; a span of one row and one column removes it. Spans that it overlaps are removed.
+
+    \sa rowSpan(), columnSpan()
+*/
+void QTableWidget::setSpan(int row, int column, int rowSpan, int columnSpan) {
+    if (row < 0 || column < 0 || rowSpan < 1 || columnSpan < 1)
+        return;
+    const QRect wanted(column, row, columnSpan, rowSpan);
+    m_spans.erase(std::remove_if(m_spans.begin(), m_spans.end(),
+                                 [&](const Span &s) {
+                                     return QRect(s.column, s.row, s.columnSpan, s.rowSpan).intersects(wanted);
+                                 }),
+                  m_spans.end());
+    if (rowSpan > 1 || columnSpan > 1)
+        m_spans.push_back({row, column, rowSpan, columnSpan});
+    viewport()->update();
+}
+
+/*!
+    Returns how many rows the cell at \a row and \a column spans: 1 unless it is the top left cell of a span.
+
+    \sa setSpan()
+*/
+int QTableWidget::rowSpan(int row, int column) const {
+    const Span *s = spanAt(row, column);
+    return s && s->row == row && s->column == column ? s->rowSpan : 1;
+}
+
+/*!
+    Returns how many columns the cell at \a row and \a column spans: 1 unless it is the top left cell of a span.
+
+    \sa setSpan()
+*/
+int QTableWidget::columnSpan(int row, int column) const {
+    const Span *s = spanAt(row, column);
+    return s && s->row == row && s->column == column ? s->columnSpan : 1;
 }
 
 /*!
@@ -1163,7 +1220,14 @@ int QTableWidget::columnAt(int x) const { return m_hheader->logicalIndexAt(x); }
 
     \sa visualItemRect()
 */
-QTableWidgetItem *QTableWidget::itemAt(const QPoint &pos) const { return item(rowAt(pos.y()), columnAt(pos.x())); }
+QTableWidgetItem *QTableWidget::itemAt(const QPoint &pos) const {
+    int row = rowAt(pos.y()), column = columnAt(pos.x());
+    if (const Span *span = spanAt(row, column)) { // a span is the cell at its top left
+        row = span->row;
+        column = span->column;
+    }
+    return item(row, column);
+}
 
 /*!
     \fn QTableWidgetItem *QTableWidget::itemAt(int x, int y) const
@@ -1428,7 +1492,9 @@ void QTableWidget::paintEvent(QPaintEvent *event) {
     const QRect all = viewport()->rect();
     const QColor base = pal.color(group, QPalette::Base);
     painter.fillRect(all, base);
-    const int firstRow = std::max(0, rowAt(0)), firstColumn = std::max(0, columnAt(0));
+    // With spans the cells before the viewport are gone through as well: a span may begin there.
+    const int firstRow = m_spans.empty() ? std::max(0, rowAt(0)) : 0;
+    const int firstColumn = m_spans.empty() ? std::max(0, columnAt(0)) : 0;
     const QColor highlight = pal.color(group, QPalette::Highlight);
     const auto *adwaita = QtPrivate::itemViewStyle(style());
     // NtAdwaita says what color the grid has, as Qt asks any style.
@@ -1443,6 +1509,10 @@ void QTableWidget::paintEvent(QPaintEvent *event) {
         if (rowRect.top() >= all.bottom() + 1)
             break;
         for (int c = firstColumn; c < m_columns; ++c) {
+            // A span is drawn once, as its top left cell; the other cells of it are not shown.
+            const Span *span = spanAt(r, c);
+            if (span && (span->row != r || span->column != c))
+                continue;
             const QRect cell = cellRect(r, c);
             if (cell.left() > all.right())
                 break;

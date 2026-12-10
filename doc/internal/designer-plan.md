@@ -253,4 +253,8 @@ Milestone 1, `QUiLoader` (2026-12-10), committed after milestone 0:
   `QListWidget` makes row 0 current, the default `dragDropMode`/`selectionRectVisible` of list widgets, the view
   scroll modes (per pixel against per item), `QMainWindow` and `QToolBar` have layouts of their own class.
 
-Next: milestone 2, `ntuic` and `NtUic.cmake`.
+Milestone 2 (`ntuic`, `cmake/NtUic.cmake`, test `tests/test_uic.cpp`): done. `nt_wrap_ui()`, `nt_enable_autouic()` and the
+`qt_wrap_ui()` shims work; the generated `setupUi()` builds the same tree as QUiLoader for the test forms. Not done: a
+cross build has no host `ntuic` (`cmake/NtHostTools.cmake` knows only ntmoc, ntrcc and ntprotobufgen).
+
+Next: milestone 3, the editor.

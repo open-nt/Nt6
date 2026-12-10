@@ -40,6 +40,9 @@ if(NOT CMAKE_CROSSCOMPILING)
     set_target_properties(ntmoc PROPERTIES EXPORT_NAME moc)
     set_target_properties(ndoc PROPERTIES EXPORT_NAME ndoc)
     set_target_properties(ntrcc PROPERTIES EXPORT_NAME rcc)
+    if(TARGET ntuic)
+        set_target_properties(ntuic PROPERTIES EXPORT_NAME uic)
+    endif()
     if(TARGET ntprotobufgen)
         set_target_properties(ntprotobufgen PROPERTIES EXPORT_NAME protobufgen)
     endif()
@@ -53,6 +56,11 @@ if(NOT CMAKE_CROSSCOMPILING)
     install(TARGETS ntmoc ntrcc ndoc
         EXPORT Nt6Targets
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Tools)
+    if(TARGET ntuic)
+        install(TARGETS ntuic
+            EXPORT Nt6Targets
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Tools)
+    endif()
     if(TARGET ntprotobufgen)
         install(TARGETS ntprotobufgen
             EXPORT Nt6Targets
@@ -324,6 +332,7 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/Nt6ConfigVersion.cmake
     cmake/NtMoc.cmake
     cmake/NtRcc.cmake
+    cmake/NtUic.cmake
     cmake/NtProtobuf.cmake
     cmake/NtDoc.cmake
     cmake/NtAndroid.cmake

@@ -476,7 +476,7 @@ auto *name = form->findChild<QLineEdit *>("nameEdit");
 
 It makes the widgets of the Designer widget box and the box, grid, form and stacked layouts, with their properties (enumerations, sets, sizes, size policies, fonts, icons, palettes), layout margins, spacing and stretch, pages of tab widgets, tool boxes and stacked widgets, main windows with menus, tool bars, dock widgets and actions, the items of combo boxes and list, tree and table widgets, button groups, buddies, tab order, signal and slot connections, translations (`QCoreApplication::translate()` with the class of the form as context) and promoted widgets (made as the class they extend, or by a reimplemented `createWidget()`).
 
-Differences from Qt: there are no Designer plug-ins to load; the `locale` property, the `resources` element and language change handling are not used. `ntuic`, which compiles a `.ui` file to C++, is planned (`doc/internal/designer-plan.md`).
+Differences from Qt: there are no Designer plug-ins to load; the `locale` property, the `resources` element and language change handling are not used. `ntuic` compiles a `.ui` file to C++ (see [ntuic](#ntuic-mit-uic-replacement)).
 
 ### Nt XML: implemented
 
@@ -823,6 +823,19 @@ nt_add_resources(app images PREFIX /images FILES open.png save.png)
 
 The compiled format is Nt's own, so `.rcc` files from Qt's rcc cannot be loaded. See "The Nt Resource System" in the documentation.
 
+## ntuic: MIT uic replacement
+
+Qt's uic is not used. `ntuic` (`tools/ntuic`) compiles a Qt Widgets Designer form (`.ui`) to a header with the class `Ui::<FormClass>`, whose `setupUi()` builds the widgets, layouts, actions, button groups, buddies, tab order and connections, and whose `retranslateUi()` sets the translatable strings (through `QCoreApplication::translate()` with the form class as context). Promoted widgets include their header. The options are `-o FILE`, `--include HEADER`, `--postfix TEXT`, `--tr FUNCTION`, `--no-autoconnection` and `-g cpp`.
+
+```cmake
+nt_wrap_ui(ui_headers settings.ui)          # or qt_wrap_ui(); makes ui_settings.h in the binary directory
+add_executable(app main.cpp ${ui_headers})
+
+nt_enable_autouic(app)                      # CMAKE_AUTOUIC works too: Qt6::uic is ntuic
+```
+
+`tests/test_uic.cpp` checks that `setupUi()` builds the same widget tree as `QUiLoader` for the forms in `tests/ui/`. `ntuic` is built for the build machine only: a cross build has no `ntuic` yet.
+
 ## NDoc: MIT documentation generator
 
 Qt's qdoc is not used. `ndoc` (`tools/ndoc`) is a small MIT tool that generates Qt-style reference pages from `/*! */` comments written next to the code, in headers or source files:
@@ -939,7 +952,7 @@ Install instructions for every system below are in the [Installing Nt](https://o
 | Arch Linux | `nt6-<version>-1-x86_64.pkg.tar.zst` | `arch.yml` |
 | Any Linux with snapd (amd64 and arm64) | `open-nt6_<version>_amd64.snap`, `open-nt6_<version>_arm64.snap` (`snap install open-nt6`, from the [Snap Store](https://snapcraft.io/open-nt6)) | `snap.yml` |
 
-`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc` and `ndoc`. Arch has one package with everything. In a project:
+`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc`, `ntuic` and `ndoc`. Arch has one package with everything. In a project:
 
 ```cmake
 find_package(Nt6 6 REQUIRED)

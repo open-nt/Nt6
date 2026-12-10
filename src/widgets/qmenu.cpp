@@ -24,6 +24,11 @@ using QtPrivate::WidgetAccess;
 namespace {
 
 constexpr int kSubMenuDelay = 225;
+// How long the pointer may rest on another entry, on its way to an open submenu, before that entry takes over; Qt's
+// SH_Menu_SubMenuSloppyCloseTimeout.
+constexpr int kSloppyCloseDelay = 1000;
+// The pointer must have moved this far before its direction is judged.
+constexpr int kSloppyStep = 3;
 
 // The text of an action as a menu shows it: the mnemonic marks are kept, and the shortcut follows after a tab.
 QString textWithShortcut(const QAction *action) {
@@ -119,12 +124,22 @@ void QMenu::init() {
         if (m_pendingSubMenu && m_pendingSubMenu == m_active)
             openSubMenu(m_pendingSubMenu.data(), false);
     });
+    m_sloppyTimer.setSingleShot(true);
+    m_sloppyTimer.setInterval(kSloppyCloseDelay);
+    // The pointer stopped on another entry before it reached the submenu: that entry is the current one now.
+    QObject::connect(&m_sloppyTimer, &QTimer::timeout, this, [this] {
+        if (isVisible())
+            setCurrent(actionAt(m_sloppyLast), true);
+    });
 }
 
 /*!
     Destroys the menu.
 */
-QMenu::~QMenu() { m_subMenuTimer.stop(); }
+QMenu::~QMenu() {
+    m_subMenuTimer.stop();
+    m_sloppyTimer.stop();
+}
 
 /*!
     \fn QString QMenu::title() const
@@ -714,6 +729,7 @@ void QMenu::openSubMenu(QAction *action, bool selectFirst) {
 void QMenu::closeSubMenu() {
     m_pendingSubMenu = nullptr;
     m_subMenuTimer.stop();
+    m_sloppyTimer.stop();
     if (!m_open)
         return;
     QMenu *sub = openMenu();
@@ -845,9 +861,58 @@ void QMenu::paintEvent(QPaintEvent *event) {
 /*!
     \reimp
 */
+// Whether a pointer that went from `from` to `to`, both in the menu, is heading for the open submenu: it moves towards
+// the side the submenu is on, and the line it follows reaches the near edge of the submenu between its top and bottom.
+bool QMenu::movingToSubMenu(const QPoint &from, const QPoint &to) const {
+    const QMenu *sub = openMenu();
+    if (!sub || !sub->isVisible())
+        return false;
+    const QRect target = sub->geometry().translated(-pos()); // both are in the same window
+    const bool onRight = target.center().x() > width() / 2;
+    const int edge = onRight ? target.left() : target.right();
+    const int dx = to.x() - from.x();
+    if (onRight ? dx <= 0 : dx >= 0)
+        return false;
+    const int ahead = edge - from.x();
+    if (onRight ? ahead <= 0 : ahead >= 0)
+        return true; // at the submenu already
+    const double y = from.y() + double(to.y() - from.y()) * ahead / dx;
+    return y >= target.top() && y <= target.bottom();
+}
+
 void QMenu::mouseMoveEvent(QMouseEvent *event) {
-    setCurrent(actionAt(event->pos()), true);
+    const QPoint at = event->pos();
     event->accept();
+    // The pointer is in this menu, so it is not on its way from the parent menu any more.
+    if (auto *parentMenu = dynamic_cast<QMenu *>(WidgetAccess::data(this).popupParent.data()))
+        parentMenu->m_sloppyTimer.stop();
+    QAction *action = actionAt(at);
+    if (m_open && openMenu()->isVisible()) {
+        // On the way to an open submenu the pointer crosses the margin of this menu, which is wider than the overlap
+        // of the two in some styles, or a separator: neither is an entry, so the submenu stays open.
+        if (!action || action->isSeparator()) {
+            m_sloppyLast = at;
+            return;
+        }
+        // It may cross other entries too, as Qt allows: while it heads for the submenu they do not take over, unless
+        // it rests on one.
+        if (action != openMenu()->menuAction()) {
+            if ((at - m_sloppyLast).manhattanLength() < kSloppyStep) {
+                if (m_sloppyTimer.isActive())
+                    return; // too short a step to tell: as before
+            } else {
+                const bool heading = movingToSubMenu(m_sloppyLast, at);
+                m_sloppyLast = at;
+                if (heading) {
+                    m_sloppyTimer.start();
+                    return;
+                }
+            }
+        }
+    }
+    m_sloppyTimer.stop();
+    m_sloppyLast = at;
+    setCurrent(action, true);
 }
 
 /*!
@@ -884,6 +949,7 @@ void QMenu::mouseReleaseEvent(QMouseEvent *event) {
 void QMenu::leaveEvent(QEvent *event) {
     (void)event;
     m_subMenuTimer.stop();
+    m_sloppyTimer.stop();
     if (!m_open && m_active) {
         m_active = nullptr;
         update();

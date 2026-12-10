@@ -1,0 +1,13 @@
+Every flag, one class.
+
+Qt has no flag module, so Nt has one of its own. Nt Flags draws national flags with QCountryFlag, a small value class in the style of Qt's.
+
+Look a flag up by its ISO 3166 code or by QLocale::Territory, then take it as a QImage, as SVG or paint it with QPainter. A country picker is a short loop over QCountryFlag::availableIsoCodes().
+
+No flag is approximated. Some are constructed in code from the country's construction sheet; the rest, including every flag with an emblem, come from Wikimedia Commons files kept unchanged with their source and licence. A flag without an accurate source is simply not available.
+
+There are more than 200, with the European Union and many subdivisions, and the test suite fails if one changes.
+
+https://github.com/open-nt/Nt6
+
+#cpp #qt #opensource #localization #gui

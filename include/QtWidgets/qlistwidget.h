@@ -81,7 +81,7 @@ private:
     QFont m_font;
     bool m_hasFont = false;
     bool m_selected = false;
-    Qt::ItemFlags m_flags = Qt::ItemIsSelectable | Qt::ItemIsEnabled;
+    Qt::ItemFlags m_flags = Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsDragEnabled;
     QSize m_sizeHint;
     QIcon m_icon;
     bool m_hidden = false;
@@ -220,7 +220,9 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void scrollContentsBy(int dx, int dy) override;
+    void startDrag(Qt::DropActions supportedActions) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -262,6 +264,8 @@ private:
     int m_current = -1;
     int m_anchor = -1;
     int m_pressed = -1;
+    QPoint m_dragStart;       // where the left button went down on an item
+    bool m_dragArmed = false; // a drag may start from m_dragStart
     int m_scrollRow = -1;
     bool m_selectionDirty = false;
     bool m_updating = false;

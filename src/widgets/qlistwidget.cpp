@@ -6,6 +6,8 @@
 #include <QtCore/qdatastream.h>
 
 #include <QtCore/qmimedata.h>
+#include <QtGui/qdrag.h>
+#include <QtGui/qwindow.h>
 
 #include <QtCore/qdebug.h>
 #include <QtGui/qevent.h>
@@ -279,7 +281,8 @@ void QListWidgetItem::setFont(const QFont &font) {
 /*!
     \fn Qt::ItemFlags QListWidgetItem::flags() const
 
-    Returns what the user can do with the item. The default is that it is enabled and selectable.
+    Returns what the user can do with the item. The default is that it is enabled and selectable, and can be
+    dragged from a list whose QAbstractItemView::dragEnabled() is \c true.
 
     \sa setFlags()
 */
@@ -450,7 +453,7 @@ void QListWidgetItem::setData(int role, const QVariant &value) {
 
     \differences
     There is no model and no \c QListView: the list keeps its items itself, so indexFromItem() returns an invalid
-    index and items() of MIME data is empty. supportedDragActions() is only kept. Dragging does not select a range,
+    index and items() of MIME data is empty. Dragging does not select a range,
     and typing a letter looks at one letter at a time. The rows
     are as wide as the viewport and long text is elided, so the list has no horizontal scroll bar. The list scrolls by
     pixels. The first item added becomes the current item, as in Qt.
@@ -1336,9 +1339,62 @@ void QListWidget::mousePressEvent(QMouseEvent *event) {
         moveCurrent(r);
         select(r, event->modifiers());
         scrollToRow(r);
+        m_dragStart = event->pos();
+        m_dragArmed = dragEnabled();
         emit itemPressed(item(r));
     }
     event->accept();
+}
+
+/*!
+    \reimp
+    \since 6.2
+
+    Starts a drag of the selected items once the mouse has moved QApplication::startDragDistance() with the left
+    button held from an item, if dragEnabled() is \c true; \a event is otherwise ignored.
+*/
+void QListWidget::mouseMoveEvent(QMouseEvent *event) {
+    if (m_dragArmed && (event->buttons() & Qt::LeftButton) &&
+        (event->pos() - m_dragStart).manhattanLength() >= QApplication::startDragDistance()) {
+        m_dragArmed = false;
+        m_pressed = -1; // the drag takes the release, so this press is not a click
+        startDrag(m_dragActions);
+        event->accept();
+        return;
+    }
+    if (!(event->buttons() & Qt::LeftButton))
+        m_dragArmed = false;
+    event->ignore();
+}
+
+/*!
+    \reimp
+    \since 6.2
+
+    Starts a drag of the selected items that have Qt::ItemIsDragEnabled, with the data that mimeData() makes for
+    them, allowing \a supportedActions. Items that are moved to another window are removed from the list.
+*/
+void QListWidget::startDrag(Qt::DropActions supportedActions) {
+    QList<QListWidgetItem *> dragged;
+    for (QListWidgetItem *it : selectedItems())
+        if (it->flags() & Qt::ItemIsDragEnabled)
+            dragged.append(it);
+    if (dragged.isEmpty())
+        return;
+    QMimeData *data = mimeData(dragged);
+    if (!data)
+        return;
+    auto *drag = new QDrag(this);
+    drag->setMimeData(data);
+    const Qt::DropAction result = drag->exec(supportedActions, defaultDropAction());
+    if (result == Qt::MoveAction && dragDropMode() != InternalMove && drag->target() != window()->windowHandle()) {
+        for (QListWidgetItem *it : dragged) {
+            const int r = row(it); // -1 if the drop took the item away already
+            if (r >= 0)
+                delete takeItem(r);
+        }
+    }
+    drag->deleteLater();
 }
 
 /*!
@@ -1903,7 +1959,7 @@ QListWidgetItem *QListWidget::itemFromIndex(const QModelIndex &index) const {
     \fn void QListWidget::setSupportedDragActions(Qt::DropActions actions)
     \since 6.0
 
-    Sets the actions a drag from the list allows to \a actions. Nt keeps the value.
+    Sets the actions a drag from the list allows to \a actions.
 */
 
 /*!

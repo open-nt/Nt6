@@ -1,0 +1,13 @@
+Maps, in a widget.
+
+Nt Location is the C++ API of Qt Location with OpenStreetMap built in: geocoding with Nominatim, routing with OSRM, and turn instructions for each segment of a route.
+
+Qt Location draws maps only in QML. Nt adds QGeoMapWidget for Widgets applications, with markers, lines, polygons, circles and routes on top.
+
+It looks for each tile in an offline directory first, then a disk cache, and only then on a tile server, so a vehicle without a network can use maps that were prepared beforehand. Point it at your own servers for a closed network.
+
+That is the last of this series. Which part of the Qt API should Nt take on next?
+
+https://github.com/open-nt/Nt6
+
+#cpp #qt #openstreetmap #gis #opensource

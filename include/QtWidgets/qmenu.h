@@ -174,6 +174,7 @@ private:
     QAction *mnemonicTarget(int key, bool *several) const;
     bool isSubMenuAction(const QAction *action) const;
     QMenu *openMenu() const;
+    bool movingToSubMenu(const QPoint &from, const QPoint &to) const;
     QMenuBar *menuBar() const;
     // A menu that the style asks to open its submenus in place (QMaterialStyle's vertical menu) shows the items of a
     // submenu in its own place, under a row that goes back to what it showed before.
@@ -195,6 +196,8 @@ private:
     QPointer<QWidget> m_previousFocus;
     QPointer<QWidget> m_bar;
     QTimer m_subMenuTimer;
+    QTimer m_sloppyTimer; // runs while the pointer crosses other entries on its way to the open submenu
+    QPoint m_sloppyLast;  // where the pointer was, to tell which way it moves
     QPointer<QAction> m_pendingSubMenu;
     mutable std::vector<Item> m_items;
     mutable QSize m_size;

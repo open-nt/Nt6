@@ -1,0 +1,11 @@
+An APK from your CMake.
+
+A project written for Qt 6 builds for Android against Nt with its CMakeLists.txt unchanged: find_package(Qt6), qt_add_executable(), a plain main(). The result is an APK that installs with adb install.
+
+Nt GUI draws into a NativeActivity with its own raster engine, so no Java is involved. Widgets, OpenGL ES and Vulkan applications, the on-screen keyboard and the clipboard work on an Android 14 phone.
+
+Early days still: the NDK has no OpenSSL, so there is no TLS on Android yet, and Nt Multimedia has cameras but no audio devices.
+
+https://open-nt.github.io/Nt6/
+
+#android #cpp #qt #ndk #opensource

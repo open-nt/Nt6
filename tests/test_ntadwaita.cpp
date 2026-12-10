@@ -445,19 +445,74 @@ static void testMenuAndTabs() {
     QAction *second = menu.addAction("Checked");
     second->setCheckable(true);
     second->setChecked(true);
-    menu.addMenu("More")->addAction("Inside");
+    QMenu *more = menu.addMenu("More");
+    more->addAction("Inside");
+    more->addAction("Second");
+    more->addAction("Third");
+    QAction *last = menu.addAction("Last");
     int triggered = 0;
     QObject::connect(first, &QAction::triggered, [&] { ++triggered; });
     menu.popup(window.mapToGlobal(QPoint(20, 20)));
     settle();
     CHECK(menu.isVisible() && menu.size() == menu.sizeHint());
     CHECK(menu.width() >= 160 && menu.width() < 400);
-    CHECK(menu.height() == 3 * 32 + 9 + 2 * 5);
+    CHECK(menu.height() == 4 * 32 + 9 + 2 * 5);
     const NtAdwaitaColors c = ntAdwaitaColors(false, false, QColor());
     const QImage shown = window.grab().toImage();
     const QRect place = menu.geometry();
     CHECK(near(shown.pixelColor(place.right() - 3, place.center().y() + 3), c.popover));
     CHECK(near(shown.pixelColor(place.left(), place.top()), c.window)); // a round corner
+    // The entries stand in from the edge of the menu by more than the submenu overlaps it: the submenu stays open
+    // while the pointer crosses that margin on its way there, and over the separator.
+    const auto hover = [&](const QPoint &at) {
+        QMouseEvent move(QEvent::MouseMove, QPointF(at), QPointF(menu.mapToGlobal(at)), Qt::NoButton, Qt::NoButton,
+                         Qt::NoModifier);
+        QCoreApplication::sendEvent(&menu, &move);
+    };
+    QAction *moreAction = more->menuAction();
+    const QRect moreRect = menu.actionGeometry(moreAction);
+    CHECK(moreRect.right() < menu.width() - 3);
+    {
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(moreRect.center()),
+                          QPointF(menu.mapToGlobal(moreRect.center())), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&menu, &press);
+    }
+    CHECK(more->isVisible());
+    for (int x = moreRect.right() - 1; x < menu.width() - 2; ++x)
+        hover(QPoint(x, moreRect.center().y()));
+    CHECK(more->isVisible() && menu.activeAction() == moreAction);
+    hover(QPoint(moreRect.center().x(), menu.actionGeometry(second).top() - 5)); // the separator
+    CHECK(more->isVisible());
+    // Across another entry towards the submenu, it stays open, as in Qt; moving away, or resting there, closes it.
+    const auto pressMore = [&] {
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(moreRect.center()),
+                          QPointF(menu.mapToGlobal(moreRect.center())), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&menu, &press);
+    };
+    const QRect lastRect = menu.actionGeometry(last);
+    const QPoint from(moreRect.left() + 4, moreRect.bottom() - 1);
+    const QPoint across(moreRect.left() + 34, lastRect.top() + 2);
+    pressMore();
+    CHECK(more->isVisible());
+    hover(from);
+    hover(across);
+    CHECK(more->isVisible() && menu.activeAction() == moreAction);
+    hover(across + QPoint(20, 1));
+    CHECK(more->isVisible() && menu.activeAction() == moreAction);
+    hover(across + QPoint(8, 1)); // back, away from it
+    CHECK(!more->isVisible() && menu.activeAction() == last);
+    pressMore();
+    hover(from);
+    hover(across);
+    CHECK(more->isVisible());
+    wait(1200); // it rests on the other entry
+    CHECK(!more->isVisible() && menu.activeAction() == last);
+    // Straight down to another entry closes it at once.
+    pressMore();
+    hover(moreRect.center());
+    hover(lastRect.center());
+    CHECK(!more->isVisible());
+    hover(menu.actionGeometry(first).center());
     click(&menu, menu.actionGeometry(first).center());
     CHECK(triggered == 1);
 

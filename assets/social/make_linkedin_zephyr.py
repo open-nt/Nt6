@@ -51,7 +51,7 @@ def z1():
         t.text(x + cw / 2, top + 64, big, FONT("Bold", 56), NEON, "mm")
         t.text(x + cw / 2, top + 118, small, FONT("Regular", 26), MUTED, "mm")
     takeaway(t, "Core and Network, cross built as a Zephyr module.")
-    save(t, "nt-zephyr-1-qt-on-an-rtos.png")
+    save(t, "nt-zephyr-1-qt-on-an-rtos/nt-zephyr-1-qt-on-an-rtos.png")
 
 
 # 2 ---------------------------------------------------------------
@@ -67,7 +67,7 @@ def z2():
     y = bullet(t, PAD, y + 20, "Link the app with Nt::Core and Nt::Network.", 32)
     y = bullet(t, PAD, y + 20, "ntmoc and ntrcc are built for the host automatically.", 32)
     takeaway(t, "Nt is a Zephyr module: a few Kconfig lines and you build.")
-    save(t, "nt-zephyr-2-prj-conf.png")
+    save(t, "nt-zephyr-2-prj-conf/nt-zephyr-2-prj-conf.png")
 
 
 # 3 ---------------------------------------------------------------
@@ -92,7 +92,7 @@ def z3():
     y = top + h
     t.text(PAD, y + 34, "west build -b mps2/an385 examples/zephyr/qemu -t run", MONO(23), MUTED)
     takeaway(t, "A signal, a socket and a thread, checked on every build.")
-    save(t, "nt-zephyr-3-qemu.png")
+    save(t, "nt-zephyr-3-qemu/nt-zephyr-3-qemu.png")
 
 
 # 4 ---------------------------------------------------------------
@@ -109,7 +109,7 @@ def z4():
     y = bullet(t, PAD, y + 16, "Name the certificates to trust: Zephyr has no CA store.", 30)
     y = bullet(t, PAD, y + 16, "Give the board the time of day, so dates can be checked.", 30)
     takeaway(t, "QTcpSocket, QTcpServer and QSslSocket on Zephyr's stack.")
-    save(t, "nt-zephyr-4-tls.png")
+    save(t, "nt-zephyr-4-tls/nt-zephyr-4-tls.png")
 
 
 # 5 ---------------------------------------------------------------
@@ -128,7 +128,7 @@ def z5():
     t.paste(icon, PAD + 36, top + 28)
     t.text(PAD + 36 + 54 + 26, top + 55, "Try it on your board. Tell us.", FONT("Bold", 40), PINE, "lm")
     takeaway(t, "An honest first step. Boards and bug reports welcome.")
-    save(t, "nt-zephyr-5-early-days.png")
+    save(t, "nt-zephyr-5-early-days/nt-zephyr-5-early-days.png")
 
 
 for fn in (z1, z2, z3, z4, z5):

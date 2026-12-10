@@ -678,8 +678,13 @@ struct DropItem : QGraphicsRectItem {
 };
 
 // Drags the first item of `tree` to `to` in `window`, with the moves and the release sent from the drag's loop.
+static void dragFrom(QWidget *window, const QPoint &from, const QPoint &to, const QPoint &via = QPoint(-1, -1));
 static void dragTo(QWidget *window, QTreeWidget *tree, const QPoint &to, const QPoint &via = QPoint(-1, -1)) {
-    const QPoint from = tree->viewport()->mapTo(window, tree->visualItemRect(tree->topLevelItem(0)).center());
+    dragFrom(window, tree->viewport()->mapTo(window, tree->visualItemRect(tree->topLevelItem(0)).center()), to, via);
+}
+
+// Drags from `from` to `to` in `window`, with the moves and the release sent from the drag's loop.
+static void dragFrom(QWidget *window, const QPoint &from, const QPoint &to, const QPoint &via) {
     sendMouse(window, QEvent::MouseButtonPress, from, Qt::LeftButton);
     QTimer::singleShot(20, window, [=] {
         QWindow *handle = window->windowHandle();
@@ -751,6 +756,47 @@ static void testDragAndDrop() {
     dragTo(&window, tree, onItem);
     settle();
     CHECK(item->dropped == "camera");
+
+    // A QListWidget palette, as gva-designer's: a header that cannot be dragged, then the entries.
+    struct PaletteList : QListWidget {
+        QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override {
+            auto *data = new QMimeData;
+            data->setData(QStringLiteral("application/x-part"), items.value(0) ? items.first()->text().toUtf8() : "");
+            return data;
+        }
+    };
+    tree->hide();
+    auto *list = new PaletteList;
+    list->setParent(&window);
+    list->setGeometry(0, 0, 120, 300);
+    list->setDragEnabled(true);
+    list->setDragDropMode(QAbstractItemView::DragOnly);
+    list->setSelectionMode(QAbstractItemView::SingleSelection);
+    auto *header = new QListWidgetItem(QStringLiteral("Sensors"), list);
+    header->setFlags(Qt::NoItemFlags);
+    auto *entry = new QListWidgetItem(QStringLiteral("radar"), list);
+    CHECK(entry->flags() & Qt::ItemIsDragEnabled);
+    list->show();
+    view->setScene(&scene);
+    settle();
+    scene.dropped.clear();
+    const auto centre = [&](QListWidgetItem *it) {
+        return list->viewport()->mapTo(&window, list->visualItemRect(it).center());
+    };
+    dragFrom(&window, centre(entry), inView);
+    settle();
+    CHECK(scene.dropped == "radar" && qAbs(scene.droppedAt.x() - 50) <= 2 && qAbs(scene.droppedAt.y() - 50) <= 2);
+    CHECK(list->count() == 2); // a copy: the entry stays in the palette
+    // The header cannot be dragged, and neither can an entry once dragging is off.
+    scene.dropped.clear();
+    list->clearSelection();
+    dragFrom(&window, centre(header), inView);
+    settle();
+    CHECK(scene.dropped.isEmpty());
+    list->setDragEnabled(false);
+    dragFrom(&window, centre(entry), inView);
+    settle();
+    CHECK(scene.dropped.isEmpty());
 
     // QDrag on its own: no window takes it.
     auto *drag = new QDrag(&window);

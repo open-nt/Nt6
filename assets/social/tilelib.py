@@ -145,7 +145,8 @@ class Tile:
 
     def save(self, name):
         out = self.img.convert("RGB").resize((self.w, self.h), Image.LANCZOS)
-        path = os.path.join(OUT, name)
+        path = os.path.join(OUT, name)  # name may hold a folder: the LinkedIn posts have one each
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         out.save(path, optimize=True)
         print(path, out.size)
 

@@ -695,6 +695,8 @@ static void testRichProperties() {
     CHECK(item && item->text(1).startsWith(QLatin1Char('[')));
     item = editor.itemFor(QStringLiteral("cursor"));
     CHECK(item && item->text(1) == QLatin1String("ArrowCursor"));
+    CHECK(editor.itemFor(QStringLiteral("styleSheet")) &&
+          editor.itemFor(QStringLiteral("styleSheet"))->flags() & Qt::ItemIsEnabled);
     CHECK(editor.itemFor(QStringLiteral("icon")) != nullptr && editor.itemFor(QStringLiteral("shortcut")) != nullptr);
     // In-place editing of the text of a button.
     form.setSelection({form.widgetNamed(QStringLiteral("pushButton"))});
@@ -705,6 +707,16 @@ static void testRichProperties() {
     inplace->editingFinished();
     CHECK(form.widgetNamed(QStringLiteral("pushButton"))->property("text").toString() == QLatin1String("Send"));
     CHECK(form.contents().contains(QLatin1String("<string>Send</string>")));
+    // The translation settings of the text.
+    QWidget *sb = form.widgetNamed(QStringLiteral("pushButton"));
+    CHECK(form.isTranslatable(sb, QStringLiteral("text")));
+    form.setTranslation(sb, QStringLiteral("text"), false, QStringLiteral("Imperative"));
+    CHECK(!form.isTranslatable(sb, QStringLiteral("text")) &&
+          form.translationComment(sb, QStringLiteral("text")) == QLatin1String("Imperative"));
+    CHECK(form.contents().contains(QLatin1String("<string notr=\"true\" comment=\"Imperative\">Send</string>")));
+    form.commandHistory()->undo();
+    CHECK(form.isTranslatable(sb, QStringLiteral("text")) &&
+          form.translationComment(sb, QStringLiteral("text")).isEmpty());
     // Escape gives it up.
     CHECK(form.editText(form.widgetNamed(QStringLiteral("pushButton"))));
     form.textEditor()->setText(QStringLiteral("Nope"));

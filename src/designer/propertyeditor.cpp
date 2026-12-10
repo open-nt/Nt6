@@ -48,6 +48,12 @@ enum Roles {
 
 enum Kind { Group, Plain, Bool, Enum, Flags, FlagBit, Size, Point, Rect, Policy, PolicyPart, Part, ReadOnly, Dialog };
 
+// Strings that are mostly more than one line: a style sheet, a tool tip, the rich text of a label.
+bool isLongText(const QMetaProperty &p) {
+    const QByteArray n = p.name();
+    return n == "styleSheet" || n == "toolTip" || n == "whatsThis" || n == "statusTip" || n == "accessibleDescription";
+}
+
 QString dialogText(const QVariant &value, int type) {
     switch (type) {
     case QMetaType::QStringList:
@@ -278,6 +284,10 @@ void PropertyEditor::fill(QTreeWidgetItem *item, const QVariant &value, const QM
         }
         child(tr("Horizontal Stretch"), Part, 2)->setData(1, Qt::EditRole, sp.horizontalStretch());
         child(tr("Vertical Stretch"), Part, 3)->setData(1, Qt::EditRole, sp.verticalStretch());
+    } else if (type == QMetaType::QString && isLongText(meta)) {
+        item->setData(0, KindRole, Dialog);
+        item->setText(1, value.toString().split(QLatin1Char('\n')).value(0));
+        item->setFlags(flags);
     } else if (type == QMetaType::QStringList || type == QMetaType::QColor || type == QMetaType::QFont ||
                type == QMetaType::QCursor || type == QMetaType::QKeySequence || type == QMetaType::QPixmap ||
                type == QMetaType::QIcon) {
@@ -511,6 +521,12 @@ void PropertyEditor::openDialog(QTreeWidgetItem *item, int column) {
         const QFont f = QFontDialog::getFont(&ok, current.value<QFont>(), this);
         if (ok)
             result = QVariant::fromValue(f);
+    } else if (type == QMetaType::QString) {
+        bool ok = false;
+        const QString text =
+            QInputDialog::getMultiLineText(this, tr("Edit %1").arg(property), tr("Text:"), current.toString(), &ok);
+        if (ok)
+            result = text;
     } else if (type == QMetaType::QStringList) {
         bool ok = false;
         const QString text = QInputDialog::getMultiLineText(this, tr("Edit List"), tr("One entry on each line:"),
@@ -574,8 +590,32 @@ void PropertyEditor::contextMenu(const QPoint &pos) {
             m_form->resetLayoutProperty(m_form->currentWidget(), property.mid(7));
         return;
     }
-    if (menu.exec(m_tree->viewport()->mapToGlobal(pos)) == reset)
+    QAction *translatable = nullptr;
+    QAction *comment = nullptr;
+    QWidget *w = m_form->currentWidget();
+    const int mi = w->metaObject()->indexOfProperty(property.toUtf8().constData());
+    if (mi >= 0 && w->metaObject()->property(mi).metaType().id() == QMetaType::QString &&
+        m_form->isPropertyChanged(w, property)) {
+        menu.addSeparator();
+        translatable = menu.addAction(tr("Translatable"));
+        translatable->setCheckable(true);
+        translatable->setChecked(m_form->isTranslatable(w, property));
+        comment = menu.addAction(tr("Comment for the Translator..."));
+    }
+    QAction *chosen = menu.exec(m_tree->viewport()->mapToGlobal(pos));
+    if (!chosen)
+        return;
+    if (chosen == reset) {
         m_form->resetProperty(m_form->selectedWidgets(), property);
+    } else if (chosen == translatable) {
+        m_form->setTranslation(w, property, translatable->isChecked(), m_form->translationComment(w, property));
+    } else if (chosen == comment) {
+        bool ok = false;
+        const QString text = QInputDialog::getText(this, tr("Comment for the Translator"), tr("Comment:"),
+                                                   QLineEdit::Normal, m_form->translationComment(w, property), &ok);
+        if (ok)
+            m_form->setTranslation(w, property, m_form->isTranslatable(w, property), text);
+    }
 }
 
 void PropertyEditor::applyFilter(const QString &text) {

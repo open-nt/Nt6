@@ -176,9 +176,10 @@ public:
         DomPtr oldElement, newElement;
         QVariant oldValue, newValue;
     };
-    PropertyCommand(FormWindow *fw, QString property, QList<Entry> entries, const QString &text)
-        : QUndoCommand(text), m_fw(fw), m_property(std::move(property)), m_entries(std::move(entries)) {}
-    int id() const override { return PropertyId; }
+    PropertyCommand(FormWindow *fw, QString property, QList<Entry> entries, const QString &text, bool mergeable = true)
+        : QUndoCommand(text), m_fw(fw), m_property(std::move(property)), m_entries(std::move(entries)),
+          m_mergeable(mergeable) {}
+    int id() const override { return m_mergeable ? PropertyId : -1; }
     bool mergeWith(const QUndoCommand *other) override {
         const auto *o = dynamic_cast<const PropertyCommand *>(other);
         if (!o || o->m_property != m_property || o->m_entries.size() != m_entries.size())
@@ -207,6 +208,7 @@ private:
     FormWindow *m_fw;
     QString m_property;
     QList<Entry> m_entries;
+    bool m_mergeable;
 };
 
 class RenameCommand : public QUndoCommand {
@@ -1475,6 +1477,45 @@ void FormWindow::setPropertyValue(const QList<QWidget *> &widgets, const QString
     m_stack->push(new PropertyCommand(this, name, entries, text));
     if (entries.size() > 1)
         m_stack->endMacro();
+}
+
+bool FormWindow::isTranslatable(const QObject *object, const QString &name) const {
+    const auto *w = qobject_cast<const QWidget *>(object);
+    const DomNode *n = w ? nodeOf(w) : nullptr;
+    const int pi = n ? propertyIndex(*n, name) : -1;
+    const DomNode *str = pi >= 0 ? n->children.at(pi)->child(QStringLiteral("string")) : nullptr;
+    return !str || str->attribute(QStringLiteral("notr")) != QLatin1String("true");
+}
+
+QString FormWindow::translationComment(const QObject *object, const QString &name) const {
+    const auto *w = qobject_cast<const QWidget *>(object);
+    const DomNode *n = w ? nodeOf(w) : nullptr;
+    const int pi = n ? propertyIndex(*n, name) : -1;
+    const DomNode *str = pi >= 0 ? n->children.at(pi)->child(QStringLiteral("string")) : nullptr;
+    return str ? str->attribute(QStringLiteral("comment")) : QString();
+}
+
+void FormWindow::setTranslation(QWidget *widget, const QString &name, bool translatable, const QString &comment) {
+    DomNode *n = widget ? nodeOf(widget) : nullptr;
+    const int pi = n ? propertyIndex(*n, name) : -1;
+    if (pi < 0 || !n->children.at(pi)->child(QStringLiteral("string")))
+        return;
+    if (isTranslatable(widget, name) == translatable && translationComment(widget, name) == comment)
+        return;
+    PropertyCommand::Entry e;
+    e.widget = widget->objectName();
+    e.oldElement = n->children.at(pi);
+    e.newElement = cloneNode(*e.oldElement);
+    DomNode *str = e.newElement->child(QStringLiteral("string"));
+    auto set = [&](const QString &attribute, const QString &value) {
+        auto &attrs = str->attributes;
+        attrs.removeIf([&](const auto &a) { return a.first == attribute; });
+        if (!value.isEmpty())
+            str->setAttribute(attribute, value);
+    };
+    set(QStringLiteral("notr"), translatable ? QString() : QStringLiteral("true"));
+    set(QStringLiteral("comment"), comment);
+    m_stack->push(new PropertyCommand(this, name, {e}, tr("Change Translation of %1").arg(name), false));
 }
 
 void FormWindow::resetProperty(const QList<QWidget *> &widgets, const QString &name) {

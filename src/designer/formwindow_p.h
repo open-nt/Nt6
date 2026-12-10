@@ -113,6 +113,12 @@ public:
     void resetProperty(const QList<QWidget *> &widgets, const QString &name);
     // Whether the property is written for the object: the form has an element for it.
     bool isPropertyChanged(const QObject *object, const QString &name) const;
+    // The translation settings of a string property as the form has them: whether the string is translated (not
+    // marked notr) and its comment for the translator.
+    bool isTranslatable(const QObject *object, const QString &name) const;
+    QString translationComment(const QObject *object, const QString &name) const;
+    // Changes them; the property must have a value in the form (a string that is still the default has none yet).
+    void setTranslation(QWidget *widget, const QString &name, bool translatable, const QString &comment);
 
     QSize grid() const { return m_grid; }
     void setGrid(const QSize &grid);

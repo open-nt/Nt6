@@ -43,6 +43,15 @@ inline constexpr const char *MoveMimeType = "application/x-ntdesigner-move";
 // The mime type of a widget that is dragged out of the widget box: the class name as text.
 inline constexpr const char *WidgetMimeType = "application/x-ntdesigner-widget";
 
+// A connection of the form: the signal of the sender is connected to the slot of the receiver (names of widgets and
+// signatures such as "clicked()" and "setText(QString)").
+struct Connection {
+    QString sender, signal, receiver, slot;
+    bool operator==(const Connection &o) const {
+        return sender == o.sender && signal == o.signal && receiver == o.receiver && slot == o.slot;
+    }
+};
+
 class FormWindow : public QDesignerFormWindowInterface {
     Q_OBJECT
 public:
@@ -172,6 +181,23 @@ public:
     // properties that the new class does not have are dropped.
     QStringList morphTargets(const QWidget *widget) const;
     void morph(QWidget *widget, const QString &className);
+    // Signals and slots: the connections that the form lists, and adding, changing and removing one (each is one
+    // undo step). A connection whose widget is deleted goes with it. signalsOf() and slotsOf() list the signatures of
+    // a widget; the ones that only QObject and QWidget declare are left out unless `inherited`.
+    QList<Connection> connections() const;
+    bool addConnection(const Connection &connection);
+    void removeConnection(int index);
+    static QStringList signalsOf(const QObject *object, bool inherited = false);
+    static QStringList slotsOf(const QObject *object, bool inherited = false);
+    // Buddies: the widget that the label gives the focus to (its name), empty for none.
+    QString buddyOf(const QWidget *label) const;
+    bool setBuddy(QWidget *label, const QString &buddyName);
+    // The tab order: the names of the widgets in the order of the tab key. Without tab stops in the form it is the
+    // order of the widgets that take the focus. setTabOrder() lists them all in the form.
+    QStringList tabOrder() const;
+    void setTabOrder(const QStringList &names);
+    // Asks for the tab order in a list that can be reordered; sets it if accepted.
+    void editTabOrder();
     // The parts of a QMainWindow as the form has them: its menu bar, status bar and tool bars, and the menus of the
     // menu bar with their actions. Each is one undo step. Names of new things are free names made from the title.
     bool isMainWindow(const QWidget *widget) const;

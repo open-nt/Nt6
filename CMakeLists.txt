@@ -1438,10 +1438,12 @@ add_library(NtDesigner
     src/designer/qdesignerformwindowinterface.cpp
     src/designer/formwindow.cpp
     src/designer/formlayout.cpp
+    src/designer/formedit.cpp
     src/designer/propertysheet.cpp
     src/designer/widgetbox.cpp
     src/designer/objectinspector.cpp
     src/designer/propertyeditor.cpp
+    src/designer/signalsloteditor.cpp
 )
 add_library(Nt::Designer ALIAS NtDesigner)
 add_library(Qt6::Designer ALIAS NtDesigner)

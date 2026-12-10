@@ -4,6 +4,7 @@
 #include "formwindow_p.h"
 #include "objectinspector_p.h"
 #include "propertyeditor_p.h"
+#include "signalsloteditor_p.h"
 #include "templates.h"
 #include "widgetbox_p.h"
 
@@ -193,6 +194,8 @@ void DesignerMainWindow::createDocks() {
     dock(tr("Widget Box"), QStringLiteral("widgetBox"), m_widgetBox, Qt::LeftDockWidgetArea);
     dock(tr("Object Inspector"), QStringLiteral("objectInspector"), m_inspector, Qt::RightDockWidgetArea);
     dock(tr("Property Editor"), QStringLiteral("propertyEditor"), m_properties, Qt::RightDockWidgetArea);
+    m_signalSlots = new SignalSlotEditor(this);
+    dock(tr("Signal/Slot Editor"), QStringLiteral("signalSlotEditor"), m_signalSlots, Qt::BottomDockWidgetArea);
     connect(m_widgetBox, &WidgetBox::widgetActivated, this, &DesignerMainWindow::insertFromBox);
 }
 
@@ -516,6 +519,7 @@ void DesignerMainWindow::formActivated(QMdiSubWindow *window) {
     m_undoGroup->setActiveStack(f ? f->commandHistory() : nullptr);
     m_inspector->setFormWindow(f);
     m_properties->setFormWindow(f);
+    m_signalSlots->setFormWindow(f);
     updateActions();
 }
 

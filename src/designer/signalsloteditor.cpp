@@ -1,0 +1,161 @@
+// MIT License - see LICENSE
+#include "signalsloteditor_p.h"
+
+#include <QtCore/qmetaobject.h>
+#include <QtGui/qundostack.h>
+#include <QtWidgets/qboxlayout.h>
+#include <QtWidgets/qcheckbox.h>
+#include <QtWidgets/qcombobox.h>
+#include <QtWidgets/qdialog.h>
+#include <QtWidgets/qdialogbuttonbox.h>
+#include <QtWidgets/qformlayout.h>
+#include <QtWidgets/qheaderview.h>
+#include <QtWidgets/qpushbutton.h>
+#include <QtWidgets/qtablewidget.h>
+
+namespace QtDesignerPrivate {
+
+SignalSlotEditor::SignalSlotEditor(QWidget *parent) : QWidget(parent) {
+    m_table = new QTableWidget(0, 4, this);
+    m_table->setHorizontalHeaderLabels({tr("Sender"), tr("Signal"), tr("Receiver"), tr("Slot")});
+    m_table->horizontalHeader()->setStretchLastSection(true);
+    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_addButton = new QPushButton(tr("Add"), this);
+    m_changeButton = new QPushButton(tr("Change..."), this);
+    m_removeButton = new QPushButton(tr("Delete"), this);
+    auto *buttons = new QHBoxLayout;
+    buttons->addWidget(m_addButton);
+    buttons->addWidget(m_changeButton);
+    buttons->addWidget(m_removeButton);
+    buttons->addStretch();
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addLayout(buttons);
+    layout->addWidget(m_table);
+    connect(m_addButton, &QPushButton::clicked, this, &SignalSlotEditor::add);
+    connect(m_changeButton, &QPushButton::clicked, this, &SignalSlotEditor::change);
+    connect(m_removeButton, &QPushButton::clicked, this, &SignalSlotEditor::remove);
+    connect(m_table, &QTableWidget::itemSelectionChanged, this, &SignalSlotEditor::updateButtons);
+    connect(m_table, &QTableWidget::cellDoubleClicked, this, [this] { change(); });
+    updateButtons();
+}
+
+void SignalSlotEditor::setFormWindow(FormWindow *form) {
+    if (m_form)
+        disconnect(m_form, nullptr, this, nullptr);
+    m_form = form;
+    if (form) {
+        connect(form, &FormWindow::structureChanged, this, &SignalSlotEditor::rebuild);
+        connect(form, &QObject::destroyed, this, [this] { m_table->setRowCount(0); });
+    }
+    rebuild();
+}
+
+void SignalSlotEditor::rebuild() {
+    const int current = m_table->currentRow();
+    m_table->setRowCount(0);
+    if (m_form) {
+        const QList<Connection> list = m_form->connections();
+        m_table->setRowCount(int(list.size()));
+        for (int i = 0; i < list.size(); ++i) {
+            const Connection &c = list.at(i);
+            const QString texts[] = {c.sender, c.signal, c.receiver, c.slot};
+            for (int col = 0; col < 4; ++col)
+                m_table->setItem(i, col, new QTableWidgetItem(texts[col]));
+        }
+        if (current >= 0 && current < list.size())
+            m_table->selectRow(current);
+    }
+    updateButtons();
+}
+
+void SignalSlotEditor::updateButtons() {
+    m_addButton->setEnabled(m_form != nullptr);
+    const bool any = m_form && m_table->currentRow() >= 0;
+    m_changeButton->setEnabled(any);
+    m_removeButton->setEnabled(any);
+}
+
+bool SignalSlotEditor::editConnection(QWidget *parent, FormWindow *form, Connection *connection) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle(tr("Configure Connection"));
+    auto *sender = new QComboBox(&dialog);
+    auto *signal = new QComboBox(&dialog);
+    auto *receiver = new QComboBox(&dialog);
+    auto *slot = new QComboBox(&dialog);
+    auto *inherited = new QCheckBox(tr("Show signals and slots inherited from QWidget"), &dialog);
+    QStringList names;
+    for (const QWidget *w : form->formWidgets())
+        names << w->objectName();
+    sender->addItems(names);
+    receiver->addItems(names);
+    auto fill = [&] {
+        const QString s = signal->currentText(), t = slot->currentText();
+        signal->clear();
+        slot->clear();
+        signal->addItems(FormWindow::signalsOf(form->widgetNamed(sender->currentText()), inherited->isChecked()));
+        slot->addItems(FormWindow::slotsOf(form->widgetNamed(receiver->currentText()), inherited->isChecked()));
+        if (int i = int(signal->findText(s)); i >= 0)
+            signal->setCurrentIndex(i);
+        if (int i = int(slot->findText(t)); i >= 0)
+            slot->setCurrentIndex(i);
+    };
+    sender->setCurrentIndex(qMax(0, int(sender->findText(connection->sender))));
+    receiver->setCurrentIndex(qMax(0, int(receiver->findText(connection->receiver))));
+    fill();
+    if (int i = int(signal->findText(connection->signal)); i >= 0)
+        signal->setCurrentIndex(i);
+    if (int i = int(slot->findText(connection->slot)); i >= 0)
+        slot->setCurrentIndex(i);
+    connect(sender, &QComboBox::currentTextChanged, &dialog, fill);
+    connect(receiver, &QComboBox::currentTextChanged, &dialog, fill);
+    connect(inherited, &QCheckBox::toggled, &dialog, fill);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *layout = new QFormLayout(&dialog);
+    layout->addRow(tr("Sender:"), sender);
+    layout->addRow(tr("Signal:"), signal);
+    layout->addRow(tr("Receiver:"), receiver);
+    layout->addRow(tr("Slot:"), slot);
+    layout->addRow(inherited);
+    layout->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted)
+        return false;
+    *connection = {sender->currentText(), signal->currentText(), receiver->currentText(), slot->currentText()};
+    return true;
+}
+
+void SignalSlotEditor::add() {
+    if (!m_form)
+        return;
+    Connection c;
+    if (editConnection(this, m_form, &c))
+        m_form->addConnection(c);
+}
+
+void SignalSlotEditor::change() {
+    const int row = m_table->currentRow();
+    if (!m_form || row < 0 || row >= m_form->connections().size())
+        return;
+    Connection c = m_form->connections().at(row);
+    const Connection before = c;
+    if (!editConnection(this, m_form, &c) || c == before)
+        return;
+    m_form->commandHistory()->beginMacro(tr("Change Connection"));
+    m_form->removeConnection(row);
+    m_form->addConnection(c);
+    m_form->commandHistory()->endMacro();
+}
+
+void SignalSlotEditor::remove() {
+    const int row = m_table->currentRow();
+    if (m_form && row >= 0)
+        m_form->removeConnection(row);
+}
+
+} // namespace QtDesignerPrivate
+
+#include "moc_signalsloteditor_p.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

@@ -16,6 +16,7 @@
 #include <QtGui/qundostack.h>
 #include <QtUiTools/quiloader.h>
 #include <QtWidgets/qinputdialog.h>
+#include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qstackedwidget.h>
 #include <QtWidgets/qtoolbox.h>
@@ -849,6 +850,22 @@ public:
             });
             menu.addSeparator();
         }
+        if (QWidget *w = m_fw->currentWidget(); w && qobject_cast<QLabel *>(w)) {
+            QMenu *buddy = menu.addMenu(tr("Set Buddy"));
+            QPointer<QWidget> label(w);
+            FormWindow *fw = m_fw;
+            buddy->addAction(tr("(none)"), m_fw, [=] {
+                if (label)
+                    fw->setBuddy(label, QString());
+            });
+            for (const QWidget *c : m_fw->formWidgets())
+                if (c != w && c != m_fw->mainContainer() && c->focusPolicy() != Qt::NoFocus)
+                    buddy->addAction(c->objectName(), m_fw, [=] {
+                        if (label)
+                            fw->setBuddy(label, c->objectName());
+                    });
+        }
+        menu.addAction(tr("Edit Tab Order..."), m_fw, &FormWindow::editTabOrder);
         for (bool rows : {false, true}) {
             QWidget *w = m_fw->currentWidget();
             if (!w || !m_fw->hasHeaders(w, rows))

@@ -308,4 +308,12 @@ Milestone 6, part 3 (2026-12-10): dock widgets of a main window, the column and 
 menu bar, `QMdiArea` and `QWizard` pages (the form builder has no wizard pages yet), the items of tree and table
 widgets and icons in items, the promoted widgets dialog.
 
-Next: milestone 7, unless one of those is wanted first.
+Milestone 7, part 1 (2026-12-10), `formedit.cpp` and `signalsloteditor.cpp`: the model of the other modes as edits of
+the tree: connections (add, delete, the signals and slots of a widget with the "inherited from QWidget" switch),
+buddies (`buddy` as `cstring`), the tab order (`tabstops`). The Signal/Slot Editor dock (a table with Add, Change and
+Delete and the connection dialog), "Set Buddy" in the context menu of a label, "Edit Tab Order..." as a list dialog.
+Left in milestone 7: the modes themselves on the form (drag an arrow for a connection, drag a buddy line, click the
+numbers of the tab order, the mode tool bar), user-declared signals and slots of the form (`<slots>`), the Action
+Editor, the Resource Browser and the `.qrc` editor.
+
+Next: the rest of milestone 7.

@@ -13,6 +13,7 @@
 #include "objectinspector_p.h"
 #include "propertyeditor_p.h"
 #include "propertysheet_p.h"
+#include "signalsloteditor_p.h"
 #include "widgetbox_p.h"
 
 #include <cstdio>
@@ -941,6 +942,73 @@ static void testMainWindow() {
     CHECK(!form.hasMenuBar(form.mainContainer()) && !form.hasStatusBar(form.mainContainer()));
 }
 
+static void testConnections() {
+    FormWindow form;
+    load(form, kBlank);
+    form.resize(form.sizeHint());
+    form.show();
+    addAt(form, "QPushButton", 20, 20);
+    addAt(form, "QLineEdit", 20, 70);
+    addAt(form, "QLabel", 20, 120);
+    // The signals and slots of a widget.
+    const QStringList sigs = FormWindow::signalsOf(form.widgetNamed(QStringLiteral("pushButton")));
+    CHECK(sigs.contains(QStringLiteral("clicked(bool)")) && sigs.contains(QStringLiteral("toggled(bool)")));
+    CHECK(!sigs.contains(QStringLiteral("destroyed(QObject*)")));
+    CHECK(FormWindow::signalsOf(form.widgetNamed(QStringLiteral("pushButton")), true)
+              .contains(QStringLiteral("destroyed(QObject*)")));
+    const QStringList slts = FormWindow::slotsOf(form.widgetNamed(QStringLiteral("lineEdit")));
+    CHECK(slts.contains(QStringLiteral("clear()")) && slts.contains(QStringLiteral("setText(QString)")));
+    // Connections.
+    const Connection c{QStringLiteral("pushButton"), QStringLiteral("clicked()"), QStringLiteral("lineEdit"),
+                       QStringLiteral("clear()")};
+    CHECK(form.connections().isEmpty());
+    CHECK(form.addConnection(c) && form.connections() == QList<Connection>{c});
+    CHECK(!form.addConnection(c)); // twice
+    CHECK(!form.addConnection(
+        {QStringLiteral("nope"), QStringLiteral("clicked()"), QStringLiteral("lineEdit"), QStringLiteral("clear()")}));
+    CHECK(form.contents().contains(QLatin1String("<sender>pushButton</sender>")) &&
+          form.contents().contains(QLatin1String("<slot>clear()</slot>")));
+    FormWindow again;
+    again.setContents(form.contents());
+    CHECK(again.connections() == QList<Connection>{c});
+    form.removeConnection(0);
+    CHECK(form.connections().isEmpty());
+    form.commandHistory()->undo();
+    CHECK(form.connections().size() == 1);
+    // Deleting the widget takes the connection.
+    form.setSelection({form.widgetNamed(QStringLiteral("lineEdit"))});
+    form.deleteSelection();
+    CHECK(form.connections().isEmpty());
+    form.commandHistory()->undo();
+    CHECK(form.connections().size() == 1);
+    // The Signal/Slot Editor lists them and follows the form.
+    SignalSlotEditor editor;
+    editor.setFormWindow(&form);
+    CHECK(editor.table()->rowCount() == 1 && editor.table()->item(0, 1)->text() == QLatin1String("clicked()"));
+    form.removeConnection(0);
+    CHECK(editor.table()->rowCount() == 0);
+    form.commandHistory()->undo();
+    CHECK(editor.table()->rowCount() == 1);
+    // A buddy.
+    CHECK(form.buddyOf(form.widgetNamed(QStringLiteral("label"))).isEmpty());
+    CHECK(form.setBuddy(form.widgetNamed(QStringLiteral("label")), QStringLiteral("lineEdit")));
+    CHECK(form.buddyOf(form.widgetNamed(QStringLiteral("label"))) == QLatin1String("lineEdit"));
+    CHECK(form.contents().contains(QLatin1String("<cstring>lineEdit</cstring>")));
+    CHECK(!form.setBuddy(form.widgetNamed(QStringLiteral("pushButton")), QStringLiteral("lineEdit"))); // not a label
+    CHECK(form.setBuddy(form.widgetNamed(QStringLiteral("label")), QString()));
+    CHECK(form.buddyOf(form.widgetNamed(QStringLiteral("label"))).isEmpty());
+    // The tab order.
+    const QStringList order = form.tabOrder();
+    CHECK(order.contains(QStringLiteral("pushButton")) && order.contains(QStringLiteral("lineEdit")));
+    form.setTabOrder({QStringLiteral("lineEdit"), QStringLiteral("pushButton")});
+    CHECK(form.tabOrder() == QStringList({QStringLiteral("lineEdit"), QStringLiteral("pushButton")}));
+    CHECK(form.contents().contains(QLatin1String("<tabstop>lineEdit</tabstop>")));
+    form.setTabOrder({QStringLiteral("nope")});
+    CHECK(form.tabOrder().size() == 2);
+    form.commandHistory()->undo();
+    CHECK(!form.contents().contains(QLatin1String("<tabstops>")));
+}
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testLoadAndSave();
@@ -955,6 +1023,7 @@ int main(int argc, char **argv) {
     testPages();
     testItems();
     testMainWindow();
+    testConnections();
     std::printf(g_failures ? "%d failure(s)\n" : "all designer tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

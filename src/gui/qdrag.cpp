@@ -56,6 +56,12 @@ public:
         switch (event->type()) {
         case QEvent::MouseMove: {
             auto *e = static_cast<QMouseEvent *>(event);
+            // No button held means the release was missed (another window had the grab); end the drag here
+            // instead of waiting for one that never comes.
+            if (e->buttons() == Qt::NoButton) {
+                drop(window, e->globalPosition().toPoint(), e->modifiers());
+                return true;
+            }
             move(window, e->globalPosition().toPoint(), e->buttons(), e->modifiers());
             return true;
         }

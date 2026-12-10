@@ -9,6 +9,7 @@
 #include <QtTest/QtTest>
 #include <QtWidgets/QtWidgets>
 
+#include "../src/gui/qpa/qwindowsysteminterface_p.h"
 #include "formwindow_p.h"
 #include "uibuilder_p.h"
 #include "objectinspector_p.h"
@@ -1183,6 +1184,40 @@ static QPoint centerOf(FormWindow &form, const char *name) {
     return form.formRect(form.widgetNamed(QString::fromLatin1(name))).center();
 }
 
+static void testDragOut() {
+    // A widget in a layout is dragged out with a QDrag; the mouse events of the window run it to its end.
+    FormWindow form;
+    load(form, readFile(QStringLiteral("dialog.ui")));
+    form.resize(form.sizeHint());
+    form.show();
+    QCoreApplication::processEvents();
+    QWidget *overlay = overlayOf(form);
+    const QPoint from = centerOf(form, "nameEdit");
+    const QPoint to = from + QPoint(0, 40);
+    QWindow *win = form.window()->windowHandle();
+    CHECK(win != nullptr);
+    bool watchdog = false;
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, [&] {
+        watchdog = true;
+        QDrag::cancel();
+    });
+    QTimer::singleShot(100, [&] {
+        const QPointF g = form.mapTo(form.window(), to);
+        QWindowSystemInterface::handleMouseEvent(win, g, g, Qt::LeftButton, Qt::NoButton, QEvent::MouseMove,
+                                                 Qt::NoModifier);
+        QWindowSystemInterface::handleMouseEvent(win, g, g, Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease,
+                                                 Qt::NoModifier);
+    });
+    guard.start(3000);
+    QTest::mousePress(overlay, Qt::LeftButton, Qt::NoModifier, from);
+    QTest::mouseMove(overlay, from + QPoint(15, 15));
+    CHECK(!watchdog);
+    CHECK(form.widgetNamed(QStringLiteral("nameEdit")) != nullptr);
+    form.grab();
+}
+
 static void testModes() {
     FormWindow form;
     load(form, kBlank);
@@ -1244,6 +1279,7 @@ int main(int argc, char **argv) {
     testItems();
     testMainWindow();
     testConnections();
+    testDragOut();
     testModes();
     testActions();
     testResources();

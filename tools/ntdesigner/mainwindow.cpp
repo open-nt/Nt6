@@ -734,8 +734,38 @@ void DesignerMainWindow::aboutPlugins() {
     QMessageBox::about(this, tr("About Plugins"), text);
 }
 
+// The Nt logo: a teal hexagon with the white letters, drawn at the device pixel ratio of the window.
+static QPixmap ntLogo(int size, qreal ratio) {
+    QPixmap pm(QSize(size, size) * ratio);
+    pm.setDevicePixelRatio(ratio);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    const qreal k = size / 256.0;
+    p.scale(k, k);
+    const QColor teal(0x13, 0x97, 0x7f);
+    p.setPen(QPen(teal, 24, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(teal);
+    p.drawPolygon(QPolygonF(
+        {QPointF(128, 24), QPointF(218, 76), QPointF(218, 180), QPointF(128, 232), QPointF(38, 180), QPointF(38, 76)}));
+    QFont f;
+    f.setBold(true);
+    f.setPixelSize(118);
+    p.setFont(f);
+    p.setPen(Qt::white);
+    p.drawText(QRectF(0, 0, 256, 256), Qt::AlignCenter, QStringLiteral("Nt"));
+    return pm;
+}
+
 void DesignerMainWindow::about() {
-    QMessageBox::about(this, tr("About Nt Designer"),
-                       tr("<h3>Nt Designer</h3><p>A form editor for Qt Widgets Designer forms, built on Nt.</p>"
-                          "<p>MIT licensed.</p>"));
+    QString version = QCoreApplication::applicationVersion();
+    if (version.isEmpty())
+        version = QString::fromLatin1(qVersion());
+    QMessageBox box(this);
+    box.setWindowTitle(tr("About Nt Designer"));
+    box.setIconPixmap(ntLogo(96, devicePixelRatioF()));
+    box.setText(tr("<h3>Nt Designer</h3><p>Version %1</p><p>A form editor for Qt Widgets Designer forms, built on "
+                   "Nt.</p><p>MIT licensed.</p>")
+                    .arg(version.toHtmlEscaped()));
+    box.exec();
 }

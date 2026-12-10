@@ -1,4 +1,5 @@
 // MIT License - see LICENSE
+#include <algorithm>
 #include "uibuilder_p.h"
 
 #include <QtCore/qcoreapplication.h>
@@ -669,7 +670,12 @@ void UiBuilder::layoutItems(const DomNode &node, QLayout *l, QWidget *parentWidg
     auto *grid = qobject_cast<QGridLayout *>(l);
     auto *form = qobject_cast<QFormLayout *>(l);
     auto *stacked = qobject_cast<QStackedLayout *>(l);
-    for (const DomNode *item : node.childrenNamed(QStringLiteral("item"))) {
+    auto items = node.childrenNamed(QStringLiteral("item"));
+    if (form) // a form layout takes its rows in order, so a row is not set before the ones above it
+        std::stable_sort(items.begin(), items.end(), [](const DomNode *a, const DomNode *b) {
+            return a->attribute(QStringLiteral("row")).toInt() < b->attribute(QStringLiteral("row")).toInt();
+        });
+    for (const DomNode *item : items) {
         if (item->children.isEmpty())
             continue;
         const DomNode &content = *item->children.first();

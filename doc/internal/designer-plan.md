@@ -345,3 +345,8 @@ the non-widget-box classes of Nt (`QChartView`, `QVideoWidget`, `QSvgWidget`, ..
 CMake target.
 
 Next: the rest of milestone 8.
+
+Fixes after milestone 8 part 1: the About box shows the Nt logo and the version; a form layout is built with its
+items in row order (a drop into a gap left a row out of range); `QDrag::exec` ends the drag when a mouse move
+arrives with no button held (a lost release would otherwise wait for ever); `testDragOut` drags a widget out of a
+layout with window-level mouse events.

@@ -71,9 +71,8 @@ struct FormSettings {
     friend bool operator==(const FormSettings &a, const FormSettings &b) {
         return a.author == b.author && a.comment == b.comment && a.exportMacro == b.exportMacro &&
                a.pixmapFunction == b.pixmapFunction && a.layoutDefault == b.layoutDefault && a.margin == b.margin &&
-               a.spacing == b.spacing && a.layoutFunction == b.layoutFunction &&
-               a.marginFunction == b.marginFunction && a.spacingFunction == b.spacingFunction &&
-               a.includes == b.includes;
+               a.spacing == b.spacing && a.layoutFunction == b.layoutFunction && a.marginFunction == b.marginFunction &&
+               a.spacingFunction == b.spacingFunction && a.includes == b.includes;
     }
 };
 

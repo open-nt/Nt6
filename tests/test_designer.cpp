@@ -1228,6 +1228,31 @@ static void testExtensions() {
     CHECK(!qt_extension<QDesignerTaskMenuExtension>(manager, &button));
 }
 
+static void testFormSettings() {
+    FormWindow form;
+    load(form, readFile(QStringLiteral("dialog.ui")));
+    const QString before = form.contents();
+    FormSettings s = form.formSettings();
+    s.author = QStringLiteral("Ada");
+    s.comment = QStringLiteral("A form");
+    s.layoutDefault = true;
+    s.margin = 6;
+    s.spacing = 4;
+    s.pixmapFunction = QStringLiteral("qPixmap");
+    s.includes = {QStringLiteral("mine.h"), QStringLiteral("<QtCore/qglobal.h>")};
+    form.setFormSettings(s);
+    const QString text = form.contents();
+    CHECK(text.contains(QLatin1String("<author>Ada</author>")));
+    CHECK(text.indexOf(QLatin1String("<author>")) < text.indexOf(QLatin1String("<class>")));
+    CHECK(text.indexOf(QLatin1String("<layoutdefault")) > text.indexOf(QLatin1String("</widget>")));
+    CHECK(text.contains(QLatin1String("<include location=\"global\">QtCore/qglobal.h</include>")));
+    FormWindow again;
+    CHECK(again.setContents(text));
+    CHECK(again.formSettings() == s);
+    form.commandHistory()->undo();
+    CHECK(form.contents() == before);
+}
+
 static void testDragOut() {
     // A widget in a layout is dragged out with a QDrag; the mouse events of the window run it to its end.
     FormWindow form;
@@ -1323,6 +1348,7 @@ int main(int argc, char **argv) {
     testItems();
     testMainWindow();
     testConnections();
+    testFormSettings();
     testExtensions();
     testDragOut();
     testModes();

@@ -351,8 +351,9 @@ owns the manager and the form's context menu adds the task actions of the curren
 property sheet and member sheet extensions, Nt's own classes as plugins, `Qt6::UiPlugin` as a CMake target.
 
 Milestone 9, part 1 (2026-12-11): the main window saves its geometry, dock and tool bar state, and the grid settings
-on close and restores them at start; Edit > Preferences has the grid size, its visibility and snapping. Left in 9: form
-settings dialog, the file-changed prompt, crash backups, `doc/designer.h`, README rows, packages.
+on close and restores them at start; Edit > Preferences has the grid size, its visibility and snapping. Form > Form Settings (part 2) edits the
+author, comment, export macro, pixmap function, layout default and function, and include hints, in the file's order, as
+one undo step (`FormWindow::formSettings()`). Left in 9: the translation and `connectSlotsByName` switches, the file-changed prompt, crash backups, `doc/designer.h`, README rows, packages.
 
 Next: the rest of milestones 8 and 9.
 

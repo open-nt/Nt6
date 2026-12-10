@@ -31,10 +31,12 @@
 #include <QtWidgets/qgroupbox.h>
 #include <QtWidgets/qdialog.h>
 #include <QtWidgets/qdialogbuttonbox.h>
+#include <QtWidgets/qplaintextedit.h>
 #include <QtWidgets/qspinbox.h>
 #include <QtWidgets/qdockwidget.h>
 #include <QtWidgets/qfiledialog.h>
 #include <QtWidgets/qlabel.h>
+#include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qmdiarea.h>
 #include <QtWidgets/qmdisubwindow.h>
 #include <QtWidgets/qmenu.h>
@@ -352,6 +354,7 @@ void DesignerMainWindow::createActions() {
     m_aboutAction = make(tr("&About Nt Designer"), QKeySequence());
     m_aboutPluginsAction = make(tr("About &Plugins..."), QKeySequence());
     m_preferencesAction = make(tr("&Preferences..."), QKeySequence());
+    m_formSettingsAction = make(tr("Form &Settings..."), QKeySequence());
 
     connect(m_newAction, &QAction::triggered, this, &DesignerMainWindow::newFormFromDialog);
     connect(m_openAction, &QAction::triggered, this, &DesignerMainWindow::openDialog);
@@ -415,6 +418,7 @@ void DesignerMainWindow::createActions() {
     connect(m_tileAction, &QAction::triggered, m_area, &QMdiArea::tileSubWindows);
     connect(m_aboutAction, &QAction::triggered, this, &DesignerMainWindow::about);
     connect(m_preferencesAction, &QAction::triggered, this, &DesignerMainWindow::preferences);
+    connect(m_formSettingsAction, &QAction::triggered, this, &DesignerMainWindow::formSettings);
     connect(m_aboutPluginsAction, &QAction::triggered, this, &DesignerMainWindow::aboutPlugins);
 }
 
@@ -462,6 +466,8 @@ void DesignerMainWindow::createMenus() {
     form->addSeparator();
     form->addAction(m_gridAction);
     form->addAction(m_snapAction);
+    form->addSeparator();
+    form->addAction(m_formSettingsAction);
     QMenu *window = menuBar()->addMenu(tr("&Window"));
     window->addAction(m_cascadeAction);
     window->addAction(m_tileAction);
@@ -691,6 +697,71 @@ void DesignerMainWindow::preferences() {
     m_gridAction->setChecked(show->isChecked());
     m_snapAction->setChecked(snap->isChecked());
     saveSettings();
+}
+
+void DesignerMainWindow::formSettings() {
+    FormWindow *form = m_current;
+    if (!form)
+        return;
+    const FormSettings now = form->formSettings();
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Form Settings"));
+    auto *author = new QLineEdit(now.author, &dialog);
+    auto *comment = new QPlainTextEdit(now.comment, &dialog);
+    comment->setMaximumHeight(60);
+    auto *exportMacro = new QLineEdit(now.exportMacro, &dialog);
+    auto *pixmap = new QLineEdit(now.pixmapFunction, &dialog);
+    auto *defaults = new QGroupBox(tr("Layout &Default"), &dialog);
+    defaults->setCheckable(true);
+    defaults->setChecked(now.layoutDefault);
+    auto *margin = new QSpinBox(defaults);
+    auto *spacing = new QSpinBox(defaults);
+    for (QSpinBox *b : {margin, spacing})
+        b->setRange(-1, 1000);
+    margin->setValue(now.margin);
+    spacing->setValue(now.spacing);
+    auto *defaultsLayout = new QFormLayout(defaults);
+    defaultsLayout->addRow(tr("&Margin:"), margin);
+    defaultsLayout->addRow(tr("&Spacing:"), spacing);
+    auto *functions = new QGroupBox(tr("&Layout Function"), &dialog);
+    functions->setCheckable(true);
+    functions->setChecked(now.layoutFunction);
+    auto *marginFunction = new QLineEdit(now.marginFunction, functions);
+    auto *spacingFunction = new QLineEdit(now.spacingFunction, functions);
+    auto *functionsLayout = new QFormLayout(functions);
+    functionsLayout->addRow(tr("Margin function:"), marginFunction);
+    functionsLayout->addRow(tr("Spacing function:"), spacingFunction);
+    auto *includes = new QPlainTextEdit(now.includes.join(QLatin1Char('\n')), &dialog);
+    includes->setMaximumHeight(80);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *layout = new QFormLayout(&dialog);
+    layout->addRow(tr("&Author:"), author);
+    layout->addRow(tr("&Comment:"), comment);
+    layout->addRow(tr("&Export macro:"), exportMacro);
+    layout->addRow(tr("&Pixmap function:"), pixmap);
+    layout->addRow(defaults);
+    layout->addRow(functions);
+    layout->addRow(tr("&Include hints (one a line, <name> for a global header):"), includes);
+    layout->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    FormSettings next;
+    next.author = author->text();
+    next.comment = comment->toPlainText();
+    next.exportMacro = exportMacro->text();
+    next.pixmapFunction = pixmap->text();
+    next.layoutDefault = defaults->isChecked();
+    next.margin = margin->value();
+    next.spacing = spacing->value();
+    next.layoutFunction = functions->isChecked();
+    next.marginFunction = marginFunction->text();
+    next.spacingFunction = spacingFunction->text();
+    next.includes = includes->toPlainText().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (QString &h : next.includes)
+        h = h.trimmed();
+    form->setFormSettings(next);
 }
 
 void DesignerMainWindow::closeEvent(QCloseEvent *event) {

@@ -478,14 +478,12 @@ namespace {
 
 // The order of the children of the ui element in a form file.
 int uiRank(const QString &tag) {
-    static const QStringList order{QStringLiteral("author"),         QStringLiteral("comment"),
-                                   QStringLiteral("exportmacro"),    QStringLiteral("class"),
-                                   QStringLiteral("widget"),         QStringLiteral("layoutdefault"),
-                                   QStringLiteral("layoutfunction"), QStringLiteral("pixmapfunction"),
-                                   QStringLiteral("customwidgets"),  QStringLiteral("tabstops"),
-                                   QStringLiteral("includes"),       QStringLiteral("resources"),
-                                   QStringLiteral("slots"),          QStringLiteral("connections"),
-                                   QStringLiteral("designerdata")};
+    static const QStringList order{
+        QStringLiteral("author"),         QStringLiteral("comment"),        QStringLiteral("exportmacro"),
+        QStringLiteral("class"),          QStringLiteral("widget"),         QStringLiteral("layoutdefault"),
+        QStringLiteral("layoutfunction"), QStringLiteral("pixmapfunction"), QStringLiteral("customwidgets"),
+        QStringLiteral("tabstops"),       QStringLiteral("includes"),       QStringLiteral("resources"),
+        QStringLiteral("slots"),          QStringLiteral("connections"),    QStringLiteral("designerdata")};
     const qsizetype i = order.indexOf(tag);
     return i < 0 ? int(order.size()) : int(i);
 }
@@ -552,7 +550,8 @@ void FormWindow::setFormSettings(const FormSettings &f) {
         putUiChild(ui, QStringLiteral("author"), textElement(QStringLiteral("author"), f.author));
         putUiChild(ui, QStringLiteral("comment"), textElement(QStringLiteral("comment"), f.comment));
         putUiChild(ui, QStringLiteral("exportmacro"), textElement(QStringLiteral("exportmacro"), f.exportMacro));
-        putUiChild(ui, QStringLiteral("pixmapfunction"), textElement(QStringLiteral("pixmapfunction"), f.pixmapFunction));
+        putUiChild(ui, QStringLiteral("pixmapfunction"),
+                   textElement(QStringLiteral("pixmapfunction"), f.pixmapFunction));
         DomPtr layoutDefault, layoutFunction, includes;
         if (f.layoutDefault) {
             layoutDefault = std::make_shared<DomNode>();
@@ -572,7 +571,8 @@ void FormWindow::setFormSettings(const FormSettings &f) {
             for (const QString &h : f.includes) {
                 const bool global = h.size() > 2 && h.startsWith(QLatin1Char('<')) && h.endsWith(QLatin1Char('>'));
                 DomNode *i = includes->append(QStringLiteral("include"), global ? h.mid(1, h.size() - 2) : h);
-                i->setAttribute(QStringLiteral("location"), global ? QStringLiteral("global") : QStringLiteral("local"));
+                i->setAttribute(QStringLiteral("location"),
+                                global ? QStringLiteral("global") : QStringLiteral("local"));
             }
         }
         putUiChild(ui, QStringLiteral("layoutdefault"), layoutDefault);

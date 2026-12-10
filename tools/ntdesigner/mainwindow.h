@@ -64,6 +64,7 @@ private:
     void updateActions();
     void about();
     void preferences();
+    void formSettings();
     void loadSettings();
     void saveSettings();
     void aboutPlugins();
@@ -91,6 +92,6 @@ private:
     QAction *m_layoutH, *m_layoutV, *m_splitterH, *m_splitterV, *m_layoutGrid, *m_layoutForm, *m_breakLayout,
         *m_adjustSize, *m_simplifyGrid;
     QAction *m_cascadeAction, *m_tileAction, *m_aboutAction, *m_aboutPluginsAction,
-        *m_preferencesAction;
+        *m_preferencesAction, *m_formSettingsAction;
     QSize m_gridSize = QSize(10, 10);
 };

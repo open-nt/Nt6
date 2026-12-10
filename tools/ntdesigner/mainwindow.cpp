@@ -227,6 +227,12 @@ void DesignerMainWindow::createActions() {
     m_gridAction = make(tr("Show &Grid"), QKeySequence());
     m_gridAction->setCheckable(true);
     m_gridAction->setChecked(true);
+    m_modeActions[0] = make(tr("Edit &Widgets"), QKeySequence(Qt::Key_F3));
+    m_modeActions[1] = make(tr("Edit &Signals/Slots"), QKeySequence(Qt::Key_F4));
+    m_modeActions[2] = make(tr("Edit &Buddies"), QKeySequence(Qt::Key_F5));
+    m_modeActions[3] = make(tr("Edit &Tab Order"), QKeySequence(Qt::Key_F6));
+    for (QAction *a : m_modeActions)
+        a->setCheckable(true);
     m_snapAction = make(tr("&Snap to Grid"), QKeySequence());
     m_snapAction->setCheckable(true);
     m_snapAction->setChecked(true);
@@ -286,6 +292,12 @@ void DesignerMainWindow::createActions() {
     onForm(m_breakLayout, &FormWindow::breakLayout);
     onForm(m_adjustSize, &FormWindow::adjustSelectionSize);
     onForm(m_simplifyGrid, &FormWindow::simplifyGrid);
+    for (int i = 0; i < 4; ++i)
+        connect(m_modeActions[i], &QAction::triggered, this, [this, i] {
+            if (m_current)
+                m_current->setEditMode(static_cast<EditMode>(i));
+            updateActions();
+        });
     connect(m_previewAction, &QAction::triggered, this, &DesignerMainWindow::preview);
     connect(m_gridAction, &QAction::toggled, this, [this](bool on) {
         for (FormWindow *f : forms())
@@ -321,6 +333,9 @@ void DesignerMainWindow::createMenus() {
     edit->addAction(m_deleteAction);
     edit->addSeparator();
     edit->addAction(m_selectAllAction);
+    edit->addSeparator();
+    for (QAction *a : m_modeActions)
+        edit->addAction(a);
     QMenu *form = menuBar()->addMenu(tr("F&orm"));
     form->addAction(m_previewAction);
     form->addSeparator();
@@ -362,6 +377,9 @@ void DesignerMainWindow::createMenus() {
     editBar->addAction(m_cutAction);
     editBar->addAction(m_copyAction);
     editBar->addAction(m_pasteAction);
+    editBar->addSeparator();
+    for (QAction *a : m_modeActions)
+        editBar->addAction(a);
     updateRecent();
 }
 
@@ -520,6 +538,8 @@ void DesignerMainWindow::formActivated(QMdiSubWindow *window) {
     m_inspector->setFormWindow(f);
     m_properties->setFormWindow(f);
     m_signalSlots->setFormWindow(f);
+    if (f)
+        connect(f, &FormWindow::editModeChanged, this, &DesignerMainWindow::updateActions, Qt::UniqueConnection);
     updateActions();
 }
 
@@ -531,6 +551,10 @@ void DesignerMainWindow::updateActions() {
         a->setEnabled(have);
     for (QAction *a : {m_cutAction, m_copyAction, m_deleteAction, m_raiseAction, m_lowerAction})
         a->setEnabled(selected);
+    for (int i = 0; i < 4; ++i) {
+        m_modeActions[i]->setEnabled(have);
+        m_modeActions[i]->setChecked(have && static_cast<int>(f->editMode()) == i);
+    }
     const bool layoutable = have && f->canLayOut();
     for (QAction *a : {m_layoutH, m_layoutV, m_layoutGrid, m_layoutForm})
         a->setEnabled(layoutable);

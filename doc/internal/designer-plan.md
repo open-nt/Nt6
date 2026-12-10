@@ -312,8 +312,11 @@ Milestone 7, part 1 (2026-12-10), `formedit.cpp` and `signalsloteditor.cpp`: the
 the tree: connections (add, delete, the signals and slots of a widget with the "inherited from QWidget" switch),
 buddies (`buddy` as `cstring`), the tab order (`tabstops`). The Signal/Slot Editor dock (a table with Add, Change and
 Delete and the connection dialog), "Set Buddy" in the context menu of a label, "Edit Tab Order..." as a list dialog.
-Left in milestone 7: the modes themselves on the form (drag an arrow for a connection, drag a buddy line, click the
-numbers of the tab order, the mode tool bar), user-declared signals and slots of the form (`<slots>`), the Action
-Editor, the Resource Browser and the `.qrc` editor.
+Milestone 7, part 2 (2026-12-11): the modes on the form (`EditMode`: widgets, signals/slots, buddies, tab order; F3 to
+F6, in the Edit menu and the Edit tool bar). In the connection mode a drag from a widget to another opens the
+connection dialog and the existing connections are drawn as arrows; in the buddy mode a drag from a label to a widget
+sets the buddy and the buddies are drawn as green arrows; in the tab order mode the widgets carry numbered circles and
+a click puts a widget at the next place (one undo step each). Escape leaves a mode. Left in milestone 7: user-declared
+signals and slots of the form (`<slots>`), the Action Editor, the Resource Browser and the `.qrc` editor.
 
 Next: the rest of milestone 7.

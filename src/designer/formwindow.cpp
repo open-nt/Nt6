@@ -7,6 +7,7 @@
 
 #include <QtCore/qbuffer.h>
 #include <QtCore/qmimedata.h>
+#include <QtCore/qpointer.h>
 #include <QtCore/qsavefile.h>
 #include <QtGui/qclipboard.h>
 #include <QtGui/qdrag.h>
@@ -451,6 +452,10 @@ public:
             p.setBrush(QColor(0xdd, 0x22, 0x22, 150));
             p.drawRect(m_slot.indicator);
         }
+        if (m_fw->editMode() != EditMode::Widgets) {
+            paintMode(p);
+            return;
+        }
         const auto selection = m_fw->selectedWidgets();
         for (QWidget *w : selection) {
             if (!w)
@@ -482,6 +487,10 @@ public:
         if (e->button() != Qt::LeftButton)
             return;
         const QPoint pos = e->position().toPoint();
+        if (m_fw->editMode() != EditMode::Widgets) {
+            pressInMode(pos);
+            return;
+        }
         m_press = pos;
         m_moved = false;
         m_handle = handleAt(pos);
@@ -545,6 +554,14 @@ public:
 
     void mouseMoveEvent(QMouseEvent *e) override {
         const QPoint pos = e->position().toPoint();
+        if (m_fw->editMode() != EditMode::Widgets) {
+            if (m_link && (e->buttons() & Qt::LeftButton)) {
+                m_linkNow = pos;
+                m_linkTo = linkTarget(pos);
+                update();
+            }
+            return;
+        }
         if (!(e->buttons() & Qt::LeftButton)) {
             const int h = handleAt(pos);
             setCursor(h == None ? QCursor(Qt::ArrowCursor) : QCursor(cursorFor(h)));
@@ -613,6 +630,10 @@ public:
     void mouseReleaseEvent(QMouseEvent *e) override {
         if (e->button() != Qt::LeftButton)
             return;
+        if (m_fw->editMode() != EditMode::Widgets) {
+            releaseInMode(e->position().toPoint());
+            return;
+        }
         if (m_band) {
             const QRect band = QRect(m_bandStart, m_bandNow).normalized();
             m_band = false;
@@ -685,11 +706,23 @@ public:
     }
 
     void mouseDoubleClickEvent(QMouseEvent *e) override {
-        if (e->button() == Qt::LeftButton)
+        if (e->button() == Qt::LeftButton && m_fw->editMode() == EditMode::Widgets)
             m_fw->editText(m_fw->widgetAt(e->position().toPoint()));
     }
 
     void keyPressEvent(QKeyEvent *e) override {
+        if (m_fw->editMode() != EditMode::Widgets) {
+            if (e->key() == Qt::Key_Escape) {
+                if (m_link) {
+                    m_link = nullptr;
+                    m_linkTo = nullptr;
+                    update();
+                } else {
+                    m_fw->setEditMode(EditMode::Widgets);
+                }
+            }
+            return;
+        }
         if (e->key() == Qt::Key_F2 && m_fw->currentWidget()) {
             m_fw->editText(m_fw->currentWidget());
             return;
@@ -733,6 +766,8 @@ public:
     }
 
     void contextMenuEvent(QContextMenuEvent *e) override {
+        if (m_fw->editMode() != EditMode::Widgets)
+            return;
         QWidget *hit = m_fw->widgetAt(e->pos());
         if (hit && !m_fw->isSelected(hit))
             m_fw->setSelection({hit});
@@ -949,8 +984,124 @@ public:
         update();
     }
 
+    // The widget that a drag of the connection or buddy mode ends on, if it can: any widget for a connection, a
+    // widget that is not the label for a buddy.
+    QWidget *linkTarget(const QPoint &pos) const {
+        QWidget *w = m_fw->widgetAt(pos);
+        if (!w)
+            return nullptr;
+        if (m_fw->editMode() == EditMode::Buddies && (w == m_link || w == m_fw->m_main))
+            return nullptr;
+        return w;
+    }
+
+    void pressInMode(const QPoint &pos) {
+        QWidget *w = m_fw->widgetAt(pos);
+        switch (m_fw->editMode()) {
+        case EditMode::TabOrder:
+            if (w && w != m_fw->m_main)
+                m_fw->tabOrderClick(w);
+            update();
+            break;
+        case EditMode::Buddies:
+            if (!qobject_cast<QLabel *>(w))
+                return;
+            [[fallthrough]];
+        case EditMode::SignalsSlots:
+            if (w) {
+                m_link = w;
+                m_linkNow = pos;
+                m_linkTo = nullptr;
+                update();
+            }
+            break;
+        case EditMode::Widgets:
+            break;
+        }
+    }
+
+    void releaseInMode(const QPoint &pos) {
+        QWidget *from = m_link;
+        QWidget *to = from ? linkTarget(pos) : nullptr;
+        m_link = nullptr;
+        m_linkTo = nullptr;
+        update();
+        if (!from || !to)
+            return;
+        if (m_fw->editMode() == EditMode::Buddies)
+            m_fw->setBuddy(from, to->objectName());
+        else
+            m_fw->connectWidgets(from, to);
+    }
+
+    static void drawArrow(QPainter &p, const QPointF &a, const QPointF &b) {
+        p.drawLine(a, b);
+        const QLineF l(b, a);
+        if (l.length() < 1)
+            return;
+        for (const qreal turn : {25.0, -25.0}) {
+            QLineF head(b, b + QPointF(1, 0));
+            head.setLength(9);
+            head.setAngle(l.angle() + turn);
+            p.drawLine(head);
+        }
+    }
+
+    void drawLink(QPainter &p, const QWidget *from, const QWidget *to, const QColor &color) {
+        if (!from || !to)
+            return;
+        p.setPen(QPen(color, 2));
+        const QPoint a = m_fw->formRect(from).center();
+        if (from == to) {
+            p.drawEllipse(a + QPoint(0, -m_fw->formRect(from).height() / 2 - 8), 8, 8);
+            return;
+        }
+        drawArrow(p, a, m_fw->formRect(to).center());
+    }
+
+    void paintMode(QPainter &p) {
+        p.setBrush(Qt::NoBrush);
+        const EditMode mode = m_fw->editMode();
+        if (mode == EditMode::SignalsSlots) {
+            for (const Connection &c : m_fw->connections())
+                drawLink(p, m_fw->widgetNamed(c.sender), m_fw->widgetNamed(c.receiver), QColor(0x2a, 0x82, 0xda));
+        } else if (mode == EditMode::Buddies) {
+            for (QWidget *w : m_fw->formWidgets())
+                if (qobject_cast<QLabel *>(w)) {
+                    const QString buddy = m_fw->buddyOf(w);
+                    if (!buddy.isEmpty())
+                        drawLink(p, w, m_fw->widgetNamed(buddy), QColor(0x22, 0x99, 0x44));
+                }
+        } else if (mode == EditMode::TabOrder) {
+            const QStringList order = m_fw->tabOrder();
+            for (int i = 0; i < order.size(); ++i) {
+                const QWidget *w = m_fw->widgetNamed(order.at(i));
+                if (!w)
+                    continue;
+                const QPoint c = m_fw->formRect(w).topLeft();
+                const bool done = i < m_fw->nextTabOrderPlace();
+                p.setPen(QPen(Qt::black, 1));
+                p.setBrush(done ? QColor(0x2a, 0x82, 0xda) : QColor(0xf0, 0xd0, 0x40));
+                const QRect r(c, QSize(18, 18));
+                p.drawEllipse(r);
+                p.setPen(done ? Qt::white : Qt::black);
+                p.drawText(r, Qt::AlignCenter, QString::number(i + 1));
+            }
+        }
+        if (m_link) {
+            p.setPen(QPen(QColor(0xdd, 0x22, 0x22), 2));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(m_fw->formRect(m_link).adjusted(0, 0, -1, -1));
+            if (m_linkTo)
+                p.drawRect(m_fw->formRect(m_linkTo).adjusted(0, 0, -1, -1));
+            drawArrow(p, m_fw->formRect(m_link).center(), m_linkTo ? m_fw->formRect(m_linkTo).center() : m_linkNow);
+        }
+    }
+
 private:
     FormWindow *m_fw;
+    QPointer<QWidget> m_link, m_linkTo;
+    QPoint m_linkNow;
     QPoint m_press;
     bool m_moved = false;
     bool m_moving = false;
@@ -985,6 +1136,16 @@ QSize FormWindow::sizeHint() const { return m_main ? m_main->size() : QSize(400,
 void FormWindow::updateModified() {
     emit windowModifiedChanged();
     emit changed();
+}
+
+void FormWindow::setEditMode(EditMode mode) {
+    if (m_mode == mode)
+        return;
+    m_mode = mode;
+    m_tabNext = 0;
+    m_overlay->setCursor(mode == EditMode::Widgets ? Qt::ArrowCursor : Qt::CrossCursor);
+    m_overlay->update();
+    emit editModeChanged(mode);
 }
 
 void FormWindow::raiseOverlay() { m_overlay->raise(); }

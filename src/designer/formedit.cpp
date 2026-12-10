@@ -3,6 +3,7 @@
 
 #include "formdom_p.h"
 #include "formwindow_p.h"
+#include "signalsloteditor_p.h"
 
 #include <QtCore/qmetaobject.h>
 #include <QtWidgets/qboxlayout.h>
@@ -253,6 +254,37 @@ void FormWindow::editTabOrder() {
     for (int i = 0; i < list->count(); ++i)
         names << list->item(i)->text();
     setTabOrder(names);
+}
+
+} // namespace QtDesignerPrivate
+
+namespace QtDesignerPrivate {
+
+bool FormWindow::connectWidgets(QWidget *sender, QWidget *receiver) {
+    if (!sender || !receiver)
+        return false;
+    Connection c;
+    c.sender = sender->objectName();
+    c.receiver = receiver->objectName();
+    c.signal = signalsOf(sender).value(0);
+    c.slot = slotsOf(receiver, true).value(0);
+    if (!SignalSlotEditor::editConnection(this, this, &c))
+        return false;
+    return addConnection(c);
+}
+
+void FormWindow::tabOrderClick(QWidget *widget) {
+    if (!widget || !nodeOf(widget) || widget == m_main)
+        return;
+    QStringList order = tabOrder();
+    const QString name = widget->objectName();
+    const qsizetype at = order.indexOf(name);
+    if (at < 0)
+        return;
+    order.removeAt(at);
+    order.insert(qMin(m_tabNext, int(order.size())), name);
+    ++m_tabNext;
+    setTabOrder(order);
 }
 
 } // namespace QtDesignerPrivate

@@ -1009,6 +1009,56 @@ static void testConnections() {
     CHECK(!form.contents().contains(QLatin1String("<tabstops>")));
 }
 
+static QPoint centerOf(FormWindow &form, const char *name) {
+    return form.formRect(form.widgetNamed(QString::fromLatin1(name))).center();
+}
+
+static void testModes() {
+    FormWindow form;
+    load(form, kBlank);
+    form.resize(form.sizeHint());
+    form.show();
+    addAt(form, "QPushButton", 20, 20);
+    addAt(form, "QLineEdit", 20, 70);
+    addAt(form, "QLabel", 20, 120);
+    QWidget *overlay = overlayOf(form);
+    CHECK(form.editMode() == EditMode::Widgets);
+    int changes = 0;
+    QObject::connect(&form, &FormWindow::editModeChanged, [&](EditMode) { ++changes; });
+    // The tab order: the clicks number the widgets.
+    form.setTabOrder({QStringLiteral("pushButton"), QStringLiteral("lineEdit")});
+    form.clearSelection();
+    form.setEditMode(EditMode::TabOrder);
+    CHECK(changes == 1 && form.nextTabOrderPlace() == 0);
+    QTest::mouseClick(overlay, Qt::LeftButton, Qt::NoModifier, centerOf(form, "lineEdit"));
+    CHECK(form.tabOrder().first() == QLatin1String("lineEdit") && form.nextTabOrderPlace() == 1);
+    QTest::mouseClick(overlay, Qt::LeftButton, Qt::NoModifier, centerOf(form, "pushButton"));
+    CHECK(form.tabOrder() == QStringList({QStringLiteral("lineEdit"), QStringLiteral("pushButton")}) &&
+          form.nextTabOrderPlace() == 2);
+    CHECK(form.selectedWidgets().isEmpty()); // clicks do not select in this mode
+    // Buddies: a drag from a label to a widget; a drag from another widget does nothing.
+    form.setEditMode(EditMode::Buddies);
+    const QPoint from = centerOf(form, "pushButton"), to = centerOf(form, "lineEdit");
+    QTest::mousePress(overlay, Qt::LeftButton, Qt::NoModifier, from);
+    QTest::mouseMove(overlay, to);
+    QTest::mouseRelease(overlay, Qt::LeftButton, Qt::NoModifier, to);
+    CHECK(form.buddyOf(form.widgetNamed(QStringLiteral("label"))).isEmpty());
+    const QPoint label = centerOf(form, "label");
+    QTest::mousePress(overlay, Qt::LeftButton, Qt::NoModifier, label);
+    QTest::mouseMove(overlay, to);
+    QTest::mouseRelease(overlay, Qt::LeftButton, Qt::NoModifier, to);
+    CHECK(form.buddyOf(form.widgetNamed(QStringLiteral("label"))) == QLatin1String("lineEdit"));
+    // The overlay paints the lines and numbers without trouble.
+    form.grab();
+    form.setEditMode(EditMode::SignalsSlots);
+    form.grab();
+    // Escape leaves the mode; the widgets can be selected again.
+    QTest::keyClick(overlay, Qt::Key_Escape);
+    CHECK(form.editMode() == EditMode::Widgets);
+    QTest::mouseClick(overlay, Qt::LeftButton, Qt::NoModifier, centerOf(form, "lineEdit"));
+    CHECK(form.selectedWidgets().size() == 1);
+}
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testLoadAndSave();
@@ -1024,6 +1074,7 @@ int main(int argc, char **argv) {
     testItems();
     testMainWindow();
     testConnections();
+    testModes();
     std::printf(g_failures ? "%d failure(s)\n" : "all designer tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

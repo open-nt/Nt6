@@ -52,6 +52,10 @@ struct Connection {
     }
 };
 
+// What the mouse does on the form: edit the widgets, drag connections between them, drag buddy lines from labels, or
+// click the widgets in the order of the tab key.
+enum class EditMode { Widgets, SignalsSlots, Buddies, TabOrder };
+
 class FormWindow : public QDesignerFormWindowInterface {
     Q_OBJECT
 public:
@@ -198,6 +202,17 @@ public:
     void setTabOrder(const QStringList &names);
     // Asks for the tab order in a list that can be reordered; sets it if accepted.
     void editTabOrder();
+    // The edit mode. In the connection mode a drag from a widget to another asks for the signal and slot (see
+    // connectWidgets()); in the buddy mode a drag from a label to a widget makes it the buddy; in the tab order mode
+    // a click on a widget makes it the next one in the order (the first click starts the order at 1).
+    EditMode editMode() const { return m_mode; }
+    void setEditMode(EditMode mode);
+    // Asks for a connection from `sender` to `receiver` in a dialog; adds it if accepted. Returns whether it did.
+    bool connectWidgets(QWidget *sender, QWidget *receiver);
+    // In the tab order mode: puts the widget at the next place of the order. `restartTabOrder()` makes the next click
+    // the first one again.
+    void tabOrderClick(QWidget *widget);
+    int nextTabOrderPlace() const { return m_tabNext; }
     // The parts of a QMainWindow as the form has them: its menu bar, status bar and tool bars, and the menus of the
     // menu bar with their actions. Each is one undo step. Names of new things are free names made from the title.
     bool isMainWindow(const QWidget *widget) const;
@@ -247,6 +262,7 @@ public:
     void notePropertyChanged(QObject *object, const QString &name);
 
 signals:
+    void editModeChanged(EditMode mode);
     // Widgets were added, removed, renamed or moved in the tree.
     void structureChanged();
     void propertyChanged(QObject *object, const QString &name);
@@ -282,6 +298,8 @@ private:
     QSize m_grid{10, 10};
     bool m_snap = true;
     bool m_gridVisible = true;
+    EditMode m_mode = EditMode::Widgets;
+    int m_tabNext = 0; // the place that the next click of the tab order mode sets
 };
 
 QString classNameOf(const QtUiPrivate::DomNode &widgetNode);

@@ -3,6 +3,7 @@
 
 #include "formwindow_p.h"
 #include "propertysheet_p.h"
+#include "resourcebrowser_p.h"
 
 #include <QtCore/qmetaobject.h>
 #include <QtCore/qtimer.h>
@@ -649,8 +650,7 @@ void PropertyEditor::openDialog(QTreeWidgetItem *item, int column) {
         if (dialog.exec() == QDialog::Accepted)
             result = QVariant::fromValue(edit->keySequence());
     } else if (type == QMetaType::QPixmap || type == QMetaType::QIcon) {
-        const QString path = QFileDialog::getOpenFileName(
-            this, tr("Choose an Image"), QString(), tr("Images (*.png *.jpg *.jpeg *.bmp *.svg *.xpm);;All Files (*)"));
+        const QString path = ResourceBrowser::chooseImage(this, m_form);
         if (!path.isEmpty())
             result = path;
     }

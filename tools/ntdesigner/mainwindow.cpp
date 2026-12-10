@@ -5,6 +5,7 @@
 #include "formwindow_p.h"
 #include "objectinspector_p.h"
 #include "propertyeditor_p.h"
+#include "resourcebrowser_p.h"
 #include "signalsloteditor_p.h"
 #include "templates.h"
 #include "widgetbox_p.h"
@@ -199,6 +200,8 @@ void DesignerMainWindow::createDocks() {
     dock(tr("Signal/Slot Editor"), QStringLiteral("signalSlotEditor"), m_signalSlots, Qt::BottomDockWidgetArea);
     m_actions = new ActionEditor(this);
     dock(tr("Action Editor"), QStringLiteral("actionEditor"), m_actions, Qt::BottomDockWidgetArea);
+    m_resources = new ResourceBrowser(this);
+    dock(tr("Resource Browser"), QStringLiteral("resourceBrowser"), m_resources, Qt::BottomDockWidgetArea);
     connect(m_widgetBox, &WidgetBox::widgetActivated, this, &DesignerMainWindow::insertFromBox);
 }
 
@@ -542,6 +545,7 @@ void DesignerMainWindow::formActivated(QMdiSubWindow *window) {
     m_properties->setFormWindow(f);
     m_signalSlots->setFormWindow(f);
     m_actions->setFormWindow(f);
+    m_resources->setFormWindow(f);
     if (f)
         connect(f, &FormWindow::editModeChanged, this, &DesignerMainWindow::updateActions, Qt::UniqueConnection);
     updateActions();

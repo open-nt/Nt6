@@ -256,6 +256,15 @@ public:
     bool addActionTo(const QString &action, const QString &widgetName);
     void removeActionFrom(const QString &action, const QString &widgetName);
     QStringList actionUsers(const QString &name) const;
+    // The resource files that the form lists (the `resources` element), as the locations written in the form, and
+    // adding and removing one: one undo step each. resolveResource() turns a resource name such as ":/icons/new.png"
+    // into the path of the file in one of those collections (relative locations are looked up next to the form file),
+    // or an empty string.
+    QStringList resourceFiles() const;
+    bool addResourceFile(const QString &location);
+    void removeResourceFile(const QString &location);
+    QString resourceFilePath(const QString &location) const;
+    QString resolveResource(const QString &resourceName) const;
     // Promoted widgets: a widget of a class that the editor knows becomes a widget of a class of the program, which
     // extends it and is declared in `header`; the form lists it in its custom widgets. Demoting gives the base class
     // back. The base class of a promoted widget is promotedBase(), empty for a widget that is not promoted.

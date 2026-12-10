@@ -3,6 +3,7 @@
 // Tests for the form window of Nt Designer: loading and saving a form, inserting, moving, resizing, deleting and
 // pasting widgets, changing properties, the undo stack, the keys and the mouse on the overlay and a drop from the
 // widget box. The widgets are on the offscreen platform.
+#include <QtCore/qtemporarydir.h>
 #include <QtCore/QtCore>
 #include <QtGui/QtGui>
 #include <QtTest/QtTest>
@@ -14,6 +15,8 @@
 #include "propertyeditor_p.h"
 #include "propertysheet_p.h"
 #include "actioneditor_p.h"
+#include "qrcfile_p.h"
+#include "resourcebrowser_p.h"
 #include "signalsloteditor_p.h"
 #include "widgetbox_p.h"
 
@@ -1082,6 +1085,46 @@ static void testActions() {
     CHECK(again.actionInfo(QStringLiteral("actionOpen")).shortcut == QLatin1String("Ctrl+O"));
 }
 
+static void testResources() {
+    QTemporaryDir dir;
+    CHECK(dir.isValid());
+    QrcFile qrc;
+    qrc.entries = {{QStringLiteral("/"), QStringLiteral("a.png"), QString()},
+                   {QStringLiteral("/icons"), QStringLiteral("sub/b & c.png"), QStringLiteral("b.png")}};
+    const QString qrcPath = dir.filePath(QStringLiteral("res.qrc"));
+    CHECK(qrc.save(qrcPath));
+    QrcFile back;
+    CHECK(QrcFile::load(qrcPath, &back) && back.entries.size() == 2);
+    CHECK(back.entries.at(1).file == QLatin1String("sub/b & c.png") &&
+          back.entries.at(1).alias == QLatin1String("b.png"));
+    CHECK(back.entries.at(0).resourcePath() == QLatin1String(":/a.png") &&
+          back.entries.at(1).resourcePath() == QLatin1String(":/icons/b.png"));
+    QrcFile bad;
+    QString error;
+    CHECK(!QrcFile::fromText(QStringLiteral("<html/>"), &bad, &error) && !error.isEmpty());
+    // The form lists collections; names are resolved to files.
+    FormWindow form;
+    load(form, kBlank);
+    form.setFileName(dir.filePath(QStringLiteral("form.ui")));
+    CHECK(form.resourceFiles().isEmpty());
+    CHECK(form.addResourceFile(QStringLiteral("res.qrc")) && !form.addResourceFile(QStringLiteral("res.qrc")));
+    CHECK(form.resourceFiles() == QStringList{QStringLiteral("res.qrc")});
+    CHECK(form.contents().contains(QLatin1String("<include location=\"res.qrc\"/>")));
+    CHECK(form.resolveResource(QStringLiteral(":/icons/b.png")) == dir.filePath(QStringLiteral("sub/b & c.png")));
+    CHECK(form.resolveResource(QStringLiteral(":/nope.png")).isEmpty());
+    ResourceBrowser browser;
+    browser.setFormWindow(&form);
+    CHECK(browser.tree()->topLevelItemCount() == 1 && browser.tree()->topLevelItem(0)->childCount() == 2);
+    CHECK(browser.tree()->topLevelItem(0)->child(1)->child(0)->text(0) == QLatin1String(":/icons/b.png"));
+    form.removeResourceFile(QStringLiteral("res.qrc"));
+    CHECK(form.resourceFiles().isEmpty() && browser.tree()->topLevelItemCount() == 0);
+    form.commandHistory()->undo();
+    CHECK(form.resourceFiles().size() == 1);
+    FormWindow again;
+    again.setContents(form.contents());
+    CHECK(again.resourceFiles() == form.resourceFiles());
+}
+
 static QPoint centerOf(FormWindow &form, const char *name) {
     return form.formRect(form.widgetNamed(QString::fromLatin1(name))).center();
 }
@@ -1149,6 +1192,7 @@ int main(int argc, char **argv) {
     testConnections();
     testModes();
     testActions();
+    testResources();
     std::printf(g_failures ? "%d failure(s)\n" : "all designer tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

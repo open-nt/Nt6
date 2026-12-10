@@ -324,4 +324,11 @@ Editor, offered by the connection dialog for the main widget) and the Action Edi
 Edit with name, text, tool tip, shortcut, icon and checkable, Delete, Add to a menu or tool bar; renaming follows into
 the menus). Left in milestone 7: the Resource Browser and the `.qrc` editor, dragging an action onto a menu on the form.
 
-Next: the rest of milestone 7.
+Milestone 7, part 4 (2026-12-11): resources. `qrcfile.cpp` reads and writes .qrc files (prefixes, files, aliases);
+the form lists collections in `resources` (add, remove, `resolveResource()` finds the file of a resource name); the
+Resource Browser dock shows them as a tree with New, Add, Edit (a table of prefix, file and alias) and Remove, and the
+image dialogs of the property editor offer the resources of the form next to "Choose File...". Not done: the form
+builder does not register the collections, so a resource name in a pixmap property shows an image only if the program
+has compiled the collection in (as `QUiLoader` itself). Left in milestone 7: dragging an action onto a menu on the form.
+
+Next: milestone 8, plugins (`QDesignerCustomWidgetInterface` and the plugin folders).

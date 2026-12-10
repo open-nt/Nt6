@@ -16,6 +16,7 @@ class ObjectInspector;
 class PropertyEditor;
 class SignalSlotEditor;
 class ActionEditor;
+class ResourceBrowser;
 class WidgetBox;
 } // namespace QtDesignerPrivate
 
@@ -71,6 +72,7 @@ private:
     QtDesignerPrivate::PropertyEditor *m_properties = nullptr;
     QtDesignerPrivate::SignalSlotEditor *m_signalSlots = nullptr;
     QtDesignerPrivate::ActionEditor *m_actions = nullptr;
+    QtDesignerPrivate::ResourceBrowser *m_resources = nullptr;
     QMenu *m_recentMenu = nullptr;
     QPointer<QtDesignerPrivate::FormWindow> m_current;
     QAction *m_newAction, *m_openAction, *m_saveAction, *m_saveAsAction, *m_closeAction, *m_quitAction;

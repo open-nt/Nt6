@@ -3,8 +3,11 @@
 
 #include "formdom_p.h"
 #include "formwindow_p.h"
+#include "qrcfile_p.h"
 #include "signalsloteditor_p.h"
 
+#include <QtCore/qdir.h>
+#include <QtCore/qfileinfo.h>
 #include <QtCore/qmetaobject.h>
 #include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qdialog.h>
@@ -243,6 +246,79 @@ void FormWindow::editDeclared() {
         return out;
     };
     setDeclared(texts(signalList), texts(slotList));
+}
+
+QStringList FormWindow::resourceFiles() const {
+    QStringList list;
+    if (const DomNode *r = m_ui ? m_ui->child(QStringLiteral("resources")) : nullptr)
+        for (const DomNode *n : r->childrenNamed(QStringLiteral("include")))
+            list << n->attribute(QStringLiteral("location"));
+    return list;
+}
+
+bool FormWindow::addResourceFile(const QString &location) {
+    if (location.isEmpty() || resourceFiles().contains(location))
+        return false;
+    pushModelEdit(tr("Add Resource File"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *r = ui.child(QStringLiteral("resources"));
+        if (!r) {
+            auto created = std::make_shared<DomNode>();
+            created->tag = QStringLiteral("resources");
+            qsizetype at = ui.children.size();
+            for (qsizetype i = 0; i < ui.children.size(); ++i) {
+                const QString &tag = ui.children.at(i)->tag;
+                if (tag == QLatin1String("connections") || tag == QLatin1String("designerdata") ||
+                    tag == QLatin1String("slots")) {
+                    at = i;
+                    break;
+                }
+            }
+            ui.children.insert(at, created);
+            r = created.get();
+        }
+        DomNode *include = r->append(QStringLiteral("include"));
+        include->setAttribute(QStringLiteral("location"), location);
+        for (const QWidget *w : selectedWidgets())
+            selection << w->objectName();
+        return true;
+    });
+    return true;
+}
+
+void FormWindow::removeResourceFile(const QString &location) {
+    if (!resourceFiles().contains(location))
+        return;
+    pushModelEdit(tr("Remove Resource File"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *r = ui.child(QStringLiteral("resources"));
+        if (!r)
+            return false;
+        r->children.removeIf([&](const DomPtr &c) {
+            return c->tag == QLatin1String("include") && c->attribute(QStringLiteral("location")) == location;
+        });
+        for (const QWidget *w : selectedWidgets())
+            selection << w->objectName();
+        return true;
+    });
+}
+
+QString FormWindow::resourceFilePath(const QString &location) const {
+    const QFileInfo info(location);
+    if (info.isAbsolute() || m_fileName.isEmpty())
+        return location;
+    return QFileInfo(m_fileName).absoluteDir().filePath(location);
+}
+
+QString FormWindow::resolveResource(const QString &resourceName) const {
+    for (const QString &location : resourceFiles()) {
+        QrcFile qrc;
+        const QString path = resourceFilePath(location);
+        if (!QrcFile::load(path, &qrc))
+            continue;
+        for (const QrcEntry &e : std::as_const(qrc.entries))
+            if (e.resourcePath() == resourceName)
+                return QFileInfo(path).absoluteDir().filePath(e.file);
+    }
+    return {};
 }
 
 QStringList FormWindow::signalsOf(const QObject *object, bool inherited) {

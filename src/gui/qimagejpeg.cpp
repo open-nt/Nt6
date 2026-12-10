@@ -151,6 +151,101 @@ bool writeJpeg(const QImage &image, QByteArray *out, int quality) {
     return ok;
 }
 
+bool canReadJpeg() { return true; }
+
+} // namespace NtImageCodecs
+
+#elif defined(__ANDROID__) // NT_HAVE_JPEG
+
+// Android has no libjpeg for applications, but its NDK image decoder (AImageDecoder, in libjnigraphics, from
+// Android 11) reads JPEG. It is looked up when first needed, so Nt still starts on older versions, without JPEG.
+// The declarations below are the NDK's documented C interface (<android/imagedecoder.h>), declared here because
+// that header hides the functions when the minimum API level is below 30.
+
+#include <cstdint>
+#include <dlfcn.h>
+
+namespace NtImageCodecs {
+
+namespace {
+
+struct AndroidDecoder;
+struct AndroidHeaderInfo;
+
+struct ImageDecoderApi {
+    int (*createFromBuffer)(const void *, std::size_t, AndroidDecoder **) = nullptr;
+    const AndroidHeaderInfo *(*headerInfo)(const AndroidDecoder *) = nullptr;
+    std::int32_t (*width)(const AndroidHeaderInfo *) = nullptr;
+    std::int32_t (*height)(const AndroidHeaderInfo *) = nullptr;
+    int (*setFormat)(AndroidDecoder *, std::int32_t) = nullptr;
+    std::size_t (*minimumStride)(AndroidDecoder *) = nullptr;
+    int (*decodeImage)(AndroidDecoder *, void *, std::size_t, std::size_t) = nullptr;
+    void (*destroy)(AndroidDecoder *) = nullptr;
+    bool ok = false;
+};
+
+constexpr int kDecoderSuccess = 0;    // ANDROID_IMAGE_DECODER_SUCCESS
+constexpr std::int32_t kRgba8888 = 1; // ANDROID_BITMAP_FORMAT_RGBA_8888
+
+template <typename T> bool resolve(void *library, const char *name, T *out) {
+    *out = reinterpret_cast<T>(dlsym(library, name));
+    return *out != nullptr;
+}
+
+const ImageDecoderApi &api() {
+    static const ImageDecoderApi loaded = [] {
+        ImageDecoderApi a;
+        void *library = dlopen("libjnigraphics.so", RTLD_NOW | RTLD_LOCAL);
+        if (!library)
+            return a;
+        a.ok = resolve(library, "AImageDecoder_createFromBuffer", &a.createFromBuffer) &&
+               resolve(library, "AImageDecoder_getHeaderInfo", &a.headerInfo) &&
+               resolve(library, "AImageDecoderHeaderInfo_getWidth", &a.width) &&
+               resolve(library, "AImageDecoderHeaderInfo_getHeight", &a.height) &&
+               resolve(library, "AImageDecoder_setAndroidBitmapFormat", &a.setFormat) &&
+               resolve(library, "AImageDecoder_getMinimumStride", &a.minimumStride) &&
+               resolve(library, "AImageDecoder_decodeImage", &a.decodeImage) &&
+               resolve(library, "AImageDecoder_delete", &a.destroy);
+        return a; // the library stays loaded for the life of the process
+    }();
+    return loaded;
+}
+
+} // namespace
+
+QImage readJpeg(const uchar *data, std::size_t size) {
+    const ImageDecoderApi &a = api();
+    AndroidDecoder *decoder = nullptr;
+    if (!a.ok || a.createFromBuffer(data, size, &decoder) != kDecoderSuccess || !decoder)
+        return QImage();
+    QImage result;
+    const AndroidHeaderInfo *info = a.headerInfo(decoder);
+    const std::int32_t w = info ? a.width(info) : 0;
+    const std::int32_t h = info ? a.height(info) : 0;
+    if (w > 0 && h > 0 && static_cast<std::size_t>(w) <= kMaxPixels / static_cast<std::size_t>(h) &&
+        a.setFormat(decoder, kRgba8888) == kDecoderSuccess) {
+        const std::size_t stride = a.minimumStride(decoder);
+        QByteArray pixels(static_cast<int>(stride * static_cast<std::size_t>(h)), Qt::Uninitialized);
+        if (a.decodeImage(decoder, pixels.data(), stride, static_cast<std::size_t>(pixels.size())) == kDecoderSuccess) {
+            // RGBA bytes to 0xffRRGGBB; a JPEG is opaque.
+            result = QImage(w, h, QImage::Format_RGB32);
+            for (int y = 0; y < h && !result.isNull(); ++y) {
+                const auto *src =
+                    reinterpret_cast<const uchar *>(pixels.constData()) + static_cast<std::size_t>(y) * stride;
+                QRgb *line = reinterpret_cast<QRgb *>(result.scanLine(y));
+                for (int x = 0; x < w; ++x)
+                    line[x] = qRgb(src[x * 4], src[x * 4 + 1], src[x * 4 + 2]);
+            }
+        }
+    }
+    a.destroy(decoder);
+    return result;
+}
+
+bool writeJpeg(const QImage &, QByteArray *, int) { return false; }
+
+bool canReadJpeg() { return api().ok; }
+
 } // namespace NtImageCodecs
 
 #else // NT_HAVE_JPEG
@@ -159,6 +254,7 @@ namespace NtImageCodecs {
 
 QImage readJpeg(const uchar *, std::size_t) { return QImage(); }
 bool writeJpeg(const QImage &, QByteArray *, int) { return false; }
+bool canReadJpeg() { return false; }
 
 } // namespace NtImageCodecs
 

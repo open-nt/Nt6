@@ -3,8 +3,8 @@
 # Script mode: cmake -DNT_APK=... -DNT_LIBRARY=... -P NtAndroidApk.cmake
 # Makes the signed APK of an application: its native library, loaded by org.nt.NtActivity (or a plain
 # NativeActivity without a JDK), and any Java sources, permissions and <application> entries the application adds
-# (NT_APP_CONFIG, written by nt_android_add_apk()), with its launcher icon if it has one (NT_ICON), its prebuilt
-# libraries and its assets. Run by the <target>_apk target of nt_android_add_apk().
+# (NT_APP_CONFIG, written by nt_android_add_apk()), with its launcher icon if it has one (NT_ICON, or the resources of
+# NT_APP_RESOURCES), its prebuilt libraries and its assets. Run by the <target>_apk target of nt_android_add_apk().
 #
 # Included normally (by NtAndroid.cmake) it does nothing.
 
@@ -111,6 +111,22 @@ if(NT_ICON)
         "${NT_WORK}/res/mipmap-xxxhdpi/ic_launcher.png")
     file(GLOB _nt_resources "${NT_WORK}/compiled/*.flat")
     set(_nt_icon_attribute " android:icon=\"@mipmap/ic_launcher\"")
+endif()
+
+# The application's own res/ directory, if it has one, compiled into one archive of flat resources. Its launcher
+# icon, round icon included, comes from mipmap*/ic_launcher.* and mipmap*/ic_launcher_round.*.
+if(NT_APP_RESOURCES)
+    file(REMOVE "${NT_WORK}/resources.zip")
+    _nt_run("${NT_BUILD_TOOLS}/aapt2" compile --dir "${NT_APP_RESOURCES}" -o "${NT_WORK}/resources.zip")
+    list(APPEND _nt_resources "${NT_WORK}/resources.zip")
+    file(GLOB _nt_launcher RELATIVE "${NT_APP_RESOURCES}" "${NT_APP_RESOURCES}/mipmap*/ic_launcher.*")
+    file(GLOB _nt_launcher_round RELATIVE "${NT_APP_RESOURCES}" "${NT_APP_RESOURCES}/mipmap*/ic_launcher_round.*")
+    if(_nt_launcher)
+        string(APPEND _nt_icon_attribute " android:icon=\"@mipmap/ic_launcher\"")
+    endif()
+    if(_nt_launcher_round)
+        string(APPEND _nt_icon_attribute " android:roundIcon=\"@mipmap/ic_launcher_round\"")
+    endif()
 endif()
 
 # The <queries> entry lets Nt TextToSpeech see the text-to-speech engines, which Android 11 and later hide otherwise.

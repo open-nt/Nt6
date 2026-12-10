@@ -47,10 +47,33 @@
 
     Use \c android-26 or newer as the platform. FreeType is downloaded and built with Nt for text (the system fonts
     in \c /system/fonts are used); \c NT_FREETYPE_SOURCE_DIR names a source tree to use instead, for a build without
-    network access. Zstandard and JPEG are left out; Vulkan is built with the headers of the NDK. The NDK has no OpenSSL, so Nt Network is built
-    without TLS (no QSslSocket or \c https:). It has no SQLite either: Nt SQL compiles in the SQLite amalgamation
-    that comes with Nt (\c third_party/sqlite, public domain), so the \c QSQLITE driver is there on Android. There is
-    no \c QPSQL driver, as there is no libpq.
+    network access. Zstandard and libjpeg are left out; Vulkan is built with the headers of the NDK. The NDK has no
+    OpenSSL, so by default Nt Network is built without TLS (no QSslSocket or \c https:). It has no SQLite either: Nt
+    SQL compiles in the SQLite amalgamation that comes with Nt (\c third_party/sqlite, public domain), so the
+    \c QSQLITE driver is there on Android. There is no \c QPSQL driver, as there is no libpq.
+
+    \section2 JPEG
+
+    QImage reads JPEG on Android 11 and later with the system's image decoder (\c AImageDecoder in \c libjnigraphics),
+    looked up when first needed, so nothing more goes into the APK and Nt still starts on older versions, where
+    QImageReader::supportedImageFormats() leaves JPEG out. Writing JPEG is not available on Android.
+
+    \section2 TLS
+
+    For TLS, give Nt a build of OpenSSL for Android in \c NT_ANDROID_OPENSSL_ROOT, laid out as KDAB's
+    \l{https://github.com/KDAB/android_openssl}{android_openssl} (OpenSSL 3, Apache 2.0, the build Qt for Android
+    uses): \c{<root>/ssl_3/include} and \c{<root>/ssl_3/<ABI>/libssl.a} and \c libcrypto.a. OpenSSL is not part of Nt
+    and is not installed with it:
+
+    \code
+    git clone https://github.com/KDAB/android_openssl.git
+    cmake -S Nt -B build-nt-android ... -DNT_ANDROID_OPENSSL_ROOT=$PWD/android_openssl
+    \endcode
+
+    Nt Network then links OpenSSL statically, so nothing more goes into the APK, and \c Nt6Config.cmake names the
+    same libraries for the applications built against it. The system's certificate authorities come from Android's
+    store (QSslConfiguration::systemCaCertificates()): the updatable one of the Conscrypt module from Android 14,
+    else \c{/system/etc/security/cacerts}. Certificates a user installs in Android's settings are not read.
 
     \section1 Building an application
 
@@ -153,6 +176,18 @@
     \code
     nt_android_add_apk(app PACKAGE com.example.app ICON icon.png)
     \endcode
+
+    For an adaptive icon (Android 8 and later), with its round variant and the monochrome layer of themed icons
+    (Android 13 and later), give an Android \c res directory with \c RESOURCES instead of \c ICON. It is compiled
+    into the APK with \c aapt2, so it can hold any other resources the application's Java uses as well:
+
+    \code
+    nt_android_add_apk(app PACKAGE com.example.app RESOURCES android/res)
+    \endcode
+
+    The icon is \c{@mipmap/ic_launcher} when the directory has a \c{mipmap*/ic_launcher.*}, typically
+    \c{mipmap-anydpi-v26/ic_launcher.xml} naming the background, foreground and monochrome layers, and the round icon
+    \c{@mipmap/ic_launcher_round} when it has a \c{mipmap*/ic_launcher_round.*}.
 
     \section1 Calling Java
 

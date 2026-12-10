@@ -8,13 +8,17 @@
 #   nt_android_add_apk(<target> [PACKAGE <id>] [LABEL <text>] [VERSION_CODE <n>] [VERSION_NAME <text>]
 #                      [KEYSTORE <file>] [ACTIVITY <class>] [PERMISSIONS <name>...]
 #                      [JAVA_SOURCES <file>...] [MANIFEST_APPLICATION <file>] [ICON <png>]
-#                      [EXTRA_LIBS <so>...] [ASSETS <dir>])
+#                      [RESOURCES <dir>] [EXTRA_LIBS <so>...] [ASSETS <dir>])
 #
 # ACTIVITY names the activity to launch instead of org.nt.NtActivity; it must extend org.nt.NtActivity, so the
 # window, input and keyboard still work. JAVA_SOURCES are compiled with NtActivity (against android.jar only: no
 # AndroidX or other libraries) and go into the APK's classes.dex. PERMISSIONS are added as <uses-permission> (a
 # name without a dot gets "android.permission." in front). MANIFEST_APPLICATION is a file whose XML is put inside
 # <application>, after the activity: services, receivers, providers and meta-data.
+# RESOURCES is an Android res/ directory (mipmap-*/, drawable-*/, values/, ...) compiled into the APK with aapt2. If
+# it has mipmap*/ic_launcher.* the application's icon is @mipmap/ic_launcher (an adaptive icon, with a monochrome
+# layer for themed icons, if mipmap-anydpi-v26/ic_launcher.xml says so), and @mipmap/ic_launcher_round its round
+# icon if present. It replaces ICON: give one or the other.
 #
 # On Android qt_add_executable() makes a shared library, which android.app.NativeActivity loads and which defines
 # main(), and an <name>.apk next to it (the target <name>_apk, part of "all"), at the end of the directory unless the
@@ -35,7 +39,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/NtAndroidApk.cmake OPTIONAL)
 set(NT_ANDROID_TARGET_SDK "" CACHE STRING "targetSdkVersion of the applications; the newest platform of the SDK when empty")
 
 function(nt_android_add_apk target)
-    cmake_parse_arguments(ARG "" "PACKAGE;LABEL;VERSION_CODE;VERSION_NAME;KEYSTORE;ACTIVITY;MANIFEST_APPLICATION;ICON;ASSETS"
+    cmake_parse_arguments(ARG "" "PACKAGE;LABEL;VERSION_CODE;VERSION_NAME;KEYSTORE;ACTIVITY;MANIFEST_APPLICATION;ICON;RESOURCES;ASSETS"
         "PERMISSIONS;JAVA_SOURCES;EXTRA_LIBS" ${ARGN})
     if(NOT ANDROID)
         message(FATAL_ERROR "nt_android_add_apk() needs the Android toolchain")
@@ -111,6 +115,18 @@ function(nt_android_add_apk target)
         get_filename_component(_manifest_application "${ARG_MANIFEST_APPLICATION}" ABSOLUTE
             BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
     endif()
+    set(_resources "")
+    set(_resource_files)
+    if(ARG_RESOURCES)
+        if(ARG_ICON)
+            message(FATAL_ERROR "nt_android_add_apk(${target}): give ICON or RESOURCES, not both")
+        endif()
+        get_filename_component(_resources "${ARG_RESOURCES}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        if(NOT IS_DIRECTORY "${_resources}")
+            message(FATAL_ERROR "nt_android_add_apk(${target}): RESOURCES ${_resources} is not a directory")
+        endif()
+        file(GLOB_RECURSE _resource_files CONFIGURE_DEPENDS "${_resources}/*")
+    endif()
     get_target_property(_qt_extra_libs ${target} QT_ANDROID_EXTRA_LIBS)
     set(_extra_libs)
     foreach(_library IN LISTS ARG_EXTRA_LIBS _qt_extra_libs)
@@ -139,6 +155,7 @@ function(nt_android_add_apk target)
 set(NT_APP_PERMISSIONS [==[${_permissions}]==])
 set(NT_APP_JAVA_SOURCES [==[${_java_sources}]==])
 set(NT_APP_MANIFEST_APPLICATION [==[${_manifest_application}]==])
+set(NT_APP_RESOURCES [==[${_resources}]==])
 set(NT_APP_EXTRA_LIBS [==[${_extra_libs}]==])
 set(NT_APP_ASSETS [==[${_assets}]==])
 ")
@@ -168,7 +185,7 @@ set(NT_APP_ASSETS [==[${_assets}]==])
             "-DNT_STRIP=$<$<NOT:$<CONFIG:Debug>>:${CMAKE_STRIP}>"
             "-DNT_READELF=${CMAKE_READELF}"
             -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/NtAndroidApk.cmake"
-        DEPENDS ${target} ${_java_sources} ${_manifest_application} ${_icon} ${_extra_libs} ${_asset_files}
+        DEPENDS ${target} ${_java_sources} ${_manifest_application} ${_icon} ${_resource_files} ${_extra_libs} ${_asset_files}
         COMMENT "Packaging ${target}.apk"
         VERBATIM)
 endfunction()

@@ -140,15 +140,51 @@ protected:
             painter.drawText(item.adjusted(left, 0, -4, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
                              m_combo->itemText(index));
         }
+        // A thumb at the end edge shows that the list is longer than the popup, and where it is.
+        if (const int count = m_combo->count(); count > visibleItems()) {
+            const int track = height() - 2;
+            const int thumb = std::max(16, track * visibleItems() / count);
+            const int y = 1 + (track - thumb) * m_top / (count - visibleItems());
+            painter.setPen(Qt::NoPen);
+            QColor colour = palette().color(group, QPalette::Text);
+            colour.setAlpha(96);
+            painter.setBrush(colour);
+            painter.setRenderHint(QPainter::Antialiasing, true);
+            painter.drawRoundedRect(QRectF(width() - 5, y, 3, thumb), 1.5, 1.5);
+        }
     }
-    void mouseMoveEvent(QMouseEvent *event) override { hover(indexAt(event->pos())); }
+    void mouseMoveEvent(QMouseEvent *event) override {
+        // A drag with the button (or a finger) down scrolls a list longer than the popup: a touch screen has no
+        // wheel. The release that ends a drag chooses nothing.
+        if ((event->buttons() & Qt::LeftButton) && m_pressY >= 0 && m_combo->count() > visibleItems()) {
+            const int moved = event->pos().y() - m_pressY;
+            if (m_dragging || std::abs(moved) > itemHeight() / 3) {
+                m_dragging = true;
+                const int top =
+                    std::clamp(m_pressTop - moved / itemHeight(), 0, std::max(0, m_combo->count() - visibleItems()));
+                if (top != m_top) {
+                    m_top = top;
+                    update();
+                }
+                event->accept();
+                return;
+            }
+        }
+        hover(indexAt(event->pos()));
+    }
     void mousePressEvent(QMouseEvent *event) override {
+        m_pressY = event->pos().y();
+        m_pressTop = m_top;
+        m_dragging = false;
         hover(indexAt(event->pos()));
         event->accept();
     }
     void mouseReleaseEvent(QMouseEvent *event) override {
+        const bool dragged = m_dragging;
+        m_dragging = false;
+        m_pressY = -1;
         const int index = indexAt(event->pos());
-        if (index >= 0 && rect().contains(event->pos()) && m_combo->isItemEnabled(index))
+        if (!dragged && index >= 0 && rect().contains(event->pos()) && m_combo->isItemEnabled(index))
             commit(index);
         event->accept();
     }
@@ -233,6 +269,9 @@ private:
     QComboBox *m_combo;
     int m_hover = -1;
     int m_top = 0;
+    int m_pressY = -1;   // where the button went down, or -1
+    int m_pressTop = 0;  // the first row then
+    bool m_dragging = false;
     int m_visible = 1;
 };
 

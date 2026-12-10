@@ -698,6 +698,34 @@ static void testTransformedImages() {
         CHECK(color(out.pixel(20, 20), 127, 255, 127, 4));
         CHECK(white(out.pixel(5, 5)));
     }
+    // Every pixel of a turned and scaled image is the nearest one of the source: the pixels inside the image,
+    // which are drawn without a test for each, as the ones on its edge. With a clip path too, which blends them.
+    for (const bool clipPath : {false, true}) {
+        QTransform t;
+        t.translate(40, 40);
+        t.rotate(30);
+        t.scale(2.5, 1.5);
+        const QImage out = paint(80, 80, [&](QPainter &p) {
+            if (clipPath) {
+                QPainterPath all;
+                all.addRect(QRectF(0, 0, 80, 80));
+                p.setClipPath(all);
+            }
+            p.setTransform(t);
+            p.drawImage(QPointF(-10, -10), source);
+        });
+        const QTransform back = t.inverted();
+        int wrong = 0;
+        for (int y = 0; y < 80; ++y) {
+            for (int x = 0; x < 80; ++x) {
+                const QPointF at = back.map(QPointF(x + 0.5, y + 0.5)) + QPointF(10, 10);
+                const bool in = at.x() >= 0 && at.x() < 20 && at.y() >= 0 && at.y() < 20;
+                const QRgb expected = in ? source.pixel(static_cast<int>(at.x()), static_cast<int>(at.y())) : 0xffffffffu;
+                wrong += (out.pixel(x, y) | 0xff000000u) == (expected | 0xff000000u) ? 0 : 1;
+            }
+        }
+        CHECK(wrong == 0);
+    }
 }
 
 static void testImageCacheKey() {

@@ -30,6 +30,10 @@ foreach(module IN LISTS NT_MODULES)
         list(APPEND NT_INSTALL_INCLUDES include/Qt${module})
     endif()
 endforeach()
+# The interfaces of the custom widget plugins of Designer are installed with Nt UI Tools, which loads the plugins.
+if(TARGET NtUiTools)
+    list(APPEND NT_INSTALL_INCLUDES include/QtUiPlugin)
+endif()
 if(TARGET NtWaylandCompositor)
         install(TARGETS NtWaylandCompositor
         EXPORT Nt6Targets

@@ -27,7 +27,7 @@ class QHeaderView : public QWidget {
     Q_PROPERTY(int maximumSectionSize READ maximumSectionSize WRITE setMaximumSectionSize)
     Q_PROPERTY(Qt::Alignment defaultAlignment READ defaultAlignment WRITE setDefaultAlignment)
     Q_PROPERTY(bool sortIndicatorClearable READ isSortIndicatorClearable WRITE setSortIndicatorClearable NOTIFY
-               sortIndicatorClearableChanged)
+                   sortIndicatorClearableChanged)
     Q_PROPERTY(int count READ count)
     Q_PROPERTY(int offset READ offset WRITE setOffset)
 public:

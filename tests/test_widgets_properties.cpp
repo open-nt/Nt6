@@ -23,10 +23,27 @@ static QMetaProperty property(const QObject &o, const char *name) {
 
 static void testPropertiesExist() {
     QWidget w;
-    for (const char *name : {"modal", "windowModality", "sizePolicy", "palette", "font", "cursor", "focusPolicy",
-                             "acceptDrops", "windowIcon", "statusTip", "whatsThis", "accessibleName",
-                             "accessibleDescription", "layoutDirection", "styleSheet", "locale", "inputMethodHints",
-                             "sizeHint", "minimumSizeHint", "frameSize", "normalGeometry"})
+    for (const char *name : {"modal",
+                             "windowModality",
+                             "sizePolicy",
+                             "palette",
+                             "font",
+                             "cursor",
+                             "focusPolicy",
+                             "acceptDrops",
+                             "windowIcon",
+                             "statusTip",
+                             "whatsThis",
+                             "accessibleName",
+                             "accessibleDescription",
+                             "layoutDirection",
+                             "styleSheet",
+                             "locale",
+                             "inputMethodHints",
+                             "sizeHint",
+                             "minimumSizeHint",
+                             "frameSize",
+                             "normalGeometry"})
         CHECK(w.metaObject()->indexOfProperty(name) >= 0);
     CHECK(property(w, "cursor").isResettable());
     CHECK(property(w, "locale").isResettable());

@@ -25,12 +25,12 @@ class QGraphicsView : public QAbstractScrollArea {
     Q_PROPERTY(QPainter::RenderHints renderHints READ renderHints WRITE setRenderHints)
     Q_PROPERTY(QGraphicsView::DragMode dragMode READ dragMode WRITE setDragMode)
     Q_PROPERTY(CacheMode cacheMode READ cacheMode WRITE setCacheMode)
-    Q_PROPERTY(QGraphicsView::ViewportAnchor transformationAnchor READ transformationAnchor WRITE
-               setTransformationAnchor)
+    Q_PROPERTY(
+        QGraphicsView::ViewportAnchor transformationAnchor READ transformationAnchor WRITE setTransformationAnchor)
     Q_PROPERTY(QGraphicsView::ViewportAnchor resizeAnchor READ resizeAnchor WRITE setResizeAnchor)
     Q_PROPERTY(QGraphicsView::ViewportUpdateMode viewportUpdateMode READ viewportUpdateMode WRITE setViewportUpdateMode)
-    Q_PROPERTY(Qt::ItemSelectionMode rubberBandSelectionMode READ rubberBandSelectionMode WRITE
-               setRubberBandSelectionMode)
+    Q_PROPERTY(
+        Qt::ItemSelectionMode rubberBandSelectionMode READ rubberBandSelectionMode WRITE setRubberBandSelectionMode)
     Q_PROPERTY(OptimizationFlags optimizationFlags READ optimizationFlags WRITE setOptimizationFlags)
 public:
     enum ViewportAnchor { NoAnchor, AnchorViewCenter, AnchorUnderMouse };

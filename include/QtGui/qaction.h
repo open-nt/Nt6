@@ -32,7 +32,7 @@ class QAction : public QObject {
     Q_PROPERTY(MenuRole menuRole READ menuRole WRITE setMenuRole NOTIFY changed)
     Q_PROPERTY(bool iconVisibleInMenu READ isIconVisibleInMenu WRITE setIconVisibleInMenu NOTIFY changed)
     Q_PROPERTY(bool shortcutVisibleInContextMenu READ isShortcutVisibleInContextMenu WRITE
-               setShortcutVisibleInContextMenu NOTIFY changed)
+                   setShortcutVisibleInContextMenu NOTIFY changed)
     Q_PROPERTY(Priority priority READ priority WRITE setPriority NOTIFY changed)
 public:
     enum ActionEvent { Trigger, Hover };

@@ -28,10 +28,10 @@ class QAbstractItemView : public QAbstractScrollArea {
     Q_PROPERTY(SelectionBehavior selectionBehavior READ selectionBehavior WRITE setSelectionBehavior)
     Q_PROPERTY(QSize iconSize READ iconSize WRITE setIconSize NOTIFY iconSizeChanged)
     Q_PROPERTY(Qt::TextElideMode textElideMode READ textElideMode WRITE setTextElideMode)
-    Q_PROPERTY(ScrollMode verticalScrollMode READ verticalScrollMode WRITE setVerticalScrollMode RESET
-               resetVerticalScrollMode)
+    Q_PROPERTY(
+        ScrollMode verticalScrollMode READ verticalScrollMode WRITE setVerticalScrollMode RESET resetVerticalScrollMode)
     Q_PROPERTY(ScrollMode horizontalScrollMode READ horizontalScrollMode WRITE setHorizontalScrollMode RESET
-               resetHorizontalScrollMode)
+                   resetHorizontalScrollMode)
     Q_PROPERTY(int updateThreshold READ updateThreshold WRITE setUpdateThreshold)
 public:
     enum DragDropMode { NoDragDrop, DragOnly, DropOnly, DragDrop, InternalMove };

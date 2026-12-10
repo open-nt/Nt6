@@ -59,6 +59,24 @@ struct ActionInfo {
     bool checkable = false;
 };
 
+// The settings of the form that are not widgets: the elements of the form file that Form Settings edits.
+struct FormSettings {
+    QString author, comment, exportMacro, pixmapFunction;
+    bool layoutDefault = false; // the layoutdefault element: margin and spacing for the layouts that do not set them
+    int margin = 0, spacing = 0;
+    bool layoutFunction = false; // the layoutfunction element: functions that give them
+    QString marginFunction, spacingFunction;
+    QStringList includes; // the include hints: a header name for a local one, <name> for a global one
+
+    friend bool operator==(const FormSettings &a, const FormSettings &b) {
+        return a.author == b.author && a.comment == b.comment && a.exportMacro == b.exportMacro &&
+               a.pixmapFunction == b.pixmapFunction && a.layoutDefault == b.layoutDefault && a.margin == b.margin &&
+               a.spacing == b.spacing && a.layoutFunction == b.layoutFunction &&
+               a.marginFunction == b.marginFunction && a.spacingFunction == b.spacingFunction &&
+               a.includes == b.includes;
+    }
+};
+
 // What the mouse does on the form: edit the widgets, drag connections between them, drag buddy lines from labels, or
 // click the widgets in the order of the tab key.
 enum class EditMode { Widgets, SignalsSlots, Buddies, TabOrder };
@@ -266,6 +284,10 @@ public:
     // adding and removing one: one undo step each. resolveResource() turns a resource name such as ":/icons/new.png"
     // into the path of the file in one of those collections (relative locations are looked up next to the form file),
     // or an empty string.
+    // The author, comment, layout defaults, pixmap function, export macro and include hints of the form; setting
+    // them is one undo step.
+    FormSettings formSettings() const;
+    void setFormSettings(const FormSettings &settings);
     QStringList resourceFiles() const;
     bool addResourceFile(const QString &location);
     void removeResourceFile(const QString &location);

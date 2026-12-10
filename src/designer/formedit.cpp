@@ -474,4 +474,114 @@ void FormWindow::tabOrderClick(QWidget *widget) {
     setTabOrder(order);
 }
 
+namespace {
+
+// The order of the children of the ui element in a form file.
+int uiRank(const QString &tag) {
+    static const QStringList order{QStringLiteral("author"),         QStringLiteral("comment"),
+                                   QStringLiteral("exportmacro"),    QStringLiteral("class"),
+                                   QStringLiteral("widget"),         QStringLiteral("layoutdefault"),
+                                   QStringLiteral("layoutfunction"), QStringLiteral("pixmapfunction"),
+                                   QStringLiteral("customwidgets"),  QStringLiteral("tabstops"),
+                                   QStringLiteral("includes"),       QStringLiteral("resources"),
+                                   QStringLiteral("slots"),          QStringLiteral("connections"),
+                                   QStringLiteral("designerdata")};
+    const qsizetype i = order.indexOf(tag);
+    return i < 0 ? int(order.size()) : int(i);
+}
+
+// Replaces the element of the ui node with the tag, or removes it if `node` is null; it keeps the file's order.
+void putUiChild(DomNode &ui, const QString &tag, const DomPtr &node) {
+    ui.children.removeIf([&](const DomPtr &c) { return c->tag == tag; });
+    if (!node)
+        return;
+    qsizetype at = ui.children.size();
+    for (qsizetype i = 0; i < ui.children.size(); ++i)
+        if (uiRank(ui.children.at(i)->tag) > uiRank(tag)) {
+            at = i;
+            break;
+        }
+    ui.children.insert(at, node);
+}
+
+DomPtr textElement(const QString &tag, const QString &text) {
+    if (text.isEmpty())
+        return nullptr;
+    auto n = std::make_shared<DomNode>();
+    n->tag = tag;
+    n->text = text;
+    return n;
+}
+
+} // namespace
+
+FormSettings FormWindow::formSettings() const {
+    FormSettings f;
+    if (!m_ui)
+        return f;
+    auto text = [&](const char *tag) {
+        const DomNode *n = m_ui->child(QLatin1String(tag));
+        return n ? n->text : QString();
+    };
+    f.author = text("author");
+    f.comment = text("comment");
+    f.exportMacro = text("exportmacro");
+    f.pixmapFunction = text("pixmapfunction");
+    if (const DomNode *d = m_ui->child(QStringLiteral("layoutdefault"))) {
+        f.layoutDefault = true;
+        f.margin = d->attribute(QStringLiteral("margin")).toInt();
+        f.spacing = d->attribute(QStringLiteral("spacing")).toInt();
+    }
+    if (const DomNode *d = m_ui->child(QStringLiteral("layoutfunction"))) {
+        f.layoutFunction = true;
+        f.marginFunction = d->attribute(QStringLiteral("margin"));
+        f.spacingFunction = d->attribute(QStringLiteral("spacing"));
+    }
+    if (const DomNode *inc = m_ui->child(QStringLiteral("includes")))
+        for (const DomNode *i : inc->childrenNamed(QStringLiteral("include")))
+            f.includes << (i->attribute(QStringLiteral("location")) == QLatin1String("global")
+                               ? QLatin1Char('<') + i->text + QLatin1Char('>')
+                               : i->text);
+    return f;
+}
+
+void FormWindow::setFormSettings(const FormSettings &f) {
+    if (f == formSettings())
+        return;
+    pushModelEdit(tr("Change Form Settings"), [&](DomNode &ui, QStringList &selection) {
+        putUiChild(ui, QStringLiteral("author"), textElement(QStringLiteral("author"), f.author));
+        putUiChild(ui, QStringLiteral("comment"), textElement(QStringLiteral("comment"), f.comment));
+        putUiChild(ui, QStringLiteral("exportmacro"), textElement(QStringLiteral("exportmacro"), f.exportMacro));
+        putUiChild(ui, QStringLiteral("pixmapfunction"), textElement(QStringLiteral("pixmapfunction"), f.pixmapFunction));
+        DomPtr layoutDefault, layoutFunction, includes;
+        if (f.layoutDefault) {
+            layoutDefault = std::make_shared<DomNode>();
+            layoutDefault->tag = QStringLiteral("layoutdefault");
+            layoutDefault->setAttribute(QStringLiteral("spacing"), QString::number(f.spacing));
+            layoutDefault->setAttribute(QStringLiteral("margin"), QString::number(f.margin));
+        }
+        if (f.layoutFunction) {
+            layoutFunction = std::make_shared<DomNode>();
+            layoutFunction->tag = QStringLiteral("layoutfunction");
+            layoutFunction->setAttribute(QStringLiteral("spacing"), f.spacingFunction);
+            layoutFunction->setAttribute(QStringLiteral("margin"), f.marginFunction);
+        }
+        if (!f.includes.isEmpty()) {
+            includes = std::make_shared<DomNode>();
+            includes->tag = QStringLiteral("includes");
+            for (const QString &h : f.includes) {
+                const bool global = h.size() > 2 && h.startsWith(QLatin1Char('<')) && h.endsWith(QLatin1Char('>'));
+                DomNode *i = includes->append(QStringLiteral("include"), global ? h.mid(1, h.size() - 2) : h);
+                i->setAttribute(QStringLiteral("location"), global ? QStringLiteral("global") : QStringLiteral("local"));
+            }
+        }
+        putUiChild(ui, QStringLiteral("layoutdefault"), layoutDefault);
+        putUiChild(ui, QStringLiteral("layoutfunction"), layoutFunction);
+        putUiChild(ui, QStringLiteral("includes"), includes);
+        for (const QWidget *w : selectedWidgets())
+            selection << w->objectName();
+        return true;
+    });
+}
+
 } // namespace QtDesignerPrivate

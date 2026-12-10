@@ -56,30 +56,34 @@ public:
         setWindowTitle(tr("New Form"));
         m_tree = new QTreeWidget(this);
         m_tree->setHeaderHidden(true);
-        m_tree->setIconSize(QSize(16, 16));
         m_preview = new QLabel(this);
-        m_preview->setAlignment(Qt::AlignCenter);
+        m_preview->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
         m_preview->setMinimumSize(300, 260);
-        m_preview->setFrameShape(QFrame::StyledPanel);
         auto *forms = new QTreeWidgetItem(m_tree, QStringList{tr("templates/forms")});
         for (const FormTemplate &t : formTemplates()) {
             auto *item = new QTreeWidgetItem(forms, QStringList{t.name});
             item->setData(0, Qt::UserRole, t.contents);
         }
-        auto *widgets = new QTreeWidgetItem(m_tree, QStringList{tr("widget")});
-        for (const QString &cls : main->widgetBox()->classNames()) {
+        // As in Qt Designer: the classes that hold other widgets, by their class names.
+        auto *widgets = new QTreeWidgetItem(m_tree, QStringList{tr("Widgets")});
+        const QStringList available = main->widgetBox()->classNames();
+        for (const char *name : {"QDockWidget", "QFrame", "QGroupBox", "QScrollArea", "QMdiArea", "QTabWidget",
+                                 "QToolBox", "QStackedWidget"}) {
+            const QString cls = QLatin1String(name);
+            if (!available.contains(cls))
+                continue;
             auto *item = new QTreeWidgetItem(widgets, QStringList{cls});
             item->setData(0, Qt::UserRole, templateForClass(cls));
-            item->setIcon(0, widgetBoxIcon(cls));
         }
         forms->setExpanded(true);
+        widgets->setExpanded(true);
         m_startup = new QCheckBox(tr("Show this Dialog on Startup"), this);
         m_startup->setChecked(settings().value(QStringLiteral("showNewFormDialog"), true).toBool());
-        auto *create = new QPushButton(tr("Create"), this);
+        auto *create = new QPushButton(tr("C&reate"), this);
         create->setDefault(true);
-        auto *open = new QPushButton(tr("Open..."), this);
-        auto *recent = new QPushButton(tr("Recent"), this);
-        auto *close = new QPushButton(tr("Close"), this);
+        auto *open = new QPushButton(tr("&Open..."), this);
+        auto *recent = new QPushButton(tr("&Recent"), this);
+        auto *close = new QPushButton(tr("&Close"), this);
         auto *recentMenu = new QMenu(recent);
         for (const QString &f : settings().value(QStringLiteral("recentFiles")).toStringList())
             connect(recentMenu->addAction(f), &QAction::triggered, this, [this, f] {
@@ -94,10 +98,10 @@ public:
         auto *buttons = new QHBoxLayout;
         buttons->addWidget(m_startup);
         buttons->addStretch();
-        buttons->addWidget(create);
         buttons->addWidget(open);
         buttons->addWidget(recent);
         buttons->addWidget(close);
+        buttons->addWidget(create);
         auto *layout = new QVBoxLayout(this);
         layout->addLayout(top);
         layout->addLayout(buttons);
@@ -130,12 +134,12 @@ private:
         m_preview->clear();
         if (!item || !item->parent())
             return;
-        const QPixmap pixmap = render(item->data(0, Qt::UserRole).toString(), m_preview->size() - QSize(8, 8));
+        const QPixmap pixmap = render(item->data(0, Qt::UserRole).toString(), m_preview->size());
         if (!pixmap.isNull())
             m_preview->setPixmap(pixmap);
     }
 
-    // A picture of the form that the text describes, scaled to fit the size.
+    // A picture of the form that the text describes, to fit the size.
     static QPixmap render(const QString &contents, const QSize &box) {
         FormWindow form;
         form.setAttribute(Qt::WA_DontShowOnScreen);
@@ -147,20 +151,31 @@ private:
         form.show();
         QCoreApplication::processEvents();
         const QPixmap content = form.grab();
-        const QString title = form.mainContainer() ? form.mainContainer()->windowTitle() : QString();
         form.hide();
-        // The form in a window frame with a title bar, so that it stands out from the dialog.
-        const int bar = 22;
-        QPixmap framed(content.width() + 2, content.height() + bar + 2);
-        framed.fill(QColor(0x80, 0x80, 0x80));
+        // The picture has the pixels of the screen: with a scale factor it is larger than the form. It is shown as
+        // it is, or smaller if it does not fit, in a thin frame with a shadow, as Qt Designer shows it.
+        const qreal ratio = content.devicePixelRatio() > 0 ? content.devicePixelRatio() : 1.0;
+        QPixmap form2 = content;
+        const QSize fit = box - QSize(8, 8);
+        if (QSizeF(content.size()) / ratio != QSizeF(content.size() / ratio).boundedTo(QSizeF(fit))) {
+            form2 = content.scaled(QSizeF(fit * ratio).toSize(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            form2.setDevicePixelRatio(ratio);
+        }
+        const QSize logical = (QSizeF(form2.size()) / ratio).toSize();
+        const int shadow = 5;
+        QPixmap framed(
+            QSizeF((logical.width() + 2 + shadow) * ratio, (logical.height() + 2 + shadow) * ratio).toSize());
+        framed.setDevicePixelRatio(ratio);
+        framed.fill(Qt::transparent);
         {
             QPainter p(&framed);
-            p.fillRect(QRect(1, 1, content.width(), bar), QColor(0x2a, 0x82, 0xda));
-            p.setPen(Qt::white);
-            p.drawText(QRect(8, 1, content.width() - 16, bar), Qt::AlignVCenter | Qt::AlignLeft, title);
-            p.drawPixmap(1, bar + 1, content);
+            for (int i = shadow; i > 0; --i)
+                p.fillRect(QRect(i, i, logical.width() + 2, logical.height() + 2), QColor(0, 0, 0, 22));
+            p.fillRect(QRect(0, 0, logical.width() + 2, logical.height() + 2),
+                       QApplication::palette().color(QPalette::WindowText));
+            p.drawPixmap(QRect(1, 1, logical.width(), logical.height()), form2);
         }
-        return framed.scaled(box, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        return framed;
     }
 
     DesignerMainWindow *m_main;

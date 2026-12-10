@@ -124,17 +124,17 @@ static void testCertificates() {
         out.write(cert.toPem());
     };
     CHECK(QDir(dir.path()).mkpath("sub"));
-    writeCert("a.pem", f->ca.certificate);
-    writeCert("b.crt", f->selfSigned.certificate);
-    writeCert("sub/c.pem", f->expired.certificate);
+    writeCert("a.pem", g_fixture->ca.certificate);
+    writeCert("b.crt", g_fixture->selfSigned.certificate);
+    writeCert("sub/c.pem", g_fixture->expired.certificate);
     using Syntax = QSslCertificate::PatternSyntax;
     CHECK(!dir.path().contains(QRegularExpression("[$()*+.?\\[\\]^{}|\\\\]"))); // used as a pattern below
     CHECK(QSslCertificate::fromPath(dir.filePath("*.pem"), QSsl::Pem, Syntax::Wildcard).size() == 2); // a, c.pem
     CHECK(QSslCertificate::fromPath(dir.filePath("*"), QSsl::Pem, Syntax::Wildcard).size() == 3);     // not sub/c
     CHECK(QSslCertificate::fromPath(dir.filePath("*/*.pem"), QSsl::Pem, Syntax::Wildcard) ==
-          QList<QSslCertificate>{f->expired.certificate});
+          QList<QSslCertificate>{g_fixture->expired.certificate});
     CHECK(QSslCertificate::fromPath(dir.filePath("?.crt"), QSsl::Pem, Syntax::Wildcard) ==
-          QList<QSslCertificate>{f->selfSigned.certificate});
+          QList<QSslCertificate>{g_fixture->selfSigned.certificate});
     CHECK(QSslCertificate::fromPath(dir.path() + "/[ab]\\..*", QSsl::Pem, Syntax::RegularExpression).size() == 2);
     CHECK(QSslCertificate::fromPath(dir.path() + "/.*\\.pem", QSsl::Pem,
                                     Syntax::RegularExpression)

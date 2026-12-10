@@ -393,7 +393,18 @@ public:
     }
 
     // Where in the container, under the pointer, a drop goes: a slot of its layout, or just the container.
+    // The part of the overlay that shows the drop: the frame of the target and the line of the slot.
+    QRegion dropArea() const {
+        QRegion r;
+        if (m_dropTarget)
+            r += m_fw->formRect(m_dropTarget).adjusted(-2, -2, 2, 2);
+        if (m_slot.isValid())
+            r += m_slot.indicator.adjusted(-2, -2, 2, 2);
+        return r;
+    }
+
     void trackDrop(const QPoint &pos, const QString &what, const QList<QWidget *> &excluded) {
+        const QRegion before = dropArea();
         m_slot = DropSlot();
         QWidget *c = excluded.isEmpty() ? dropContainer(pos) : containerExcluding(pos, excluded);
         // Not into one of the widgets that are moved, nor into what is inside them.
@@ -411,7 +422,7 @@ public:
         if (c != m_dropTarget || m_slot.indicator != m_lastIndicator) {
             m_dropTarget = c;
             m_lastIndicator = m_slot.indicator;
-            update();
+            update(before + dropArea()); // not the whole form: the widgets under the overlay paint again with it
         }
     }
 
@@ -953,9 +964,10 @@ public:
             e->ignore();
     }
     void dragLeaveEvent(QDragLeaveEvent *) override {
+        const QRegion before = dropArea();
         m_dropTarget = nullptr;
         m_slot = DropSlot();
-        update();
+        update(before);
     }
     void dropEvent(QDropEvent *e) override {
         const QMimeData *m = e->mimeData();

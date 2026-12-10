@@ -1,5 +1,7 @@
 // MIT License - see LICENSE
 #include "formwindow_p.h"
+#include <QtCore/qelapsedtimer.h>
+#include <cstdio>
 
 #include "formdom_p.h"
 #include "propertysheet_p.h"
@@ -34,6 +36,39 @@
 using namespace QtUiPrivate;
 
 namespace QtDesignerPrivate {
+
+// NT_DESIGNER_PROFILE=1 prints, once a second, how often and how long the overlay painted and tracked drops.
+struct ProfileScope {
+    explicit ProfileScope(const char *what) : name(what) {
+        if (enabled())
+            timer.start();
+    }
+    ~ProfileScope() {
+        if (!enabled())
+            return;
+        static QHash<QByteArray, QPair<int, qint64>> totals;
+        static QElapsedTimer since;
+        if (!since.isValid())
+            since.start();
+        auto &t = totals[name];
+        ++t.first;
+        t.second += timer.nsecsElapsed();
+        if (since.elapsed() >= 1000) {
+            for (auto it = totals.cbegin(); it != totals.cend(); ++it)
+                std::fprintf(stderr, "profile %-10s %4d calls %8.2f ms\n", it.key().constData(), it.value().first,
+                             double(it.value().second) / 1e6);
+            std::fprintf(stderr, "--\n");
+            totals.clear();
+            since.restart();
+        }
+    }
+    static bool enabled() {
+        static const bool on = qEnvironmentVariableIsSet("NT_DESIGNER_PROFILE");
+        return on;
+    }
+    QByteArray name;
+    QElapsedTimer timer;
+};
 
 namespace {
 
@@ -404,6 +439,7 @@ public:
     }
 
     void trackDrop(const QPoint &pos, const QString &what, const QList<QWidget *> &excluded) {
+        ProfileScope profile("trackDrop");
         const QRegion before = dropArea();
         m_slot = DropSlot();
         QWidget *c = excluded.isEmpty() ? dropContainer(pos) : containerExcluding(pos, excluded);
@@ -426,21 +462,47 @@ public:
         }
     }
 
-    void paintEvent(QPaintEvent *) override {
+    // The dots of the grid for the main container, drawn once for its size, the grid and the pixel ratio.
+    const QImage &gridImage() {
+        const QSize g = m_fw->grid();
+        const QSize size = m_fw->m_main->size();
+        const qreal ratio = devicePixelRatioF();
+        if (m_tile.isNull() || m_tileSize != g || m_tileMain != size || m_tileRatio != ratio) {
+            m_tile = QImage((QSizeF(size) * ratio).toSize(), QImage::Format_ARGB32_Premultiplied);
+            m_tile.setDevicePixelRatio(ratio);
+            m_tile.fill(Qt::transparent);
+            QPainter t(&m_tile);
+            t.setPen(QColor(0, 0, 0, 110));
+            for (int y = g.height(); y < size.height(); y += g.height())
+                for (int x = g.width(); x < size.width(); x += g.width())
+                    t.drawPoint(x, y);
+            m_tileSize = g;
+            m_tileMain = size;
+            m_tileRatio = ratio;
+        }
+        return m_tile;
+    }
+
+    void paintEvent(QPaintEvent *event) override {
+        ProfileScope profile("paint");
         QPainter p(this);
         if (m_fw->gridVisible() && m_fw->m_main) {
-            QRegion free(m_fw->m_main->geometry());
+            // The dots of the grid fill the part of the form that no child covers; they are copied from an
+            // image, since drawing a point at a time through a clip was far too slow on a large screen.
+            const QRect m = m_fw->m_main->geometry();
+            QRegion free(m);
             for (QObject *c : m_fw->m_main->children())
                 if (auto *cw = qobject_cast<QWidget *>(c); cw && cw->isVisible())
-                    free -= cw->geometry().translated(m_fw->m_main->pos());
-            p.setClipRegion(free);
-            p.setPen(QColor(0, 0, 0, 110));
-            const QSize g = m_fw->grid();
-            const QRect m = m_fw->m_main->geometry();
-            for (int y = m.top() + g.height(); y < m.bottom(); y += g.height())
-                for (int x = m.left() + g.width(); x < m.right(); x += g.width())
-                    p.drawPoint(x, y);
-            p.setClipping(false);
+                    free = free.subtracted(QRegion(cw->geometry().translated(m_fw->m_main->pos())));
+            free = free.intersected(event->region());
+            const QImage &dots = gridImage();
+            const qreal ratio = dots.devicePixelRatio();
+            for (const QRect &r : free) {
+                const QRect local = r.translated(-m.topLeft());
+                p.drawImage(
+                    QRectF(r), dots,
+                    QRectF(local.x() * ratio, local.y() * ratio, local.width() * ratio, local.height() * ratio));
+            }
         }
         // The layouts of the form: a red frame around the layout widgets, and around the layout of what is selected.
         p.setBrush(Qt::NoBrush);
@@ -956,6 +1018,7 @@ public:
             e->acceptProposedAction();
     }
     void dragMoveEvent(QDragMoveEvent *e) override {
+        ProfileScope profile("dragMove");
         const QMimeData *m = e->mimeData();
         trackDrop(e->position().toPoint(), QString::fromUtf8(m->data(QLatin1String(WidgetMimeType))), movedBy(m));
         if (m_dropTarget)
@@ -1133,6 +1196,9 @@ private:
     DropSlot m_slot;
     QRect m_lastIndicator;
     bool m_dragOut = false;
+    QImage m_tile;
+    QSize m_tileSize, m_tileMain;
+    qreal m_tileRatio = 0;
 };
 
 // ------------------------------------------------------------------------------------------------- form window

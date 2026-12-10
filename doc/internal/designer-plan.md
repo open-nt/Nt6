@@ -350,3 +350,8 @@ Fixes after milestone 8 part 1: the About box shows the Nt logo and the version;
 items in row order (a drop into a gap left a row out of range); `QDrag::exec` ends the drag when a mouse move
 arrives with no button held (a lost release would otherwise wait for ever); `testDragOut` drags a widget out of a
 layout with window-level mouse events.
+
+Speed (2026-12-11): dragging in a big form was slow because the overlay drew the grid one point at a time through a
+clip region (100 ms to 1.7 s a paint on a scaled screen); the dots are now copied from a cached image, a drag
+repaints only the old and new highlight, and the moved widgets are no longer hidden on each move.
+`NT_DESIGNER_PROFILE=1` prints the number and time of overlay paints and drop tracking once a second.

@@ -172,6 +172,17 @@ public:
     // properties that the new class does not have are dropped.
     QStringList morphTargets(const QWidget *widget) const;
     void morph(QWidget *widget, const QString &className);
+    // The parts of a QMainWindow as the form has them: its menu bar, status bar and tool bars, and the menus of the
+    // menu bar with their actions. Each is one undo step. Names of new things are free names made from the title.
+    bool isMainWindow(const QWidget *widget) const;
+    bool hasMenuBar(const QWidget *mainWindow) const;
+    bool hasStatusBar(const QWidget *mainWindow) const;
+    void setMenuBar(QWidget *mainWindow, bool present);
+    void setStatusBar(QWidget *mainWindow, bool present);
+    QWidget *addToolBar(QWidget *mainWindow, const QString &area = QStringLiteral("TopToolBarArea"));
+    QObject *addMenu(QWidget *mainWindow, const QString &title);
+    // Adds an action with the text to the menu with the name (a separator for an empty text).
+    void addMenuAction(QWidget *mainWindow, const QString &menuName, const QString &text);
     // Promoted widgets: a widget of a class that the editor knows becomes a widget of a class of the program, which
     // extends it and is declared in `header`; the form lists it in its custom widgets. Demoting gives the base class
     // back. The base class of a promoted widget is promotedBase(), empty for a widget that is not promoted.

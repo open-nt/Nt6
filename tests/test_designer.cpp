@@ -875,6 +875,49 @@ static void testItems() {
           QLatin1String("Three"));
 }
 
+static void testMainWindow() {
+    FormWindow form;
+    CHECK(form.setContents(QString::fromUtf8(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0"><class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>500</width><height>400</height></rect></property>
+  <widget class="QWidget" name="centralwidget"/>
+ </widget><resources/><connections/></ui>)")));
+    form.resize(form.sizeHint());
+    form.show();
+    QWidget *mw = form.mainContainer();
+    CHECK(form.isMainWindow(mw) && !form.hasMenuBar(mw) && !form.hasStatusBar(mw));
+    form.setMenuBar(mw, true);
+    mw = form.mainContainer();
+    CHECK(form.hasMenuBar(mw) && qobject_cast<QMainWindow *>(mw)->menuBar() != nullptr);
+    CHECK(form.addMenu(mw, QStringLiteral("File")) != nullptr);
+    mw = form.mainContainer();
+    CHECK(form.contents().contains(QLatin1String("name=\"menuFile\"")) &&
+          form.contents().contains(QLatin1String("<addaction name=\"menuFile\"/>")));
+    form.addMenuAction(mw, QStringLiteral("menuFile"), QStringLiteral("Save As"));
+    form.addMenuAction(form.mainContainer(), QStringLiteral("menuFile"), QString());
+    CHECK(form.contents().contains(QLatin1String("<action name=\"actionSaveAs\">")) &&
+          form.contents().contains(QLatin1String("<addaction name=\"separator\"/>")));
+    auto *menu = form.mainContainer()->findChild<QMenu *>(QStringLiteral("menuFile"));
+    CHECK(menu && menu->actions().size() == 2 && menu->actions().first()->text() == QLatin1String("Save As"));
+    CHECK(form.addToolBar(form.mainContainer()) != nullptr);
+    form.setStatusBar(form.mainContainer(), true);
+    CHECK(form.hasStatusBar(form.mainContainer()) && qobject_cast<QMainWindow *>(form.mainContainer())->statusBar());
+    // It reads back.
+    FormWindow again;
+    again.setContents(form.contents());
+    CHECK(again.hasMenuBar(again.mainContainer()) &&
+          again.mainContainer()->findChild<QMenu *>(QStringLiteral("menuFile")));
+    // Undo to the start; removing the menu bar takes the menus along.
+    form.setMenuBar(form.mainContainer(), false);
+    CHECK(!form.hasMenuBar(form.mainContainer()) && !form.contents().contains(QLatin1String("menuFile")));
+    form.commandHistory()->undo();
+    CHECK(form.hasMenuBar(form.mainContainer()) && form.contents().contains(QLatin1String("menuFile")));
+    while (form.commandHistory()->canUndo())
+        form.commandHistory()->undo();
+    CHECK(!form.hasMenuBar(form.mainContainer()) && !form.hasStatusBar(form.mainContainer()));
+}
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testLoadAndSave();
@@ -888,6 +931,7 @@ int main(int argc, char **argv) {
     testRichProperties();
     testPages();
     testItems();
+    testMainWindow();
     std::printf(g_failures ? "%d failure(s)\n" : "all designer tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

@@ -776,6 +776,23 @@ public:
                 ->setEnabled(at >= 0 && at < count - 1);
             menu.addSeparator();
         }
+        if (QWidget *w = m_fw->currentWidget(); w && m_fw->isMainWindow(w)) {
+            QPointer<QWidget> mw(w);
+            FormWindow *fw = m_fw;
+            menu.addAction(m_fw->hasMenuBar(w) ? tr("Remove Menu Bar") : tr("Create Menu Bar"), m_fw,
+                           [=] { fw->setMenuBar(mw, !fw->hasMenuBar(mw)); });
+            menu.addAction(tr("Add Menu..."), m_fw, [=] {
+                bool ok = false;
+                const QString title =
+                    QInputDialog::getText(fw, tr("Add Menu"), tr("Title:"), QLineEdit::Normal, tr("Menu"), &ok);
+                if (ok && mw)
+                    fw->addMenu(mw, title);
+            });
+            menu.addAction(tr("Add Tool Bar"), m_fw, [=] { fw->addToolBar(mw); });
+            menu.addAction(m_fw->hasStatusBar(w) ? tr("Remove Status Bar") : tr("Create Status Bar"), m_fw,
+                           [=] { fw->setStatusBar(mw, !fw->hasStatusBar(mw)); });
+            menu.addSeparator();
+        }
         if (QWidget *w = m_fw->currentWidget(); w && !m_fw->morphTargets(w).isEmpty()) {
             QMenu *morph = menu.addMenu(tr("Morph into"));
             for (const QString &cls : m_fw->morphTargets(w))

@@ -13,6 +13,7 @@
 #include <QtWidgets/qformlayout.h>
 #include <QtWidgets/qgridlayout.h>
 #include <QtWidgets/qlistwidget.h>
+#include <QtWidgets/qmainwindow.h>
 #include <QtWidgets/qsplitter.h>
 #include <QtWidgets/qstackedwidget.h>
 #include <QtWidgets/qtabwidget.h>
@@ -623,6 +624,214 @@ void FormWindow::movePage(QWidget *owner, int from, int to) {
                 c = order.at(k++);
         setCurrentIndexNode(*o, to);
         selection = {order.at(to)->attribute(QStringLiteral("name"))};
+        return true;
+    });
+}
+
+// ------------------------------------------------------------------------------------------------- main window
+
+namespace {
+
+DomNode *childWidgetOfClass(DomNode &parent, const QString &cls) {
+    for (const DomPtr &c : parent.children)
+        if (c->tag == QLatin1String("widget") && c->attribute(QStringLiteral("class")) == cls)
+            return c.get();
+    return nullptr;
+}
+
+// The name of a thing made from a title: prefix + the words of the title, as Designer does (menuFile, actionSave_As).
+QString nameFromTitle(const QString &prefix, const QString &title) {
+    QString name = prefix;
+    bool upper = true;
+    for (const QChar c : title) {
+        if (!c.isLetterOrNumber()) {
+            upper = true;
+            continue;
+        }
+        name += upper ? c.toUpper() : c;
+        upper = false;
+    }
+    return name == prefix ? prefix + QStringLiteral("_") : name;
+}
+
+// Where a new part goes: after the last child widget.
+qsizetype afterWidgets(const DomNode &n) {
+    qsizetype at = 0;
+    for (qsizetype i = 0; i < n.children.size(); ++i)
+        if (n.children.at(i)->tag == QLatin1String("widget"))
+            at = i + 1;
+    return at;
+}
+
+} // namespace
+
+bool FormWindow::isMainWindow(const QWidget *widget) const { return qobject_cast<const QMainWindow *>(widget); }
+
+bool FormWindow::hasMenuBar(const QWidget *mainWindow) const {
+    const DomNode *n = nodeOf(mainWindow);
+    for (const DomNode *c : n ? n->childrenNamed(QStringLiteral("widget")) : QList<const DomNode *>())
+        if (c->attribute(QStringLiteral("class")) == QLatin1String("QMenuBar"))
+            return true;
+    return false;
+}
+
+bool FormWindow::hasStatusBar(const QWidget *mainWindow) const {
+    const DomNode *n = nodeOf(mainWindow);
+    for (const DomNode *c : n ? n->childrenNamed(QStringLiteral("widget")) : QList<const DomNode *>())
+        if (c->attribute(QStringLiteral("class")) == QLatin1String("QStatusBar"))
+            return true;
+    return false;
+}
+
+void FormWindow::setMenuBar(QWidget *mainWindow, bool present) {
+    if (!isMainWindow(mainWindow) || !nodeOf(mainWindow) || hasMenuBar(mainWindow) == present)
+        return;
+    const QString owner = mainWindow->objectName();
+    const int width = mainWindow->width();
+    pushModelEdit(present ? tr("Create Menu Bar") : tr("Remove Menu Bar"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, owner);
+        if (!w)
+            return false;
+        if (present) {
+            const QString name = freeName(QStringLiteral("menubar"), allNames(ui));
+            DomPtr bar = widgetNode(QStringLiteral("QMenuBar"), name, nullptr);
+            bar->children.append(rectElement(QStringLiteral("geometry"), QRect(0, 0, width, 30)));
+            w->children.insert(afterWidgets(*w), bar);
+        } else {
+            DomNode *bar = childWidgetOfClass(*w, QStringLiteral("QMenuBar"));
+            QSet<QString> gone;
+            std::function<void(const DomNode &)> collect = [&](const DomNode &n) {
+                if (n.tag == QLatin1String("widget"))
+                    gone.insert(nameOf(n));
+                for (const DomPtr &c : n.children)
+                    collect(*c);
+            };
+            collect(*bar);
+            w->children.removeIf([&](const DomPtr &c) { return c.get() == bar; });
+            pruneReferences(ui, gone);
+        }
+        selection = {owner};
+        return true;
+    });
+}
+
+void FormWindow::setStatusBar(QWidget *mainWindow, bool present) {
+    if (!isMainWindow(mainWindow) || !nodeOf(mainWindow) || hasStatusBar(mainWindow) == present)
+        return;
+    const QString owner = mainWindow->objectName();
+    pushModelEdit(present ? tr("Create Status Bar") : tr("Remove Status Bar"),
+                  [&](DomNode &ui, QStringList &selection) {
+                      DomNode *w = findWidget(ui, owner);
+                      if (!w)
+                          return false;
+                      if (present) {
+                          const QString name = freeName(QStringLiteral("statusbar"), allNames(ui));
+                          w->children.insert(afterWidgets(*w), widgetNode(QStringLiteral("QStatusBar"), name, nullptr));
+                      } else {
+                          DomNode *bar = childWidgetOfClass(*w, QStringLiteral("QStatusBar"));
+                          w->children.removeIf([&](const DomPtr &c) { return c.get() == bar; });
+                      }
+                      selection = {owner};
+                      return true;
+                  });
+}
+
+QWidget *FormWindow::addToolBar(QWidget *mainWindow, const QString &area) {
+    if (!isMainWindow(mainWindow) || !nodeOf(mainWindow))
+        return nullptr;
+    const QString owner = mainWindow->objectName();
+    QString newName;
+    pushModelEdit(tr("Add Tool Bar"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, owner);
+        if (!w)
+            return false;
+        newName = freeName(QStringLiteral("toolBar"), allNames(ui));
+        DomPtr bar = widgetNode(QStringLiteral("QToolBar"), newName, nullptr);
+        DomPtr windowTitle = makeNode(QStringLiteral("property"));
+        windowTitle->setAttribute(QStringLiteral("name"), QStringLiteral("windowTitle"));
+        windowTitle->append(QStringLiteral("string"), newName);
+        bar->children.append(windowTitle);
+        DomPtr areaAttr = makeNode(QStringLiteral("attribute"));
+        areaAttr->setAttribute(QStringLiteral("name"), QStringLiteral("toolBarArea"));
+        areaAttr->append(QStringLiteral("enum"), QStringLiteral("Qt::") + area);
+        bar->children.append(areaAttr);
+        DomPtr breakAttr = makeNode(QStringLiteral("attribute"));
+        breakAttr->setAttribute(QStringLiteral("name"), QStringLiteral("toolBarBreak"));
+        breakAttr->append(QStringLiteral("bool"), QStringLiteral("false"));
+        bar->children.append(breakAttr);
+        w->children.insert(afterWidgets(*w), bar);
+        selection = {newName};
+        return true;
+    });
+    return widgetNamed(newName);
+}
+
+QObject *FormWindow::addMenu(QWidget *mainWindow, const QString &title) {
+    if (!isMainWindow(mainWindow) || !nodeOf(mainWindow) || title.trimmed().isEmpty())
+        return nullptr;
+    if (!hasMenuBar(mainWindow))
+        setMenuBar(mainWindow, true);
+    const QString owner = mainWindow->objectName();
+    QString newName;
+    pushModelEdit(tr("Add Menu"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, owner);
+        DomNode *bar = w ? childWidgetOfClass(*w, QStringLiteral("QMenuBar")) : nullptr;
+        if (!bar)
+            return false;
+        newName = freeName(nameFromTitle(QStringLiteral("menu"), title), allNames(ui));
+        DomPtr menu = makeNode(QStringLiteral("widget"));
+        menu->setAttribute(QStringLiteral("class"), QStringLiteral("QMenu"));
+        menu->setAttribute(QStringLiteral("name"), newName);
+        DomPtr titleProperty = makeNode(QStringLiteral("property"));
+        titleProperty->setAttribute(QStringLiteral("name"), QStringLiteral("title"));
+        titleProperty->append(QStringLiteral("string"), title);
+        menu->children.append(titleProperty);
+        bar->children.insert(afterWidgets(*bar), menu);
+        DomPtr add = makeNode(QStringLiteral("addaction"));
+        add->setAttribute(QStringLiteral("name"), newName);
+        bar->children.append(add);
+        selection = {owner};
+        return true;
+    });
+    QPointer<QObject> found;
+    for (QWidget *w : formWidgets())
+        if (w->objectName() == newName)
+            found = w;
+    return found;
+}
+
+void FormWindow::addMenuAction(QWidget *mainWindow, const QString &menuName, const QString &text) {
+    if (!isMainWindow(mainWindow) || !nodeOf(mainWindow))
+        return;
+    const QString owner = mainWindow->objectName();
+    pushModelEdit(tr("Add Action"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, owner);
+        DomNode *menu = w ? findWidget(*w, menuName) : nullptr;
+        if (!menu)
+            return false;
+        DomPtr add = makeNode(QStringLiteral("addaction"));
+        if (text.isEmpty()) {
+            add->setAttribute(QStringLiteral("name"), QStringLiteral("separator"));
+        } else {
+            const QString name = freeName(nameFromTitle(QStringLiteral("action"), text), allNames(ui));
+            DomPtr action = makeNode(QStringLiteral("action"));
+            action->setAttribute(QStringLiteral("name"), name);
+            DomPtr textProperty = makeNode(QStringLiteral("property"));
+            textProperty->setAttribute(QStringLiteral("name"), QStringLiteral("text"));
+            textProperty->append(QStringLiteral("string"), text);
+            action->children.append(textProperty);
+            // Actions are listed before the widgets that use them, after the other actions.
+            qsizetype at = 0;
+            for (qsizetype i = 0; i < w->children.size(); ++i)
+                if (w->children.at(i)->tag == QLatin1String("action"))
+                    at = i + 1;
+            if (at == 0)
+                at = afterWidgets(*w);
+            w->children.insert(at, action);
+            add->setAttribute(QStringLiteral("name"), name);
+        }
+        menu->children.append(add);
+        selection = {owner};
         return true;
     });
 }

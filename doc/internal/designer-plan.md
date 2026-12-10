@@ -297,4 +297,10 @@ milestone 6: pages of `QMdiArea` and `QWizard`, dock widgets, the "Type Here" ed
 `QMainWindow`, tool bars and the status bar, the item editors of `QTreeWidget` and `QTableWidget` and icons in items,
 the promoted widgets dialog (a list of promoted classes to choose from).
 
+Milestone 6, part 2 (2026-12-10): the parts of a `QMainWindow` (create and remove the menu bar and the status bar,
+add tool bars, add menus and actions to a menu: context menu of the window) as model edits. Left in milestone 6: the
+"Type Here" editing in place on the menu bar (the menus are added by a dialog for now), the action editor (milestone
+7), dock widgets, `QMdiArea` and `QWizard` pages, the item editors of `QTreeWidget` and `QTableWidget`, and the
+promoted widgets dialog.
+
 Next: the rest of milestone 6.

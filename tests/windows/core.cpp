@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 //
 // What Nt Core does differently on Windows. Run it on Windows, or under Wine (see CMakeLists.txt); it prints PASS.
+#include <winsock2.h>
+
 #include <QtCore>
 #include <cstdio>
 static int bad = 0;
@@ -84,6 +86,65 @@ int main(int argc, char **argv) {
     CHECK(clock.elapsed() >= 55 && clock.elapsed() < 2000);
     CHECK(worker->wait(2000));
     delete worker;
+    {
+        // a socket notifier tells when a socket of Winsock can be read, and when it can be written
+        WSADATA wsa;
+        CHECK(WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
+        const SOCKET receiver = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        const SOCKET sender = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        CHECK(bind(receiver, reinterpret_cast<sockaddr *>(&address), sizeof address) == 0);
+        int length = sizeof address;
+        CHECK(getsockname(receiver, reinterpret_cast<sockaddr *>(&address), &length) == 0);
+        int reads = 0, writes = 0;
+        QByteArray got;
+        QSocketNotifier readable(static_cast<qintptr>(receiver), QSocketNotifier::Read);
+        QEventLoop loop;
+        QObject::connect(&readable, &QSocketNotifier::activated, [&] {
+            char buffer[64];
+            const int n = recv(receiver, buffer, sizeof buffer, 0);
+            if (n > 0)
+                got.append(buffer, n);
+            if (++reads == 2)
+                loop.quit();
+        });
+        QSocketNotifier writable(static_cast<qintptr>(sender), QSocketNotifier::Write);
+        QObject::connect(&writable, &QSocketNotifier::activated, [&] {
+            ++writes;
+            writable.setEnabled(false);
+        });
+        QTimer::singleShot(50, [&] {
+            sendto(sender, "one", 3, 0, reinterpret_cast<sockaddr *>(&address), sizeof address);
+        });
+        QTimer::singleShot(150, [&] {
+            sendto(sender, "two", 3, 0, reinterpret_cast<sockaddr *>(&address), sizeof address);
+        });
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec();
+        std::printf("socket notifier: %d reads '%s', %d writes\n", reads, got.constData(), writes);
+        CHECK(reads == 2 && got == "onetwo");
+        CHECK(writes == 1);
+        // a notifier that is not read stays ready: the loop comes back to it
+        readable.setEnabled(false);
+        int pending = 0;
+        QSocketNotifier level(static_cast<qintptr>(receiver), QSocketNotifier::Read);
+        QObject::connect(&level, &QSocketNotifier::activated, [&] {
+            if (++pending == 3) {
+                char buffer[64];
+                recv(receiver, buffer, sizeof buffer, 0);
+                loop.quit();
+            }
+        });
+        sendto(sender, "three", 5, 0, reinterpret_cast<sockaddr *>(&address), sizeof address);
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        loop.exec();
+        CHECK(pending == 3);
+        level.setEnabled(false);
+        closesocket(receiver);
+        closesocket(sender);
+    }
     {
         // the folders of the user are those of Windows
         const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);

@@ -258,7 +258,7 @@ elseif(WIN32)
         # <windows.h> must not take the names min and max.
         PUBLIC NOMINMAX
         PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 _FILE_OFFSET_BITS=64)
-    target_link_libraries(NtCore PRIVATE bcrypt user32 shell32 ole32)
+    target_link_libraries(NtCore PRIVATE bcrypt user32 shell32 ole32 ws2_32)
     if(MINGW)
         # printf() as C has it ("%zu"), not as the old C runtime of Windows has it.
         target_compile_definitions(NtCore PUBLIC __USE_MINGW_ANSI_STDIO=1)

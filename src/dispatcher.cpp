@@ -397,19 +397,33 @@ bool Dispatcher::process(bool wait, const std::atomic<bool> *stop, Clock::time_p
 #ifdef _WIN32
         // The wait is for the wake event and for the messages of the thread, which are dispatched here: this is what
         // brings input to the windows of Nt GUI.
-        if (!notifiers_.empty()) {
-            static std::atomic<bool> reported{false};
-            if (!reported.exchange(true))
-                qWarning("QSocketNotifier is not supported on Windows yet");
+        // The sockets of the notifiers are waited for with them.
+        std::vector<QtPrivate::SocketWatch> sockets;
+        std::vector<int> socketIds;
+        for (const Notifier &n : notifiers_) {
+            if (!n.enabled || n.fd < 0)
+                continue;
+            QtPrivate::SocketWatch watch;
+            watch.socket = static_cast<std::uintptr_t>(static_cast<std::intptr_t>(n.fd));
+            watch.read = n.type == QSocketNotifier::Read;
+            watch.write = n.type == QSocketNotifier::Write;
+            watch.exception = n.type == QSocketNotifier::Exception;
+            sockets.push_back(watch);
+            socketIds.push_back(n.id);
         }
         lk.unlock();
         QAbstractEventDispatcher *observer = timeout != 0 ? observer_.load() : nullptr;
         if (observer)
             observer->aboutToBlock();
-        const bool dispatched = waitAndDispatchMessages(wakeEvent_, timeout, [] { QCoreApplication::quit(); });
+        const bool dispatched = QtPrivate::waitSocketsAndDispatchMessages(
+            wakeEvent_, timeout, [] { QCoreApplication::quit(); }, sockets.data(), sockets.size());
         if (observer)
             observer->awake();
         lk.lock();
+        ready.clear();
+        for (std::size_t i = 0; i < sockets.size(); ++i)
+            if (sockets[i].ready)
+                ready.push_back(socketIds[i]);
         dispatchedMessages = dispatchedMessages || dispatched;
         // A window procedure may have quit the loop or posted events, so the caller gets to look.
         if (dispatched)

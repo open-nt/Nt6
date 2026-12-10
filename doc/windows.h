@@ -82,7 +82,8 @@
     \list
     \li QProcess, QFileSystemWatcher, QSharedMemory, QSystemSemaphore and QStorageInfo are left out, and
         \c QT_NO_PROCESS and the matching macros are defined.
-    \li QSocketNotifier does not work.
+    \li QSocketNotifier watches a socket of Winsock, not a descriptor of the C runtime, and makes the socket
+        non-blocking.
     \li QLibrary loads a DLL with \c LoadLibrary(); the load hints are ignored.
     \li QThread::terminate() is not supported.
     \li Named time zones are not read, as Windows has no zoneinfo database. Local time works from 1970.

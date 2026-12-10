@@ -16,7 +16,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_subdirectory(../.. nt)
 
 add_executable(nt_windows_core_tests core.cpp)
-target_link_libraries(nt_windows_core_tests PRIVATE Nt::Core)
+target_link_libraries(nt_windows_core_tests PRIVATE Nt::Core ws2_32)
 
 add_executable(nt_windows_gui_tests gui.cpp)
 target_link_libraries(nt_windows_gui_tests PRIVATE Nt::Widgets)

@@ -6,7 +6,7 @@
 # clashing. Two components are installed:
 #
 #   Development  headers, static or shared libraries, CMake package
-#   Tools        ntmoc, ntrcc, ndoc, ntdisplayemu, ntcast and, with Vulkan, ntgltfview
+#   Tools        ntmoc, ntrcc, ndoc, ntpaths, ntdisplayemu, ntcast and, with Vulkan, ntgltfview
 #
 # and, apart from them, IconPacks (Nt Icon Packs: fonts of Lucide, Material Design Icons, Phosphor, Tabler and Codicons), FontAwesome (Nt Font Awesome: Font Awesome Free, SIL OFL and CC BY 4.0), BrandIcons (Nt Brand Icons: Simple Icons logos, CC0, trademarks of their owners; the copyright
 # file says so) and MaterialSymbols: Nt Material Symbols, whose icons are Google's and licensed under Apache 2.0,
@@ -73,6 +73,9 @@ if(TARGET freetype)
     install(TARGETS freetype
         EXPORT Nt6Targets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Development)
+endif()
+if(TARGET ntpaths)
+    install(TARGETS ntpaths RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Tools)
 endif()
 if(TARGET ntdisplayemu)
     install(TARGETS ntdisplayemu RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Tools)

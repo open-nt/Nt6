@@ -291,6 +291,8 @@
     ndoc --version
     \endcode
 
+    \c{ntpaths --query} prints where the installation keeps its files, as Qt's \c qtpaths does (see \l{ntpaths}).
+
     The libraries are static, so a program that links \c{Nt6::Network} also needs the OpenSSL
     development package, one that links \c{Nt6::Sql} that of SQLite (\c{libsqlite3-dev}) and, if Nt was built with the \c QPSQL driver, of PostgreSQL (\c{libpq-dev}), and one that links \c{Nt6::Gui} or \c{Nt6::Widgets} needs those of
     FreeType, fontconfig, libjpeg (optional, for JPEG images) and XCB (\c{libssl-dev libfreetype-dev libfontconfig-dev libjpeg-dev libxcb1-dev} on

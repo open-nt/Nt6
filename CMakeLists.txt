@@ -2408,6 +2408,14 @@ add_executable(ndoc tools/ndoc/main.cpp)
 add_executable(Nt::ndoc ALIAS ndoc)
 target_compile_definitions(ndoc PRIVATE NT_VERSION_STRING="${NT_VERSION}")
 nt_set_compile_options(ndoc)
+# ntpaths: where the installation keeps its files, as Qt's qtpaths reports them, and --describe for editors.
+include(GNUInstallDirs)
+add_executable(ntpaths tools/ntpaths/main.cpp)
+target_compile_definitions(ntpaths PRIVATE NT_VERSION_STRING="${NT_VERSION}"
+    NT_CMAKE_DIR="${CMAKE_INSTALL_LIBDIR}/cmake/Nt6")
+target_link_libraries(ntpaths PRIVATE Nt::Core)
+nt_set_compile_options(ntpaths)
+add_executable(Nt::paths ALIAS ntpaths)
 # ntgltfview: shows a glTF 2.0 scene with hardware ray tracing in a QVulkanWindow, to check what Nt glTF loaded. The
 # SPIR-V shaders are checked in (tools/ntgltfview/shaders/compile.sh rebuilds them with glslc).
 if(NT_HAVE_VULKAN)
@@ -2481,6 +2489,14 @@ endif()
 
 if(NT_BUILD_TESTS)
     enable_testing()
+
+    add_executable(nt_ntpaths_tests tests/test_ntpaths.cpp)
+    target_compile_definitions(nt_ntpaths_tests PRIVATE NT_NTPATHS="$<TARGET_FILE:ntpaths>"
+        NT_VERSION_STRING="${NT_VERSION}" NT_CMAKE_DIR="${CMAKE_INSTALL_LIBDIR}/cmake/Nt6")
+    target_link_libraries(nt_ntpaths_tests PRIVATE Nt::Core)
+    add_dependencies(nt_ntpaths_tests ntpaths)
+    add_test(NAME nt_ntpaths_tests COMMAND nt_ntpaths_tests)
+    nt_set_compile_options(nt_ntpaths_tests)
 
     add_executable(nt_tests tests/test_main.cpp)
     target_link_libraries(nt_tests PRIVATE Nt::Core)

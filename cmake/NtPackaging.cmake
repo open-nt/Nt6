@@ -104,7 +104,7 @@ set(CPACK_DEBIAN_DEVELOPMENT_PACKAGE_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION_SU
 set(CPACK_DEBIAN_TOOLS_PACKAGE_NAME nt6-tools)
 set(CPACK_DEBIAN_TOOLS_PACKAGE_SECTION devel)
 set(CPACK_DEBIAN_TOOLS_PACKAGE_SHLIBDEPS ON)
-set(CPACK_DEBIAN_TOOLS_PACKAGE_DESCRIPTION "ntmoc, ntrcc and ntuic, moc, rcc and uic replacements, and ndoc, a documentation generator, for Nt")
+set(CPACK_DEBIAN_TOOLS_PACKAGE_DESCRIPTION "ntmoc, ntrcc, ntuic and ntpaths, moc, rcc, uic and qtpaths replacements, and ndoc, a documentation generator, for Nt")
 
 set(CPACK_DEBIAN_MATERIALSYMBOLS_PACKAGE_NAME nt6-material-symbols)
 set(CPACK_DEBIAN_MATERIALSYMBOLS_PACKAGE_SECTION libdevel)
@@ -151,7 +151,7 @@ set(CPACK_RPM_DEVELOPMENT_PACKAGE_REQUIRES "glibc-devel, openssl-devel, libxcb-d
 set(CPACK_RPM_DEVELOPMENT_PACKAGE_SUMMARY "${CPACK_PACKAGE_DESCRIPTION_SUMMARY} (development files)")
 set(CPACK_RPM_TOOLS_PACKAGE_NAME nt6-tools)
 set(CPACK_RPM_TOOLS_PACKAGE_GROUP "Development/Tools")
-set(CPACK_RPM_TOOLS_PACKAGE_SUMMARY "ntmoc, ntrcc, ntuic and ndoc for Nt")
+set(CPACK_RPM_TOOLS_PACKAGE_SUMMARY "ntmoc, ntrcc, ntuic, ntpaths and ndoc for Nt")
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_NAME nt6-material-symbols)
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_GROUP "Development/Libraries")
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_SUMMARY "Material Symbols icons for Nt (icons under Apache-2.0, not MIT)")

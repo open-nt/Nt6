@@ -190,6 +190,8 @@ public:
     void evaluate(Binding *binding);
     void changed(const QString &key);
     static QString key(const void *owner, const QString &name);
+    // The key that bindings which translate a text depend on.
+    static QString translationKey() { return QStringLiteral("\x01translation"); }
 
     // Handlers of C++ signals and of QML signals.
     bool connectHandler(QObject *object, const QString &signal, const Handler &handler, QString *error);

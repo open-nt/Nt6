@@ -405,6 +405,23 @@ QList<QWidget *> QApplication::topLevelWidgets() {
 }
 
 /*!
+    \reimp
+
+    A QEvent::LanguageChange event, which QCoreApplication::installTranslator() and removeTranslator() send, is
+    posted on to every window, once however many arrive before it is delivered; each window passes it to its
+    children (see QWidget::changeEvent()).
+*/
+bool QApplication::event(QEvent *e) {
+    if (e->type() == QEvent::LanguageChange) {
+        for (QWidget *w : g_topLevels) {
+            QCoreApplication::removePostedEvents(w, QEvent::LanguageChange);
+            QCoreApplication::postEvent(w, new QEvent(QEvent::LanguageChange));
+        }
+    }
+    return QGuiApplication::event(e);
+}
+
+/*!
     Returns all widgets of the application, windows and their descendants.
 
     \sa topLevelWidgets()

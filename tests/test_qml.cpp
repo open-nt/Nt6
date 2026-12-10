@@ -10,6 +10,7 @@
 #include <QtCore/qpointer.h>
 #include <QtCore/qtemporarydir.h>
 #include <QtCore/qtimer.h>
+#include <QtCore/qtranslator.h>
 #include <QtQml/QtQml>
 
 #include "qml_classes.h"
@@ -42,6 +43,44 @@ static void wait(int ms) {
     QEventLoop loop;
     QTimer::singleShot(ms, &loop, &QEventLoop::quit);
     loop.exec();
+}
+
+// Translates every text to "[context|source|disambiguation|n]", except "keep".
+class EchoTranslator : public QTranslator {
+public:
+    QString translate(const char *context, const char *source, const char *disambiguation, int n) const override {
+        if (QByteArray(source) == "keep")
+            return QString();
+        return QStringLiteral("[%1|%2|%3|%4]")
+            .arg(QString::fromUtf8(context), QString::fromUtf8(source), QString::fromUtf8(disambiguation))
+            .arg(n);
+    }
+    bool isEmpty() const override { return false; }
+};
+
+static void testRetranslate() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"QML(
+        import QtQml 2.15
+        QtObject {
+            property int count: 2
+            property string label: qsTr("Hi")
+            property string files: qsTranslate("Files", "Some", "", count)
+            property string plain: "Hi"
+        }
+    )QML"));
+    CHECK(root && prop(root.get(), "label").toString() == "Hi");
+    EchoTranslator translator;
+    QCoreApplication::installTranslator(&translator);
+    CHECK(prop(root.get(), "label").toString() == "Hi"); // until retranslate()
+    engine.retranslate();
+    CHECK(prop(root.get(), "label").toString() == "[test|Hi||-1]" &&
+          prop(root.get(), "files").toString() == "[Files|Some||2]" && prop(root.get(), "plain").toString() == "Hi");
+    root->setProperty("count", 5);
+    CHECK(prop(root.get(), "files").toString() == "[Files|Some||5]");
+    QCoreApplication::removeTranslator(&translator);
+    engine.retranslate();
+    CHECK(prop(root.get(), "label").toString() == "Hi" && prop(root.get(), "files").toString() == "Some");
 }
 
 static void testBindings() {
@@ -419,6 +458,7 @@ static void testContextsAndErrors() {
 int main(int argc, char *argv[]) {
     QCoreApplication app(argc, argv);
     testBindings();
+    testRetranslate();
     testSignalsAndHandlers();
     testCppTypes();
     testDocumentsAndModules();

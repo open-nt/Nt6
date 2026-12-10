@@ -29,9 +29,26 @@ class QLocale;
     Plural forms are selected with the numerus rules stored in the file, and
     \c{%n} in the result is replaced by the count.
 
+    A \c .qm file can list other \c .qm files as dependencies (\c lrelease
+    writes them from the \c <dependencies> element of a \c .ts file). They are
+    loaded with it, relative to its directory, and searched after its own
+    messages, in the order listed. If one cannot be loaded, load() fails.
+
+    Messages can also be named by an id instead of their text: \c{qtTrId(id, n = -1)} returns the
+    translation of the message with the id \c id, or the id itself if there is none, with the plural
+    form for \c n as translate() does. The source text is written in a \c{//%} comment and
+    \c QT_TRID_NOOP() marks an id that is only named; \c lrelease stores such messages with the id as
+    the source text and no context.
+
+    \code
+    //% "Hello, world"
+    label->setText(qtTrId("app-hello"));
+    //% "%n file(s) copied"
+    status->setText(qtTrId("app-copied", count));
+    \endcode
+
     \differences
-    The files listed as dependencies of a \c .qm file are not loaded, and the
-    obsolete message tags of very old files are not understood.
+    The obsolete message tags of very old files are not understood.
     \enddifferences
 
     \sa QCoreApplication::installTranslator()
@@ -54,9 +71,11 @@ public:
     bool load(const uchar *data, int len, const QString &directory = QString());
 
 private:
-    bool loadData(QByteArray data, const QString &path);
-    bool tryFile(const QString &path);
+    bool loadData(QByteArray data, const QString &path, const QString &directory = QString(), int depth = 0);
+    bool tryFile(const QString &path, int depth = 0);
+    QString findMessage(const char *context, const char *sourceText, const char *disambiguation, int n) const;
     QByteArray m_data;
+    QList<QTranslator *> m_dependencies;
     qsizetype m_hashes = -1, m_hashesSize = 0;
     qsizetype m_messages = -1, m_messagesSize = 0;
     QByteArray m_numerusRules;

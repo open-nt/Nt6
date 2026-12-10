@@ -35,6 +35,10 @@ public:
     template <typename F> static QJSValue guarded(Runtime *rt, F f);
 };
 
+// The context of qsTr() in a script from `file`: its name without the directory and the last extension, so
+// "Main" for "qrc:/ui/Main.qml" and "Form.ui" for "Form.ui.qml". A URL's query and fragment are ignored.
+QByteArray translationContext(const QString &file);
+
 template <typename F> QJSValue EngineAccess::guarded(Runtime *rt, F f) {
     try {
         const QJSValue r = make(rt, f());

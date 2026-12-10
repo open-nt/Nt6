@@ -5,9 +5,12 @@
 #include <QtCore/qfile.h>
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qlocale.h>
+#include <QtCore/qstringlist.h>
+#include <QtCore/qthread.h>
 
 #include <algorithm>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -129,10 +132,21 @@ std::vector<QTranslator *> &translators() {
     return list;
 }
 
-void postLanguageChange() {
-    if (QCoreApplication *app = QCoreApplication::instance())
+// Sends QEvent::LanguageChange to the application object, or posts it from another thread.
+void announceLanguageChange() {
+    QCoreApplication *app = QCoreApplication::instance();
+    if (!app)
+        return;
+    if (QThread::currentThread() == app->thread()) {
+        QEvent event(QEvent::LanguageChange);
+        QCoreApplication::sendEvent(app, &event);
+    } else {
         QCoreApplication::postEvent(app, new QEvent(QEvent::LanguageChange));
+    }
 }
+
+// How deep dependencies of dependencies are followed, against files that list each other.
+constexpr int kMaxDependencyDepth = 8;
 
 } // namespace
 
@@ -147,17 +161,20 @@ QTranslator::QTranslator(QObject *parent) : QObject(parent) {}
 */
 QTranslator::~QTranslator() { QCoreApplication::removeTranslator(this); }
 
-bool QTranslator::loadData(QByteArray data, const QString &path) {
+bool QTranslator::loadData(QByteArray data, const QString &path, const QString &directory, int depth) {
     m_data.clear();
     m_hashes = m_messages = -1;
     m_hashesSize = m_messagesSize = 0;
     m_numerusRules.clear();
     m_language.clear();
     m_filePath.clear();
+    qDeleteAll(m_dependencies);
+    m_dependencies.clear();
     const auto *p = reinterpret_cast<const uchar *>(data.constData());
     const qsizetype n = data.size();
     if (n < 16 || !std::equal(kMagic, kMagic + 16, p))
         return false;
+    QStringList dependencies;
     qsizetype i = 16;
     while (i + 5 <= n) {
         const uchar tag = p[i];
@@ -180,13 +197,44 @@ bool QTranslator::loadData(QByteArray data, const QString &path) {
         case Language:
             m_language = QString::fromUtf8(data.constData() + i, static_cast<qsizetype>(len));
             break;
+        case Dependencies:
+            // A list of names, each a 32-bit byte count and UTF-16 big-endian text.
+            for (qsizetype k = i; k + 4 <= i + len;) {
+                const quint32 bytes = readU32(p + k);
+                k += 4;
+                if (static_cast<qsizetype>(bytes) > i + len - k)
+                    return false;
+                dependencies.append(fromUtf16BE(p + k, bytes));
+                k += bytes;
+            }
+            break;
         default:
-            break; // Contexts and Dependencies are not needed
+            break; // the contexts are not needed
         }
         i += len;
     }
-    if (m_messages < 0)
-        return false;
+    if (!dependencies.isEmpty()) {
+        if (depth >= kMaxDependencyDepth)
+            return false;
+        QString prefix = directory;
+        if (!prefix.isEmpty() && !prefix.endsWith(QChar(u'/')))
+            prefix.append(QChar(u'/'));
+        for (const QString &name : std::as_const(dependencies)) {
+            auto *dependency = new QTranslator(this);
+            m_dependencies.append(dependency);
+            const QString file = QFileInfo(name).isRelative() ? prefix + name : name;
+            if (!dependency->tryFile(file + QStringLiteral(".qm"), depth + 1) &&
+                !dependency->tryFile(file, depth + 1)) {
+                qDeleteAll(m_dependencies);
+                m_dependencies.clear();
+                m_hashes = m_messages = -1;
+                m_hashesSize = m_messagesSize = 0;
+                m_numerusRules.clear();
+                m_language.clear();
+                return false;
+            }
+        }
+    }
     m_data = std::move(data);
     m_filePath = path;
     return true;
@@ -277,24 +325,24 @@ bool QTranslator::load(const QLocale &locale, const QString &filename, const QSt
     \since 4.5
     Loads the translations from the \a len bytes at \a data, which must hold
     the contents of a \c .qm file, and returns \c true on success. The data
-    is copied. \a directory is accepted for compatibility; dependencies are
-    not loaded.
+    is copied. The dependencies the data lists are loaded from \a directory,
+    or from the current directory if it is empty.
 */
 bool QTranslator::load(const uchar *data, int len, const QString &directory) {
-    Q_UNUSED(directory)
     if (!data || len <= 0)
         return loadData(QByteArray(), QString());
-    return loadData(QByteArray(reinterpret_cast<const char *>(data), static_cast<qsizetype>(len)), QString());
+    return loadData(QByteArray(reinterpret_cast<const char *>(data), static_cast<qsizetype>(len)), QString(),
+                    directory);
 }
 
-bool QTranslator::tryFile(const QString &path) {
+bool QTranslator::tryFile(const QString &path, int depth) {
     const QFileInfo info(path);
     if (!info.isFile() || !info.isReadable())
         return false;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return false;
-    return loadData(file.readAll(), info.absoluteFilePath());
+    return loadData(file.readAll(), info.absoluteFilePath(), info.absolutePath(), depth);
 }
 
 /*!
@@ -305,10 +353,18 @@ bool QTranslator::tryFile(const QString &path) {
 
     A translation with a disambiguation comment is found only with that
     comment; if there is none, the translation without a comment is used.
+    The translator's own messages are searched first, then its dependencies.
 
     \sa QCoreApplication::translate()
 */
 QString QTranslator::translate(const char *context, const char *sourceText, const char *disambiguation, int n) const {
+    QString result = findMessage(context, sourceText, disambiguation, n);
+    for (qsizetype k = 0; result.isNull() && k < m_dependencies.size(); ++k)
+        result = m_dependencies.at(k)->translate(context, sourceText, disambiguation, n);
+    return result;
+}
+
+QString QTranslator::findMessage(const char *context, const char *sourceText, const char *disambiguation, int n) const {
     if (m_messages < 0 || !sourceText)
         return QString();
     const auto *base = reinterpret_cast<const uchar *>(m_data.constData());
@@ -435,7 +491,12 @@ QString QTranslator::translate(const char *context, const char *sourceText, cons
     Returns \c true if the translator holds no translations; otherwise
     returns \c false.
 */
-bool QTranslator::isEmpty() const { return m_messages < 0 || m_messagesSize == 0; }
+bool QTranslator::isEmpty() const {
+    if (m_messages >= 0 && m_messagesSize > 0)
+        return false;
+    return std::all_of(m_dependencies.cbegin(), m_dependencies.cend(),
+                       [](const QTranslator *t) { return t->isEmpty(); });
+}
 
 /*!
     \since 5.15
@@ -454,13 +515,15 @@ QString QTranslator::filePath() const { return m_filePath; }
 /*!
     Adds \a translationFile to the translators that tr() and translate()
     use, and returns \c true. Translators installed later are searched first.
-    A QEvent::LanguageChange event is posted to the application object.
-    Returns \c false if \a translationFile is \c nullptr or empty.
+    Unless the translator is empty, a QEvent::LanguageChange event is sent to
+    the application object (posted, if this is not the application's thread);
+    QApplication passes it on to every widget. Returns \c false if
+    \a translationFile is \c nullptr.
 
     \sa removeTranslator(), translate()
 */
 bool QCoreApplication::installTranslator(QTranslator *translationFile) {
-    if (!translationFile || translationFile->isEmpty())
+    if (!translationFile)
         return false;
     {
         std::lock_guard<std::mutex> lock(translatorsMutex);
@@ -468,14 +531,16 @@ bool QCoreApplication::installTranslator(QTranslator *translationFile) {
         list.erase(std::remove(list.begin(), list.end(), translationFile), list.end());
         list.push_back(translationFile);
     }
-    postLanguageChange();
+    if (!translationFile->isEmpty())
+        announceLanguageChange();
     return true;
 }
 
 /*!
     Removes \a translationFile from the installed translators and returns
     \c true, or returns \c false if it was not installed. A
-    QEvent::LanguageChange event is posted to the application object.
+    QEvent::LanguageChange event is sent to the application object, as by
+    installTranslator().
 
     \sa installTranslator()
 */
@@ -491,7 +556,7 @@ bool QCoreApplication::removeTranslator(QTranslator *translationFile) {
         }
     }
     if (removed)
-        postLanguageChange();
+        announceLanguageChange();
     return removed;
 }
 
@@ -520,6 +585,9 @@ QString QCoreApplication::translate(const char *context, const char *sourceText,
         result.replace(QString(u"%n"), QString::number(n));
     return result;
 }
+
+// Documented with QTranslator: ndoc cannot document a free function yet.
+QString qtTrId(const char *id, int n) { return QCoreApplication::translate(nullptr, id, nullptr, n); }
 
 QString QtPrivate::translate(const char *context, const char *sourceText, const char *disambiguation, int n) {
     return QCoreApplication::translate(context, sourceText, disambiguation, n);

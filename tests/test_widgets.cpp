@@ -3296,6 +3296,101 @@ static void testPolishAndCommonStyle() {
     QApplication::setStyle(nullptr);
 }
 
+// A translator that knows one message, Greeter/"Hello".
+class OneMessageTranslator : public QTranslator {
+public:
+    QString translate(const char *context, const char *source, const char *, int) const override {
+        return QByteArray(context) == "Greeter" && QByteArray(source) == "Hello" ? QStringLiteral("Hallo") : QString();
+    }
+    bool isEmpty() const override { return false; }
+};
+
+static void testLanguageChange() {
+    static QStringList received;
+    struct Recorder : QWidget {
+        QString name;
+        Recorder(const QString &n, QWidget *parent = nullptr) : QWidget(parent), name(n) {}
+        void changeEvent(QEvent *e) override {
+            if (e->type() == QEvent::LanguageChange)
+                received << name;
+            QWidget::changeEvent(e);
+        }
+    };
+    struct Greeter : QLabel {
+        Greeter() { retranslateUi(); }
+        void retranslateUi() { setText(QCoreApplication::translate("Greeter", "Hello")); }
+        void changeEvent(QEvent *e) override {
+            if (e->type() == QEvent::LanguageChange)
+                retranslateUi();
+            QLabel::changeEvent(e);
+        }
+    };
+    struct Counter : QObject {
+        int count = 0;
+        bool eat = false;
+        QObject *only = nullptr; // an event filter on the application sees every object's events
+        bool eventFilter(QObject *o, QEvent *e) override {
+            if (e->type() != QEvent::LanguageChange || (only && o != only))
+                return false;
+            ++count;
+            return eat;
+        }
+    };
+    QCoreApplication::processEvents();
+    received.clear();
+    Counter atApp;
+    atApp.only = qApp;
+    qApp->installEventFilter(&atApp);
+    Recorder top(QStringLiteral("top"));
+    Recorder child(QStringLiteral("child"), &top);
+    Recorder grand(QStringLiteral("grand"), &child);
+    Recorder hidden(QStringLiteral("hidden"), &top);
+    hidden.hide();
+    Recorder lone(QStringLiteral("lone")); // a window that is never shown
+    top.show();
+    Greeter greeter;
+    CHECK(greeter.text() == QLatin1String("Hello"));
+
+    // The application gets it at once; each window, posted, passes it to its children after its own changeEvent().
+    OneMessageTranslator translator;
+    CHECK(QCoreApplication::installTranslator(&translator));
+    CHECK(atApp.count == 1 && received.isEmpty());
+    QCoreApplication::processEvents();
+    CHECK(received.size() == 5 && received.contains(QLatin1String("lone")));
+    received.removeAll(QLatin1String("lone"));
+    CHECK((received == QStringList{QStringLiteral("top"), QStringLiteral("child"), QStringLiteral("grand"),
+                                   QStringLiteral("hidden")}));
+    CHECK(greeter.text() == QLatin1String("Hallo"));
+
+    // Two changes before the events are delivered reach each widget once.
+    received.clear();
+    CHECK(QCoreApplication::removeTranslator(&translator) && QCoreApplication::installTranslator(&translator));
+    QCoreApplication::processEvents();
+    CHECK(atApp.count == 3 && received.count(QLatin1String("grand")) == 1 && received.size() == 5);
+
+    // A widget's event filter sees it, and stops it from reaching the widget's children.
+    received.clear();
+    Counter atChild;
+    atChild.eat = true;
+    child.installEventFilter(&atChild);
+    CHECK(QCoreApplication::removeTranslator(&translator));
+    QCoreApplication::processEvents();
+    CHECK(atChild.count == 1 && !received.contains(QLatin1String("child")) &&
+          !received.contains(QLatin1String("grand")) && received.contains(QLatin1String("hidden")));
+    CHECK(greeter.text() == QLatin1String("Hello"));
+    child.removeEventFilter(&atChild);
+
+    // Installing an empty translator changes nothing.
+    received.clear();
+    QTranslator empty;
+    CHECK(QCoreApplication::installTranslator(&empty));
+    QCoreApplication::processEvents();
+    CHECK(atApp.count == 4 && received.isEmpty());
+    CHECK(QCoreApplication::removeTranslator(&empty));
+    QCoreApplication::processEvents();
+    qApp->removeEventFilter(&atApp);
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     ::setenv("QT_SCALE_FACTOR", "1", 1);
@@ -3303,6 +3398,7 @@ int main(int argc, char **argv) {
     testSizePolicy();
     testPalette();
     testApplication();
+    testLanguageChange();
     testRender();
     testSizeHelpersAndOptions();
     testWidgetBasics();

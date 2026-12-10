@@ -66,6 +66,9 @@ signals:
     */
     void focusChanged(QWidget *old, QWidget *now) { emitSignal(&QApplication::focusChanged, old, now); }
 
+protected:
+    bool event(QEvent *e) override;
+
 private:
     QString m_styleSheet;
     bool m_autoSip = true;

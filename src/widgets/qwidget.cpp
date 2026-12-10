@@ -7,6 +7,7 @@
 #include "qwidget_p.h"
 #include "qwidgetutil_p.h"
 
+#include <QtCore/qpointer.h>
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdebug.h>
 #include <QtGui/qaction.h>
@@ -2838,6 +2839,20 @@ bool QWidget::event(QEvent *e) {
     case QEvent::IconTextChange:
         changeEvent(e);
         return true;
+    case QEvent::LanguageChange: {
+        // The widget first, then its children, each through its own event() so that event filters see it.
+        changeEvent(e);
+        std::vector<QPointer<QWidget>> children;
+        for (QWidget *child : WidgetAccess::childWidgets(this))
+            children.emplace_back(child);
+        for (const QPointer<QWidget> &child : children) {
+            if (!child)
+                continue; // deleted by an earlier sibling's handler
+            QEvent childEvent(QEvent::LanguageChange);
+            QCoreApplication::sendEvent(child.data(), &childEvent);
+        }
+        return true;
+    }
     default:
         return QObject::event(e);
     }
@@ -3140,8 +3155,20 @@ void QWidget::leaveEvent(QEvent *event) {
 /*!
     Handles the change \a event, which is of the type EnabledChange, FontChange, PaletteChange, StyleChange,
     ParentChange, WindowTitleChange, WindowActivate, WindowDeactivate, MouseTrackingChange, LayoutDirectionChange,
-    LocaleChange, WindowIconChange or IconTextChange. The default repaints the
+    LocaleChange, WindowIconChange, IconTextChange or LanguageChange. The default repaints the
     widget, and lays it out again if its size hint may have changed.
+
+    A LanguageChange arrives after a translator is installed or removed (see
+    QCoreApplication::installTranslator()); the widget gets it first, then its children. A form made with
+    \c ntuic sets its texts again there:
+
+    \code
+    void MainWindow::changeEvent(QEvent *event) {
+        if (event->type() == QEvent::LanguageChange)
+            ui.retranslateUi(this);
+        QMainWindow::changeEvent(event);
+    }
+    \endcode
 */
 void QWidget::changeEvent(QEvent *event) {
     switch (event->type()) {

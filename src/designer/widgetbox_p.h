@@ -23,6 +23,9 @@ struct WidgetBoxCategory {
     QList<WidgetBoxEntry> entries;
 };
 
+// The icon of a class of the widget box (a placeholder cube for a class that has none).
+QIcon widgetBoxIcon(const QString &className);
+
 // The categories of Designer's widget box, with the classes that the form builder can make.
 QList<WidgetBoxCategory> defaultWidgetBox();
 

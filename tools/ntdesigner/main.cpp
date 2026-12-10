@@ -5,6 +5,7 @@
 #include "mainwindow.h"
 
 #include <QtCore/qcommandlineparser.h>
+#include <QtCore/qtimer.h>
 #include <QtGui/qpixmap.h>
 #include <QtCore/qsettings.h>
 #include <QtWidgets/qapplication.h>
@@ -25,6 +26,10 @@ int main(int argc, char **argv) {
     QCommandLineOption grab(QStringLiteral("grab"), QStringLiteral("Save a picture of the window to <file> and exit."),
                             QStringLiteral("file"));
     parser.addOption(grab);
+    QCommandLineOption grabDialog(QStringLiteral("grab-new-form"),
+                                  QStringLiteral("Show the New Form dialog, save a picture of it to <file> and exit."),
+                                  QStringLiteral("file"));
+    parser.addOption(grabDialog);
     QCommandLineOption select(QStringLiteral("select"), QStringLiteral("Select the widget <name> in the first form."),
                               QStringLiteral("name"));
     parser.addOption(select);
@@ -42,6 +47,17 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 5; ++i)
             QCoreApplication::processEvents();
         return window.grab().save(parser.value(grab)) ? 0 : 1;
+    }
+    if (parser.isSet(grabDialog)) {
+        const QString target = parser.value(grabDialog);
+        QTimer::singleShot(800, &app, [target] {
+            if (QWidget *dialog = QApplication::activeModalWidget()) {
+                dialog->grab().save(target);
+                dialog->close();
+            }
+        });
+        window.showNewFormDialog();
+        return 0;
     }
     if (files.isEmpty() && QSettings(QStringLiteral("Nt"), QStringLiteral("ntdesigner"))
                                .value(QStringLiteral("showNewFormDialog"), true)

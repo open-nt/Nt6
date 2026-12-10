@@ -1170,6 +1170,15 @@ static void testPlugins() {
 }
 #endif
 
+static void testWidgetBoxIcons() {
+    for (const WidgetBoxCategory &c : defaultWidgetBox())
+        for (const WidgetBoxEntry &e : c.entries) {
+            CHECK(!e.icon.isNull());
+            CHECK(!e.icon.pixmap(16, 16).isNull());
+        }
+    CHECK(!widgetBoxIcon(QStringLiteral("NoSuchClass")).isNull()); // the placeholder
+}
+
 static QPoint centerOf(FormWindow &form, const char *name) {
     return form.formRect(form.widgetNamed(QString::fromLatin1(name))).center();
 }
@@ -1238,6 +1247,7 @@ int main(int argc, char **argv) {
     testModes();
     testActions();
     testResources();
+    testWidgetBoxIcons();
 #ifdef NT_TEST_DESIGNER_PLUGIN_DIR
     testPlugins();
 #endif

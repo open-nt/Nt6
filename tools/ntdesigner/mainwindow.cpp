@@ -17,6 +17,7 @@
 #include <QtCore/qsettings.h>
 #include <QtGui/qaction.h>
 #include <QtGui/qevent.h>
+#include <QtGui/qpainter.h>
 #include <QtGui/qundogroup.h>
 #include <QtGui/qundostack.h>
 #include <QtUiTools/quiloader.h>
@@ -55,6 +56,7 @@ public:
         setWindowTitle(tr("New Form"));
         m_tree = new QTreeWidget(this);
         m_tree->setHeaderHidden(true);
+        m_tree->setIconSize(QSize(16, 16));
         m_preview = new QLabel(this);
         m_preview->setAlignment(Qt::AlignCenter);
         m_preview->setMinimumSize(300, 260);
@@ -68,6 +70,7 @@ public:
         for (const QString &cls : main->widgetBox()->classNames()) {
             auto *item = new QTreeWidgetItem(widgets, QStringList{cls});
             item->setData(0, Qt::UserRole, templateForClass(cls));
+            item->setIcon(0, widgetBoxIcon(cls));
         }
         forms->setExpanded(true);
         m_startup = new QCheckBox(tr("Show this Dialog on Startup"), this);
@@ -127,17 +130,37 @@ private:
         m_preview->clear();
         if (!item || !item->parent())
             return;
-        QBuffer buffer;
-        buffer.setData(item->data(0, Qt::UserRole).toString().toUtf8());
-        buffer.open(QIODevice::ReadOnly);
-        QUiLoader loader;
-        std::unique_ptr<QWidget> form(loader.load(&buffer));
-        if (!form)
-            return;
-        form->setAttribute(Qt::WA_DontShowOnScreen);
-        QPixmap pixmap = form->grab();
-        m_preview->setPixmap(
-            pixmap.scaled(m_preview->size() - QSize(8, 8), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        const QPixmap pixmap = render(item->data(0, Qt::UserRole).toString(), m_preview->size() - QSize(8, 8));
+        if (!pixmap.isNull())
+            m_preview->setPixmap(pixmap);
+    }
+
+    // A picture of the form that the text describes, scaled to fit the size.
+    static QPixmap render(const QString &contents, const QSize &box) {
+        FormWindow form;
+        form.setAttribute(Qt::WA_DontShowOnScreen);
+        form.setGridVisible(false);
+        if (!form.setContents(contents))
+            return {};
+        form.clearSelection();
+        form.resize(form.sizeHint());
+        form.show();
+        QCoreApplication::processEvents();
+        const QPixmap content = form.grab();
+        const QString title = form.mainContainer() ? form.mainContainer()->windowTitle() : QString();
+        form.hide();
+        // The form in a window frame with a title bar, so that it stands out from the dialog.
+        const int bar = 22;
+        QPixmap framed(content.width() + 2, content.height() + bar + 2);
+        framed.fill(QColor(0x80, 0x80, 0x80));
+        {
+            QPainter p(&framed);
+            p.fillRect(QRect(1, 1, content.width(), bar), QColor(0x2a, 0x82, 0xda));
+            p.setPen(Qt::white);
+            p.drawText(QRect(8, 1, content.width() - 16, bar), Qt::AlignVCenter | Qt::AlignLeft, title);
+            p.drawPixmap(1, bar + 1, content);
+        }
+        return framed.scaled(box, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
 
     DesignerMainWindow *m_main;

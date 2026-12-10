@@ -4,7 +4,9 @@
 #include "formwindow_p.h"
 #include "uibuilder_p.h"
 
+#include <QtCore/qhash.h>
 #include <QtCore/qmimedata.h>
+#include <QtIcons/qiconfont.h>
 #include <QtGui/qdrag.h>
 #include <QtGui/qevent.h>
 #include <QtWidgets/qapplication.h>
@@ -13,10 +15,69 @@
 
 namespace QtDesignerPrivate {
 
+QIcon widgetBoxIcon(const QString &className) {
+    static const QHash<QString, QString> names = {
+        {QStringLiteral("QVBoxLayout"), QStringLiteral("view-list")},
+        {QStringLiteral("QHBoxLayout"), QStringLiteral("view-dual")},
+        {QStringLiteral("QGridLayout"), QStringLiteral("table-cells")},
+        {QStringLiteral("QFormLayout"), QStringLiteral("table-list")},
+        {QStringLiteral("@HorizontalSpacer"), QStringLiteral("arrows-left-right")},
+        {QStringLiteral("@VerticalSpacer"), QStringLiteral("arrows-up-down")},
+        {QStringLiteral("QPushButton"), QStringLiteral("hand-pointer")},
+        {QStringLiteral("QToolButton"), QStringLiteral("wrench")},
+        {QStringLiteral("QRadioButton"), QStringLiteral("radio-checked")},
+        {QStringLiteral("QCheckBox"), QStringLiteral("checkbox-checked")},
+        {QStringLiteral("QCommandLinkButton"), QStringLiteral("circle-arrow-right")},
+        {QStringLiteral("QDialogButtonBox"), QStringLiteral("list-check")},
+        {QStringLiteral("QListView"), QStringLiteral("list-ol")},
+        {QStringLiteral("QTreeView"), QStringLiteral("folder-tree")},
+        {QStringLiteral("QTableView"), QStringLiteral("table")},
+        {QStringLiteral("QColumnView"), QStringLiteral("view-dual")},
+        {QStringLiteral("QUndoView"), QStringLiteral("edit-undo")},
+        {QStringLiteral("QListWidget"), QStringLiteral("list-ol")},
+        {QStringLiteral("QTreeWidget"), QStringLiteral("sitemap")},
+        {QStringLiteral("QTableWidget"), QStringLiteral("table-cells")},
+        {QStringLiteral("QGroupBox"), QStringLiteral("object-select")},
+        {QStringLiteral("QScrollArea"), QStringLiteral("up-down")},
+        {QStringLiteral("QToolBox"), QStringLiteral("layer-group")},
+        {QStringLiteral("QTabWidget"), QStringLiteral("folder")},
+        {QStringLiteral("QStackedWidget"), QStringLiteral("clone")},
+        {QStringLiteral("QFrame"), QStringLiteral("view-restore")},
+        {QStringLiteral("QWidget"), QStringLiteral("window-maximize")},
+        {QStringLiteral("QMdiArea"), QStringLiteral("view-grid")},
+        {QStringLiteral("QDockWidget"), QStringLiteral("sidebar-show")},
+        {QStringLiteral("QComboBox"), QStringLiteral("caret-down")},
+        {QStringLiteral("QFontComboBox"), QStringLiteral("font")},
+        {QStringLiteral("QLineEdit"), QStringLiteral("input-keyboard")},
+        {QStringLiteral("QTextEdit"), QStringLiteral("file-lines")},
+        {QStringLiteral("QPlainTextEdit"), QStringLiteral("text-x-generic")},
+        {QStringLiteral("QSpinBox"), QStringLiteral("up-down")},
+        {QStringLiteral("QDoubleSpinBox"), QStringLiteral("hashtag")},
+        {QStringLiteral("QTimeEdit"), QStringLiteral("stopwatch")},
+        {QStringLiteral("QDateEdit"), QStringLiteral("calendar-days")},
+        {QStringLiteral("QDateTimeEdit"), QStringLiteral("clock-rotate-left")},
+        {QStringLiteral("QDial"), QStringLiteral("gauge")},
+        {QStringLiteral("QScrollBar"), QStringLiteral("left-right")},
+        {QStringLiteral("QSlider"), QStringLiteral("preferences-other")},
+        {QStringLiteral("QKeySequenceEdit"), QStringLiteral("input-keyboard")},
+        {QStringLiteral("QLabel"), QStringLiteral("paragraph")},
+        {QStringLiteral("QTextBrowser"), QStringLiteral("globe")},
+        {QStringLiteral("QGraphicsView"), QStringLiteral("image-x-generic")},
+        {QStringLiteral("QCalendarWidget"), QStringLiteral("calendar-week")},
+        {QStringLiteral("QLCDNumber"), QStringLiteral("calculator")},
+        {QStringLiteral("QProgressBar"), QStringLiteral("process-working")},
+    };
+    QString name = names.value(className, QStringLiteral("cube"));
+    if (!QIconFont::hasIcon(name))
+        name = QStringLiteral("cube");
+    return QIconFont::icon(name, QApplication::palette().color(QPalette::Text));
+}
+
 QList<WidgetBoxCategory> defaultWidgetBox() {
     const QStringList known = QtUiPrivate::UiBuilder::widgetClasses();
     auto entry = [](const char *cls, const char *title) {
-        return WidgetBoxEntry{QString::fromLatin1(cls), QString::fromLatin1(title), QIcon(), QString()};
+        return WidgetBoxEntry{QString::fromLatin1(cls), QString::fromLatin1(title),
+                              widgetBoxIcon(QString::fromLatin1(cls)), QString()};
     };
     QList<WidgetBoxCategory> all = {
         {QStringLiteral("Layouts"),

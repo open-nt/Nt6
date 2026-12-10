@@ -1463,7 +1463,7 @@ target_include_directories(NtDesigner
         ${CMAKE_CURRENT_SOURCE_DIR}/src/designer
         ${CMAKE_CURRENT_SOURCE_DIR}/src/uitools
 )
-target_link_libraries(NtDesigner PUBLIC NtWidgets NtUiTools)
+target_link_libraries(NtDesigner PUBLIC NtWidgets NtUiTools NtIcons)
 nt_set_compile_options(NtDesigner)
 
 # ntdesigner: the form editor, a main window of form windows around NtDesigner.

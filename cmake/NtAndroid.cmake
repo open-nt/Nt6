@@ -238,10 +238,22 @@ if(NOT COMMAND qt6_add_executable)
 endif()
 
 if(NOT COMMAND qt_standard_project_setup)
+    # The languages of qt_add_translations() (NtLinguist.cmake): I18N_TRANSLATED_LANGUAGES sets
+    # QT_I18N_TRANSLATED_LANGUAGES, and the source strings are in I18N_SOURCE_LANGUAGE, by default English.
     macro(qt_standard_project_setup)
         set(CMAKE_AUTOMOC ON)
         set(CMAKE_AUTORCC ON)
         set(CMAKE_INCLUDE_CURRENT_DIR ON)
+        cmake_parse_arguments(_nt_setup "" "REQUIRES;SUPPORTS_UP_TO;I18N_SOURCE_LANGUAGE" "I18N_TRANSLATED_LANGUAGES"
+            ${ARGN})
+        if(_nt_setup_I18N_SOURCE_LANGUAGE)
+            set(QT_I18N_SOURCE_LANGUAGE "${_nt_setup_I18N_SOURCE_LANGUAGE}")
+        elseif(NOT DEFINED QT_I18N_SOURCE_LANGUAGE)
+            set(QT_I18N_SOURCE_LANGUAGE en)
+        endif()
+        if(_nt_setup_I18N_TRANSLATED_LANGUAGES)
+            set(QT_I18N_TRANSLATED_LANGUAGES ${_nt_setup_I18N_TRANSLATED_LANGUAGES})
+        endif()
     endmacro()
 endif()
 

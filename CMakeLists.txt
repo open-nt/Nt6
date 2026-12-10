@@ -814,6 +814,46 @@ target_link_libraries(NtCast PUBLIC NtNetwork)
 nt_set_compile_options(NtCast)
 endif()
 
+# Nt Installer: the engine of the Qt Installer Framework (see doc/internal/installer-framework-plan.md): the settings
+# and packages of an installer, its operations with undo, installing and removing. The archives are tar and zip, with
+# the compression libraries that are found; liblzma (tar.xz) is looked for here. Hosted platforms with processes only.
+if(NOT NT_ZEPHYR AND NOT NT_WASM AND NOT NT_ANDROID AND NOT WIN32)
+add_library(NtInstaller
+    src/installer/archive.cpp
+    src/installer/binarycontent.cpp
+    src/installer/component.cpp
+    src/installer/operation.cpp
+    src/installer/operations.cpp
+    src/installer/packageinfo.cpp
+    src/installer/packagemanagercore.cpp
+    src/installer/settings.cpp)
+add_library(Nt::Installer ALIAS NtInstaller)
+target_include_directories(NtInstaller
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtInstaller>
+        $<INSTALL_INTERFACE:include/nt6/QtInstaller>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/installer
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtInstaller PUBLIC NtCore)
+nt_link_compression(NtInstaller)
+option(NT_USE_LZMA "Read and write tar.xz archives in Nt Installer with the system liblzma" ON)
+set(NT_HAVE_LZMA OFF)
+if(NT_USE_LZMA AND NOT CMAKE_CROSSCOMPILING)
+    find_package(LibLZMA QUIET)
+    if(LIBLZMA_FOUND)
+        set(NT_HAVE_LZMA ON)
+        target_compile_definitions(NtInstaller PRIVATE NT_HAVE_LZMA)
+        target_include_directories(NtInstaller SYSTEM PRIVATE ${LIBLZMA_INCLUDE_DIRS})
+        target_link_libraries(NtInstaller PRIVATE ${LIBLZMA_LIBRARIES})
+    else()
+        message(WARNING "liblzma was not found: building Nt Installer without tar.xz archives")
+    endif()
+endif()
+nt_set_compile_options(NtInstaller)
+endif()
+
 # Nt SerialBus: the CAN part of Qt Serial Bus. It needs Nt Core only. Linux has SocketCAN, Zephyr (CONFIG_NT_SERIALBUS)
 # its CAN drivers, and every platform the virtual bus inside the process.
 if(NOT NT_ZEPHYR OR CONFIG_NT_SERIALBUS)
@@ -1374,6 +1414,23 @@ endif()
 target_compile_definitions(NtWidgets PUBLIC QT_WIDGETS_LIB)
 nt_set_compile_options(NtWidgets)
 
+# Nt Installer GUI: the wizard of an installer and of its maintenance tool, on Nt Installer and Nt Widgets.
+if(TARGET NtInstaller AND TARGET NtWidgets)
+add_library(NtInstallerGui
+    src/installergui/packagemanagergui.cpp)
+add_library(Nt::InstallerGui ALIAS NtInstallerGui)
+target_include_directories(NtInstallerGui
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtInstallerGui>
+        $<INSTALL_INTERFACE:include/nt6/QtInstallerGui>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/installer
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtInstallerGui PUBLIC NtInstaller NtWidgets)
+nt_set_compile_options(NtInstallerGui)
+endif()
+
 add_library(NtSvg
     src/svg/qsvgdocument.cpp
     src/svg/qsvggenerator.cpp
@@ -1414,10 +1471,13 @@ target_include_directories(NtSvgWidgets
 target_link_libraries(NtSvgWidgets PUBLIC NtSvg NtWidgets)
 nt_set_compile_options(NtSvgWidgets)
 
+# The .ui tree, read by Nt UI Tools and by ntuic.
+set(NT_UI_DOM_SOURCES src/uitools/ui_dom.cpp)
+
 # Nt UI Tools: QUiLoader builds the widgets of a Qt Widgets Designer form (.ui) while the program runs.
 add_library(NtUiTools
     src/uitools/quiloader.cpp
-    src/uitools/ui_dom.cpp
+    ${NT_UI_DOM_SOURCES}
     src/uitools/uibuilder.cpp
     src/uitools/uiplugins.cpp
 )
@@ -1466,11 +1526,11 @@ target_include_directories(NtDesigner
 target_link_libraries(NtDesigner PUBLIC NtWidgets NtUiTools NtIcons)
 nt_set_compile_options(NtDesigner)
 
-# ntdesigner: the form editor, a main window of form windows around NtDesigner.
+# ntdesigner: the form editor, a main window of form windows around NtDesigner. Its window is tested too.
+set(NT_DESIGNER_APP_SOURCES tools/ntdesigner/mainwindow.cpp tools/ntdesigner/templates.cpp)
 add_executable(ntdesigner
     tools/ntdesigner/main.cpp
-    tools/ntdesigner/mainwindow.cpp
-    tools/ntdesigner/templates.cpp
+    ${NT_DESIGNER_APP_SOURCES}
 )
 target_include_directories(ntdesigner PRIVATE src/designer src/uitools tools/ntdesigner)
 target_compile_definitions(ntdesigner PRIVATE NT_VERSION_STRING="${NT_VERSION}")
@@ -2105,6 +2165,14 @@ endif()
 if(TARGET NtCast)
 nt_moc_library(NtCast include/QtCast)
 endif()
+if(TARGET NtInstaller)
+set(NT_MOC_HEADER_GLOB "*.h")
+nt_moc_library(NtInstaller include/QtInstaller)
+if(TARGET NtInstallerGui)
+    nt_moc_library(NtInstallerGui include/QtInstallerGui)
+endif()
+set(NT_MOC_HEADER_GLOB)
+endif()
 if(NOT NT_ZEPHYR OR CONFIG_NT_FM)
 nt_moc_library(NtFM include/QtFM)
 endif()
@@ -2173,8 +2241,10 @@ endif()
 add_executable(Nt::rcc ALIAS ntrcc)
 add_executable(Qt6::rcc ALIAS ntrcc)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtRcc.cmake)
+
+# User interface compiler and its CMake helpers. It reads the .ui tree of Nt UI Tools and needs Nt Core only.
 if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
-    add_executable(ntuic tools/ntuic/main.cpp src/uitools/ui_dom.cpp)
+    add_executable(ntuic tools/ntuic/main.cpp ${NT_UI_DOM_SOURCES})
     target_include_directories(ntuic PRIVATE src/uitools)
     target_compile_definitions(ntuic PRIVATE NT_VERSION_STRING="${NT_VERSION}")
     target_link_libraries(ntuic PRIVATE NtCore)
@@ -2182,6 +2252,42 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
     add_executable(Nt::uic ALIAS ntuic)
     add_executable(Qt6::uic ALIAS ntuic)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtUic.cmake)
+endif()
+
+# Nt Linguist: ntlrelease and ntlupdate (later ntlconvert and ntlinguist) on a private library of the TS and .qm formats
+# and of the C++ and .ui extractors.
+# See doc/internal/linguist-plan.md.
+if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
+    add_library(NtLinguistPrivate STATIC
+        tools/linguist/shared/cpp.cpp
+        tools/linguist/shared/plurals.cpp
+        tools/linguist/shared/qm.cpp
+        tools/linguist/shared/ts.cpp
+        tools/linguist/shared/tswriter.cpp
+        tools/linguist/shared/ui.cpp
+    )
+    target_include_directories(NtLinguistPrivate PUBLIC tools/linguist/shared)
+    target_link_libraries(NtLinguistPrivate PUBLIC NtCore)
+    nt_set_compile_options(NtLinguistPrivate)
+    add_executable(ntlrelease tools/ntlrelease/main.cpp)
+    target_compile_definitions(ntlrelease PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    target_link_libraries(ntlrelease PRIVATE NtLinguistPrivate)
+    nt_set_compile_options(ntlrelease)
+    add_executable(ntlupdate tools/ntlupdate/main.cpp)
+    target_compile_definitions(ntlupdate PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    target_link_libraries(ntlupdate PRIVATE NtLinguistPrivate)
+    nt_set_compile_options(ntlupdate)
+    add_executable(ntlconvert tools/ntlconvert/main.cpp)
+    target_compile_definitions(ntlconvert PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    target_link_libraries(ntlconvert PRIVATE NtLinguistPrivate)
+    nt_set_compile_options(ntlconvert)
+    add_executable(Nt::lrelease ALIAS ntlrelease)
+    add_executable(Qt6::lrelease ALIAS ntlrelease)
+    add_executable(Nt::lupdate ALIAS ntlupdate)
+    add_executable(Qt6::lupdate ALIAS ntlupdate)
+    add_executable(Nt::lconvert ALIAS ntlconvert)
+    add_executable(Qt6::lconvert ALIAS ntlconvert)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtLinguist.cmake)
 endif()
 
 # Nt Material Symbols: Google's icons, which are NOT MIT licensed (Apache 2.0, see third_party/material-symbols), in a
@@ -2450,6 +2556,30 @@ if(NT_HAVE_VULKAN)
     target_compile_definitions(ntgltfview PRIVATE NT_DLSS_LIBRARY_DIR="${_nt_dlss_library_dir}")
 endif()
 
+# The tools of Nt Installer, named after those of the Qt Installer Framework: ntinstallerbase is the program that every
+# installer and maintenance tool is, ntbinarycreator puts the data of an installer behind a copy of it, and
+# ntarchivegen packs an archive.
+if(TARGET NtInstaller AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(ntinstallerbase tools/ntinstallerbase/main.cpp)
+    target_link_libraries(ntinstallerbase PRIVATE Nt::Installer)
+    if(TARGET NtInstallerGui)
+        # with the wizard, which is shown when no command is given
+        target_link_libraries(ntinstallerbase PRIVATE Nt::InstallerGui)
+        target_compile_definitions(ntinstallerbase PRIVATE NT_INSTALLER_GUI)
+    endif()
+    target_compile_definitions(ntinstallerbase PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    nt_set_compile_options(ntinstallerbase)
+    add_executable(ntbinarycreator tools/ntbinarycreator/main.cpp)
+    target_include_directories(ntbinarycreator PRIVATE src/installer)
+    target_link_libraries(ntbinarycreator PRIVATE Nt::Installer)
+    nt_set_compile_options(ntbinarycreator)
+    add_dependencies(ntbinarycreator ntinstallerbase)
+    add_executable(ntarchivegen tools/ntarchivegen/main.cpp)
+    target_include_directories(ntarchivegen PRIVATE src/installer)
+    target_link_libraries(ntarchivegen PRIVATE Nt::Installer)
+    nt_set_compile_options(ntarchivegen)
+endif()
+
 # ntcast: tries Cast devices from the command line with Nt Cast: lists them, shows their status, plays a URL, and puts
 # SMPTE colour bars on a screen (served from the computer it runs on) as a quick test.
 if(TARGET NtCast AND TARGET NtGui)
@@ -2499,6 +2629,29 @@ endif()
 
 if(NT_BUILD_TESTS)
     enable_testing()
+    if(TARGET ntlrelease)
+        add_executable(nt_linguist_tests tests/test_linguist.cpp)
+        target_compile_definitions(nt_linguist_tests PRIVATE
+            NT_LINGUIST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist" NT_LRELEASE="$<TARGET_FILE:ntlrelease>")
+        target_link_libraries(nt_linguist_tests PRIVATE NtLinguistPrivate)
+        add_dependencies(nt_linguist_tests ntlrelease ntlupdate)
+        add_test(NAME nt_linguist_tests COMMAND nt_linguist_tests)
+        nt_set_compile_options(nt_linguist_tests)
+        # Against Qt's own lrelease, when it is installed: every case, with the summary it prints.
+        add_test(NAME nt_lrelease_compare_tests
+            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/compare_lrelease.sh $<TARGET_FILE:ntlrelease>)
+        set_tests_properties(nt_lrelease_compare_tests PROPERTIES SKIP_RETURN_CODE 77)
+        # ntlupdate on two rounds of a source tree, against what Qt's lupdate wrote (and lupdate itself, if installed).
+        add_test(NAME nt_lupdate_tests
+            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/lupdate/compare.sh $<TARGET_FILE:ntlupdate>)
+        # qt_add_translations() and friends in a project built against Nt installed in a temporary prefix (and
+        # against Qt, when its LinguistTools package is there). Not with sanitizers: the project is built without them.
+        if(NOT NT_SANITIZE)
+            add_test(NAME nt_linguist_cmake_tests
+                COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/cmake/run.sh ${CMAKE_CURRENT_BINARY_DIR})
+            set_tests_properties(nt_linguist_cmake_tests PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+        endif()
+    endif()
 
     add_executable(nt_ntpaths_tests tests/test_ntpaths.cpp)
     target_compile_definitions(nt_ntpaths_tests PRIVATE NT_NTPATHS="$<TARGET_FILE:ntpaths>"
@@ -3002,7 +3155,7 @@ if(NT_BUILD_TESTS)
     set_tests_properties(nt_designer_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_designer_tests)
 
-    add_executable(nt_designer_app_tests tests/test_designer_app.cpp tools/ntdesigner/mainwindow.cpp tools/ntdesigner/templates.cpp)
+    add_executable(nt_designer_app_tests tests/test_designer_app.cpp ${NT_DESIGNER_APP_SOURCES})
     target_include_directories(nt_designer_app_tests PRIVATE src/designer src/uitools tools/ntdesigner)
     target_link_libraries(nt_designer_app_tests PRIVATE Nt::Designer)
     add_test(NAME nt_designer_app_tests COMMAND nt_designer_app_tests)
@@ -3369,6 +3522,30 @@ if(NT_BUILD_TESTS)
     target_link_libraries(nt_mqtt_tests PRIVATE Nt::Mqtt)
     add_test(NAME nt_mqtt_tests COMMAND nt_mqtt_tests)
     nt_set_compile_options(nt_mqtt_tests)
+
+    # Nt Installer: archives, the data behind an installer, operations, and whole installations made with
+    # ntbinarycreator and run from the command line, below a temporary directory.
+    if(TARGET ntbinarycreator)
+        add_executable(nt_installer_tests tests/test_installer.cpp)
+        target_include_directories(nt_installer_tests PRIVATE src/installer)
+        target_link_libraries(nt_installer_tests PRIVATE Nt::Installer)
+        add_dependencies(nt_installer_tests ntbinarycreator ntinstallerbase)
+        add_test(NAME nt_installer_tests COMMAND nt_installer_tests)
+        set_tests_properties(nt_installer_tests PROPERTIES ENVIRONMENT
+            "NT_NTBINARYCREATOR=$<TARGET_FILE:ntbinarycreator>;NT_NTINSTALLERBASE=$<TARGET_FILE:ntinstallerbase>")
+        nt_set_compile_options(nt_installer_tests)
+    endif()
+
+    # Nt Installer GUI: the wizard installs and removes a product on the offscreen platform.
+    if(TARGET ntbinarycreator AND TARGET NtInstallerGui)
+        add_executable(nt_installer_gui_tests tests/test_installer_gui.cpp)
+        target_link_libraries(nt_installer_gui_tests PRIVATE Nt::InstallerGui)
+        add_dependencies(nt_installer_gui_tests ntbinarycreator ntinstallerbase)
+        add_test(NAME nt_installer_gui_tests COMMAND nt_installer_gui_tests)
+        set_tests_properties(nt_installer_gui_tests PROPERTIES ENVIRONMENT
+            "QT_QPA_PLATFORM=offscreen;NT_NTBINARYCREATOR=$<TARGET_FILE:ntbinarycreator>;NT_NTINSTALLERBASE=$<TARGET_FILE:ntinstallerbase>")
+        nt_set_compile_options(nt_installer_gui_tests)
+    endif()
 
     # ntcast's test card and the server that hands it out, with no device.
     if(TARGET ntcast)

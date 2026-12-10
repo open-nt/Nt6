@@ -1,6 +1,7 @@
 # Builds the packages for every supported OS and generates SLSA level 3 build
 # provenance for them (https://slsa.dev), using the SLSA GitHub generator.
 #
+# The graphical Linux installer (installer.yml) is attached too.
 # Runs for version tags (v*), where the packages and the provenance are attached
 # to the GitHub release, and on request. The builds are the per-OS workflows.
 # For a final release (a tag without a hyphen, so no release candidate), the apt,
@@ -34,6 +35,8 @@ jobs:
     uses: ./.github/workflows/arch.yml
   snap:
     uses: ./.github/workflows/snap.yml
+  installer:
+    uses: ./.github/workflows/installer.yml
 
   # Not a dependency of the hash and release jobs: a failed publish (for example
   # a missing store credential) must not stop the packages reaching the release.
@@ -93,7 +96,7 @@ jobs:
   # The subjects of the provenance: the SHA-256 of every package.
   hash:
     name: Hash the packages
-    needs: [ubuntu-22-04, ubuntu-24-04, ubuntu-26-04, el9, el10, arch, snap]
+    needs: [ubuntu-22-04, ubuntu-24-04, ubuntu-26-04, el9, el10, arch, snap, installer]
     runs-on: ubuntu-latest
     outputs:
       hashes: ${{ steps.hash.outputs.hashes }}
@@ -114,7 +117,7 @@ jobs:
         working-directory: dist
         run: |
           ls -l
-          echo "hashes=$(sha256sum *.deb *.rpm *.pkg.tar.zst *.snap | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "hashes=$(sha256sum *.deb *.rpm *.pkg.tar.zst *.snap *.run | base64 -w0)" >> "$GITHUB_OUTPUT"
 
   provenance:
     name: SLSA provenance

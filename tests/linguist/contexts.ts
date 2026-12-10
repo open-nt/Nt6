@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de_DE">
+<context>
+    <name>K263</name>
+    <message><source>x</source><translation>y</translation></message>
+</context>
+<context>
+    <name>K0</name>
+    <message><source>x</source><translation>y</translation></message>
+</context>
+<context>
+    <name>K391</name>
+    <message><source>x</source><translation>y</translation></message>
+</context>
+<context>
+    <name>K135</name>
+    <message><source>x</source><translation>y</translation></message>
+</context>
+<context>
+    <name>A</name>
+    <message><source>x</source><translation>y</translation></message>
+</context>
+<context>
+    <name>BB</name>
+    <message><source>x</source><translation>y</translation></message>
+</context>
+<context>
+    <name>CCC</name>
+    <message><source>x</source><translation>y</translation></message>
+</context>
+<context>
+    <name>Dddd</name>
+    <message><source>x</source><translation>y</translation></message>
+</context>
+<context>
+    <name>Other</name>
+    <message><source>x</source><translation>y</translation></message>
+</context>
+<context>
+    <name>Window</name>
+    <message><source>x</source><translation>y</translation></message>
+</context>
+<context>
+    <name></name>
+    <message><source>x</source><translation>y</translation></message>
+</context>
+</TS>

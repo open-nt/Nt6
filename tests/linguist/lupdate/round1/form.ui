@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>FindDialog</class>
+ <widget class="QDialog" name="FindDialog">
+  <property name="windowTitle">
+   <string>Find</string>
+  </property>
+  <layout class="QVBoxLayout" name="layout">
+   <item>
+    <widget class="QLabel" name="label">
+     <property name="text">
+      <string comment="label" extracomment="Before the search field">&amp;Find what:</string>
+     </property>
+     <property name="toolTip">
+      <string notr="true">debug only</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QComboBox" name="direction">
+     <item>
+      <property name="text">
+       <string>Forward</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
+       <string>Backward</string>
+      </property>
+     </item>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

@@ -1083,10 +1083,14 @@ bool QFile::copy(const QString &fileName, const QString &newName) {
         if (n < 0)
             return false;
         if (n == 0)
-            return true;
+            break;
         if (out.write(buf, n) != n)
             return false;
     }
+    out.close();
+    // The copy has the permissions of the original, as in Qt: a copied program can still be run.
+    setPermissions(newName, permissions(fileName));
+    return true;
 }
 
 /*!

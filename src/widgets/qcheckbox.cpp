@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qcheckbox.h>
 
+#include "../gui/qpa/qplatformintegration_p.h"
+
 #include <QtGui/qpainter.h>
 #include <QtWidgets/qstyle.h>
 #include <QtWidgets/qstyleoption.h>
@@ -54,7 +56,7 @@ QCheckBox::~QCheckBox() = default;
     \reimp
 */
 QSize QCheckBox::sizeHint() const {
-    const QSize text = fontMetrics().size(Qt::TextSingleLine, this->text());
+    const QSize text = fontMetrics().size(Qt::TextSingleLine, QtPrivate::withoutMnemonics(this->text()));
     QStyleOptionButton option;
     option.initFrom(this);
     option.text = this->text();

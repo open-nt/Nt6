@@ -1,0 +1,8 @@
+resource :/i18n/i18ndemo_de.qm
+resource :/i18n/i18ndemo_en.qm
+resource :/i18n/i18ndemo_fr_CA.qm
+loaded 1
+Hallo
+Aus der Bibliothek
+1 Datei
+2 Dateien

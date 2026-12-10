@@ -193,7 +193,7 @@ HwMode hwMode() {
 
 // NT_MEDIA_VAAPI_DEVICE, or the first DRM render node.
 QString vaapiDevice() {
-    const QString named = QString::fromLocal8Bit(qgetenv("NT_MEDIA_VAAPI_DEVICE")).trimmed();
+    QString named = QString::fromLocal8Bit(qgetenv("NT_MEDIA_VAAPI_DEVICE")).trimmed();
     if (!named.isEmpty())
         return named;
     const QStringList nodes =
@@ -248,7 +248,7 @@ public:
         swr_free(&swr);
         avformat_close_input(&fmt);
         if (avio) {
-            av_freep(&avio->buffer);
+            av_freep(static_cast<void *>(&avio->buffer));
             avio_context_free(&avio);
         }
     }
@@ -855,36 +855,36 @@ public:
     SwsContext *sws = nullptr;
     SwrContext *swr = nullptr;
     AVBufferRef *hwDevice = nullptr; // the VA-API device, opened once per source
-    bool hwDeviceTried = false;
-    QString hwDeviceName;
-    AVPixelFormat hwPixFmt = AV_PIX_FMT_NONE;
-    std::atomic<bool> hwActive{false}; // the decoder is set up for VA-API, and FFmpeg has not refused it
     AVFrame *hwDownload = nullptr;
-    bool decoderLogged = false;
+    QString hwDeviceName;
     QString sourceName;
-    int vIndex = -1;
-    int aIndex = -1;
+    QMediaMetaData meta;
     qint64 startOffsetUs = 0;
     qint64 durationUs = 0;
     double frameRate = 0.0;
+    AVPixelFormat hwPixFmt = AV_PIX_FMT_NONE;
+    int vIndex = -1;
+    int aIndex = -1;
+    std::atomic<bool> hwActive{false}; // the decoder is set up for VA-API, and FFmpeg has not refused it
+    bool hwDeviceTried = false;
+    bool decoderLogged = false;
     bool seekable = false;
-    QMediaMetaData meta;
 
     // Shared with the worker, under mutex
     std::mutex mutex;
     std::condition_variable wake;
     std::deque<QueuedFrame> frames;
     std::vector<char> ring;
+    std::vector<qint64> boundaries; // where each loop starts on the timeline
+    std::thread worker;
     std::size_t ringHead = 0;
     std::size_t ringCount = 0;
-    int bytesPerFrame = 4;
-    std::vector<qint64> boundaries; // where each loop starts on the timeline
     qint64 lastTimelineEnd = 0;
+    std::atomic<qint64> clockUs{0};
+    int bytesPerFrame = 4;
     bool workerDone = true;
     std::atomic<bool> stopFlag{false};
     std::atomic<bool> audioOff{false};
-    std::atomic<qint64> clockUs{0};
-    std::thread worker;
 
     // The player's thread
     RunParams params;
@@ -894,10 +894,10 @@ public:
     QPointer<QVideoSink> videoSink;
     QElapsedTimer wall;
     qint64 wallAccumulated = 0;
-    bool wallRunning = false;
     qint64 startUs = 0;
     double rate = 1.0;
     int outRate = 48000;
+    bool wallRunning = false;
     bool paused = false;
     bool frameShown = false;
     bool running = false;

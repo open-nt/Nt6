@@ -9,6 +9,10 @@
 # the packages of a new release. The repository is signed with the key in the
 # APT_SIGNING_KEY secret (an armored private key; APT_SIGNING_PASSPHRASE if it
 # has one). Without the secret the docs are published without the repository.
+#
+# The downloads page (site/downloads.html) offers the graphical Linux installer of
+# main, which installer.yml builds; pull requests leave it out.
+#
 # Make the key once and keep the private part only in the secret:
 #
 #   gpg --quick-gen-key "Nt apt repository <you@example.org>" ed25519 sign 5y
@@ -34,12 +38,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  installer:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/installer.yml
+
   build:
+    needs: installer
+    # Runs for pull requests too, where the installer is skipped.
+    if: ${{ !cancelled() && needs.installer.result != 'failure' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # the release tags, whose docs are built too
+
+      - uses: actions/download-artifact@v4
+        if: needs.installer.result == 'success'
+        with:
+          name: packages-installer
+          path: ${{ runner.temp }}/installer
 
       - name: Generate documentation
         env:
@@ -57,7 +74,9 @@ jobs:
             # Follows a custom domain once one is set.
             url=$(gh api "repos/$GH_REPO/pages" --jq .html_url)
           fi
-          packaging/docs-site.sh --ndoc build/ndoc --output build/doc/html ${url:+--url "$url"} "${tags[@]}"
+          installer=$(ls "$RUNNER_TEMP"/installer/nt6-*-Linux.run 2>/dev/null || true)
+          packaging/docs-site.sh --ndoc build/ndoc --output build/doc/html ${url:+--url "$url"} \
+            ${installer:+--installer "$installer"} "${tags[@]}"
 
       - name: Build the apt repository
         if: github.event_name != 'pull_request'
@@ -96,7 +115,7 @@ jobs:
           path: build/doc/html
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.build.result == 'success' }}
     needs: build
     runs-on: ubuntu-latest
     permissions:

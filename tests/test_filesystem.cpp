@@ -986,6 +986,15 @@ static void testFilesystemPaths() {
     CHECK(QFile::exists(fsFile));
     const std::filesystem::path copyPath = std::filesystem::path(dirPath.toStdString()) / "copy.txt";
     CHECK(file.copy(copyPath) && QFile::exists(copyPath));
+    {
+        // a copy has the permissions of the original
+        const QString program = dirPath + QStringLiteral("/program.sh");
+        QFile::copy(filePath, program);
+        CHECK(!QFileInfo(program).isExecutable());
+        QFile::setPermissions(program, QFile::permissions(program) | QFile::ExeOwner);
+        CHECK(QFile::copy(program, dirPath + QStringLiteral("/program-copy.sh")));
+        CHECK(QFileInfo(dirPath + QStringLiteral("/program-copy.sh")).isExecutable());
+    }
     const std::filesystem::path linkPath = std::filesystem::path(dirPath.toStdString()) / "link.txt";
     CHECK(file.link(linkPath));
     QFile link;

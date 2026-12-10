@@ -256,11 +256,16 @@ QTransform QPixmap::trueMatrix(const QTransform &matrix, int width, int height) 
 }
 
 /*!
-    Moves the pixels of \a rect by (\a dx, \a dy), in pixels. Pixels moved out of \a rect are lost, and the
-    pixels nothing moved onto keep what they held; \a exposed, if given, is set to that part of \a rect.
-
     \fn void QPixmap::scroll(int dx, int dy, int x, int y, int width, int height, QRegion *exposed)
     \overload
+
+    Moves the pixels of the rectangle at (\a x, \a y) of \a width by \a height pixels by (\a dx, \a dy), and sets
+    \a exposed, if given, to the part that nothing moved onto.
+*/
+
+/*!
+    Moves the pixels of \a rect by (\a dx, \a dy), in pixels. Pixels moved out of \a rect are lost, and the
+    pixels nothing moved onto keep what they held; \a exposed, if given, is set to that part of \a rect.
 */
 void QPixmap::scroll(int dx, int dy, const QRect &rect, QRegion *exposed) {
     const QRect area = rect.intersected(m_image.rect());

@@ -11,8 +11,8 @@
     Nt GUI has a \c windows platform: Win32 windows that the raster paint engine draws into, aware of the DPI of
     each monitor.
 
-    The port is at its first stage. It is cross built with MinGW-w64 from Linux and has been run under Wine 10
-    only, \b not yet on Windows itself. There is no MSVC build, no installation or package, and no continuous
+    The port is at its first stage. It is cross built with MinGW-w64 from Linux and has been run on Windows itself
+    and under Wine 10. There is no MSVC build, no installation or package, and no continuous
     integration for it.
 
     \section1 What is built

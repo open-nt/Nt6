@@ -138,7 +138,7 @@ the installed Qt tools run in a script under `tests/linguist/` that is skipped w
   generated from `lrelease`'s output once and checked in as data with a test that re-runs the comparison when Qt is
   installed.
 
-## Status (2026-12-10)
+## Status (2026-12-11)
 
 Milestone 1 is written, each behaviour checked against Qt 6 with small programs built against both:
 
@@ -190,3 +190,79 @@ found no difference left, with every option. What `lrelease` does, as observed (
 
 Left of milestone 2: the `-project` files that `lprodump` writes are read as far as their `translations` and
 `subProjects`; nothing else of them was checked against Qt. `ntlrelease` is not installed yet (milestone 8).
+
+Milestone 3 is written: `ntlupdate` (`tools/ntlupdate/`) with the C++ extractor (`tools/linguist/shared/cpp.cpp`), the
+`.ui` extractor (`ui.cpp`), the TS writer and the merge. Its test, `nt_lupdate_tests`, runs the cases of
+`tests/linguist/lupdate/cases.txt` (a source tree in two rounds: every form of "Writing Source Code for Translation",
+templates, lambdas, nested classes, `using namespace`, a macro around a string, raw strings, `//%`, `//=`, a form and a
+`.qrc`; then edits, merged into a translated TS file with each option) and compares with `expected/`, which Qt's
+`lupdate` 6.10 wrote (`make_expected.sh`), and with `lupdate` itself when it is installed. Random comparisons (in
+`~/.cache/nt-linguist/lupdate`, not in the repository): 3,600 generated C++ sources scanned by both tools differ only
+where `lupdate` reads freed memory (an `X::tr()` in a function of unknown qualification), and 2,000 two-round merges
+differ in about 1%, all in the two heuristics below. What `lupdate` does, as observed:
+
+* The C++ parser keeps a pending qualifier between `X::` and the next `tr()`, looks a qualified name up scope by scope
+  (each with what it imports, without a second try in the same scope), walks out of every enclosing class and namespace
+  for an implicit `tr()` but not for an explicit `X::tr()`, and restores only the brace, parenthesis and bracket depths
+  at `#else`. A `using namespace` in a block or a function body belongs to the class or namespace it is written in,
+  also where that namespace is opened again. A later part of a qualified name (`A::B::C`) is looked up among the
+  members of what the part before named, then through the using directives of that and of each namespace around it,
+  on to what those import; of a namespace around it, only the directives written before what it encloses was
+  declared count. The directives of each scope are consulted once per name, and a namespace a part was found in
+  through a directive is not entered again. Warnings come at the line of the call's closing parenthesis.
+* Messages are grouped per source file, context by context. Forms are read before C++ files; the files a `.qrc` lists
+  after all others (its C++ files are not read); a form with an XML error gives nothing.
+* A form's context is its first `<class>`, even that of a custom widget; strings before it are left out, as are
+  `notr="true"` and white space only. The line is the one the start tag ends on, that of the `<stringlist>` for its
+  items.
+* The merge keeps the old messages in their order: a message found again takes the new locations, comments and extras
+  and keeps the translation, translator comment and user data (and `<oldsource>`). An id-based message whose text or
+  context changed becomes unfinished, with `<oldsource>`. A gone message becomes vanished if it was finished, obsolete
+  otherwise, and is dropped if its first form is empty. Plural forms are cut or padded to the language.
+* The similar-text heuristic starts from each gone message: the first message now at its file and line, in its context
+  and with its disambiguation, with a similar text, takes its place (even one that matched as it was: it is then in
+  the file twice). The same-text heuristic gives every unfinished message without a translation the translation of
+  the messages of the same text, in any context and of any type, if they agree. A gone message whose location goes up
+  from the TS file's directory (`../main.cpp`) finds nothing: `lupdate` compares that name joined to the directory,
+  `..` and all, with the sources' own names.
+* A new message goes into a run of messages of its file with rising lines; without one, to the end of the file.
+* The language of a new TS file comes from its name: the first locale name after a `_` or `.`, as `QLocale::name()`
+  gives it (`app_de.ts` gets `de_DE`); `tools/linguist/gen_locales.py` recorded `lupdate`'s answer for every locale
+  name of Qt 6.10 in `tools/linguist/shared/locales.inc`.
+* `-project` reads the JSON of `lprodump`: its file names as written, relative to the working directory; each project
+  (its subprojects first) is extracted and updated on its own; `-ts` takes the place of the projects' TS files, with
+  `lupdate`'s warnings.
+
+Known differences, each rare: `lupdate`'s similarity measure for the similar-text heuristic is not published (Nt's,
+over bigrams and lengths, agrees on about 97.5% of pairs of short texts); when moved messages make the old order
+unsorted, `lupdate` chooses between runs in a way not yet understood (Nt takes the run that encloses the line, or the
+longest); the column of an XML error in a form is that of Nt's `QXmlStreamReader` (the start of the bad tag, where Qt
+gives its end). JavaScript and QML files are milestone 6.
+
+Milestone 4 is written: `cmake/NtLinguist.cmake` has `nt_add_translations`, `nt_add_lupdate`, `nt_add_lrelease`,
+`nt_collect_translation_source_targets` and Qt 5's `nt_add_translation` and `nt_create_translation`, with the `qt_` and
+`qt6_` names, and `qt_standard_project_setup()` takes `I18N_TRANSLATED_LANGUAGES` and `I18N_SOURCE_LANGUAGE`.
+`ntlupdate`, `ntlrelease` and `ntlconvert` are installed and exported (`Nt6::lupdate`, and `Qt6::lupdate` where Nt
+answers for Qt), `find_package(Nt6 COMPONENTS LinguistTools)` finds them, and a cross build takes them from
+`NT_HOST_TOOLS_DIR`. Its test, `nt_linguist_cmake_tests` (`tests/linguist/cmake/run.sh`), installs Nt into a
+temporary prefix, builds a project that uses every command, fills in a translation, runs the program and updates
+again after an edit; with Qt's LinguistTools installed it does the same with Qt, and every TS file, `.qm` file, output
+variable and line the program prints must agree. What Qt's commands do, as observed (Qt 6.10), not from its CMake
+files:
+
+* `update_translations` writes a JSON project of the source targets (their sources and include directories,
+  `<target>_autogen/include` first) and runs `lupdate -project` on it from the binary directory. The TS file of the
+  plural forms is updated as a copy in `.lupdate/` and its plural messages copied back with `lconvert -pluralonly`, so
+  its locations are relative to `.lupdate/`.
+* A TS file that is not there yet is written at configure time without messages: a comment that says to run
+  `update_translations`, the language (from `QT_I18N_TRANSLATED_LANGUAGES`, or from a name ending in `_xx` or
+  `_xx_YY`), and `sourcelanguage` when `QT_I18N_SOURCE_LANGUAGE` is set, as `qt_standard_project_setup()` does (`en`
+  by default).
+* The `.qm` files are embedded as `<target>_translations` under the prefix, each by its path relative to the binary
+  directory (`ja/app_ja.qm` with `QM_OUTPUT_DIRECTORY ja`). The targets are `<project>_lupdate`, `<project>_lupdate1`,
+  ..., and the same for `_lrelease`. `TS_FILES_OUTPUT_VARIABLE` puts the plural forms' file first.
+
+`ntlconvert` is begun for this: TS to TS, one input, `-pluralonly`, `-locations` and `-verbose`, with `lconvert`'s
+handling of duplicates, plural forms and location style (the same output and messages on every TS fixture); the rest
+is refused with a message until milestone 5. `MERGE_QT_TRANSLATIONS` merges nothing, since Nt has no translations of
+Qt's catalogs, and says so once. Packaging (`nt6-tools`, the installer) is milestone 8.

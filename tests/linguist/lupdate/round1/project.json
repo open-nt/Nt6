@@ -1,0 +1,6 @@
+{
+    "projectFile": "app.pro",
+    "sources": ["main.cxx", "dialog.cxx", "dialog.hxx", "form.ui", "forms.qrc"],
+    "includePaths": [],
+    "translations": ["app_de.ts"]
+}

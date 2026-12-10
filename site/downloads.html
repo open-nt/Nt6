@@ -1,0 +1,214 @@
+<!doctype html>
+<!-- MIT License - see LICENSE
+     The downloads page of the documentation site, written next to the landing page by
+     packaging/docs-site.sh, which fills in the at-sign placeholders as for index.html and the
+     @INSTALLER_...@ ones from its --installer file. Without one, the blocks between
+     IF_INSTALLER and ENDIF_INSTALLER are left out and those between IF_NO_INSTALLER and
+     ENDIF_NO_INSTALLER kept, and the other way round with one. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Download Nt 6</title>
+<meta name="description" content="Download Nt, the MIT-licensed Qt 6 API: the graphical installer for Linux, the Snap, apt, dnf and pacman packages, and the source.">
+<link rel="canonical" href="@URL@downloads.html">
+<link rel="icon" href="@DOCS@images/nt-logo.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Nt">
+<meta property="og:url" content="@URL@downloads.html">
+<meta property="og:title" content="Download Nt 6">
+<meta property="og:description" content="The graphical installer for Linux, the Snap, apt, dnf and pacman packages, and the source of Nt, the MIT-licensed Qt 6 API.">
+<meta property="og:image" content="@URL@nt-social-14-landing-1200x630.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600;700&family=Source+Sans+3:wght@400;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <mask id="nt-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><path fill="#000" d="M57.05 179.38V76.62H86.15L117.35 164.68H119.6V76.62H136.25V179.38H107.75L75.8 91.17H73.7V179.38ZM198.35 118.33H177.65V151.32Q177.65 160.47 179 163.47Q180.35 166.47 185.9 166.47L198.2 166.03L198.95 179.07Q188.9 181.03 183.65 181.03Q170.9 181.03 166.18 175.18Q161.45 169.32 161.45 153.12V118.33H151.85V104.38H161.45V82.62H177.65V104.38H198.35Z"/></mask>
+    <symbol id="nt-logo" viewBox="0 0 256 256"><g mask="url(#nt-cut)"><polygon points="128,24 218,76 218,180 128,232 38,180 38,76" fill="#13977F" stroke="#13977F" stroke-width="24" stroke-linejoin="round"/></g></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.7 5.38-5.27 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></symbol>
+    <symbol id="i-linkedin" viewBox="0 0 24 24"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28ZM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13ZM7.12 20.45H3.56V9h3.56v11.45ZM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0Z"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zM14 3.5V8h4.5M9 12h8M9 15.5h8M9 19h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html" aria-label="Nt home">
+      <svg role="img" aria-label="Nt logo"><use href="#nt-logo"/></svg>
+      Nt 6 <small>@VERSION@</small>
+    </a>
+    <nav class="links" aria-label="Main">
+      <a href="index.html#why">Why Nt</a>
+      <a href="index.html#platforms">Platforms</a>
+      <a href="@DOCS@">Documentation</a>
+      <a href="index.html#examples">Examples</a>
+      <a href="downloads.html" aria-current="page">Downloads</a>
+    </nav>
+    <a class="btn btn-primary" href="#installer">Download</a>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero dark page-hero">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">Downloads</p>
+      <h1 style="margin-top:18px">Get <em>Nt 6</em></h1>
+      <p class="lede">Pick the libraries you need in the graphical installer, or install Nt from your distribution's package manager. Everything here is MIT licensed, apart from the optional icon libraries, which keep the licenses of their icons.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="installer">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Linux installer</p>
+      <h2>The Nt installer</h2>
+      <p class="lede">One file, no root. It installs into your home folder, lets you choose libraries by group, and leaves a maintenance tool to add, remove or uninstall them later.</p>
+    </div>
+    <div class="install">
+      <div class="dl-card">
+        <span class="tag">Linux &middot; x86-64</span>
+<!-- @IF_INSTALLER -->
+        <h3>@INSTALLER_NAME@</h3>
+        <p>The installer of the development line, built from <a href="https://github.com/open-nt/Nt6/commit/@INSTALLER_COMMIT@"><code>main</code> at @INSTALLER_COMMIT_SHORT@</a>.</p>
+        <a class="btn btn-primary" href="@INSTALLER_URL@" download><svg><use href="#i-download"/></svg>Download (@INSTALLER_SIZE@)</a>
+        <dl class="meta">
+          <dt>SHA-256</dt><dd><code>@INSTALLER_SHA256@</code></dd>
+        </dl>
+<!-- @ENDIF_INSTALLER -->
+<!-- @IF_NO_INSTALLER -->
+        <h3>Coming with the next release</h3>
+        <p>The installer is attached to each release from the next one on.</p>
+        <a class="btn btn-line" href="https://github.com/open-nt/Nt6/releases">See the releases</a>
+<!-- @ENDIF_NO_INSTALLER -->
+        <ul class="checks">
+          <li><span><b>Needs</b> x86-64 Linux with glibc 2.35 or newer (Ubuntu 22.04 and later) and an X11 or XWayland desktop. On other distributions it needs <code>libjpeg.so.8</code>, libxcb, fontconfig and FreeType.</span></li>
+          <li><span><b>Default choice:</b> Nt Core with ntmoc, ntrcc and ndoc, and the rest of Essentials: Gui, Widgets, Network, Sql, Xml, Concurrent and Test. The other groups are one click away.</span></li>
+          <li><span><b>Builds right away:</b> point <code>CMAKE_PREFIX_PATH</code> at the folder and use <code>find_package(Nt6)</code>.</span></li>
+        </ul>
+      </div>
+      <div class="code">
+        <div class="bar"><i></i><i></i><i></i>&nbsp; terminal</div>
+<pre><span class="c"># run the wizard</span>
+chmod +x nt6-*-Linux.run
+./nt6-*-Linux.run
+
+<span class="c"># or install the defaults without questions</span>
+./nt6-*-Linux.run --root ~/Nt/@INSTALLER_VERSION@ \
+  --accept-licenses --confirm-command install
+
+<span class="c"># build against it</span>
+cmake -S . -B build -DCMAKE_PREFIX_PATH=~/Nt/@INSTALLER_VERSION@
+
+<span class="c"># add or remove libraries later</span>
+~/Nt/@INSTALLER_VERSION@/maintenancetool</pre>
+        <p class="panel-note">The installer is made with Nt's own installer framework, which reads the files of the Qt Installer Framework. <a href="@DOCS@nt-installer.html">Using Nt Installer</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="packages">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Packages</p>
+      <h2>From your package manager</h2>
+      <p class="lede">Signed repositories that <code>apt upgrade</code>, <code>dnf upgrade</code> and <code>pacman -Syu</code> keep up to date. The commands are on the <a href="index.html#get-nt">home page</a> and in the <a href="@DOCS@install.html">install guide</a>.</p>
+    </div>
+    <div class="reasons four">
+      <a class="reason dl-link" href="https://snapcraft.io/open-nt6"><h3>Snap</h3><p>amd64 and arm64, any Linux with snapd.</p><span>snapcraft.io/open-nt6 &rarr;</span></a>
+      <a class="reason dl-link" href="https://packages.open-nt.org/"><h3>apt</h3><p>Ubuntu 22.04, 24.04 and 26.04, amd64 and arm64.</p><span>packages.open-nt.org &rarr;</span></a>
+      <a class="reason dl-link" href="https://packages.open-nt.org/"><h3>dnf</h3><p>RHEL, Rocky Linux and AlmaLinux 9 and 10, x86_64 and aarch64.</p><span>packages.open-nt.org &rarr;</span></a>
+      <a class="reason dl-link" href="https://packages.open-nt.org/"><h3>pacman</h3><p>Arch Linux, x86_64.</p><span>packages.open-nt.org &rarr;</span></a>
+    </div>
+    <div class="more">
+      <a class="btn btn-line" href="https://github.com/open-nt/Nt6/releases"><svg><use href="#i-github"/></svg>All releases</a>
+      <a class="btn btn-line" href="https://github.com/open-nt/Nt6"><svg><use href="#i-code"/></svg>Source code</a>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="windows">
+  <div class="wrap split">
+    <div class="copy">
+      <p class="eyebrow">Coming soon</p>
+      <h2>Windows installer</h2>
+      <p class="lede">Nt Core, GUI and Widgets cross build for 64-bit Windows with MinGW-w64, with the Fluent style by default, and have been tested on Windows. A Windows build of the installer, with the same wizard, is next.</p>
+      <p><a href="@DOCS@nt-windows.html">Nt on Windows &rarr;</a></p>
+    </div>
+    <div class="board">
+      <div class="layer app">nt6-&lt;version&gt;-Windows.exe <span>planned</span></div>
+      <div class="layer nt">Nt Core, GUI, Widgets, Svg, Xml, Concurrent, Test <span>x86-64</span></div>
+      <div class="layer hw">Fluent style &middot; per-monitor DPI &middot; dark mode <span>64-bit Windows</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="verify">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Verify</p>
+      <h2>Check what you downloaded</h2>
+      <p class="lede">Every release carries SLSA level 3 provenance for its packages in <code>multiple.intoto.jsonl</code>, and for the installer from the next release on.</p>
+    </div>
+    <div class="code">
+<pre><span class="c"># the checksum above</span>
+sha256sum nt6-*-Linux.run
+
+<span class="c"># the provenance of a release asset</span>
+slsa-verifier verify-artifact nt6-@VERSION@-Linux.run \
+  --provenance-path multiple.intoto.jsonl \
+  --source-uri github.com/open-nt/Nt6 --source-tag v@VERSION@</pre>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="about">
+      <a class="brand" href="index.html" aria-label="Nt home"><svg role="img" aria-label="Nt logo"><use href="#nt-logo"/></svg>Nt 6</a>
+      <p>An MIT-licensed, clean-room implementation of the Qt 6 API for Linux, Arm and Zephyr.</p>
+    </div>
+    <div>
+      <h4>Learn</h4>
+      <ul>
+        <li><a href="@DOCS@">Documentation</a></li>
+        <li><a href="@DOCS@install.html">Install guide</a></li>
+        <li><a href="@DOCS@nt-installer.html">Nt Installer</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Get</h4>
+      <ul>
+        <li><a href="https://snapcraft.io/open-nt6">Snap Store</a></li>
+        <li><a href="https://github.com/open-nt/Nt6/releases">Releases</a></li>
+        <li><a href="https://packages.open-nt.org/">apt, dnf and pacman</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Project</h4>
+      <ul>
+        <li><a href="https://github.com/open-nt/Nt6/blob/main/LICENSE">MIT License</a></li>
+        <li><a href="https://github.com/open-nt/Nt6/issues">Issues</a></li>
+        <li><a href="index.html">Home</a></li>
+      </ul>
+    </div>
+    <div class="legal">
+      <span>&copy; 2026 The Nt project. Released under the MIT License.</span>
+      <span>Nt is not affiliated with The Qt Company. Qt is a trademark of The Qt Company Ltd. Linux is the registered trademark of Linus Torvalds. Windows is a trademark of the Microsoft group of companies.</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

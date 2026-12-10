@@ -858,9 +858,6 @@ void QMenu::paintEvent(QPaintEvent *event) {
     }
 }
 
-/*!
-    \reimp
-*/
 // Whether a pointer that went from `from` to `to`, both in the menu, is heading for the open submenu: it moves towards
 // the side the submenu is on, and the line it follows reaches the near edge of the submenu between its top and bottom.
 bool QMenu::movingToSubMenu(const QPoint &from, const QPoint &to) const {
@@ -880,6 +877,9 @@ bool QMenu::movingToSubMenu(const QPoint &from, const QPoint &to) const {
     return y >= target.top() && y <= target.bottom();
 }
 
+/*!
+    \reimp
+*/
 void QMenu::mouseMoveEvent(QMouseEvent *event) {
     const QPoint at = event->pos();
     event->accept();

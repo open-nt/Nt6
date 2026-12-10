@@ -282,8 +282,8 @@
     \endlist
 
     The style has been checked on Linux, on the offscreen platform, where the pictures on this page are drawn, and
-    through the Windows platform under Wine; it has not been run on Windows itself, and the pictures have been
-    compared with the Windows 11 controls by eye only.
+    through the Windows platform on Windows and under Wine; the pictures have been compared with the Windows 11
+    controls by eye only.
 
     \section1 The Pictures
 

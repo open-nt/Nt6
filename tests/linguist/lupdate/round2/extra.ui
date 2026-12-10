@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>AboutBox</class>
+ <widget class="QWidget" name="AboutBox">
+  <property name="windowTitle">
+   <string id="about.title">About</string>
+  </property>
+  <property name="names" stdset="0">
+   <stringlist comment="credits">
+    <string>Ada</string>
+    <string>Grace</string>
+   </stringlist>
+  </property>
+ </widget>
+</ui>

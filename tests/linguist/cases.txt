@@ -1,0 +1,37 @@
+# The release tests: a TS file, the .qm file Qt's lrelease 6.10 wrote for it, and the options it was given.
+# tests/linguist/make_expected.sh writes the .qm files again with an installed lrelease.
+basic.ts basic.qm
+basic.ts basic-compress.qm -compress
+basic.ts basic-nounfinished.qm -nounfinished
+basic.ts basic-removeidentical.qm -removeidentical
+basic.ts basic-mark.qm -markuntranslated @@
+basic.ts basic-mark-nounfinished.qm -markuntranslated @@ -nounfinished
+variants.ts variants.qm
+variants.ts variants-mark.qm -markuntranslated !
+variants.ts variants-removeidentical.qm -removeidentical
+idbased.ts idbased.qm
+idbased.ts idbased-compress.qm -compress
+disambiguation.ts disambiguation.qm
+contexts.ts contexts-compress.qm -compress
+dependencies.ts dependencies.qm
+nomessages.ts nomessages.qm
+nolanguage.ts nolanguage.qm
+plural-ar.ts plural-ar.qm
+plural-pt_PT.ts plural-pt_PT.qm
+plural-pt_BR.ts plural-pt_BR.qm
+plural-ja.ts plural-ja.qm
+plural-pl.ts plural-pl.qm
+plural-sr-latin.ts plural-sr-latin.qm
+plural-de-AT.ts plural-de-AT.qm
+unicode.ts unicode.qm
+unicode.ts unicode-compress.qm -compress
+duplicates.ts duplicates.qm
+duplicates.ts duplicates-silent.qm -silent
+merges.ts merges.qm
+stripping.ts stripping.qm
+stripping.ts stripping-nounfinished.qm -nounfinished
+idplurals.ts idplurals.qm
+idplurals.ts idplurals-mark.qm -markuntranslated ~
+compress-neighbours.ts compress-neighbours.qm -compress
+compress-groups.ts compress-groups.qm -compress
+compress-groups.ts compress-groups-plain.qm

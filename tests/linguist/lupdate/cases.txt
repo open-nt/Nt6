@@ -1,0 +1,16 @@
+# The cases of the ntlupdate tests: name, round, TS file the case starts from ("-" for none) and the arguments.
+# A case copies round1/ into an empty directory, then round2/ over it for round 2, then the TS file as app_de.ts, and
+# runs the tool there with the arguments and "-ts app_de.ts" (but for -project, whose file names its TS file).
+# expected/ holds what Qt's lupdate wrote and printed (make_expected.sh); translated.ts is expected/first.ts with
+# translations filled in by make_expected.sh.
+first               1 -             main.cxx dialog.cxx dialog.hxx form.ui forms.qrc
+first-dir           1 -             .
+first-list          1 -             @sources.lst
+first-lines         1 -             main.cxx dialog.cxx dialog.hxx form.ui forms.qrc -no-ui-lines -locations relative
+first-project       1 -             -project project.json
+first-qualify       1 -             qualify.cxx
+second              2 translated.ts main.cxx dialog.cxx dialog.hxx form.ui forms.qrc
+second-noobsolete   2 translated.ts main.cxx dialog.cxx dialog.hxx form.ui forms.qrc -no-obsolete
+second-noheuristics 2 translated.ts main.cxx dialog.cxx dialog.hxx form.ui forms.qrc -disable-heuristic sametext -disable-heuristic similartext
+second-pluralonly   2 translated.ts main.cxx dialog.cxx dialog.hxx form.ui forms.qrc -pluralonly
+second-nosort       2 translated.ts main.cxx dialog.cxx dialog.hxx form.ui forms.qrc -no-sort -locations none

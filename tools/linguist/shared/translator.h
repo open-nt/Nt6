@@ -1,0 +1,165 @@
+// MIT License - see LICENSE
+//
+// The messages of a translation catalogue, as the Nt Linguist tools (ntlrelease, and later ntlupdate, ntlconvert and
+// ntlinguist) read and write them: a TS file in memory. Not installed, not public: the tools share it.
+#pragma once
+
+#include <QtCore/qbytearray.h>
+#include <QtCore/qhash.h>
+#include <QtCore/qlist.h>
+#include <QtCore/qstring.h>
+#include <QtCore/qstringlist.h>
+
+#include <memory>
+#include <utility>
+#include <vector>
+
+namespace NtLinguist {
+
+// Separates the length variants of a translation, longest first, in a .qm file and in memory.
+constexpr char16_t kVariantSeparator = 0x9c;
+
+struct Location {
+    QString fileName;
+    int line = -1;
+};
+
+struct Message {
+    enum class Type { Finished, Unfinished, Vanished, Obsolete };
+
+    QString context;
+    QString sourceText;
+    QString oldSourceText;
+    QString comment; // the disambiguation
+    QString oldComment;
+    QString extraComment; // for the translator, from //: comments
+    QString translatorComment;
+    QString id;
+    QString userData;
+    // One entry per plural form; a single one if the message is not plural. A translation with length variants has
+    // them joined with kVariantSeparator.
+    QStringList translations;
+    QList<Location> locations;
+    QList<std::pair<QString, QString>> extras; // <extra-name>value</extra-name>, without the "extra-"
+    Type type = Type::Finished;
+    bool plural = false;
+    int lineNumber = -1; // of the <message> tag, when read from a TS file
+
+    // True if every form is empty.
+    bool isTranslationEmpty() const;
+};
+
+// How a TS file gives the lines of its <location>s: as numbers, as differences from the previous line of the same file
+// ("+3", "-1"), or not at all.
+enum class LocationMode { Absolute, Relative, None };
+
+struct Translator {
+    QString language;
+    QString sourceLanguage;
+    QStringList dependencies;
+    QList<std::pair<QString, QString>> extras; // <extra-name> elements of <TS>, without the "extra-"
+    QList<Message> messages;                   // in the order of the file, context by context
+    // What the file read had: Relative if any line was relative, Absolute if it had locations, None if it had none.
+    LocationMode locations = LocationMode::None;
+};
+
+struct TsOptions {
+    LocationMode locations = LocationMode::Absolute;
+    bool sortContexts = false; // by name; otherwise in the order their first message comes
+    bool sortMessages = false; // by source text in each context; the same text keeps the order of the file
+};
+
+// Reads a TS file (TS 2.1, or the older 1.1). Returns false with a message in *error if it is not well formed.
+bool readTs(const QByteArray &data, Translator *translator, QString *error);
+
+// Writes `translator` as a TS 2.1 file, as lupdate and lconvert write it.
+QByteArray writeTs(const Translator &translator, const TsOptions &options);
+
+// Removes the messages that repeat an earlier one: the same id, or the same context, source text and disambiguation
+// when one of the two has no id, whatever their type. An empty source text matches whatever its disambiguation. A
+// message without a translation takes that of its repetition. Returns lrelease's description of each, in the order of the file: "* ID: ..." or "* Context: ...", "* Source: ..." and
+// "* Comment: ...", then the line of the message and of each repetition.
+QStringList dropDuplicates(Translator *translator);
+
+// What writeQm() did, for the summary that lrelease prints.
+struct QmStats {
+    int finished = 0;
+    int unfinished = 0;
+    int untranslated = 0;            // unfinished messages whose first form is empty, left out
+    int droppedComments = 0;         // id-based messages that had a context or disambiguation, which is dropped
+    bool removedPluralForms = false; // a message had more plural forms than the language
+    bool tooManyContexts = false;
+};
+
+struct QmOptions {
+    bool compress = false;        // -compress: add the table of contexts
+    bool noUnfinished = false;    // -nounfinished
+    bool removeIdentical = false; // -removeidentical
+    bool markUntranslated = false;
+    QString untranslatedPrefix; // -markuntranslated <prefix>
+};
+
+// What the extractors of ntlupdate found in the sources.
+struct Extraction {
+    // One per text (context, source text and disambiguation, or id), in the order they were first found, with the
+    // location of each place they were found at. Locations name files by their absolute paths.
+    QList<Message> messages;
+    QStringList warnings;          // "<file>:<line>: <text>", as lupdate prints them
+    QStringList conflicts;         // repetitions that contradict the first, which lupdate reports after the files
+    QHash<QString, qsizetype> ids; // message by id
+    QHash<QString, QList<qsizetype>> texts; // messages by context, source text and disambiguation
+
+    // Adds `message`, or a location to the message it repeats. The first of the repetitions decides the rest.
+    void add(Message message);
+    // Starts the messages of the next source file.
+    void startFile();
+    // Puts the messages in lupdate's order: file by file, and in each file context by context, in the order each
+    // first came. The order of the contexts in a TS file shows it once -pluralonly has removed messages.
+    void groupByFile();
+
+    int file = 0;                            // the source file being read, counted from 1
+    QHash<QString, int> fileContexts;        // its contexts, numbered in the order they came
+    std::vector<std::pair<int, int>> groups; // per message: the file and context it came first in
+};
+
+struct CppOptions {
+    QStringList includePaths; // -I, searched for #include <...> and, after the file's own directory, "..."
+};
+
+// Finds the translatable texts of C++ source files as lupdate's C++ parser does: tr(), translate(), qtTrId(), the
+// QT_TR_NOOP family, their //: //~ //% //= comments and TRANSLATOR comments. The headers a file includes are read
+// for their namespaces and classes, once in the life of the extractor.
+class CppExtractor {
+public:
+    CppExtractor(const CppOptions &options, Extraction *extraction);
+    ~CppExtractor();
+    CppExtractor(const CppExtractor &) = delete;
+    CppExtractor &operator=(const CppExtractor &) = delete;
+
+    // Adds the messages of `fileName`; returns false if it cannot be read.
+    bool extract(const QString &fileName);
+
+    struct Private;
+
+private:
+    std::unique_ptr<Private> d;
+};
+
+// Adds the translatable texts of the Qt Designer form `fileName` as lupdate does; returns false with `error` set (to
+// what lupdate prints for a form that is not well-formed XML) and adds nothing if it cannot be read or parsed.
+bool extractUi(const QString &fileName, Extraction *extraction, QString *error);
+
+// Writes the .qm form of `translator`, the bytes lrelease writes for the same file and options.
+QByteArray writeQm(const Translator &translator, const QmOptions &options, QmStats *stats);
+
+// The numerus rules of `language` ("de", "pt_BR", "pt-PT"), as lrelease stores them in a .qm file; empty if the
+// language has a single form or is unknown.
+QByteArray numerusRules(const QString &language);
+
+// The number of plural forms of `language`: one more than its numerus rules, 1 if it has none.
+int numerusFormCount(const QString &language);
+
+// The ELF hash of `bytes` that .qm files index their messages with, never 0.
+quint32 elfHash(const QByteArray &bytes);
+
+} // namespace NtLinguist

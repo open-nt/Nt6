@@ -486,7 +486,10 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
         if (!button->icon.isNull()) {
             // The icon and the text are centered together, the icon first.
             const QSize iconSize = button->iconSize.isValid() ? button->iconSize : QSize(16, 16);
-            const int textWidth = button->text.isEmpty() ? 0 : painter->fontMetrics().horizontalAdvance(button->text);
+            const int textWidth =
+                button->text.isEmpty()
+                    ? 0
+                    : painter->fontMetrics().horizontalAdvance(QtPrivate::withoutMnemonics(button->text));
             const int gap = button->text.isEmpty() ? 0 : 4;
             const int left = textRect.left() + (textRect.width() - iconSize.width() - gap - textWidth) / 2;
             const QRect iconRect(left, textRect.top() + (textRect.height() - iconSize.height()) / 2, iconSize.width(),
@@ -495,9 +498,11 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
             button->icon.paint(painter, iconRect, Qt::AlignCenter, mode,
                                (option->state & State_On) ? QIcon::On : QIcon::Off);
             textRect.setLeft(iconRect.right() + 1 + gap);
-            painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, button->text);
+            drawMnemonicText(painter, textRect, Qt::AlignLeft | Qt::AlignVCenter, button->text,
+                             proxy()->styleHint(SH_UnderlineShortcut, option, widget) != 0);
         } else {
-            painter->drawText(textRect, static_cast<int>(Qt::AlignCenter) | Qt::TextSingleLine, button->text);
+            drawMnemonicText(painter, textRect, static_cast<int>(Qt::AlignCenter), button->text,
+                             proxy()->styleHint(SH_UnderlineShortcut, option, widget) != 0);
         }
         painter->restore();
         break;
@@ -515,13 +520,14 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
         const auto *button = static_cast<const QStyleOptionButton *>(option);
         painter->save();
         painter->setPen(option->palette.color(group, QPalette::WindowText));
-        painter->drawText(button->rect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, button->text);
+        drawMnemonicText(painter, button->rect, Qt::AlignLeft | Qt::AlignVCenter, button->text,
+                         proxy()->styleHint(SH_UnderlineShortcut, option, widget) != 0);
         painter->restore();
         if (option->state & State_HasFocus) {
             QStyleOption focus;
             focus.state = option->state;
             focus.palette = option->palette;
-            const int w = option->fontMetrics.horizontalAdvance(button->text);
+            const int w = option->fontMetrics.horizontalAdvance(QtPrivate::withoutMnemonics(button->text));
             focus.rect =
                 QRect(button->rect.left() - 2, button->rect.center().y() - option->fontMetrics.height() / 2 - 1, w + 4,
                       option->fontMetrics.height() + 2);

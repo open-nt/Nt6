@@ -180,6 +180,9 @@ public:
     void setMenuBar(QWidget *mainWindow, bool present);
     void setStatusBar(QWidget *mainWindow, bool present);
     QWidget *addToolBar(QWidget *mainWindow, const QString &area = QStringLiteral("TopToolBarArea"));
+    // Adds a dock widget with an empty widget in it, in the area (the name of a Qt::DockWidgetArea, such as
+    // LeftDockWidgetArea).
+    QWidget *addDockWidget(QWidget *mainWindow, const QString &area = QStringLiteral("LeftDockWidgetArea"));
     QObject *addMenu(QWidget *mainWindow, const QString &title);
     // Adds an action with the text to the menu with the name (a separator for an empty text).
     void addMenuAction(QWidget *mainWindow, const QString &menuName, const QString &text);
@@ -194,6 +197,10 @@ public:
     bool hasItems(const QWidget *widget) const;
     QStringList items(const QWidget *widget) const;
     void setItems(QWidget *widget, const QStringList &texts);
+    // The column headers (and for a table the row headers) of a QTreeWidget or QTableWidget, as the form has them.
+    bool hasHeaders(const QWidget *widget, bool rows) const;
+    QStringList headers(const QWidget *widget, bool rows) const;
+    void setHeaders(QWidget *widget, bool rows, const QStringList &texts);
     // Edits the text of a widget (its text, or title for a group box) in a line edit over it, as a double click does.
     // Returns false if the widget has no text to edit.
     bool editText(QWidget *widget);

@@ -400,10 +400,8 @@ public:
             m_slot = m_fw->dropSlotAt(c, c->mapFrom(m_fw, pos));
             if (!m_slot.isValid())
                 c = nullptr;
-        } else if (c && FormWindow::isSpacerClass(what)) {
-            c = nullptr; // a spacer only lives in a layout
-        } else if (c && excluded.isEmpty() && !m_fw->acceptsChildren(c)) {
-            c = nullptr;
+        } else if (c && (FormWindow::isSpacerClass(what) || (excluded.isEmpty() && !m_fw->acceptsChildren(c)))) {
+            c = nullptr; // a spacer only lives in a layout; a widget only in a container
         }
         if (c != m_dropTarget || m_slot.indicator != m_lastIndicator) {
             m_dropTarget = c;
@@ -789,6 +787,7 @@ public:
                     fw->addMenu(mw, title);
             });
             menu.addAction(tr("Add Tool Bar"), m_fw, [=] { fw->addToolBar(mw); });
+            menu.addAction(tr("Add Dock Widget"), m_fw, [=] { fw->addDockWidget(mw); });
             menu.addAction(m_fw->hasStatusBar(w) ? tr("Remove Status Bar") : tr("Create Status Bar"), m_fw,
                            [=] { fw->setStatusBar(mw, !fw->hasStatusBar(mw)); });
             menu.addSeparator();
@@ -849,6 +848,26 @@ public:
                 fw->setItems(w, list);
             });
             menu.addSeparator();
+        }
+        for (bool rows : {false, true}) {
+            QWidget *w = m_fw->currentWidget();
+            if (!w || !m_fw->hasHeaders(w, rows))
+                continue;
+            menu.addAction(rows ? tr("Edit Rows...") : tr("Edit Columns..."), m_fw,
+                           [fw = m_fw, w = QPointer<QWidget>(w), rows] {
+                               if (!w)
+                                   return;
+                               bool ok = false;
+                               const QString text = QInputDialog::getMultiLineText(
+                                   fw, rows ? tr("Edit Rows") : tr("Edit Columns"), tr("One header on each line:"),
+                                   fw->headers(w, rows).join(QLatin1Char('\n')), &ok);
+                               if (!ok)
+                                   return;
+                               QStringList list = text.split(QLatin1Char('\n'));
+                               if (list.size() == 1 && list.first().isEmpty())
+                                   list.clear();
+                               fw->setHeaders(w, rows, list);
+                           });
         }
         menu.addAction(tr("Select All"), m_fw, &FormWindow::selectAll);
         menu.exec(e->globalPos());
@@ -974,6 +993,8 @@ protected:
 };
 
 QString textPropertyOf(const QWidget *w) {
+    if (!w)
+        return QString();
     if (qobject_cast<const QGroupBox *>(w))
         return QStringLiteral("title");
     const int i = w->metaObject()->indexOfProperty("text");

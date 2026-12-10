@@ -250,7 +250,7 @@ DomPtr propertyElement(const QMetaProperty &property, const QVariant &value, con
             {"active", QPalette::Active}, {"inactive", QPalette::Inactive}, {"disabled", QPalette::Disabled}};
         for (const auto &g : groups) {
             auto group = element(QString::fromLatin1(g.first));
-            for (int r = 0; r < int(sizeof roles / sizeof *roles) && r < QPalette::NColorRoles; ++r) {
+            for (int r = 0; r < int(sizeof roles / sizeof *roles); ++r) {
                 if (r == QPalette::NoRole)
                     continue;
                 const QBrush &b = pal.brush(g.second, static_cast<QPalette::ColorRole>(r));

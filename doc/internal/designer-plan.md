@@ -303,4 +303,9 @@ add tool bars, add menus and actions to a menu: context menu of the window) as m
 7), dock widgets, `QMdiArea` and `QWizard` pages, the item editors of `QTreeWidget` and `QTableWidget`, and the
 promoted widgets dialog.
 
-Next: the rest of milestone 6.
+Milestone 6, part 3 (2026-12-10): dock widgets of a main window, the column and row headers of `QTreeWidget` and
+`QTableWidget` ("Edit Columns..." and "Edit Rows..."). Left in milestone 6: the "Type Here" editing in place on the
+menu bar, `QMdiArea` and `QWizard` pages (the form builder has no wizard pages yet), the items of tree and table
+widgets and icons in items, the promoted widgets dialog.
+
+Next: milestone 7, unless one of those is wanted first.

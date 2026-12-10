@@ -15,6 +15,8 @@
 #include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qmainwindow.h>
 #include <QtWidgets/qsplitter.h>
+#include <QtWidgets/qtablewidget.h>
+#include <QtWidgets/qtreewidget.h>
 #include <QtWidgets/qstackedwidget.h>
 #include <QtWidgets/qtabwidget.h>
 #include <QtWidgets/qtoolbox.h>
@@ -766,6 +768,39 @@ QWidget *FormWindow::addToolBar(QWidget *mainWindow, const QString &area) {
     return widgetNamed(newName);
 }
 
+QWidget *FormWindow::addDockWidget(QWidget *mainWindow, const QString &area) {
+    if (!isMainWindow(mainWindow) || !nodeOf(mainWindow))
+        return nullptr;
+    const QString owner = mainWindow->objectName();
+    QString newName;
+    pushModelEdit(tr("Add Dock Widget"), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, owner);
+        if (!w)
+            return false;
+        const QSet<QString> used = allNames(ui);
+        newName = freeName(QStringLiteral("dockWidget"), used);
+        DomPtr dock = widgetNode(QStringLiteral("QDockWidget"), newName, nullptr);
+        DomPtr title = makeNode(QStringLiteral("property"));
+        title->setAttribute(QStringLiteral("name"), QStringLiteral("windowTitle"));
+        title->append(QStringLiteral("string"), newName);
+        dock->children.append(title);
+        DomPtr areaAttr = makeNode(QStringLiteral("attribute"));
+        areaAttr->setAttribute(QStringLiteral("name"), QStringLiteral("dockWidgetArea"));
+        areaAttr->append(QStringLiteral("number"),
+                         QString::number(area == QLatin1String("RightDockWidgetArea")    ? 2
+                                         : area == QLatin1String("TopDockWidgetArea")    ? 4
+                                         : area == QLatin1String("BottomDockWidgetArea") ? 8
+                                                                                         : 1));
+        dock->children.append(areaAttr);
+        dock->children.append(
+            widgetNode(QStringLiteral("QWidget"), freeName(newName + QStringLiteral("Contents"), used), nullptr));
+        w->children.insert(afterWidgets(*w), dock);
+        selection = {newName};
+        return true;
+    });
+    return widgetNamed(newName);
+}
+
 QObject *FormWindow::addMenu(QWidget *mainWindow, const QString &title) {
     if (!isMainWindow(mainWindow) || !nodeOf(mainWindow) || title.trimmed().isEmpty())
         return nullptr;
@@ -988,12 +1023,15 @@ bool FormWindow::hasItems(const QWidget *widget) const {
     return qobject_cast<const QComboBox *>(widget) || qobject_cast<const QListWidget *>(widget);
 }
 
-QStringList FormWindow::items(const QWidget *widget) const {
+namespace {
+
+// The texts of the children with the tag (item, column, row) of a widget, and the same written back; what else the
+// children hold stays with the children that keep their places.
+QStringList textsOf(const DomNode *n, const QString &tag) {
     QStringList texts;
-    const DomNode *n = nodeOf(widget);
-    if (!n || !hasItems(widget))
+    if (!n)
         return texts;
-    for (const DomNode *item : n->childrenNamed(QStringLiteral("item"))) {
+    for (const DomNode *item : n->childrenNamed(tag)) {
         QString text;
         for (const DomNode *p : item->childrenNamed(QStringLiteral("property")))
             if (p->attribute(QStringLiteral("name")) == QLatin1String("text"))
@@ -1004,6 +1042,41 @@ QStringList FormWindow::items(const QWidget *widget) const {
     return texts;
 }
 
+void setTextsOf(DomNode &w, const QString &tag, const QStringList &texts) {
+    QList<DomPtr> old;
+    qsizetype first = w.children.size();
+    for (qsizetype i = 0; i < w.children.size(); ++i)
+        if (w.children.at(i)->tag == tag) {
+            if (old.isEmpty())
+                first = i;
+            old << w.children.at(i);
+        }
+    w.children.removeIf([&](const DomPtr &c) { return c->tag == tag; });
+    qsizetype at = qMin(first, qsizetype(w.children.size()));
+    for (qsizetype i = 0; i < texts.size(); ++i) {
+        DomPtr item = i < old.size() ? old.at(i) : makeNode(tag);
+        DomNode *textProperty = nullptr;
+        for (const DomPtr &p : item->children)
+            if (p->tag == QLatin1String("property") && p->attribute(QStringLiteral("name")) == QLatin1String("text"))
+                textProperty = p.get();
+        if (!textProperty) {
+            DomPtr p = makeNode(QStringLiteral("property"));
+            p->setAttribute(QStringLiteral("name"), QStringLiteral("text"));
+            p->append(QStringLiteral("string"), texts.at(i));
+            item->children.prepend(p);
+        } else if (DomNode *str = textProperty->child(QStringLiteral("string"))) {
+            str->text = texts.at(i);
+        }
+        w.children.insert(at++, item);
+    }
+}
+
+} // namespace
+
+QStringList FormWindow::items(const QWidget *widget) const {
+    return hasItems(widget) ? textsOf(nodeOf(widget), QStringLiteral("item")) : QStringList();
+}
+
 void FormWindow::setItems(QWidget *widget, const QStringList &texts) {
     if (!hasItems(widget) || !nodeOf(widget) || items(widget) == texts)
         return;
@@ -1012,39 +1085,35 @@ void FormWindow::setItems(QWidget *widget, const QStringList &texts) {
         DomNode *w = findWidget(ui, name);
         if (!w)
             return false;
-        QList<DomPtr> old;
-        for (const DomPtr &c : w->children)
-            if (c->tag == QLatin1String("item"))
-                old << c;
-        qsizetype first = w->children.size();
-        for (qsizetype i = 0; i < w->children.size(); ++i)
-            if (w->children.at(i)->tag == QLatin1String("item")) {
-                first = i;
-                break;
-            }
-        w->children.removeIf([](const DomPtr &c) { return c->tag == QLatin1String("item"); });
-        qsizetype at = qMin(first, qsizetype(w->children.size()));
-        for (qsizetype i = 0; i < texts.size(); ++i) {
-            DomPtr item = i < old.size() ? old.at(i) : makeNode(QStringLiteral("item"));
-            // The text of the item is the one that changes; its other properties stay.
-            DomNode *textProperty = nullptr;
-            for (const DomPtr &p : item->children)
-                if (p->tag == QLatin1String("property") &&
-                    p->attribute(QStringLiteral("name")) == QLatin1String("text"))
-                    textProperty = p.get();
-            if (!textProperty) {
-                DomPtr p = makeNode(QStringLiteral("property"));
-                p->setAttribute(QStringLiteral("name"), QStringLiteral("text"));
-                p->append(QStringLiteral("string"), texts.at(i));
-                item->children.prepend(p);
-            } else if (DomNode *s = textProperty->child(QStringLiteral("string"))) {
-                s->text = texts.at(i);
-            }
-            w->children.insert(at++, item);
-        }
+        setTextsOf(*w, QStringLiteral("item"), texts);
         selection = {name};
         return true;
     });
+}
+
+bool FormWindow::hasHeaders(const QWidget *widget, bool rows) const {
+    return qobject_cast<const QTreeWidget *>(widget) ? !rows : qobject_cast<const QTableWidget *>(widget) != nullptr;
+}
+
+QStringList FormWindow::headers(const QWidget *widget, bool rows) const {
+    return hasHeaders(widget, rows) ? textsOf(nodeOf(widget), rows ? QStringLiteral("row") : QStringLiteral("column"))
+                                    : QStringList();
+}
+
+void FormWindow::setHeaders(QWidget *widget, bool rows, const QStringList &texts) {
+    if (!hasHeaders(widget, rows) || !nodeOf(widget) || headers(widget, rows) == texts)
+        return;
+    const QString name = widget->objectName();
+    const QString tag = rows ? QStringLiteral("row") : QStringLiteral("column");
+    pushModelEdit(rows ? tr("Change Rows of %1").arg(name) : tr("Change Columns of %1").arg(name),
+                  [&](DomNode &ui, QStringList &selection) {
+                      DomNode *w = findWidget(ui, name);
+                      if (!w)
+                          return false;
+                      setTextsOf(*w, tag, texts);
+                      selection = {name};
+                      return true;
+                  });
 }
 
 // ------------------------------------------------------------------------------------------------- laying out
@@ -1673,14 +1742,13 @@ void FormWindow::moveWidgets(const QList<QWidget *> &widgets, QWidget *target, c
                               removeGeometry(*moved.at(i));
                               DropSlot si = s;
                               if (i > 0) {
-                                  if (si.kind == DropSlot::Box)
-                                      si.index += int(i);
-                                  else if (si.kind == DropSlot::Grid) {
+                                  if (si.kind == DropSlot::Grid) {
                                       si.newRow = true;
                                       si.newColumn = false;
                                       si.row = s.row + int(i);
-                                  } else
+                                  } else {
                                       si.index += int(i);
+                                  }
                               }
                               applySlot(*layout, si, moved.at(i));
                           }

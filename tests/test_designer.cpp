@@ -838,6 +838,24 @@ static void testItems() {
     form.setItems(list, {QStringLiteral("a"), QStringLiteral("b")});
     CHECK(qobject_cast<QListWidget *>(form.widgetNamed(QStringLiteral("listWidget")))->count() == 2);
     CHECK(!form.hasItems(form.mainContainer()));
+    // Column and row headers.
+    QWidget *tree = addAt(form, "QTreeWidget", 20, 200);
+    CHECK(form.hasHeaders(tree, false) && !form.hasHeaders(tree, true));
+    form.setHeaders(tree, false, {QStringLiteral("Name"), QStringLiteral("Size")});
+    tree = form.widgetNamed(QStringLiteral("treeWidget"));
+    CHECK(qobject_cast<QTreeWidget *>(tree)->columnCount() == 2 &&
+          qobject_cast<QTreeWidget *>(tree)->headerItem()->text(1) == QLatin1String("Size"));
+    QWidget *table = addAt(form, "QTableWidget", 200, 200);
+    CHECK(form.hasHeaders(table, true) && form.hasHeaders(table, false));
+    form.setHeaders(table, false, {QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")});
+    form.setHeaders(form.widgetNamed(QStringLiteral("tableWidget")), true, {QStringLiteral("1"), QStringLiteral("2")});
+    table = form.widgetNamed(QStringLiteral("tableWidget"));
+    CHECK(qobject_cast<QTableWidget *>(table)->columnCount() == 3 &&
+          qobject_cast<QTableWidget *>(table)->rowCount() == 2);
+    CHECK(qobject_cast<QTableWidget *>(table)->horizontalHeaderItem(2)->text() == QLatin1String("C"));
+    CHECK(form.headers(table, true) == QStringList({QStringLiteral("1"), QStringLiteral("2")}));
+    form.commandHistory()->undo();
+    CHECK(form.headers(form.widgetNamed(QStringLiteral("tableWidget")), true).isEmpty());
     // Morph a button into a check box: the text stays, and what only buttons of the kind have goes.
     QWidget *push = addAt(form, "QPushButton", 200, 20);
     form.setPropertyValue({push}, QStringLiteral("text"), QStringLiteral("Go"));
@@ -901,6 +919,11 @@ static void testMainWindow() {
     auto *menu = form.mainContainer()->findChild<QMenu *>(QStringLiteral("menuFile"));
     CHECK(menu && menu->actions().size() == 2 && menu->actions().first()->text() == QLatin1String("Save As"));
     CHECK(form.addToolBar(form.mainContainer()) != nullptr);
+    QWidget *dock = form.addDockWidget(form.mainContainer(), QStringLiteral("RightDockWidgetArea"));
+    CHECK(qobject_cast<QDockWidget *>(dock) &&
+          qobject_cast<QMainWindow *>(form.mainContainer())->dockWidgetArea(qobject_cast<QDockWidget *>(dock)) ==
+              Qt::RightDockWidgetArea);
+    CHECK(qobject_cast<QDockWidget *>(dock)->widget() != nullptr);
     form.setStatusBar(form.mainContainer(), true);
     CHECK(form.hasStatusBar(form.mainContainer()) && qobject_cast<QMainWindow *>(form.mainContainer())->statusBar());
     // It reads back.

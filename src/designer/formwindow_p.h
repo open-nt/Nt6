@@ -172,6 +172,8 @@ public:
     // Moves widgets of the form into the container: into its layout at the slot, or by the rectangles (in the
     // coordinates of the container) if it has none.
     void moveWidgets(const QList<QWidget *> &widgets, QWidget *target, const QList<QRect> &rects, const DropSlot &slot);
+    // Classes of custom widget plugins that hold other widgets (their isContainer()).
+    static void setPluginContainerClasses(const QSet<QString> &classes);
     // The class names that the widget box makes layouts and spacers of.
     static bool isLayoutClass(const QString &className);
     static bool isSpacerClass(const QString &className);

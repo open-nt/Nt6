@@ -15,6 +15,8 @@
 #include "propertyeditor_p.h"
 #include "propertysheet_p.h"
 #include "actioneditor_p.h"
+#include "pluginmanager_p.h"
+#include <QtDesigner/qdesignerformeditorinterface.h>
 #include "qrcfile_p.h"
 #include "resourcebrowser_p.h"
 #include "signalsloteditor_p.h"
@@ -1125,6 +1127,49 @@ static void testResources() {
     CHECK(again.resourceFiles() == form.resourceFiles());
 }
 
+#ifdef NT_TEST_DESIGNER_PLUGIN_DIR
+static void testPlugins() {
+    QDesignerFormEditorInterface core;
+    PluginManager plugins(&core);
+    int signalled = 0;
+    QObject::connect(&plugins, &PluginManager::pluginsChanged, [&] { ++signalled; });
+    CHECK(plugins.load({QStringLiteral("/nonexistent")}) == 0 && signalled == 0);
+    CHECK(plugins.load({QStringLiteral(NT_TEST_DESIGNER_PLUGIN_DIR)}) == 2 && signalled == 1);
+    CHECK(plugins.errors().isEmpty());
+    CHECK(plugins.plugins().size() == 2 && plugins.plugins().first().group == QLatin1String("Test Widgets"));
+    CHECK(plugins.isContainerClass(QStringLiteral("TestPanel")) &&
+          !plugins.isContainerClass(QStringLiteral("TestGauge")));
+    const QList<WidgetBoxCategory> categories = plugins.categories();
+    CHECK(categories.size() == 1 && categories.first().entries.size() == 2 &&
+          categories.first().entries.first().toolTip == QLatin1String("A gauge"));
+    WidgetBox box;
+    QList<WidgetBoxCategory> all = defaultWidgetBox();
+    all += categories;
+    box.setCategories(all);
+    CHECK(box.classNames().contains(QStringLiteral("TestGauge")));
+    // The same plugin again is refused: the class is known.
+    CHECK(plugins.load({QStringLiteral(NT_TEST_DESIGNER_PLUGIN_DIR)}) == 0 && !plugins.errors().isEmpty());
+    // Forms use the widgets: a gauge, a panel that takes other widgets, a property that the class declares.
+    FormWindow form;
+    load(form, kBlank);
+    form.resize(form.sizeHint());
+    form.show();
+    QWidget *gauge = addAt(form, "TestGauge", 20, 20);
+    CHECK(gauge && gauge->property("level").toInt() == 7);
+    form.setPropertyValue({gauge}, QStringLiteral("level"), 3);
+    QWidget *panel = addAt(form, "TestPanel", 20, 80);
+    CHECK(panel && form.isContainerWidget(panel) && form.acceptsChildren(panel));
+    CHECK(!form.isContainerWidget(form.widgetNamed(QStringLiteral("testGauge"))));
+    QWidget *inner =
+        form.insertWidget(QStringLiteral("QPushButton"), form.widgetNamed(QStringLiteral("testPanel")), QPoint(5, 5));
+    CHECK(inner && form.formParent(inner) == form.widgetNamed(QStringLiteral("testPanel")));
+    FormWindow again;
+    CHECK(again.setContents(form.contents()));
+    QWidget *g2 = again.widgetNamed(QStringLiteral("testGauge"));
+    CHECK(g2 && g2->property("level").toInt() == 3 && again.widgetNamed(QStringLiteral("testPanel")));
+}
+#endif
+
 static QPoint centerOf(FormWindow &form, const char *name) {
     return form.formRect(form.widgetNamed(QString::fromLatin1(name))).center();
 }
@@ -1193,6 +1238,9 @@ int main(int argc, char **argv) {
     testModes();
     testActions();
     testResources();
+#ifdef NT_TEST_DESIGNER_PLUGIN_DIR
+    testPlugins();
+#endif
     std::printf(g_failures ? "%d failure(s)\n" : "all designer tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

@@ -16,7 +16,7 @@ namespace QtDesignerPrivate {
 QList<WidgetBoxCategory> defaultWidgetBox() {
     const QStringList known = QtUiPrivate::UiBuilder::widgetClasses();
     auto entry = [](const char *cls, const char *title) {
-        return WidgetBoxEntry{QString::fromLatin1(cls), QString::fromLatin1(title)};
+        return WidgetBoxEntry{QString::fromLatin1(cls), QString::fromLatin1(title), QIcon(), QString()};
     };
     QList<WidgetBoxCategory> all = {
         {QStringLiteral("Layouts"),
@@ -116,7 +116,9 @@ void WidgetBox::setCategories(const QList<WidgetBoxCategory> &categories) {
         for (const WidgetBoxEntry &e : c.entries) {
             auto *item = new QTreeWidgetItem(top, QStringList{e.title});
             item->setData(0, Qt::UserRole, e.className);
-            item->setToolTip(0, e.className);
+            item->setToolTip(0, e.toolTip.isEmpty() ? e.className : e.toolTip);
+            if (!e.icon.isNull())
+                item->setIcon(0, e.icon);
         }
         top->setExpanded(true);
     }

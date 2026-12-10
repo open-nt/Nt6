@@ -2,9 +2,11 @@
 #include <QtUiTools/quiloader.h>
 
 #include "ui_dom_p.h"
+#include "uiplugins_p.h"
 #include "uibuilder_p.h"
 
 #include <QtCore/qiodevice.h>
+#include <QtUiPlugin/customwidget.h>
 #include <QtGui/qaction.h>
 #include <QtGui/qactiongroup.h>
 #include <QtWidgets/qlayout.h>
@@ -41,6 +43,8 @@ class DefaultBuilder final : public QtUiPrivate::UiBuilder {};
 
 struct QUiLoader::Private {
     QStringList pluginPaths;
+    QtUiPrivate::UiPluginScanner scanner;
+    QList<QtUiPrivate::UiPluginEntry> plugins;
     QDir workingDirectory;
     bool languageChange = false;
     bool translation = true;
@@ -80,8 +84,8 @@ struct QUiLoader::Private {
     createWidget() to make others.
 
     \differences
-    There are no Designer plug-ins to load: pluginPaths() and addPluginPath() keep their list, and nothing is read
-    from it yet. The \c QOpenGLWidget, the multimedia and the chart widgets are not made. isLanguageChangeEnabled()
+    The custom widget plug-ins of Designer (\c QDesignerCustomWidgetInterface) in the folders that addPluginPath()
+    lists are loaded, and createWidget() makes their widgets; \c initialize() is not called on them. The \c QOpenGLWidget, the multimedia and the chart widgets are not made. isLanguageChangeEnabled()
     is kept; the loader does not retranslate a form when the language changes. The \c locale property is not read.
     Resources named in the \c resources element are not registered: compile them in, or register them first.
     \enddifferences
@@ -111,14 +115,20 @@ QStringList QUiLoader::pluginPaths() const { return d->pluginPaths; }
 
     \sa pluginPaths()
 */
-void QUiLoader::clearPluginPaths() { d->pluginPaths.clear(); }
+void QUiLoader::clearPluginPaths() {
+    d->pluginPaths.clear();
+    d->plugins.clear();
+}
 
 /*!
     Adds \a path to the list of plug-in directories.
 
     \sa pluginPaths()
 */
-void QUiLoader::addPluginPath(const QString &path) { d->pluginPaths.append(path); }
+void QUiLoader::addPluginPath(const QString &path) {
+    d->pluginPaths.append(path);
+    d->plugins.append(d->scanner.scan(path));
+}
 
 /*!
     Loads the form that \a device holds and returns its top-level widget, made as a child of \a parentWidget, or
@@ -152,7 +162,13 @@ QWidget *QUiLoader::load(QIODevice *device, QWidget *parentWidget) {
 
     \sa availableLayouts()
 */
-QStringList QUiLoader::availableWidgets() const { return QtUiPrivate::UiBuilder::widgetClasses(); }
+QStringList QUiLoader::availableWidgets() const {
+    QStringList names = QtUiPrivate::UiBuilder::widgetClasses();
+    for (const auto &p : d->plugins)
+        if (!names.contains(p.widget->name()))
+            names.append(p.widget->name());
+    return names;
+}
 
 /*!
     Returns the names of the layout classes that createLayout() makes.
@@ -169,6 +185,13 @@ QStringList QUiLoader::availableLayouts() const { return QtUiPrivate::UiBuilder:
     \sa availableWidgets()
 */
 QWidget *QUiLoader::createWidget(const QString &className, QWidget *parent, const QString &name) {
+    for (const auto &p : d->plugins)
+        if (p.widget->name() == className) {
+            QWidget *w = p.widget->createWidget(parent);
+            if (w)
+                w->setObjectName(name);
+            return w;
+        }
     DefaultBuilder builder;
     return builder.createWidget(className, parent, name);
 }

@@ -1419,6 +1419,7 @@ add_library(NtUiTools
     src/uitools/quiloader.cpp
     src/uitools/ui_dom.cpp
     src/uitools/uibuilder.cpp
+    src/uitools/uiplugins.cpp
 )
 add_library(Nt::UiTools ALIAS NtUiTools)
 add_library(Qt6::UiTools ALIAS NtUiTools)
@@ -1426,6 +1427,8 @@ target_include_directories(NtUiTools
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtUiTools>
         $<INSTALL_INTERFACE:include/nt6/QtUiTools>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtUiPlugin>
+        $<INSTALL_INTERFACE:include/nt6/QtUiPlugin>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/uitools
 )
@@ -1445,6 +1448,8 @@ add_library(NtDesigner
     src/designer/propertyeditor.cpp
     src/designer/signalsloteditor.cpp
     src/designer/actioneditor.cpp
+    src/designer/pluginmanager.cpp
+    src/designer/qdesignerformeditorinterface.cpp
     src/designer/qrcfile.cpp
     src/designer/resourcebrowser.cpp
 )
@@ -2962,10 +2967,24 @@ if(NT_BUILD_TESTS)
     nt_set_compile_options(nt_touch_tests)
 
     # The Qt APIs that the ldm programs needed: widgets, item views, icons, context menus, keys and more.
+    # A custom widget plugin of Designer, built as a module. The programs that load it export their symbols (the
+    # libraries are static), as for the plugin test above.
+    nt_wrap_cpp(designer_plugin_moc tests/plugins/designerplugin.h)
+    add_library(nt_test_designerplugin MODULE ${designer_plugin_moc})
+    target_include_directories(nt_test_designerplugin PRIVATE tests/plugins ${CMAKE_CURRENT_SOURCE_DIR}/include
+        $<TARGET_PROPERTY:NtCore,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(nt_test_designerplugin PRIVATE $<TARGET_PROPERTY:NtCore,INTERFACE_COMPILE_DEFINITIONS>)
+    set_target_properties(nt_test_designerplugin PROPERTIES PREFIX "lib" SUFFIX ".so"
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/test_designer_plugins)
+
     add_executable(nt_uitools_tests tests/test_uitools.cpp)
     target_include_directories(nt_uitools_tests PRIVATE src/uitools)
     target_compile_definitions(nt_uitools_tests PRIVATE NT_UI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui")
     target_link_libraries(nt_uitools_tests PRIVATE Nt::UiTools)
+    set_target_properties(nt_uitools_tests PROPERTIES ENABLE_EXPORTS ON)
+    target_compile_definitions(nt_uitools_tests PRIVATE
+        NT_TEST_DESIGNER_PLUGIN_DIR="${CMAKE_CURRENT_BINARY_DIR}/test_designer_plugins")
+    add_dependencies(nt_uitools_tests nt_test_designerplugin)
     add_test(NAME nt_uitools_tests COMMAND nt_uitools_tests)
     set_tests_properties(nt_uitools_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_uitools_tests)
@@ -2975,6 +2994,10 @@ if(NT_BUILD_TESTS)
     target_include_directories(nt_designer_tests PRIVATE src/designer src/uitools)
     target_compile_definitions(nt_designer_tests PRIVATE NT_UI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui")
     target_link_libraries(nt_designer_tests PRIVATE Nt::Designer Nt::Test)
+    set_target_properties(nt_designer_tests PROPERTIES ENABLE_EXPORTS ON)
+    target_compile_definitions(nt_designer_tests PRIVATE
+        NT_TEST_DESIGNER_PLUGIN_DIR="${CMAKE_CURRENT_BINARY_DIR}/test_designer_plugins")
+    add_dependencies(nt_designer_tests nt_test_designerplugin)
     add_test(NAME nt_designer_tests COMMAND nt_designer_tests)
     set_tests_properties(nt_designer_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_designer_tests)

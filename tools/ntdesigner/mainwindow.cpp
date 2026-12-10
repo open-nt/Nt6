@@ -4,6 +4,7 @@
 #include "actioneditor_p.h"
 #include "formwindow_p.h"
 #include "objectinspector_p.h"
+#include "pluginmanager_p.h"
 #include "propertyeditor_p.h"
 #include "resourcebrowser_p.h"
 #include "signalsloteditor_p.h"
@@ -11,6 +12,7 @@
 #include "widgetbox_p.h"
 
 #include <QtCore/qbuffer.h>
+#include <QtDesigner/qdesignerformeditorinterface.h>
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qsettings.h>
 #include <QtGui/qaction.h>
@@ -190,7 +192,16 @@ void DesignerMainWindow::createDocks() {
         addDockWidget(area, d);
         return d;
     };
+    m_core = new QDesignerFormEditorInterface(this);
+    m_core->setTopLevel(this);
+    m_plugins = new PluginManager(m_core, this);
+    m_plugins->load(PluginManager::defaultPaths());
     m_widgetBox = new WidgetBox(this);
+    {
+        QList<WidgetBoxCategory> categories = defaultWidgetBox();
+        categories += m_plugins->categories();
+        m_widgetBox->setCategories(categories);
+    }
     m_inspector = new ObjectInspector(this);
     m_properties = new PropertyEditor(this);
     dock(tr("Widget Box"), QStringLiteral("widgetBox"), m_widgetBox, Qt::LeftDockWidgetArea);
@@ -254,6 +265,7 @@ void DesignerMainWindow::createActions() {
     m_cascadeAction = make(tr("&Cascade"), QKeySequence());
     m_tileAction = make(tr("&Tile"), QKeySequence());
     m_aboutAction = make(tr("&About Nt Designer"), QKeySequence());
+    m_aboutPluginsAction = make(tr("About &Plugins..."), QKeySequence());
 
     connect(m_newAction, &QAction::triggered, this, &DesignerMainWindow::newFormFromDialog);
     connect(m_openAction, &QAction::triggered, this, &DesignerMainWindow::openDialog);
@@ -316,6 +328,7 @@ void DesignerMainWindow::createActions() {
     connect(m_cascadeAction, &QAction::triggered, m_area, &QMdiArea::cascadeSubWindows);
     connect(m_tileAction, &QAction::triggered, m_area, &QMdiArea::tileSubWindows);
     connect(m_aboutAction, &QAction::triggered, this, &DesignerMainWindow::about);
+    connect(m_aboutPluginsAction, &QAction::triggered, this, &DesignerMainWindow::aboutPlugins);
 }
 
 void DesignerMainWindow::createMenus() {
@@ -364,6 +377,7 @@ void DesignerMainWindow::createMenus() {
     window->addAction(m_cascadeAction);
     window->addAction(m_tileAction);
     QMenu *help = menuBar()->addMenu(tr("&Help"));
+    help->addAction(m_aboutPluginsAction);
     help->addAction(m_aboutAction);
     QToolBar *fileBar = addToolBar(tr("File"));
     fileBar->setObjectName(QStringLiteral("fileToolBar"));
@@ -623,6 +637,21 @@ void DesignerMainWindow::updateRecent() {
     for (const QString &f : settings().value(QStringLiteral("recentFiles")).toStringList())
         connect(m_recentMenu->addAction(f), &QAction::triggered, this, [this, f] { openFile(f); });
     m_recentMenu->setEnabled(!m_recentMenu->isEmpty());
+}
+
+void DesignerMainWindow::aboutPlugins() {
+    QString text = tr("<h3>Plugins</h3>");
+    const auto plugins = m_plugins->plugins();
+    if (plugins.isEmpty())
+        text += tr("<p>No custom widget plugins were found in: %1</p>")
+                    .arg(PluginManager::defaultPaths().join(QLatin1String(", ")).toHtmlEscaped());
+    else
+        for (const PluginInfo &p : plugins)
+            text += tr("<p><b>%1</b> (%2)<br>%3</p>")
+                        .arg(p.className.toHtmlEscaped(), p.group.toHtmlEscaped(), p.fileName.toHtmlEscaped());
+    for (const QString &e : m_plugins->errors())
+        text += tr("<p><i>%1</i></p>").arg(e.toHtmlEscaped());
+    QMessageBox::about(this, tr("About Plugins"), text);
 }
 
 void DesignerMainWindow::about() {

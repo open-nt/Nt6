@@ -29,6 +29,11 @@ template <typename T> WidgetFactory make() {
     return [](QWidget *parent) -> QWidget * { return new T(parent); };
 }
 
+QList<std::pair<QString, WidgetFactory>> &registeredWidgets() {
+    static QList<std::pair<QString, WidgetFactory>> table;
+    return table;
+}
+
 const QList<std::pair<QString, WidgetFactory>> &widgetTable() {
     static const QList<std::pair<QString, WidgetFactory>> table = {
         {QStringLiteral("QWidget"), make<QWidget>()},
@@ -215,7 +220,19 @@ QStringList UiBuilder::widgetClasses() {
     QStringList names;
     for (const auto &e : widgetTable())
         names.append(e.first);
+    for (const auto &e : registeredWidgets())
+        if (!names.contains(e.first))
+            names.append(e.first);
     return names;
+}
+
+void UiBuilder::registerWidgetClass(const QString &className, std::function<QWidget *(QWidget *)> factory) {
+    unregisterWidgetClass(className);
+    registeredWidgets().append({className, std::move(factory)});
+}
+
+void UiBuilder::unregisterWidgetClass(const QString &className) {
+    registeredWidgets().removeIf([&](const auto &e) { return e.first == className; });
 }
 
 QStringList UiBuilder::layoutClasses() { return layoutNames(); }
@@ -225,6 +242,13 @@ QWidget *UiBuilder::createWidget(const QString &className, QWidget *parent, cons
         if (e.first == className) {
             QWidget *w = e.second(parent);
             w->setObjectName(name);
+            return w;
+        }
+    for (const auto &e : registeredWidgets())
+        if (e.first == className) {
+            QWidget *w = e.second(parent);
+            if (w)
+                w->setObjectName(name);
             return w;
         }
     return nullptr;

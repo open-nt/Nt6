@@ -307,6 +307,37 @@ static void testTranslation() {
     QCoreApplication::removeTranslator(&translator);
 }
 
+#ifdef NT_TEST_DESIGNER_PLUGIN_DIR
+static void testPlugins() {
+    QUiLoader loader;
+    CHECK(!loader.availableWidgets().contains(QStringLiteral("TestGauge")));
+    loader.addPluginPath(QStringLiteral(NT_TEST_DESIGNER_PLUGIN_DIR));
+    CHECK(loader.pluginPaths() == QStringList{QStringLiteral(NT_TEST_DESIGNER_PLUGIN_DIR)});
+    CHECK(loader.availableWidgets().contains(QStringLiteral("TestGauge")) &&
+          loader.availableWidgets().contains(QStringLiteral("TestPanel")));
+    QWidget *gauge = loader.createWidget(QStringLiteral("TestGauge"), nullptr, QStringLiteral("g"));
+    CHECK(gauge && gauge->objectName() == QLatin1String("g") && gauge->property("level").toInt() == 7);
+    delete gauge;
+    QByteArray ui = R"(<ui version="4.0"><class>F</class><widget class="QWidget" name="F">
+  <widget class="TestGauge" name="gauge"><property name="level"><number>42</number></property></widget>
+  <widget class="TestPanel" name="panel"><widget class="QLabel" name="inside"/></widget>
+ </widget></ui>)";
+    QBuffer buffer(&ui);
+    buffer.open(QIODevice::ReadOnly);
+    std::unique_ptr<QWidget> form(loader.load(&buffer));
+    CHECK(form && form->findChild<QWidget *>(QStringLiteral("gauge")) &&
+          form->findChild<QWidget *>(QStringLiteral("gauge"))->property("level").toInt() == 42);
+    CHECK(form &&
+          form->findChild<QWidget *>(QStringLiteral("inside"))->parentWidget()->objectName() == QLatin1String("panel"));
+    loader.clearPluginPaths();
+    CHECK(!loader.availableWidgets().contains(QStringLiteral("TestGauge")));
+    // A folder without plugins adds nothing.
+    QUiLoader other;
+    other.addPluginPath(QStringLiteral("/nonexistent"));
+    CHECK(!other.availableWidgets().contains(QStringLiteral("TestGauge")));
+}
+#endif
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testDomRoundTrip();
@@ -315,6 +346,9 @@ int main(int argc, char **argv) {
     testLoaderApi();
     testErrors();
     testTranslation();
+#ifdef NT_TEST_DESIGNER_PLUGIN_DIR
+    testPlugins();
+#endif
     if (g_failures) {
         std::printf("%d check(s) failed\n", g_failures);
         return 1;

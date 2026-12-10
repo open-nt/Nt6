@@ -331,4 +331,17 @@ image dialogs of the property editor offer the resources of the form next to "Ch
 builder does not register the collections, so a resource name in a pixmap property shows an image only if the program
 has compiled the collection in (as `QUiLoader` itself). Left in milestone 7: dragging an action onto a menu on the form.
 
-Next: milestone 8, plugins (`QDesignerCustomWidgetInterface` and the plugin folders).
+Milestone 8, part 1 (2026-12-11): custom widget plugins. `include/QtUiPlugin/customwidget.h` has
+`QDesignerCustomWidgetInterface` and `QDesignerCustomWidgetCollectionInterface` (installed with Nt UI Tools); NtDesigner
+has `QDesignerFormEditorInterface` (only `topLevel()`). `UiPluginScanner` (`uiplugins.cpp`, NtUiTools) loads the
+libraries of a folder with `QPluginLoader`; `QUiLoader::addPluginPath()` uses it, so `createWidget()`, `availableWidgets()`
+and `load()` know the plugin widgets. In Designer, `PluginManager` looks in `designer/` of every library path and of
+`QT_PLUGIN_PATH`, calls `initialize()`, registers the classes with `UiBuilder::registerWidgetClass()` (so forms build,
+save and reload with them, and their `Q_PROPERTY`s show in the property editor), lists them in the widget box by group,
+and makes containers (`isContainer()`) accept drops. Help > About Plugins lists them and the load errors. The test
+plugin is built as a module (`tests/plugins/designerplugin.h`). Left in milestone 8: `domXml()` (default properties and
+size of a dropped widget), the extension manager (task menu, container, property sheet and member sheet extensions),
+the non-widget-box classes of Nt (`QChartView`, `QVideoWidget`, `QSvgWidget`, ...) as plugins, `Qt6::UiPlugin` as a
+CMake target.
+
+Next: the rest of milestone 8.

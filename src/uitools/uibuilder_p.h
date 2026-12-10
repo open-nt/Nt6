@@ -7,6 +7,7 @@
 #include "ui_dom_p.h"
 
 #include <QtCore/qdir.h>
+#include <functional>
 #include <QtCore/qhash.h>
 #include <QtCore/qmap.h>
 #include <QtCore/qvariant.h>
@@ -28,6 +29,10 @@ public:
     // The names that createWidget() and createLayout() know.
     static QStringList widgetClasses();
     static QStringList layoutClasses();
+    // Classes that something else makes (the custom widget plugins of Designer), for every builder: the names are
+    // listed with widgetClasses() and made by createWidget(). Registering a name again replaces its factory.
+    static void registerWidgetClass(const QString &className, std::function<QWidget *(QWidget *)> factory);
+    static void unregisterWidgetClass(const QString &className);
 
     virtual QWidget *createWidget(const QString &className, QWidget *parent, const QString &name);
     virtual QLayout *createLayout(const QString &className, QObject *parent, const QString &name);

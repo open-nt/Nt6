@@ -1385,6 +1385,13 @@ bool FormWindow::isLaidOut(const QWidget *widget) const {
 
 bool FormWindow::acceptsChildren(const QWidget *widget) const { return isContainerWidget(widget) && !widget->layout(); }
 
+static QSet<QString> &pluginContainers() {
+    static QSet<QString> classes;
+    return classes;
+}
+
+void FormWindow::setPluginContainerClasses(const QSet<QString> &classes) { pluginContainers() = classes; }
+
 bool FormWindow::isContainerWidget(const QWidget *widget) const {
     const DomNode *n = nodeOf(widget);
     if (!n)
@@ -1395,7 +1402,7 @@ bool FormWindow::isContainerWidget(const QWidget *widget) const {
         cls = promoted.value(cls);
     static const QSet<QString> containers{QStringLiteral("QWidget"), QStringLiteral("QFrame"),
                                           QStringLiteral("QGroupBox"), QStringLiteral("QDialog")};
-    return containers.contains(cls);
+    return containers.contains(cls) || pluginContainers().contains(cls);
 }
 
 QWidget *FormWindow::widgetAt(const QPoint &pos) const {

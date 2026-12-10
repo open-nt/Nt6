@@ -3,6 +3,7 @@
 
 // The widget box: the classes that can be dragged onto a form, in categories.
 
+#include <QtGui/qicon.h>
 #include <QtWidgets/qtreewidget.h>
 #include <QtWidgets/qwidget.h>
 
@@ -13,6 +14,8 @@ namespace QtDesignerPrivate {
 struct WidgetBoxEntry {
     QString className;
     QString title;
+    QIcon icon;      // optional
+    QString toolTip; // optional
 };
 
 struct WidgetBoxCategory {

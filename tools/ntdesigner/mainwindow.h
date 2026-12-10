@@ -9,6 +9,7 @@ class QMdiArea;
 class QMdiSubWindow;
 class QMenu;
 class QUndoGroup;
+class QDesignerFormEditorInterface;
 
 namespace QtDesignerPrivate {
 class FormWindow;
@@ -18,6 +19,7 @@ class SignalSlotEditor;
 class ActionEditor;
 class ResourceBrowser;
 class WidgetBox;
+class PluginManager;
 } // namespace QtDesignerPrivate
 
 // The main window of ntdesigner: the form windows in an MDI area and the docks around them.
@@ -61,6 +63,7 @@ private:
     void updateRecent();
     void updateActions();
     void about();
+    void aboutPlugins();
     void insertFromBox(const QString &className);
     void updateTitle(QMdiSubWindow *window);
 
@@ -68,6 +71,8 @@ private:
     QMdiArea *m_area;
     QUndoGroup *m_undoGroup;
     QtDesignerPrivate::WidgetBox *m_widgetBox = nullptr;
+    QDesignerFormEditorInterface *m_core = nullptr;
+    QtDesignerPrivate::PluginManager *m_plugins = nullptr;
     QtDesignerPrivate::ObjectInspector *m_inspector = nullptr;
     QtDesignerPrivate::PropertyEditor *m_properties = nullptr;
     QtDesignerPrivate::SignalSlotEditor *m_signalSlots = nullptr;
@@ -82,5 +87,5 @@ private:
     QAction *m_previewAction, *m_raiseAction, *m_lowerAction, *m_gridAction, *m_snapAction;
     QAction *m_layoutH, *m_layoutV, *m_splitterH, *m_splitterV, *m_layoutGrid, *m_layoutForm, *m_breakLayout,
         *m_adjustSize, *m_simplifyGrid;
-    QAction *m_cascadeAction, *m_tileAction, *m_aboutAction;
+    QAction *m_cascadeAction, *m_tileAction, *m_aboutAction, *m_aboutPluginsAction;
 };

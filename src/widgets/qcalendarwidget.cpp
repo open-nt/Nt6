@@ -97,10 +97,10 @@ QFont formatted(QFont font, const QTextCharFormat &format) {
 
     What is shown above the days.
 
+    \value NoHorizontalHeader Nothing.
     \value SingleLetterDayNames The first letter of the name of the day.
     \value ShortDayNames The first three letters of the name of the day.
     \value LongDayNames The whole name of the day.
-    \value NoHorizontalHeader Nothing.
 */
 
 /*!

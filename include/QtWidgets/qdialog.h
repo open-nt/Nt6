@@ -8,8 +8,8 @@ class QPushButton;
 
 class QDialog : public QWidget {
     Q_OBJECT
-    Q_PROPERTY(bool modal READ isModal WRITE setModal)
     Q_PROPERTY(bool sizeGripEnabled READ isSizeGripEnabled WRITE setSizeGripEnabled)
+    Q_PROPERTY(bool modal READ isModal WRITE setModal)
 public:
     enum DialogCode { Rejected, Accepted };
     Q_ENUM(DialogCode)

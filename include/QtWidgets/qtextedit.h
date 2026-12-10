@@ -8,10 +8,10 @@
 
 class QTextEdit : public QPlainTextEdit {
     Q_OBJECT
-    Q_PROPERTY(bool acceptRichText READ acceptRichText WRITE setAcceptRichText)
-    Q_PROPERTY(QString html READ toHtml WRITE setHtml USER true)
-    Q_PROPERTY(QString markdown READ toMarkdown WRITE setMarkdown)
     Q_PROPERTY(AutoFormatting autoFormatting READ autoFormatting WRITE setAutoFormatting)
+    Q_PROPERTY(QString markdown READ toMarkdown WRITE setMarkdown)
+    Q_PROPERTY(QString html READ toHtml WRITE setHtml USER true)
+    Q_PROPERTY(bool acceptRichText READ acceptRichText WRITE setAcceptRichText)
 public:
     enum AutoFormattingFlag : unsigned { AutoNone = 0, AutoBulletList = 0x00000001, AutoAll = 0xffffffff };
     Q_DECLARE_FLAGS(AutoFormatting, AutoFormattingFlag)

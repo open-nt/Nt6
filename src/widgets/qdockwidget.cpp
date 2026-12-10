@@ -178,6 +178,37 @@ void QDockWidget::setFloating(bool floating) {
 }
 
 /*!
+    \since 6.3
+
+    Returns the side of the main window that the dock widget is docked at, or \c Qt::NoDockWidgetArea if it is not in
+    a main window.
+
+    \sa setDockLocation(), QMainWindow::dockWidgetArea()
+*/
+Qt::DockWidgetArea QDockWidget::dockLocation() const {
+    if (const auto *window = dynamic_cast<const QMainWindow *>(parentWidget()))
+        return window->dockWidgetArea(const_cast<QDockWidget *>(this));
+    return Qt::NoDockWidgetArea;
+}
+
+/*!
+    \since 6.3
+
+    Moves the dock widget to the side \a area of its main window, as QMainWindow::addDockWidget() does. Nothing
+    happens if the dock widget is not in a main window or \a area is not one side.
+
+    \sa dockLocation()
+*/
+void QDockWidget::setDockLocation(Qt::DockWidgetArea area) {
+    auto *window = dynamic_cast<QMainWindow *>(parentWidget());
+    if (!window || area == dockLocation())
+        return;
+    if (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea || area == Qt::TopDockWidgetArea ||
+        area == Qt::BottomDockWidgetArea)
+        window->addDockWidget(area, this);
+}
+
+/*!
     \fn bool QDockWidget::isFloating() const
 
     Returns whether the dock widget floats as a window.

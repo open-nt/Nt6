@@ -22,16 +22,22 @@ class QGraphicsView : public QAbstractScrollArea {
     Q_PROPERTY(bool interactive READ isInteractive WRITE setInteractive)
     Q_PROPERTY(QRectF sceneRect READ sceneRect WRITE setSceneRect)
     Q_PROPERTY(Qt::Alignment alignment READ alignment WRITE setAlignment)
+    Q_PROPERTY(QPainter::RenderHints renderHints READ renderHints WRITE setRenderHints)
     Q_PROPERTY(QGraphicsView::DragMode dragMode READ dragMode WRITE setDragMode)
-    Q_PROPERTY(
-        QGraphicsView::ViewportAnchor transformationAnchor READ transformationAnchor WRITE setTransformationAnchor)
+    Q_PROPERTY(CacheMode cacheMode READ cacheMode WRITE setCacheMode)
+    Q_PROPERTY(QGraphicsView::ViewportAnchor transformationAnchor READ transformationAnchor WRITE
+               setTransformationAnchor)
     Q_PROPERTY(QGraphicsView::ViewportAnchor resizeAnchor READ resizeAnchor WRITE setResizeAnchor)
     Q_PROPERTY(QGraphicsView::ViewportUpdateMode viewportUpdateMode READ viewportUpdateMode WRITE setViewportUpdateMode)
+    Q_PROPERTY(Qt::ItemSelectionMode rubberBandSelectionMode READ rubberBandSelectionMode WRITE
+               setRubberBandSelectionMode)
+    Q_PROPERTY(OptimizationFlags optimizationFlags READ optimizationFlags WRITE setOptimizationFlags)
 public:
     enum ViewportAnchor { NoAnchor, AnchorViewCenter, AnchorUnderMouse };
     Q_ENUM(ViewportAnchor)
     enum CacheModeFlag { CacheNone = 0x0, CacheBackground = 0x1 };
     Q_DECLARE_FLAGS(CacheMode, CacheModeFlag)
+    Q_FLAG(CacheMode)
     enum DragMode { NoDrag, ScrollHandDrag, RubberBandDrag };
     Q_ENUM(DragMode)
     enum ViewportUpdateMode {
@@ -44,6 +50,7 @@ public:
     Q_ENUM(ViewportUpdateMode)
     enum OptimizationFlag { DontSavePainterState = 0x1, DontAdjustForAntialiasing = 0x2, IndirectPainting = 0x4 };
     Q_DECLARE_FLAGS(OptimizationFlags, OptimizationFlag)
+    Q_FLAG(OptimizationFlags)
 
     explicit QGraphicsView(QWidget *parent = nullptr);
     explicit QGraphicsView(QGraphicsScene *scene, QWidget *parent = nullptr);

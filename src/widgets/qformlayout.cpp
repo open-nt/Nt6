@@ -641,6 +641,34 @@ void QFormLayout::setFormAlignment(Qt::Alignment alignment) {
 }
 
 /*!
+    \since 6.3
+
+    Sets fieldGrowthPolicy() back to its default, QFormLayout::AllNonFixedFieldsGrow.
+*/
+void QFormLayout::resetFieldGrowthPolicy() { setFieldGrowthPolicy(AllNonFixedFieldsGrow); }
+
+/*!
+    \since 6.3
+
+    Sets rowWrapPolicy() back to its default, QFormLayout::DontWrapRows.
+*/
+void QFormLayout::resetRowWrapPolicy() { setRowWrapPolicy(DontWrapRows); }
+
+/*!
+    \since 6.3
+
+    Sets labelAlignment() back to its default, \c Qt::AlignLeft.
+*/
+void QFormLayout::resetLabelAlignment() { setLabelAlignment(Qt::AlignLeft); }
+
+/*!
+    \since 6.3
+
+    Sets formAlignment() back to its default, \c{Qt::AlignLeft | Qt::AlignTop}.
+*/
+void QFormLayout::resetFormAlignment() { setFormAlignment(Qt::AlignLeft | Qt::AlignTop); }
+
+/*!
     Returns the space between the label column and the field column: the one that setHorizontalSpacing() set, or
     else spacing().
 

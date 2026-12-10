@@ -13,6 +13,7 @@ class QPushButton;
 class QDialogButtonBox : public QWidget {
     Q_OBJECT
     Q_PROPERTY(Qt::Orientation orientation READ orientation WRITE setOrientation)
+    Q_PROPERTY(StandardButtons standardButtons READ standardButtons WRITE setStandardButtons)
     Q_PROPERTY(bool centerButtons READ centerButtons WRITE setCenterButtons)
 public:
     enum ButtonRole {
@@ -54,6 +55,7 @@ public:
         LastButton = RestoreDefaults
     };
     Q_DECLARE_FLAGS(StandardButtons, StandardButton)
+    Q_FLAG(StandardButtons)
 
     enum ButtonLayout { WinLayout, MacLayout, KdeLayout, GnomeLayout, AndroidLayout };
     Q_ENUM(ButtonLayout)

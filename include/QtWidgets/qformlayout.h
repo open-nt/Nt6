@@ -7,6 +7,13 @@
 
 class QFormLayout : public QLayout {
     Q_OBJECT
+    Q_PROPERTY(FieldGrowthPolicy fieldGrowthPolicy READ fieldGrowthPolicy WRITE setFieldGrowthPolicy RESET
+               resetFieldGrowthPolicy)
+    Q_PROPERTY(RowWrapPolicy rowWrapPolicy READ rowWrapPolicy WRITE setRowWrapPolicy RESET resetRowWrapPolicy)
+    Q_PROPERTY(Qt::Alignment labelAlignment READ labelAlignment WRITE setLabelAlignment RESET resetLabelAlignment)
+    Q_PROPERTY(Qt::Alignment formAlignment READ formAlignment WRITE setFormAlignment RESET resetFormAlignment)
+    Q_PROPERTY(int horizontalSpacing READ horizontalSpacing WRITE setHorizontalSpacing)
+    Q_PROPERTY(int verticalSpacing READ verticalSpacing WRITE setVerticalSpacing)
 public:
     enum FieldGrowthPolicy { FieldsStayAtSizeHint, ExpandingFieldsGrow, AllNonFixedFieldsGrow };
     enum RowWrapPolicy { DontWrapRows, WrapLongRows, WrapAllRows };
@@ -60,12 +67,16 @@ public:
 
     FieldGrowthPolicy fieldGrowthPolicy() const { return m_growth; }
     void setFieldGrowthPolicy(FieldGrowthPolicy policy);
+    void resetFieldGrowthPolicy();
     RowWrapPolicy rowWrapPolicy() const { return m_wrap; }
     void setRowWrapPolicy(RowWrapPolicy policy);
+    void resetRowWrapPolicy();
     Qt::Alignment labelAlignment() const { return m_labelAlignment; }
     void setLabelAlignment(Qt::Alignment alignment);
+    void resetLabelAlignment();
     Qt::Alignment formAlignment() const { return m_formAlignment; }
     void setFormAlignment(Qt::Alignment alignment);
+    void resetFormAlignment();
     int horizontalSpacing() const;
     void setHorizontalSpacing(int spacing);
     int verticalSpacing() const;

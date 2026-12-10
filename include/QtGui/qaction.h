@@ -15,14 +15,25 @@ class QWidget;
 
 class QAction : public QObject {
     Q_OBJECT
-    Q_PROPERTY(bool checkable READ isCheckable WRITE setCheckable NOTIFY checkableChanged)
+    Q_PROPERTY(bool checkable READ isCheckable WRITE setCheckable NOTIFY checkableChanged FINAL)
     Q_PROPERTY(bool checked READ isChecked WRITE setChecked NOTIFY toggled)
-    Q_PROPERTY(bool enabled READ isEnabled WRITE setEnabled NOTIFY enabledChanged)
+    Q_PROPERTY(bool enabled READ isEnabled WRITE setEnabled NOTIFY enabledChanged RESET resetEnabled FINAL)
+    Q_PROPERTY(QIcon icon READ icon WRITE setIcon NOTIFY changed)
     Q_PROPERTY(QString text READ text WRITE setText NOTIFY changed)
-    Q_PROPERTY(Qt::ShortcutContext shortcutContext READ shortcutContext WRITE setShortcutContext NOTIFY changed)
+    Q_PROPERTY(QString iconText READ iconText WRITE setIconText NOTIFY changed)
     Q_PROPERTY(QString toolTip READ toolTip WRITE setToolTip NOTIFY changed)
     Q_PROPERTY(QString statusTip READ statusTip WRITE setStatusTip NOTIFY changed)
-    Q_PROPERTY(bool visible READ isVisible WRITE setVisible NOTIFY visibleChanged)
+    Q_PROPERTY(QString whatsThis READ whatsThis WRITE setWhatsThis NOTIFY changed)
+    Q_PROPERTY(QFont font READ font WRITE setFont NOTIFY changed)
+    Q_PROPERTY(QKeySequence shortcut READ shortcut WRITE setShortcut NOTIFY changed)
+    Q_PROPERTY(Qt::ShortcutContext shortcutContext READ shortcutContext WRITE setShortcutContext NOTIFY changed)
+    Q_PROPERTY(bool autoRepeat READ autoRepeat WRITE setAutoRepeat NOTIFY changed)
+    Q_PROPERTY(bool visible READ isVisible WRITE setVisible NOTIFY visibleChanged FINAL)
+    Q_PROPERTY(MenuRole menuRole READ menuRole WRITE setMenuRole NOTIFY changed)
+    Q_PROPERTY(bool iconVisibleInMenu READ isIconVisibleInMenu WRITE setIconVisibleInMenu NOTIFY changed)
+    Q_PROPERTY(bool shortcutVisibleInContextMenu READ isShortcutVisibleInContextMenu WRITE
+               setShortcutVisibleInContextMenu NOTIFY changed)
+    Q_PROPERTY(Priority priority READ priority WRITE setPriority NOTIFY changed)
 public:
     enum ActionEvent { Trigger, Hover };
     /*!
@@ -49,6 +60,18 @@ public:
         QuitRole
     };
     Q_ENUM(MenuRole)
+    /*!
+        \enum QAction::Priority
+        \since 6.3
+
+        How important the action is in a user interface that has little room.
+
+        \value LowPriority The action can lose its text label.
+        \value NormalPriority The default.
+        \value HighPriority The action keeps its place.
+    */
+    enum Priority { LowPriority = 0, NormalPriority = 128, HighPriority = 256 };
+    Q_ENUM(Priority)
 
     explicit QAction(QObject *parent = nullptr);
     explicit QAction(const QString &text, QObject *parent = nullptr);
@@ -63,6 +86,8 @@ public:
     void setWhatsThis(const QString &what);
     MenuRole menuRole() const { return m_menuRole; }
     void setMenuRole(MenuRole menuRole);
+    Priority priority() const { return m_priority; }
+    void setPriority(Priority priority);
     bool isIconVisibleInMenu() const { return m_iconVisibleInMenu; }
     void setIconVisibleInMenu(bool visible);
     bool isShortcutVisibleInContextMenu() const { return m_shortcutVisibleInContextMenu; }
@@ -108,6 +133,7 @@ public slots:
     void toggle();
     void setChecked(bool checked);
     void setEnabled(bool enabled);
+    void resetEnabled();
     void setDisabled(bool disabled) { setEnabled(!disabled); }
     void setVisible(bool visible);
 
@@ -156,6 +182,7 @@ private:
     QString m_iconText; // set with setIconText(); the text without mnemonics otherwise
     QString m_whatsThis;
     MenuRole m_menuRole = TextHeuristicRole;
+    Priority m_priority = NormalPriority;
     bool m_iconVisibleInMenu = true;
     bool m_shortcutVisibleInContextMenu = true;
     bool m_autoRepeat = true;

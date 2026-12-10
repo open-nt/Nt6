@@ -278,7 +278,7 @@ void QLayout::reparentChildWidgets() {
     \value SetMinimumSize The minimum size of the widget is the minimum size of the layout.
     \value SetFixedSize The widget has the size hint of the layout, and cannot be resized.
     \value SetMaximumSize The maximum size of the widget is the maximum size of the layout.
-    \value SetMinMaxSize Both the minimum and the maximum size of the widget follow the layout.
+    \value SetMinAndMaxSize Both the minimum and the maximum size of the widget follow the layout.
 */
 
 /*!
@@ -351,7 +351,7 @@ bool QLayout::activate() {
         case SetMaximumSize:
             setMax(pick(top->totalMaximumSize()));
             break;
-        case SetMinMaxSize:
+        case SetMinAndMaxSize:
             setMin(pick(top->totalMinimumSize()));
             setMax(pick(top->totalMaximumSize()));
             break;

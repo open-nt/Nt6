@@ -12,6 +12,8 @@ class QToolButton;
 
 class QMdiSubWindow : public QWidget {
     Q_OBJECT
+    Q_PROPERTY(int keyboardSingleStep READ keyboardSingleStep WRITE setKeyboardSingleStep)
+    Q_PROPERTY(int keyboardPageStep READ keyboardPageStep WRITE setKeyboardPageStep)
 public:
     enum SubWindowOption {
         AllowOutsideAreaHorizontally = 0x1,

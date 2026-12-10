@@ -1,0 +1,234 @@
+# Nt Designer
+
+A clean-room, MIT counterpart of Qt Widgets Designer: the program that draws a form by dragging widgets, and the pieces
+under it that every `.ui` file needs, with or without the program: `QUiLoader` (Nt UI Tools) and `ntuic`.
+
+Written 2026-12-10. Nothing is started.
+
+## What "compatible" means here
+
+Qt Widgets Designer is GPL-3.0 or commercial, so nothing is taken from its source, its templates or its artwork. The
+reference is the public documentation (doc.qt.io: "Qt Widgets Designer Manual", "Qt Widgets Designer's UI File Format",
+which publishes the XML schema, "Using a Designer UI File in Your Application", `QUiLoader`, the Qt Designer C++ classes)
+and what `designer` and `uic` do when they are run. Both are installed here (`/usr/bin/designer`, `/usr/bin/uic`).
+
+| Surface | Follows Qt |
+| --- | --- |
+| The `.ui` file (version 4.0) | yes, both ways: a file saved by either program opens in the other and compiles with either `uic` |
+| What a saved file looks like (element order, which properties are written, indentation) | yes, as far as it can be observed: opening a Qt-written file and saving it unchanged should give no diff |
+| `ui_<name>.h`: `Ui::<Class>`, `Ui_<Class>`, `setupUi()`, `retranslateUi()`, member names | yes; the text of the file is Nt's own |
+| `uic` command line (`-o`, `-tr`, `--include`, `--postfix`, `--no-autoconnection`, `-g cpp`) | yes; no Python generator |
+| `QUiLoader` | the whole documented class |
+| Windows, docks, menus, modes, shortcuts and dialogs of the program | yes: someone who knows Qt Widgets Designer finds everything in the same place |
+| Custom widget plugins: `QDesignerCustomWidgetInterface`, `QDesignerCustomWidgetCollectionInterface`, `Q_PLUGIN_METADATA` | source compatible; a plugin must be built against Nt, a Qt-built plugin does not load |
+| The rest of the Qt Designer C++ API (`QDesignerFormEditorInterface`, extensions, `QDesignerFormWindowInterface`, ...) | the subset that custom widget plugins use (task menu, container, property sheet and member sheet extensions); not the API for embedding Designer in an IDE |
+| Icons, form templates, the settings file | Nt's own (the icons from Nt Icons, the settings under `open-nt/ntdesigner`) |
+
+Left out for good: device profiles ("Embedded Design": the device list is empty in Qt 6 too; the screen size list stays),
+the Python generator of `uic`, `.jui` and Qt 3 forms, the D-Bus and ActiveX plugins, embedding in another program.
+
+## What Nt already has, and what is missing
+
+Has: every widget of Qt's widget box (checked against the headers in `include/QtWidgets/`), the layouts and spacers,
+`QMainWindow` with docks and tool bars, `QMdiArea`, `QTreeView`/`QTreeWidget` with delegates and `QItemEditorFactory`,
+`QUndoStack`/`QUndoGroup`/`QUndoView`, `QDrag` and the drop events, `QRubberBand`, `QClipboard`, `QAction`/`QActionGroup`,
+`QShortcut`, `QSettings`, `QXmlStreamReader`/`Writer`, `QPluginLoader`, `QResource` and `ntrcc`, the color, font and file
+dialogs, style sheets, `QWidget::grab()`. The meta-object system has what a property editor needs: `QMetaProperty`
+(`isDesignable()`, `isStored()`, `isResettable()`, `reset()`, `isFlagType()`), `QMetaEnum::keysToValue()`/`valueToKeys()`,
+`QMetaObject::newInstance()`, class infos, dynamic properties.
+
+Missing:
+
+1. **Properties.** Designer shows exactly what the meta-object declares. 43 headers of `include/QtWidgets/` declare no
+   `Q_PROPERTY` at all (the layouts among them: `QBoxLayout`, `QGridLayout` and `QFormLayout` have none, `QLayout` two),
+   and `QWidget` declares 34 where Qt documents about 60. A widget whose property is missing loses that value when a
+   `.ui` file is loaded. Milestone 0 closes this.
+2. **`QUiLoader`** (`NtUiTools`). Also what milestone 4 of `installer-framework-plan.md` waits for.
+3. **`ntuic`** and its CMake side. `cmake/NtRcc.cmake` already marks its outputs `SKIP_AUTOUIC`; there is no `uic` step.
+4. **The program**, `tools/ntdesigner`, and the library `NtDesigner` with the plugin interfaces.
+
+## Shape
+
+Three layers, each usable without the one above it.
+
+**`NtUiTools`** (`include/QtUiTools/`, `src/uitools/`; depends on Widgets; the XML is read with Core's `QXmlStreamReader`, not Nt Xml).
+Public: `QUiLoader`. Private, shared with `ntuic` and Designer:
+
+- `ui_dom_p.h`: a plain tree for the `.ui` file (`DomUI`, `DomWidget`, `DomLayout`, `DomLayoutItem`, `DomProperty`,
+  `DomAction`, `DomConnection`, `DomCustomWidget`, `DomResource`, `DomTabStops`, `DomButtonGroup`, ...) with one reader and
+  one writer. Written from the published schema. The writer is the only place that decides what a saved file looks like.
+  The DOM uses Core only, so that `ntuic` does not link Widgets.
+- `formbuilder_p.h`: DOM to live widgets and back. `createWidget()`, `createLayout()` and `createAction()` are virtual:
+  `QUiLoader` forwards them to its own virtuals, Designer overrides them to make editable stand-ins.
+- `properties_p.h`: `DomProperty` to `QVariant` and back for every property type of the format (`string` with
+  `notr`/`comment`/`extracomment`, `enum`, `set`, `rect`, `size`, `sizepolicy`, `font`, `palette`, `iconset` with modes,
+  states and themes, `pixmap`, `cursorShape`, `color`, `brush`, `locale`, `date`, `time`, `datetime`, `url`,
+  `stringlist`, `keysequence`, `char`, the numbers) and the fake properties that are calls, not properties: layout
+  margins, spacing and stretch, `currentIndex`, tab titles and icons, tool box page labels, dock areas, tool bar areas
+  and breaks, item view header settings, `buddy`.
+
+**`ntuic`** (`tools/ntuic`; Core and the DOM only, host tool like `ntmoc` and `ntrcc`, also built by
+`cmake/NtHostTools.cmake`). `nt_wrap_ui(<outvar> <ui>...)` and `nt_enable_autouic(<target>)` in `cmake/NtUic.cmake`,
+named and behaving like their `NtRcc.cmake` counterparts; `AUTOUIC_SEARCH_PATHS` is honoured.
+
+**`NtDesigner`** (`include/QtDesigner/` and `include/QtUiPlugin/`, `src/designer/`; component and package `nt6-designer`)
+and **`ntdesigner`** (`tools/ntdesigner`, a thin `main()` over the library, with a `.desktop` file, the `.ui` MIME
+association and an icon in the Nt icon style).
+
+### The form window
+
+The form is made of real widgets, so that it is drawn by the real style, with the real layouts and size hints. They
+must not react: a button on a form is selected, not pressed.
+
+Decision: each form window has one transparent overlay widget on top of the form, the size of the form. The overlay
+takes every mouse, wheel, key, context menu and drop event, finds the widget under the point with `childAt()` on the
+form below, and paints everything that is not the form: selection handles, the rubber band, the layout drop indicator
+(the red insertion line or cell), the grid dots, the arrows of the signal and slot mode, the buddy lines, the numbered
+circles of the tab order mode. The alternative, an event filter on every widget of the form, has to be reinstalled on
+each child a widget makes for itself and still lets a widget repaint in its pressed state. The overlay is inert by
+construction and gives each edit mode one place to draw.
+
+Consequences to handle: widgets that open on their own (completers, tool tips, combo popups) never get the event that
+would open them; in-place text editing (double click on a label or a button) is a `QLineEdit` that the overlay places
+over the widget; containers switch pages through the overlay's hit test on the tab bar, not by a click reaching it.
+
+Every change goes through a `QUndoCommand` on the form's `QUndoStack` (the stacks are in one `QUndoGroup` that feeds
+Edit > Undo/Redo): insert, delete, move, resize, reparent, raise and lower, set and reset property (commands on the
+same property of the same selection merge), lay out, break layout, promote, morph, the page commands of the containers,
+the action, connection, buddy and tab order commands. Nothing edits the form any other way; "modified" is
+`!undoStack->isClean()`.
+
+Properties are read and written through a property sheet per object (the `QDesignerPropertySheetExtension` of the
+public API), not through `QObject::setProperty()` directly. The sheet adds the fake properties, records which
+properties were changed (only those are saved), groups them by class as the editor shows them, and holds the value
+the form designer sees where it differs from the live widget (`visible`, `enabled` of the form, `windowTitle`,
+`geometry` of a laid out widget, `objectName`).
+
+### The main window
+
+As in the screenshot of Qt Widgets Designer that started this plan (docked mode; the mode with free top-level windows is
+not written):
+
+- a `QMdiArea` of form windows in the middle;
+- docks: Widget Box (categories from an XML description, filter, drag out; "Scratchpad"), Object Inspector (tree of
+  object and class, filter, selection in step with the form), Property Editor (two-column tree, filter, grouped by
+  class with the alternating group colors, bold for changed values, the reset button, add and remove dynamic property,
+  the sorting and view options), and, tabbed at the bottom right, Signal/Slot Editor, Action Editor and Resource Browser;
+- menus File, Edit, Form, View, Settings, Window, Help, and the tool bars File, Edit, Tools (the four modes) and Form
+  (the layout actions), with Qt's shortcuts (`Ctrl+1` ... `Ctrl+6`, `Ctrl+0`, `Ctrl+J`, `Ctrl+R`, `F3` ... `F6`);
+- the New Form dialog at startup: the template tree (Nt's own templates: the three dialogs, Main Window, Widget; then
+  one entry per widget class), a live preview, the screen size list, "Show this Dialog on Startup", Open, Recent,
+  Close, Create.
+
+The property editor is a `QTreeView` on an item model with one delegate that makes the editor for the type; no
+separate property browser library. The editors: line edit with the `...` dialog for multi-line and rich text and the
+translation sub-properties, spin boxes, check box, enum combo, flag sub-tree, `QRect`/`QSize`/`QPoint`/`QSizePolicy`/
+`QFont` sub-trees, color with the dialog, palette dialog, icon and pixmap chooser (resource, file, theme), cursor
+combo, key sequence, locale, date and time, URL, string list dialog, style sheet dialog with the checker.
+
+The program runs with the style of the desktop (NtAdwaita on GNOME, Fusion elsewhere). Forms are drawn with that
+style too; Form > Preview in offers the other styles, and the preview is the form built again by `QUiLoader`, never the
+editing copy.
+
+## Milestones
+
+Each ends with `./check.sh` green, ndoc comments for new public API and tests in the same change.
+
+0. **Property audit.** A small program dumps, for every widget and layout class, its properties with type, flags and
+   default value; built against Qt and against Nt, the two lists are diffed (what a meta-object reports at run time is
+   public behaviour). Add the missing `Q_PROPERTY` declarations, `DESIGNABLE`/`STORED`/`RESET` and `Q_ENUM`/`Q_FLAG` so
+   that enum values are written with the names Qt writes (`Qt::AlignmentFlag::AlignCenter` since 6.7, the short form
+   accepted on reading). Useful on its own for style sheets and QML.
+1. **Nt UI Tools.** The DOM, the form builder, `QUiLoader` (`load()`, `createWidget()`, `createLayout()`,
+   `createAction()`, `createActionGroup()`, `availableWidgets()`, `availableLayouts()`, `addPluginPath()`,
+   `setWorkingDirectory()`, `setLanguageChangeEnabled()`, `setTranslationEnabled()`, `errorString()`), connections by
+   name and `connectSlotsByName()`, resources, buddies, tab order, button groups, promoted classes falling back to their
+   base. Tests: a set of `.ui` files written for Nt, one per feature, loaded and inspected; the writer round trip
+   (read, write, compare). Unblocks the installer's dynamic pages.
+2. **`ntuic`** and `NtUic.cmake`. Tests compile the same `.ui` set and compare the widget tree that `setupUi()` builds
+   with the one `QUiLoader` builds: object names, classes, parents, every property. Port one real consumer (the
+   gva-widgets forms, `ldm`) off its Qt-generated headers.
+3. **The editor, absolute positioning.** `NtDesigner` and `ntdesigner`: main window, docks, New Form dialog, open,
+   save, save as, recent files, form windows with the overlay; select, rubber band, move, resize, keyboard nudging, the
+   grid and snapping; drag from the widget box and between forms; cut, copy, paste, delete, select all, raise, lower;
+   Object Inspector; Property Editor with the plain types (strings, numbers, booleans, enums, flags, geometry, size
+   policy); undo and redo; preview (`Ctrl+R`). From here on the program is dogfooded: its own dialogs become `.ui` files.
+4. **Layouts.** Lay out horizontally, vertically, in a grid, in a form layout, in a splitter; break layout; adjust size;
+   dropping into a layout with the insertion indicator; spacers; the layout properties (margins, spacing, stretch, row
+   and column spans and minimum sizes); simplify grid; the red frame of a layout widget; the "no layout" marker in the
+   Object Inspector.
+5. **The remaining property editors**: font, palette, icon and pixmap, style sheet, rich text, string list, key
+   sequence, cursor, locale, the translation sub-properties, dynamic properties, in-place text editing on the form.
+6. **Containers and task menus.** Pages of `QTabWidget`, `QStackedWidget`, `QToolBox`, `QMdiArea`, `QWizard`; dock
+   widgets; `QMainWindow` with the menu bar edited in place ("Type Here"), tool bars and the status bar; the item
+   editors of `QComboBox`, `QListWidget`, `QTreeWidget` and `QTableWidget`; "Change objectName", "Morph into", "Promote
+   to" with the promoted widgets dialog; "Go to slot" is left out (it belongs to an IDE).
+7. **The other three modes and the bottom docks.** Signals and slots (drag an arrow, the connection dialog with
+   "Show signals and slots inherited from QWidget", user-declared signals and slots of the form), the Signal/Slot
+   Editor; buddies; tab order (click the numbers, the tab order list dialog); the Action Editor (actions, icons,
+   shortcuts, drag an action to a menu or a tool bar); the Resource Browser and the `.qrc` editor.
+8. **Plugins.** `QDesignerCustomWidgetInterface`, the collection interface, the extension manager with the four
+   extensions named above, `QDesignerFormWindowInterface` and `QDesignerFormEditorInterface` as far as those need; the
+   plugin path (`designer/` under the plugin directory and `QT_PLUGIN_PATH`), Help > About Plugins; `QUiLoader` loads the
+   same plugins. Nt's own non-widget-box classes (`QChartView`, `QVideoWidget`, `QSvgWidget`, `QOpenGLWidget`, the
+   location widgets) arrive as plugins of this kind, so `NtDesigner` does not link their modules.
+9. **Finish.** Form settings dialog (layout defaults, include hints, `pixmapfunction`, the translation and
+   `connectSlotsByName` switches), Preferences (grid, fonts, template paths), saved window state, the "file changed on
+   disk" and "save changes?" prompts, backups after a crash, the guide page `doc/designer.h`, the README rows (Nt UI
+   Tools, Nt Designer, `ntuic`), packages, the Windows build under Wine.
+
+Milestones 0 to 2 are worth shipping without the rest. 3 and 4 together are the first version of the program that can
+replace `designer` for a simple dialog; 5 to 7 are needed for real forms; 8 and 9 make it complete.
+
+## Checking against Qt
+
+- **Files.** Every test `.ui` is opened and saved by `ntdesigner --resave` (a test-only switch) and diffed with the
+  input; the same files are saved by Qt's `designer` once, by hand, and kept as the expected text. A local script, not
+  in `check.sh`, runs every `.ui` file found under the user's projects and `/usr/share` through `QUiLoader` and `ntuic`
+  and through Qt's, and compares the dumped widget trees. Those files are not copied into the repository.
+- **Pictures.** As AGENTS.md says for Fusion: one `.ui`, built with Qt's `uic` against Qt and with `ntuic` against Nt,
+  both on `xcb` with Fusion, `QWidget::grab()`, compared. The same for the program itself: `designer -style Fusion`
+  beside `ntdesigner -style Fusion`, dark and light, for the main window, the New Form dialog and each editor dialog.
+- **Behaviour.** `tests/test_designer.cpp` drives the library on the offscreen platform with `QTest` mouse and key
+  events on the overlay: drop a widget, move it, lay out, undo to clean, save, compare the text.
+
+## Risks
+
+- **The property audit is larger than it looks.** Some missing properties will turn out to be missing features, not
+  missing declarations. Each one is either implemented or listed in the class's `\differences`, and Designer hides what
+  the meta-object does not have, so the program is never ahead of the library.
+- **Round-trip fidelity is observed, not specified.** The schema says what is valid, not which of several valid forms
+  Qt writes. Expect a long tail of small differences (property order, which defaults are written, attribute order);
+  the resave test is what finds them.
+- **Drag and drop inside one program** carries milestones 3, 4, 6 and 7. `QDrag` exists; drag between two windows of
+  the same process, drag pixmaps and drop on an overlay need a check on `xcb` before milestone 3 starts.
+- **The widget box needs about 60 icons** and the tool bars about 30. They are drawn in the Nt icon style and go in
+  `assets/icons`; no third-party material, so no approval is needed.
+- **Size.** Qt's Designer is one of its largest programs. The order above is chosen so that stopping after any
+  milestone leaves something that works.
+
+## Status
+
+Milestone 0 (2026-12-10), in the working tree, not committed:
+
+* The audit program is `~/.cache/nt-check/propaudit` (`main.cpp` dumps properties, flags, defaults and enumerations,
+  `build-nt.sh` builds it against a Nt build tree, `compare.py` diffs it with the Qt dump). Property differences went from
+  99 missing, 61 type and 22 flag differences to 14, 1 and 3.
+* `Qt` is now a meta-object namespace (`Q_NAMESPACE`, `Q_ENUM_NS`/`Q_FLAG_NS` for 101 enums and flags,
+  `include/QtCore/qtmetamacros.h`), so `QMetaProperty::enumerator()` finds `Qt::Alignment` and the others;
+  `QMetaProperty::typeName()` is the meta-type name (`QFlags<Qt::AlignmentFlag>`), `QMetaEnum::valueToKeys()` spells
+  flags as Qt does (`AlignCenter`).
+* About 95 `Q_PROPERTY` lines added in Qt's order, `RESET`/`FINAL`/`DESIGNABLE` corrected, `QAction::priority`,
+  `QDockWidget::dockLocation`, `QTextBrowser::sourceType`, the `QFormLayout` resets, `QFrame::WinPanel`;
+  enum values of `QLayout::SizeConstraint`, `QCalendarWidget::HorizontalHeaderFormat`, `QHeaderView::ResizeMode`,
+  `Qt::AlignmentFlag` and the area masks follow Qt; `QVariant(80.0).toString()` is "80".
+* Test: `tests/test_widgets_properties.cpp`.
+
+Left from the audit, to decide as the form code needs them: `QTextEdit` is a `QPlainTextEdit` in Nt, so Qt's
+`QTextEdit::*` properties resolve through the base class (and `QTextEdit::LineWrapMode` is the plain one);
+`QDateTimeEdit::timeSpec`; `PasswordEchoOnEdit`; the default values that differ (about 30: `QLayout::spacing` 6 against
+-1, `QGroupBox::checked`, `QToolBar::floating`, the item view scroll modes, `QDateTimeEdit::displayFormat`,
+`QCalendarWidget::firstDayOfWeek`; they change what a saved form writes, not what it means); the `Qt::` subset enums
+(`Key`, `WidgetAttribute`, `WindowType`, `BrushStyle`, ...).
+
+Next: finish milestone 0 (`./check.sh`, commit), then milestone 1.

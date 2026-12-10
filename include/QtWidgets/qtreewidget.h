@@ -150,6 +150,7 @@ class QTreeWidget : public QTreeView {
     Q_OBJECT
     Q_PROPERTY(int columnCount READ columnCount WRITE setColumnCount)
     Q_PROPERTY(int topLevelItemCount READ topLevelItemCount)
+    Q_PROPERTY(Qt::DropActions supportedDragActions READ supportedDragActions WRITE setSupportedDragActions)
 public:
     explicit QTreeWidget(QWidget *parent = nullptr);
     ~QTreeWidget() override;

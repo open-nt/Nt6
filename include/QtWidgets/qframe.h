@@ -13,8 +13,9 @@ class QFrame : public QWidget {
     Q_PROPERTY(int lineWidth READ lineWidth WRITE setLineWidth)
     Q_PROPERTY(int midLineWidth READ midLineWidth WRITE setMidLineWidth)
     Q_PROPERTY(int frameWidth READ frameWidth)
+    Q_PROPERTY(QRect frameRect READ frameRect WRITE setFrameRect DESIGNABLE false)
 public:
-    enum Shape { NoFrame = 0, Box = 1, Panel = 2, HLine = 4, VLine = 5, StyledPanel = 6 };
+    enum Shape { NoFrame = 0, Box = 1, Panel = 2, WinPanel = 3, HLine = 4, VLine = 5, StyledPanel = 6 };
     enum Shadow { Plain = 0x10, Raised = 0x20, Sunken = 0x30 };
     Q_ENUM(Shape)
     Q_ENUM(Shadow)

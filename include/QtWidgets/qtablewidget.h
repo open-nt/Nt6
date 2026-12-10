@@ -122,6 +122,7 @@ class QTableWidget : public QAbstractItemView {
     Q_OBJECT
     Q_PROPERTY(int rowCount READ rowCount WRITE setRowCount)
     Q_PROPERTY(int columnCount READ columnCount WRITE setColumnCount)
+    Q_PROPERTY(Qt::DropActions supportedDragActions READ supportedDragActions WRITE setSupportedDragActions)
     Q_PROPERTY(bool showGrid READ showGrid WRITE setShowGrid)
 public:
     explicit QTableWidget(QWidget *parent = nullptr);

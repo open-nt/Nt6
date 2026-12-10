@@ -9,9 +9,9 @@ class QStyleOptionButton;
 
 class QPushButton : public QAbstractButton {
     Q_OBJECT
-    Q_PROPERTY(bool flat READ isFlat WRITE setFlat)
     Q_PROPERTY(bool autoDefault READ autoDefault WRITE setAutoDefault)
     Q_PROPERTY(bool default READ isDefault WRITE setDefault)
+    Q_PROPERTY(bool flat READ isFlat WRITE setFlat)
 public:
     explicit QPushButton(QWidget *parent = nullptr);
     explicit QPushButton(const QString &text, QWidget *parent = nullptr);

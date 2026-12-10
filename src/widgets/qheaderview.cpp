@@ -468,10 +468,10 @@ int QHeaderView::hiddenSectionCount() const {
            the default.
     \value Stretch The sections in this mode share the space that the other sections leave, and the user cannot
            resize them.
-    \value Custom The size is set with resizeSection(); the user cannot resize the section.
+    \value Fixed The size is set with resizeSection(); the user cannot resize the section.
     \value ResizeToContents The section is as large as the contents of its column or row need, measured when the
            view lays its items out; the user cannot resize it.
-    \value Fixed The same as Custom.
+    \value Custom The same as Fixed.
 */
 
 /*!

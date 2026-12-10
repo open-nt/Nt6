@@ -11,10 +11,10 @@ class QStyleOptionToolButton;
 
 class QToolButton : public QAbstractButton {
     Q_OBJECT
+    Q_PROPERTY(ToolButtonPopupMode popupMode READ popupMode WRITE setPopupMode)
+    Q_PROPERTY(Qt::ToolButtonStyle toolButtonStyle READ toolButtonStyle WRITE setToolButtonStyle)
     Q_PROPERTY(bool autoRaise READ autoRaise WRITE setAutoRaise)
     Q_PROPERTY(Qt::ArrowType arrowType READ arrowType WRITE setArrowType)
-    Q_PROPERTY(Qt::ToolButtonStyle toolButtonStyle READ toolButtonStyle WRITE setToolButtonStyle)
-    Q_PROPERTY(ToolButtonPopupMode popupMode READ popupMode WRITE setPopupMode)
 public:
     enum ToolButtonPopupMode { DelayedPopup, MenuButtonPopup, InstantPopup };
     Q_ENUM(ToolButtonPopupMode)

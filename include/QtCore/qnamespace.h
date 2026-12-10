@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QtCore/qflags.h>
+#include <QtCore/qtmetamacros.h>
 
 /*!
     \namespace Qt
@@ -19,6 +20,7 @@
     \enddifferences
 */
 namespace Qt {
+Q_NAMESPACE
 
 /*!
     \enum Qt::AspectRatioMode
@@ -36,6 +38,7 @@ enum AspectRatioMode {
     KeepAspectRatio,
     KeepAspectRatioByExpanding
 };
+Q_ENUM_NS(AspectRatioMode)
 
 /*!
     \enum Qt::DateFormat
@@ -56,6 +59,7 @@ enum DateFormat {
     ISODateWithMs = 9,
     RFC2822Date = 8
 };
+Q_ENUM_NS(DateFormat)
 
 /*!
     \enum Qt::TimeSpec
@@ -75,6 +79,7 @@ enum TimeSpec {
     OffsetFromUTC,
     TimeZone
 };
+Q_ENUM_NS(TimeSpec)
 
 /*!
     \enum Qt::ConnectionType
@@ -98,6 +103,7 @@ enum ConnectionType {
     UniqueConnection = 0x80,
     SingleShotConnection = 0x100
 };
+Q_ENUM_NS(ConnectionType)
 
 /*!
     \enum Qt::CaseSensitivity
@@ -112,6 +118,7 @@ enum CaseSensitivity {
     CaseInsensitive = 0,
     CaseSensitive = 1
 };
+Q_ENUM_NS(CaseSensitivity)
 
 /*!
     \enum Qt::Initialization
@@ -139,7 +146,9 @@ enum SplitBehaviorFlags {
     KeepEmptyParts = 0,
     SkipEmptyParts = 1
 };
+Q_ENUM_NS(SplitBehaviorFlags)
 Q_DECLARE_FLAGS(SplitBehavior, SplitBehaviorFlags)
+Q_FLAG_NS(SplitBehavior)
 
 /*!
     \enum Qt::TimerId
@@ -154,6 +163,7 @@ Q_DECLARE_FLAGS(SplitBehavior, SplitBehaviorFlags)
     \sa QTimer::id(), QBasicTimer::id(), QTimerEvent::id()
 */
 enum class TimerId { Invalid = 0 };
+Q_ENUM_NS(TimerId)
 
 /*!
     \enum Qt::TimerType
@@ -171,6 +181,7 @@ enum TimerType {
     CoarseTimer,
     VeryCoarseTimer
 };
+Q_ENUM_NS(TimerType)
 
 /*!
     \enum Qt::FindChildOption
@@ -186,7 +197,9 @@ enum FindChildOption {
     FindDirectChildrenOnly = 0,
     FindChildrenRecursively = 1
 };
+Q_ENUM_NS(FindChildOption)
 Q_DECLARE_FLAGS(FindChildOptions, FindChildOption)
+Q_FLAG_NS(FindChildOptions)
 
 /*!
     \enum Qt::GlobalColor
@@ -236,6 +249,7 @@ enum GlobalColor {
     darkYellow,
     transparent
 };
+Q_ENUM_NS(GlobalColor)
 
 /*!
     \enum Qt::MouseButton
@@ -260,7 +274,9 @@ enum MouseButton {
     ForwardButton = 0x00000010,
     AllButtons = 0x07ffffff
 };
+Q_ENUM_NS(MouseButton)
 Q_DECLARE_FLAGS(MouseButtons, MouseButton)
+Q_FLAG_NS(MouseButtons)
 Q_DECLARE_OPERATORS_FOR_FLAGS(MouseButtons)
 
 /*!
@@ -279,6 +295,7 @@ enum MouseEventSource {
     MouseEventSynthesizedByQt,
     MouseEventSynthesizedByApplication
 };
+Q_ENUM_NS(MouseEventSource)
 
 /*!
     \enum Qt::MouseEventFlag
@@ -290,7 +307,9 @@ enum MouseEventSource {
     \value MouseEventFlagMask All the flags.
 */
 enum MouseEventFlag { NoMouseEventFlag = 0x00, MouseEventCreatedDoubleClick = 0x01, MouseEventFlagMask = 0xFF };
+Q_ENUM_NS(MouseEventFlag)
 Q_DECLARE_FLAGS(MouseEventFlags, MouseEventFlag)
+Q_FLAG_NS(MouseEventFlags)
 Q_DECLARE_OPERATORS_FOR_FLAGS(MouseEventFlags)
 
 /*!
@@ -305,6 +324,7 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(MouseEventFlags)
     \value ScrollMomentum The scroll goes on by momentum.
 */
 enum ScrollPhase { NoScrollPhase = 0, ScrollBegin, ScrollUpdate, ScrollEnd, ScrollMomentum };
+Q_ENUM_NS(ScrollPhase)
 
 /*!
     \enum Qt::KeyboardModifier
@@ -327,7 +347,9 @@ enum KeyboardModifier {
     MetaModifier = 0x10000000,
     KeypadModifier = 0x20000000
 };
+Q_ENUM_NS(KeyboardModifier)
 Q_DECLARE_FLAGS(KeyboardModifiers, KeyboardModifier)
+Q_FLAG_NS(KeyboardModifiers)
 Q_DECLARE_OPERATORS_FOR_FLAGS(KeyboardModifiers)
 
 /*!
@@ -348,7 +370,9 @@ enum Modifier {
     ALT = AltModifier,
     MODIFIER_MASK = -0x2000000
 };
+Q_ENUM_NS(Modifier)
 Q_DECLARE_FLAGS(Modifiers, Modifier)
+Q_FLAG_NS(Modifiers)
 Q_DECLARE_OPERATORS_FOR_FLAGS(Modifiers)
 
 /*!
@@ -597,7 +621,7 @@ enum Key {
     Key_Help = 0x1000058,
     Key_Direction_L = 0x1000059,
     Key_Direction_R = 0x1000060,
-    Key_SysReq = 0x1000028,
+    Key_SysReq = 0x0100000a,
     Key_Clear = 0x100000b,
     Key_AltGr = 0x1001103,
     Key_Plus = 0x2b,
@@ -644,6 +668,7 @@ enum Key {
     Key_Z = 0x5a,
     Key_unknown = 0x01ffffff
 };
+Q_ENUM_NS(Key)
 
 /*!
     \enum Qt::PenStyle
@@ -660,6 +685,7 @@ enum Key {
     \omitvalue MPenStyle
 */
 enum PenStyle { NoPen, SolidLine, DashLine, DotLine, DashDotLine, DashDotDotLine, CustomDashLine, MPenStyle = 0x0f };
+Q_ENUM_NS(PenStyle)
 
 /*!
     \enum Qt::PenCapStyle
@@ -672,6 +698,7 @@ enum PenStyle { NoPen, SolidLine, DashLine, DotLine, DashDotLine, DashDotDotLine
     \omitvalue MPenCapStyle
 */
 enum PenCapStyle { FlatCap = 0x00, SquareCap = 0x10, RoundCap = 0x20, MPenCapStyle = 0x30 };
+Q_ENUM_NS(PenCapStyle)
 
 /*!
     \enum Qt::PenJoinStyle
@@ -685,6 +712,7 @@ enum PenCapStyle { FlatCap = 0x00, SquareCap = 0x10, RoundCap = 0x20, MPenCapSty
     \omitvalue MPenJoinStyle
 */
 enum PenJoinStyle { MiterJoin = 0x00, BevelJoin = 0x40, RoundJoin = 0x80, SvgMiterJoin = 0x100, MPenJoinStyle = 0x1c0 };
+Q_ENUM_NS(PenJoinStyle)
 
 /*!
     \enum Qt::BrushStyle
@@ -698,6 +726,7 @@ enum PenJoinStyle { MiterJoin = 0x00, BevelJoin = 0x40, RoundJoin = 0x80, SvgMit
     \value ConicalGradientPattern A QConicalGradient.
 */
 enum BrushStyle { NoBrush, SolidPattern, LinearGradientPattern = 15, RadialGradientPattern = 16, ConicalGradientPattern = 17 };
+Q_ENUM_NS(BrushStyle)
 
 /*!
     \enum Qt::FillRule
@@ -709,6 +738,7 @@ enum BrushStyle { NoBrush, SolidPattern, LinearGradientPattern = 15, RadialGradi
            cancel out.
 */
 enum FillRule { OddEvenFill, WindingFill };
+Q_ENUM_NS(FillRule)
 
 /*!
     \enum Qt::Axis
@@ -720,6 +750,7 @@ enum FillRule { OddEvenFill, WindingFill };
     \value ZAxis The z axis, out of the screen: rotations in the plane.
 */
 enum Axis { XAxis, YAxis, ZAxis };
+Q_ENUM_NS(Axis)
 
 /*!
     \enum Qt::SizeMode
@@ -730,6 +761,7 @@ enum Axis { XAxis, YAxis, ZAxis };
     \value RelativeSize As percentages of half the width and half the height of the rectangle.
 */
 enum SizeMode { AbsoluteSize, RelativeSize };
+Q_ENUM_NS(SizeMode)
 
 /*!
     \enum Qt::AlignmentFlag
@@ -738,41 +770,41 @@ enum SizeMode { AbsoluteSize, RelativeSize };
     a typedef for \c{QFlags<AlignmentFlag>}.
 
     \value AlignLeft Aligns with the left edge.
+    \value AlignLeading The same as AlignLeft.
     \value AlignRight Aligns with the right edge.
+    \value AlignTrailing The same as AlignRight.
     \value AlignHCenter Centers horizontally.
+    \value AlignJustify Justifies the text; Nt aligns it left.
+    \value AlignAbsolute Left and right are not swapped in right-to-left text; Nt never swaps them.
+    \value AlignHorizontal_Mask The bits of the horizontal alignment.
     \value AlignTop Aligns with the top.
     \value AlignBottom Aligns with the bottom.
     \value AlignVCenter Centers vertically.
+    \value AlignBaseline Aligns with the baseline. Nt keeps the flag and does not align by baselines; the bit is that
+           of TextSingleLine, as in Qt.
+    \value AlignVertical_Mask The bits of the vertical alignment.
     \value AlignCenter Centers both ways: \c{AlignHCenter | AlignVCenter}.
-    \value AlignJustify Justifies the text; Nt aligns it left.
-    \value AlignAbsolute Left and right are not swapped in right-to-left text; Nt never swaps them.
 */
 enum AlignmentFlag {
     AlignLeft = 0x0001,
+    AlignLeading = AlignLeft,
     AlignRight = 0x0002,
+    AlignTrailing = AlignRight,
     AlignHCenter = 0x0004,
+    AlignJustify = 0x0008,
+    AlignAbsolute = 0x0010,
+    AlignHorizontal_Mask = AlignLeft | AlignRight | AlignHCenter | AlignJustify | AlignAbsolute,
     AlignTop = 0x0020,
     AlignBottom = 0x0040,
     AlignVCenter = 0x0080,
-    AlignJustify = 0x0008,
-    AlignAbsolute = 0x0010,
+    AlignBaseline = 0x0100,
+    AlignVertical_Mask = AlignTop | AlignBottom | AlignVCenter | AlignBaseline,
     AlignCenter = AlignVCenter | AlignHCenter
 };
+Q_ENUM_NS(AlignmentFlag)
 Q_DECLARE_FLAGS(Alignment, AlignmentFlag)
+Q_FLAG_NS(Alignment)
 Q_DECLARE_OPERATORS_FOR_FLAGS(Alignment)
-/*!
-    \variable Qt::AlignHorizontal_Mask
-    \since 6.0
-    \brief The bits of the horizontal alignment. Qt has it in AlignmentFlag; in Nt it is a constant.
-*/
-constexpr Alignment AlignHorizontal_Mask = AlignLeft | AlignRight | AlignHCenter | AlignJustify | AlignAbsolute;
-/*!
-    \variable Qt::AlignVertical_Mask
-    \since 6.0
-    \brief The bits of the vertical alignment, with the bit of Qt's \c AlignBaseline, which Nt leaves out of
-    AlignmentFlag as it shares its bit with TextSingleLine.
-*/
-constexpr Alignment AlignVertical_Mask = AlignTop | AlignBottom | AlignVCenter | Alignment::fromInt(0x0100);
 
 /*!
     \enum Qt::TextFlag
@@ -786,6 +818,7 @@ constexpr Alignment AlignVertical_Mask = AlignTop | AlignBottom | AlignVCenter |
     \value TextWrapAnywhere Breaks lines between any two characters if a word does not fit.
 */
 enum TextFlag { TextSingleLine = 0x0100, TextDontClip = 0x0200, TextWordWrap = 0x1000, TextWrapAnywhere = 0x2000 };
+Q_ENUM_NS(TextFlag)
 
 /*!
     \enum Qt::TextElideMode
@@ -798,6 +831,7 @@ enum TextFlag { TextSingleLine = 0x0100, TextDontClip = 0x0200, TextWordWrap = 0
     \value ElideNone The text is not shortened.
 */
 enum TextElideMode { ElideLeft, ElideRight, ElideMiddle, ElideNone };
+Q_ENUM_NS(TextElideMode)
 
 /*!
     \enum Qt::TextFormat
@@ -810,6 +844,7 @@ enum TextElideMode { ElideLeft, ElideRight, ElideMiddle, ElideNone };
     \value MarkdownText The text is Markdown. Nt shows it as plain text.
 */
 enum TextFormat { PlainText, RichText, AutoText, MarkdownText };
+Q_ENUM_NS(TextFormat)
 
 /*!
     \enum Qt::WhiteSpaceMode
@@ -822,6 +857,7 @@ enum TextFormat { PlainText, RichText, AutoText, MarkdownText };
     \omitvalue WhiteSpaceModeUndefined
 */
 enum WhiteSpaceMode { WhiteSpaceNormal, WhiteSpacePre, WhiteSpaceNoWrap, WhiteSpaceModeUndefined = -1 };
+Q_ENUM_NS(WhiteSpaceMode)
 
 /*!
     \enum Qt::ScrollBarPolicy
@@ -833,6 +869,7 @@ enum WhiteSpaceMode { WhiteSpaceNormal, WhiteSpacePre, WhiteSpaceNoWrap, WhiteSp
     \value ScrollBarAlwaysOn The scroll bar is always shown.
 */
 enum ScrollBarPolicy { ScrollBarAsNeeded, ScrollBarAlwaysOff, ScrollBarAlwaysOn };
+Q_ENUM_NS(ScrollBarPolicy)
 
 /*!
     \enum Qt::ArrowType
@@ -846,6 +883,7 @@ enum ScrollBarPolicy { ScrollBarAsNeeded, ScrollBarAlwaysOff, ScrollBarAlwaysOn 
     \value RightArrow An arrow that points to the right.
 */
 enum ArrowType { NoArrow, UpArrow, DownArrow, LeftArrow, RightArrow };
+Q_ENUM_NS(ArrowType)
 
 /*!
     \enum Qt::SortOrder
@@ -856,6 +894,7 @@ enum ArrowType { NoArrow, UpArrow, DownArrow, LeftArrow, RightArrow };
     \value DescendingOrder From the largest to the smallest.
 */
 enum SortOrder { AscendingOrder, DescendingOrder };
+Q_ENUM_NS(SortOrder)
 
 /*!
     \enum Qt::ItemSelectionMode
@@ -873,6 +912,7 @@ enum ItemSelectionMode {
     ContainsItemBoundingRect = 0x2,
     IntersectsItemBoundingRect = 0x3
 };
+Q_ENUM_NS(ItemSelectionMode)
 
 /*!
     \enum Qt::FocusReason
@@ -900,6 +940,7 @@ enum FocusReason {
     OtherFocusReason,
     NoFocusReason
 };
+Q_ENUM_NS(FocusReason)
 
 /*!
     \enum Qt::ContextMenuPolicy
@@ -915,6 +956,7 @@ enum FocusReason {
     \value PreventContextMenu The widget has none, and the request goes no further.
 */
 enum ContextMenuPolicy { NoContextMenu, DefaultContextMenu, ActionsContextMenu, CustomContextMenu, PreventContextMenu };
+Q_ENUM_NS(ContextMenuPolicy)
 
 /*!
     \enum Qt::TileRule
@@ -927,6 +969,7 @@ enum ContextMenuPolicy { NoContextMenu, DefaultContextMenu, ActionsContextMenu, 
     \value RoundTile It is repeated a whole number of times, scaled to fit.
 */
 enum TileRule { StretchTile, RepeatTile, RoundTile };
+Q_ENUM_NS(TileRule)
 
 /*!
     \enum Qt::HighDpiScaleFactorRoundingPolicy
@@ -942,6 +985,7 @@ enum TileRule { StretchTile, RepeatTile, RoundTile };
     \value PassThrough Not rounded.
 */
 enum class HighDpiScaleFactorRoundingPolicy { Unset, Round, Ceil, Floor, RoundPreferFloor, PassThrough };
+Q_ENUM_NS(HighDpiScaleFactorRoundingPolicy)
 
 /*!
     \enum Qt::ItemSelectionOperation
@@ -953,6 +997,7 @@ enum class HighDpiScaleFactorRoundingPolicy { Unset, Round, Ceil, Floor, RoundPr
     \value AddToSelection It is added to the selection.
 */
 enum ItemSelectionOperation { ReplaceSelection, AddToSelection };
+Q_ENUM_NS(ItemSelectionOperation)
 
 /*!
     \enum Qt::InputMethodHint
@@ -1010,7 +1055,9 @@ enum InputMethodHint {
     ImhLatinOnly = 0x800000,
     ImhExclusiveInputMask = static_cast<int>(0xffff0000)
 };
+Q_ENUM_NS(InputMethodHint)
 Q_DECLARE_FLAGS(InputMethodHints, InputMethodHint)
+Q_FLAG_NS(InputMethodHints)
 Q_DECLARE_OPERATORS_FOR_FLAGS(InputMethodHints)
 
 /*!
@@ -1063,7 +1110,9 @@ enum InputMethodQuery : unsigned {
                    ImAnchorPosition,
     ImQueryAll = 0xffffffff
 };
+Q_ENUM_NS(InputMethodQuery)
 Q_DECLARE_FLAGS(InputMethodQueries, InputMethodQuery)
+Q_FLAG_NS(InputMethodQueries)
 Q_DECLARE_OPERATORS_FOR_FLAGS(InputMethodQueries)
 
 /*!
@@ -1079,6 +1128,7 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(InputMethodQueries)
     \omitvalue NSizeHints
 */
 enum SizeHint { MinimumSize, PreferredSize, MaximumSize, MinimumDescent, NSizeHints };
+Q_ENUM_NS(SizeHint)
 
 /*!
     \enum Qt::GestureType
@@ -1106,6 +1156,7 @@ enum SizeHint { MinimumSize, PreferredSize, MaximumSize, MinimumDescent, NSizeHi
     \value GestureCanceled A gesture was canceled.
 */
 enum GestureState { NoGesture, GestureStarted = 1, GestureUpdated = 2, GestureFinished = 3, GestureCanceled = 4 };
+Q_ENUM_NS(GestureState)
 
 /*!
     \enum Qt::GestureFlag
@@ -1121,7 +1172,9 @@ enum GestureFlag {
     ReceivePartialGestures = 0x02,
     IgnoredGesturesPropagateToParent = 0x04
 };
+Q_ENUM_NS(GestureFlag)
 Q_DECLARE_FLAGS(GestureFlags, GestureFlag)
+Q_FLAG_NS(GestureFlags)
 Q_DECLARE_OPERATORS_FOR_FLAGS(GestureFlags)
 
 enum GestureType : unsigned {
@@ -1133,6 +1186,7 @@ enum GestureType : unsigned {
     CustomGesture = 0x0100,
     LastGestureType = ~0u
 };
+Q_ENUM_NS(GestureType)
 
 /*!
     \enum Qt::TextInteractionFlag
@@ -1160,7 +1214,9 @@ enum TextInteractionFlag {
     TextEditorInteraction = TextSelectableByMouse | TextSelectableByKeyboard | TextEditable,
     TextBrowserInteraction = TextSelectableByMouse | LinksAccessibleByMouse | LinksAccessibleByKeyboard
 };
+Q_ENUM_NS(TextInteractionFlag)
 Q_DECLARE_FLAGS(TextInteractionFlags, TextInteractionFlag)
+Q_FLAG_NS(TextInteractionFlags)
 Q_DECLARE_OPERATORS_FOR_FLAGS(TextInteractionFlags)
 
 /*!
@@ -1173,6 +1229,7 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(TextInteractionFlags)
     \value IntersectClip The clip becomes the intersection of the two.
 */
 enum ClipOperation { NoClip, ReplaceClip, IntersectClip };
+Q_ENUM_NS(ClipOperation)
 
 /*!
     \enum Qt::ItemFlag
@@ -1203,7 +1260,9 @@ enum ItemFlag {
     ItemNeverHasChildren = 128,
     ItemIsUserTristate = 256
 };
+Q_ENUM_NS(ItemFlag)
 Q_DECLARE_FLAGS(ItemFlags, ItemFlag)
+Q_FLAG_NS(ItemFlags)
 Q_DECLARE_OPERATORS_FOR_FLAGS(ItemFlags)
 
 /*!
@@ -1257,6 +1316,7 @@ enum ItemDataRole {
     WhatsThisPropertyRole = 31,
     UserRole = 0x0100
 };
+Q_ENUM_NS(ItemDataRole)
 
 /*!
     \enum Qt::CheckState
@@ -1266,6 +1326,7 @@ enum ItemDataRole {
     \value Checked The item is checked.
 */
 enum CheckState { Unchecked, PartiallyChecked, Checked };
+Q_ENUM_NS(CheckState)
 
 /*!
     \enum Qt::DropAction
@@ -1280,7 +1341,9 @@ enum CheckState { Unchecked, PartiallyChecked, Checked };
     \value IgnoreAction Ignore the action.
 */
 enum DropAction { CopyAction = 0x1, MoveAction = 0x2, LinkAction = 0x4, ActionMask = 0xff, TargetMoveAction = 0x8002, IgnoreAction = 0x0 };
+Q_ENUM_NS(DropAction)
 Q_DECLARE_FLAGS(DropActions, DropAction)
+Q_FLAG_NS(DropActions)
 Q_DECLARE_OPERATORS_FOR_FLAGS(DropActions)
 
 /*!
@@ -1294,6 +1357,7 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(DropActions)
     \value Dark Light text on dark backgrounds.
 */
 enum class ColorScheme { Unknown, Light, Dark };
+Q_ENUM_NS(ColorScheme)
 
 /*!
     \enum Qt::PermissionStatus
@@ -1307,6 +1371,7 @@ enum class ColorScheme { Unknown, Light, Dark };
     \sa QPermission, QCoreApplication::checkPermission()
 */
 enum class PermissionStatus { Undetermined, Granted, Denied };
+Q_ENUM_NS(PermissionStatus)
 
 /*!
     \enum Qt::ApplicationAttribute
@@ -1373,6 +1438,7 @@ enum ApplicationAttribute {
     AA_DisableSessionManager = 31,
     AA_AttributeCount
 };
+Q_ENUM_NS(ApplicationAttribute)
 
 /*!
     \enum Qt::FocusPolicy
@@ -1392,6 +1458,7 @@ enum FocusPolicy {
     StrongFocus = TabFocus | ClickFocus | 0x8,
     WheelFocus = StrongFocus | 0x4
 };
+Q_ENUM_NS(FocusPolicy)
 
 /*!
     \enum Qt::Orientation
@@ -1404,7 +1471,9 @@ enum FocusPolicy {
     The Orientations type is a typedef for \c{QFlags<Orientation>}.
 */
 enum Orientation { Horizontal = 0x1, Vertical = 0x2 };
+Q_ENUM_NS(Orientation)
 Q_DECLARE_FLAGS(Orientations, Orientation)
+Q_FLAG_NS(Orientations)
 Q_DECLARE_OPERATORS_FOR_FLAGS(Orientations)
 
 /*!
@@ -1416,6 +1485,7 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(Orientations)
     \value SmoothTransformation A bilinear blend of the four nearest pixels.
 */
 enum TransformationMode { FastTransformation, SmoothTransformation };
+Q_ENUM_NS(TransformationMode)
 
 /*!
     \enum Qt::ShortcutContext
@@ -1455,8 +1525,10 @@ enum WindowFrameSection {
     BottomLeftSection,
     TitleBarArea
 };
+Q_ENUM_NS(WindowFrameSection)
 
 enum ShortcutContext { WidgetShortcut, WindowShortcut, ApplicationShortcut, WidgetWithChildrenShortcut };
+Q_ENUM_NS(ShortcutContext)
 
 /*!
     \enum Qt::Edge
@@ -1471,7 +1543,9 @@ enum ShortcutContext { WidgetShortcut, WindowShortcut, ApplicationShortcut, Widg
     The Edges type is a typedef for \c{QFlags<Edge>}.
 */
 enum Edge { TopEdge = 0x00001, LeftEdge = 0x00002, RightEdge = 0x00004, BottomEdge = 0x00008 };
+Q_ENUM_NS(Edge)
 Q_DECLARE_FLAGS(Edges, Edge)
+Q_FLAG_NS(Edges)
 Q_DECLARE_OPERATORS_FOR_FLAGS(Edges)
 
 /*!
@@ -1494,7 +1568,9 @@ enum ScreenOrientation {
     InvertedPortraitOrientation = 0x4,
     InvertedLandscapeOrientation = 0x8
 };
+Q_ENUM_NS(ScreenOrientation)
 Q_DECLARE_FLAGS(ScreenOrientations, ScreenOrientation)
+Q_FLAG_NS(ScreenOrientations)
 Q_DECLARE_OPERATORS_FOR_FLAGS(ScreenOrientations)
 
 /*!
@@ -1517,7 +1593,9 @@ enum TouchPointState {
     TouchPointStationary = 0x04,
     TouchPointReleased = 0x08
 };
+Q_ENUM_NS(TouchPointState)
 Q_DECLARE_FLAGS(TouchPointStates, TouchPointState)
+Q_FLAG_NS(TouchPointStates)
 Q_DECLARE_OPERATORS_FOR_FLAGS(TouchPointStates)
 
 /*!
@@ -1589,7 +1667,9 @@ enum WindowType {
     WindowCloseButtonHint = 0x08000000,
     NoDropShadowWindowHint = 0x40000000
 };
+Q_ENUM_NS(WindowType)
 Q_DECLARE_FLAGS(WindowFlags, WindowType)
+Q_FLAG_NS(WindowFlags)
 Q_DECLARE_OPERATORS_FOR_FLAGS(WindowFlags)
 
 /*!
@@ -1611,7 +1691,9 @@ enum WindowState {
     WindowFullScreen = 0x00000004,
     WindowActive = 0x00000008
 };
+Q_ENUM_NS(WindowState)
 Q_DECLARE_FLAGS(WindowStates, WindowState)
+Q_FLAG_NS(WindowStates)
 Q_DECLARE_OPERATORS_FOR_FLAGS(WindowStates)
 
 /*!
@@ -1624,6 +1706,7 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(WindowStates)
     \value ApplicationModal All the other windows of the application.
 */
 enum WindowModality { NonModal, WindowModal, ApplicationModal };
+Q_ENUM_NS(WindowModality)
 
 /*!
     \enum Qt::CursorShape
@@ -1685,6 +1768,7 @@ enum CursorShape {
     BitmapCursor = 24,
     CustomCursor = 25
 };
+Q_ENUM_NS(CursorShape)
 
 /*!
     \enum Qt::WidgetAttribute
@@ -1760,6 +1844,7 @@ enum WidgetAttribute {
     WA_AcceptTouchEvents = 121,
     WA_AttributeCount = 132
 };
+Q_ENUM_NS(WidgetAttribute)
 
 /*!
     \enum Qt::ToolButtonStyle
@@ -1779,6 +1864,7 @@ enum ToolButtonStyle {
     ToolButtonTextUnderIcon,
     ToolButtonFollowStyle
 };
+Q_ENUM_NS(ToolButtonStyle)
 
 /*!
     \enum Qt::ToolBarArea
@@ -1790,6 +1876,7 @@ enum ToolButtonStyle {
     \value RightToolBarArea The right side.
     \value TopToolBarArea The top, below the menu bar.
     \value BottomToolBarArea The bottom, above the status bar.
+    \value ToolBarArea_Mask The bits of the four sides.
     \value AllToolBarAreas All the sides.
     \value NoToolBarArea None.
 */
@@ -1798,10 +1885,13 @@ enum ToolBarArea {
     RightToolBarArea = 0x2,
     TopToolBarArea = 0x4,
     BottomToolBarArea = 0x8,
-    AllToolBarAreas = 0xf,
+    ToolBarArea_Mask = 0xf,
+    AllToolBarAreas = ToolBarArea_Mask,
     NoToolBarArea = 0
 };
+Q_ENUM_NS(ToolBarArea)
 Q_DECLARE_FLAGS(ToolBarAreas, ToolBarArea)
+Q_FLAG_NS(ToolBarAreas)
 Q_DECLARE_OPERATORS_FOR_FLAGS(ToolBarAreas)
 
 /*!
@@ -1814,6 +1904,7 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(ToolBarAreas)
     \value RightDockWidgetArea The right side.
     \value TopDockWidgetArea The top.
     \value BottomDockWidgetArea The bottom.
+    \value DockWidgetArea_Mask The bits of the four sides.
     \value AllDockWidgetAreas All the sides.
     \value NoDockWidgetArea None.
 */
@@ -1822,10 +1913,13 @@ enum DockWidgetArea {
     RightDockWidgetArea = 0x2,
     TopDockWidgetArea = 0x4,
     BottomDockWidgetArea = 0x8,
-    AllDockWidgetAreas = 0xf,
+    DockWidgetArea_Mask = 0xf,
+    AllDockWidgetAreas = DockWidgetArea_Mask,
     NoDockWidgetArea = 0
 };
+Q_ENUM_NS(DockWidgetArea)
 Q_DECLARE_FLAGS(DockWidgetAreas, DockWidgetArea)
+Q_FLAG_NS(DockWidgetAreas)
 Q_DECLARE_OPERATORS_FOR_FLAGS(DockWidgetAreas)
 
 /*!
@@ -1842,6 +1936,7 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(DockWidgetAreas)
     \value Sunday Sunday, 7.
 */
 enum DayOfWeek { Monday = 1, Tuesday = 2, Wednesday = 3, Thursday = 4, Friday = 5, Saturday = 6, Sunday = 7 };
+Q_ENUM_NS(DayOfWeek)
 
 /*!
     \enum Qt::LayoutDirection
@@ -1855,6 +1950,7 @@ enum DayOfWeek { Monday = 1, Tuesday = 2, Wednesday = 3, Thursday = 4, Friday = 
     \sa QLocale::textDirection()
 */
 enum LayoutDirection { LeftToRight, RightToLeft, LayoutDirectionAuto };
+Q_ENUM_NS(LayoutDirection)
 
 /*!
     \enum Qt::ApplicationState
@@ -1876,7 +1972,9 @@ enum ApplicationState {
     ApplicationInactive = 0x00000002,
     ApplicationActive = 0x00000004
 };
+Q_ENUM_NS(ApplicationState)
 Q_DECLARE_FLAGS(ApplicationStates, ApplicationState)
+Q_FLAG_NS(ApplicationStates)
 
 /*!
     \enum Qt::CursorMoveStyle
@@ -1888,6 +1986,7 @@ Q_DECLARE_FLAGS(ApplicationStates, ApplicationState)
     \value VisualMoveStyle The cursor moves to the next character on the screen.
 */
 enum CursorMoveStyle { LogicalMoveStyle, VisualMoveStyle };
+Q_ENUM_NS(CursorMoveStyle)
 
 /*!
     \enum Qt::UIEffect
@@ -1912,6 +2011,7 @@ enum UIEffect {
     UI_FadeTooltip,
     UI_AnimateToolBox
 };
+Q_ENUM_NS(UIEffect)
 
 /*!
     \enum Qt::NavigationMode
@@ -1932,6 +2032,7 @@ enum NavigationMode {
     NavigationModeCursorAuto,
     NavigationModeCursorForceVisible
 };
+Q_ENUM_NS(NavigationMode)
 
 /*!
     \enum Qt::Corner
@@ -1957,8 +2058,10 @@ enum NavigationMode {
     \value AnchorBottom The bottom edge.
 */
 enum AnchorPoint { AnchorLeft = 0, AnchorHorizontalCenter, AnchorRight, AnchorTop, AnchorVerticalCenter, AnchorBottom };
+Q_ENUM_NS(AnchorPoint)
 
 enum Corner { TopLeftCorner = 0x00000, TopRightCorner = 0x00001, BottomLeftCorner = 0x00002, BottomRightCorner = 0x00003 };
+Q_ENUM_NS(Corner)
 
 /*!
     \enum Qt::MatchFlag
@@ -1991,7 +2094,9 @@ enum MatchFlag {
     MatchWrap = 32,
     MatchRecursive = 64
 };
+Q_ENUM_NS(MatchFlag)
 Q_DECLARE_FLAGS(MatchFlags, MatchFlag)
+Q_FLAG_NS(MatchFlags)
 Q_DECLARE_OPERATORS_FOR_FLAGS(MatchFlags)
 
 /*!

@@ -1539,26 +1539,31 @@ int QMetaEnum::keysToValue(const char *keys, bool *ok) const {
 }
 
 /*!
-    Returns the keys whose values are set in \a value, separated by \c{|}. A value of 0 gives
+    Returns the keys whose values are set in \a value, separated by \c{|}, in the order of the declaration. A key
+    that names several bits stands for them, so that \c{Qt::AlignHCenter | Qt::AlignVCenter} gives \c "AlignCenter". Of several keys with the same value the last declared is used, so that \c{Qt::AlignLeft | Qt::AlignTop} gives
+    \c "AlignLeading|AlignTop". A value of 0 gives
     the key whose value is 0, if there is one. Bits that no key accounts for are ignored.
 
     \sa keysToValue(), valueToKey()
 */
 QByteArray QMetaEnum::valueToKeys(int value) const {
-    QByteArray keys;
     if (!isValid())
-        return keys;
-    if (value == 0) {
-        const char *k = valueToKey(0);
-        return k ? QByteArray(k) : QByteArray();
-    }
-    for (int i = 0; i < keyCount(); ++i) {
+        return QByteArray();
+    // From the last key to the first, so that a key declared after its parts (AlignCenter) takes them.
+    std::vector<const char *> names;
+    int rest = value;
+    for (int i = keyCount() - 1; i >= 0; --i) {
         const int v = data().keys[i].value;
-        if (v != 0 && (value & v) == v) {
-            if (!keys.isEmpty())
-                keys.append('|');
-            keys.append(data().keys[i].name);
+        if (v == value || (v != 0 && (rest & v) == v)) {
+            rest &= ~v;
+            names.push_back(data().keys[i].name);
         }
+    }
+    QByteArray keys;
+    for (auto it = names.rbegin(); it != names.rend(); ++it) {
+        if (!keys.isEmpty())
+            keys.append('|');
+        keys.append(*it);
     }
     return keys;
 }
@@ -1603,12 +1608,18 @@ const QtPrivate::MetaPropertyData &QMetaProperty::data() const { return mobj->d.
 const char *QMetaProperty::name() const { return isValid() ? data().name : nullptr; }
 
 /*!
-    Returns the name of the type of the property as it is declared, such as \c{"int"} or
-    \c{"Counter::Mode"}.
+    Returns the name of the type of the property: the name of its QMetaType, such as \c{"int"},
+    \c{"Counter::Mode"} or \c{"QFlags<Qt::AlignmentFlag>"}, whatever alias the declaration uses. A type that has no
+    QMetaType keeps the name of the declaration.
 
     \sa metaType()
 */
-const char *QMetaProperty::typeName() const { return isValid() ? data().typeName : nullptr; }
+const char *QMetaProperty::typeName() const {
+    if (!isValid())
+        return nullptr;
+    const char *name = metaType().name();
+    return name && *name ? name : data().typeName;
+}
 
 /*!
     Returns the QMetaType of the property, or an invalid QMetaType if the type is not known.

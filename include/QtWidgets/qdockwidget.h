@@ -15,6 +15,8 @@ class QDockWidget : public QWidget {
     Q_PROPERTY(bool floating READ isFloating WRITE setFloating NOTIFY topLevelChanged)
     Q_PROPERTY(DockWidgetFeatures features READ features WRITE setFeatures NOTIFY featuresChanged)
     Q_PROPERTY(Qt::DockWidgetAreas allowedAreas READ allowedAreas WRITE setAllowedAreas NOTIFY allowedAreasChanged)
+    Q_PROPERTY(QString windowTitle READ windowTitle WRITE setWindowTitle)
+    Q_PROPERTY(Qt::DockWidgetArea dockLocation READ dockLocation WRITE setDockLocation NOTIFY dockLocationChanged)
 public:
     enum DockWidgetFeature {
         DockWidgetClosable = 0x01,
@@ -25,6 +27,7 @@ public:
         NoDockWidgetFeatures = 0x00
     };
     Q_DECLARE_FLAGS(DockWidgetFeatures, DockWidgetFeature)
+    Q_FLAG(DockWidgetFeatures)
 
     explicit QDockWidget(const QString &title, QWidget *parent = nullptr, Qt::WindowFlags flags = Qt::WindowFlags());
     explicit QDockWidget(QWidget *parent = nullptr, Qt::WindowFlags flags = Qt::WindowFlags());
@@ -36,6 +39,8 @@ public:
     DockWidgetFeatures features() const { return m_features; }
     void setFloating(bool floating);
     bool isFloating() const { return isWindow(); }
+    Qt::DockWidgetArea dockLocation() const;
+    void setDockLocation(Qt::DockWidgetArea area);
     void setAllowedAreas(Qt::DockWidgetAreas areas);
     Qt::DockWidgetAreas allowedAreas() const { return m_allowedAreas; }
     bool isAreaAllowed(Qt::DockWidgetArea area) const { return m_allowedAreas.testFlag(area); }

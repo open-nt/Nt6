@@ -25,8 +25,9 @@
     it has been added to a widget of the window that has the focus, with QWidget::addAction() or to a menu.
 
     \differences
-    There is no \c menuRole(), \c priority(), \c autoRepeat(), \c whatsThis() or \c iconVisibleInMenu(). \c menu() is a template that takes the pointer type to cast to, as in Qt 6,
-    and setMenu() takes a \c QObject so that QtGui does not depend on QtWidgets.
+    \c menu() is a template that takes the pointer type to cast to, as in Qt 6, and setMenu() takes a \c QObject so
+    that QtGui does not depend on QtWidgets. priority() is kept for the application: tool bars do not use it.
+    resetEnabled() enables the action; it does not look at the action group.
     \enddifferences
 
     \sa QActionGroup, QMenu, QKeySequence
@@ -178,6 +179,29 @@ void QAction::setMenuRole(MenuRole menuRole) {
     if (menuRole == m_menuRole)
         return;
     m_menuRole = menuRole;
+    emit changed();
+}
+
+/*!
+    \fn QAction::Priority QAction::priority() const
+    \since 6.3
+
+    Returns the priority of the action, QAction::NormalPriority unless setPriority() changed it.
+
+    \sa setPriority()
+*/
+
+/*!
+    \since 6.3
+
+    Sets the priority of the action to \a priority and emits changed().
+
+    \sa priority()
+*/
+void QAction::setPriority(Priority priority) {
+    if (priority == m_priority)
+        return;
+    m_priority = priority;
     emit changed();
 }
 
@@ -480,6 +504,15 @@ void QAction::setEnabled(bool enabled) {
     if (was != isEnabled())
         emit enabledChanged(isEnabled());
 }
+
+/*!
+    \since 6.3
+
+    Enables the action again: the \c RESET function of the \c enabled property.
+
+    \sa setEnabled()
+*/
+void QAction::resetEnabled() { setEnabled(true); }
 
 /*!
     \fn void QAction::setDisabled(bool disabled)

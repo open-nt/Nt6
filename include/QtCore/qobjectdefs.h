@@ -4,6 +4,7 @@
 #include <QtCore/qbytearray.h>
 #include <QtCore/qglobal.h>
 #include <QtCore/qnamespace.h>
+#include <QtCore/qtmetamacros.h>
 
 #include <cstddef>
 #include <cstring>
@@ -319,17 +320,11 @@ public:                                                                         
     static void qt_static_metacall(QObject *, QMetaObject::Call, int, void **);                                        \
                                                                                                                        \
 private:
-#define Q_NAMESPACE extern const QMetaObject staticMetaObject;
-#define Q_NAMESPACE_EXPORT(...) Q_NAMESPACE
 
 #define Q_ENUM(ENUM)                                                                                                   \
     friend constexpr const QMetaObject *qt_getEnumMetaObject(ENUM) noexcept { return &staticMetaObject; }              \
     friend constexpr const char *qt_getEnumName(ENUM) noexcept { return #ENUM; }
 #define Q_FLAG(ENUM) Q_ENUM(ENUM)
-#define Q_ENUM_NS(ENUM)                                                                                                \
-    inline constexpr const QMetaObject *qt_getEnumMetaObject(ENUM) noexcept { return &staticMetaObject; }              \
-    inline constexpr const char *qt_getEnumName(ENUM) noexcept { return #ENUM; }
-#define Q_FLAG_NS(ENUM) Q_ENUM_NS(ENUM)
 
 #define Q_ARG(type, data) QArgument<type>(#type, data)
 #define Q_RETURN_ARG(type, data) QReturnArgument<type>(#type, data)

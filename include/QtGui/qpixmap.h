@@ -10,6 +10,9 @@
 #include <QtGui/qpaintdevice.h>
 
 class QIODevice;
+class QImageReader;
+class QRegion;
+class QTransform;
 
 class QVariant;
 
@@ -31,6 +34,8 @@ public:
     QSize size() const { return m_image.size(); }
     QRect rect() const { return m_image.rect(); }
     bool hasAlphaChannel() const { return m_image.hasAlphaChannel(); }
+    bool hasAlpha() const { return m_image.hasAlphaChannel(); }
+    static int defaultDepth() { return 32; }
     void fill(const QColor &color = Qt::white);
     QPixmap copy(const QRect &rect = QRect()) const;
     QPixmap copy(int x, int y, int width, int height) const { return copy(QRect(x, y, width, height)); }
@@ -49,9 +54,21 @@ public:
         return fromImage(m_image.scaledToHeight(height, mode));
     }
     QImage toImage() const { return m_image; }
+    qint64 cacheKey() const { return m_image.cacheKey(); }
+    void detach() { m_image.detach(); }
+    bool isDetached() const { return m_image.isDetached(); }
+    QPixmap transformed(const QTransform &transform, Qt::TransformationMode mode = Qt::FastTransformation) const;
+    static QTransform trueMatrix(const QTransform &matrix, int width, int height);
+    void scroll(int dx, int dy, const QRect &rect, QRegion *exposed = nullptr);
+    void scroll(int dx, int dy, int x, int y, int width, int height, QRegion *exposed = nullptr) {
+        scroll(dx, dy, QRect(x, y, width, height), exposed);
+    }
     void setDevicePixelRatio(qreal scaleFactor) { m_image.setDevicePixelRatio(scaleFactor); }
     QSizeF deviceIndependentSize() const;
     static QPixmap fromImage(const QImage &image);
+    static QPixmap fromImage(QImage &&image);
+    static QPixmap fromImageReader(QImageReader *imageReader);
+    bool convertFromImage(const QImage &image);
     bool load(const QString &fileName, const char *format = nullptr);
     bool loadFromData(const uchar *data, uint len, const char *format = nullptr);
     bool loadFromData(QByteArrayView data, const char *format = nullptr);

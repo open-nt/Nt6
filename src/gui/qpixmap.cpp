@@ -2,10 +2,15 @@
 #include <QtGui/qpixmap.h>
 
 #include <QtCore/qvariant.h>
+#include <QtGui/qimagereader.h>
 #include <QtGui/qpaintengine.h>
+#include <QtGui/qpainter.h>
+#include <QtGui/qregion.h>
+#include <QtGui/qtransform.h>
 
 #include <QtCore/qiodevice.h>
 
+#include <cstring>
 #include <utility>
 
 /*!
@@ -174,6 +179,109 @@ QPixmap QPixmap::copy(const QRect &rect) const { return fromImage(m_image.copy(r
 */
 
 /*!
+    \fn qint64 QPixmap::cacheKey() const
+
+    Returns a number that identifies the contents of the pixmap: the QImage::cacheKey() of its pixels.
+
+    Copies share the key until one of them is drawn on or filled, which changes it. A null pixmap returns 0.
+*/
+
+/*!
+    \fn void QPixmap::detach()
+
+    Gives the pixmap its own copy of the pixels, if it shares them with another pixmap or image.
+
+    \sa isDetached()
+*/
+
+/*!
+    \fn bool QPixmap::isDetached() const
+
+    Returns \c true if the pixmap shares its pixels with no other pixmap or image.
+
+    \sa detach()
+*/
+
+/*!
+    \fn bool QPixmap::hasAlpha() const
+
+    Returns \c true if the pixmap has an alpha channel: the same as hasAlphaChannel().
+*/
+
+/*!
+    \fn int QPixmap::defaultDepth()
+
+    Returns the depth of a new pixmap in bits: always 32.
+*/
+
+/*!
+    Returns the pixmap transformed by \a transform, in a pixmap just large enough to hold the result. The
+    translation of \a transform is ignored: the matrix used is trueMatrix(). Pixels the result does not cover are
+    transparent. With \a mode Qt::SmoothTransformation the pixels are filtered.
+
+    Returns a null pixmap for a null pixmap, and where the result has no area.
+
+    \sa trueMatrix(), scaled()
+*/
+QPixmap QPixmap::transformed(const QTransform &transform, Qt::TransformationMode mode) const {
+    if (m_image.isNull())
+        return QPixmap();
+    const QRect bounds = transform.mapRect(m_image.rect());
+    if (bounds.width() <= 0 || bounds.height() <= 0)
+        return QPixmap();
+    QImage source = m_image;
+    if (source.devicePixelRatio() != 1.0)
+        source.setDevicePixelRatio(1.0); // pixel for pixel
+    QImage out(bounds.size(), QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+    {
+        QPainter painter(&out);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, mode == Qt::SmoothTransformation);
+        painter.setTransform(trueMatrix(transform, m_image.width(), m_image.height()));
+        painter.drawImage(QPointF(0, 0), source);
+    }
+    out.setDevicePixelRatio(m_image.devicePixelRatio());
+    return fromImage(std::move(out));
+}
+
+/*!
+    Returns the matrix transformed() uses for a pixmap of \a width by \a height pixels and \a matrix: \a matrix
+    followed by the translation that puts the top left corner of the transformed rectangle's bounds at (0, 0).
+
+    \sa transformed()
+*/
+QTransform QPixmap::trueMatrix(const QTransform &matrix, int width, int height) {
+    const QRect bounds = matrix.mapRect(QRect(0, 0, width, height));
+    return matrix * QTransform::fromTranslate(-bounds.x(), -bounds.y());
+}
+
+/*!
+    Moves the pixels of \a rect by (\a dx, \a dy), in pixels. Pixels moved out of \a rect are lost, and the
+    pixels nothing moved onto keep what they held; \a exposed, if given, is set to that part of \a rect.
+
+    \fn void QPixmap::scroll(int dx, int dy, int x, int y, int width, int height, QRegion *exposed)
+    \overload
+*/
+void QPixmap::scroll(int dx, int dy, const QRect &rect, QRegion *exposed) {
+    const QRect area = rect.intersected(m_image.rect());
+    if (m_image.isNull() || area.isEmpty() || (dx == 0 && dy == 0)) {
+        if (exposed)
+            *exposed = QRegion();
+        return;
+    }
+    const QRect dest = area.translated(dx, dy).intersected(area);
+    if (!dest.isEmpty()) {
+        const QImage moved = m_image.copy(dest.translated(-dx, -dy));
+        const int bytesPerPixel = m_image.depth() / 8;
+        for (int y = 0; y < dest.height(); ++y)
+            std::memcpy(m_image.scanLine(dest.y() + y) + dest.x() * bytesPerPixel, moved.constScanLine(y),
+                        static_cast<size_t>(dest.width()) * static_cast<size_t>(bytesPerPixel));
+    }
+    if (exposed)
+        *exposed = dest.isEmpty() ? QRegion(area) : QRegion(area).subtracted(QRegion(dest));
+}
+
+/*!
     Returns a pixmap with the pixels of \a image.
 
     \sa toImage()
@@ -183,6 +291,42 @@ QPixmap QPixmap::fromImage(const QImage &image) {
     if (!image.isNull())
         pixmap.m_image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     return pixmap;
+}
+
+/*!
+    \overload
+
+    Takes the pixels of \a image without copying them where its format is already the pixmap's.
+*/
+QPixmap QPixmap::fromImage(QImage &&image) {
+    QPixmap pixmap;
+    if (image.isNull())
+        return pixmap;
+    if (image.format() == QImage::Format_ARGB32_Premultiplied)
+        pixmap.m_image = std::move(image);
+    else
+        pixmap.m_image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    return pixmap;
+}
+
+/*!
+    Returns a pixmap of the image \a imageReader reads next, or a null pixmap if it reads none or is \c nullptr.
+
+    \sa fromImage()
+*/
+QPixmap QPixmap::fromImageReader(QImageReader *imageReader) {
+    return imageReader ? fromImage(imageReader->read()) : QPixmap();
+}
+
+/*!
+    Replaces the pixmap with the pixels of \a image and returns \c true, or makes it null and returns \c false
+    if \a image is null.
+
+    \sa fromImage()
+*/
+bool QPixmap::convertFromImage(const QImage &image) {
+    *this = fromImage(image);
+    return !isNull();
 }
 
 /*!

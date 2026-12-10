@@ -728,6 +728,63 @@ static void testTransformedImages() {
     }
 }
 
+static void testPixmapCacheKey() {
+    CHECK(QPixmap().cacheKey() == 0);
+    QPixmap a(8, 8);
+    a.fill(Qt::red);
+    const qint64 filled = a.cacheKey();
+    CHECK(filled != 0);
+    QPixmap b = a;
+    CHECK(b.cacheKey() == filled); // copies share the key
+    b.fill(Qt::blue);
+    CHECK(b.cacheKey() != filled && a.cacheKey() == filled); // writing to a copy gives it its own key
+    CHECK(QPixmap::fromImage(a.toImage()).cacheKey() == filled);
+}
+
+static void testPixmapCalls() {
+    const QPixmap source = QPixmap::fromImage(quadrants()); // red, green / blue, black; 10 px each
+    CHECK(QPixmap::defaultDepth() == 32 && source.hasAlpha() == source.hasAlphaChannel());
+
+    // detach(): a copy shares the pixels until detached; the pixels stay the same.
+    QPixmap copy = source;
+    CHECK(!copy.isDetached());
+    copy.detach();
+    CHECK(copy.isDetached() && copy.toImage().pixel(15, 5) == source.toImage().pixel(15, 5));
+
+    // transformed(): 90 degrees clockwise puts red top right, green bottom right, blue top left.
+    QTransform quarter;
+    quarter.rotate(90);
+    const QImage turned = source.transformed(quarter).toImage();
+    CHECK(turned.size() == QSize(20, 20));
+    CHECK(color(turned.pixel(15, 5), 255, 0, 0) && color(turned.pixel(15, 15), 0, 255, 0));
+    CHECK(color(turned.pixel(5, 5), 0, 0, 255) && color(turned.pixel(5, 15), 0, 0, 0));
+    // The translation of the matrix is ignored, and the result holds the whole image.
+    const QTransform moved = QTransform::fromTranslate(100, 50) * QTransform::fromScale(2, 1);
+    CHECK(source.transformed(moved).size() == QSize(40, 20));
+    CHECK(QPixmap::trueMatrix(moved, 20, 20).mapRect(QRect(0, 0, 20, 20)) == QRect(0, 0, 40, 20));
+    CHECK(QPixmap().transformed(quarter).isNull());
+
+    // scroll(): the right half moves over the left half; the right half is what was exposed.
+    QPixmap scrolled = source;
+    QRegion exposed;
+    scrolled.scroll(-10, 0, scrolled.rect(), &exposed);
+    const QImage after = scrolled.toImage();
+    CHECK(color(after.pixel(5, 5), 0, 255, 0) && color(after.pixel(5, 15), 0, 0, 0));
+    CHECK(color(after.pixel(15, 5), 0, 255, 0)); // not moved onto: kept
+    CHECK(exposed.boundingRect() == QRect(10, 0, 10, 20));
+    CHECK(color(source.toImage().pixel(5, 5), 255, 0, 0)); // the pixmap it was copied from is untouched
+
+    // convertFromImage(), fromImage(QImage &&), fromImageReader()
+    QPixmap converted;
+    CHECK(converted.convertFromImage(quadrants()) && converted.size() == QSize(20, 20));
+    CHECK(!converted.convertFromImage(QImage()) && converted.isNull());
+    QImage own(4, 4, QImage::Format_ARGB32_Premultiplied);
+    own.fill(Qt::red);
+    const qint64 key = own.cacheKey();
+    CHECK(QPixmap::fromImage(std::move(own)).cacheKey() == key); // taken, not copied
+    CHECK(QPixmap::fromImageReader(nullptr).isNull());
+}
+
 static void testImageCacheKey() {
     QImage a(8, 8, QImage::Format_ARGB32_Premultiplied);
     CHECK(QImage().cacheKey() == 0 && a.cacheKey() != 0);
@@ -955,6 +1012,8 @@ int main(int argc, char *argv[]) {
     testSvgPaths();
     testTransformedImages();
     testImageCacheKey();
+    testPixmapCacheKey();
+    testPixmapCalls();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

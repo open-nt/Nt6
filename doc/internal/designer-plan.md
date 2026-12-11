@@ -410,3 +410,8 @@ Milestone 9, Form Settings: the dialog has the translation switch (`idbasedtr`) 
 Milestone 8, task menu extension: a double click on a widget runs `preferredEditAction()` of its
 `QDesignerTaskMenuExtension` before the in-place text editor. The container, property sheet and member sheet
 extensions are still not declared.
+
+Milestone 5, rich text: the property editor edits `toolTip`, `whatsThis` and `statusTip` in a rich text dialog (bold,
+italic, underline, colour and alignment tools over a `QTextEdit`, and a Source tab with the HTML). Not covered by a
+test: the dialog is modal and the editor has no hook for it. Left from milestone 5: "detect from widget" in the palette
+editor.

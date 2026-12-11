@@ -32,7 +32,10 @@
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qsizepolicy.h>
 #include <QtWidgets/qstyleditemdelegate.h>
+#include <QtWidgets/qplaintextedit.h>
+#include <QtWidgets/qtabwidget.h>
 #include <QtWidgets/qtablewidget.h>
+#include <QtWidgets/qtextedit.h>
 #include <QtWidgets/qtreewidget.h>
 #include <QtWidgets/qboxlayout.h>
 
@@ -55,6 +58,67 @@ enum Kind { Group, Plain, Bool, Enum, Flags, FlagBit, Size, Point, Rect, Policy,
 bool isLongText(const QMetaProperty &p) {
     const QByteArray n = p.name();
     return n == "styleSheet" || n == "toolTip" || n == "whatsThis" || n == "statusTip" || n == "accessibleDescription";
+}
+
+// A dialog for rich text: a tool bar of formatting tools over the text, and a tab with the HTML itself. Returns false
+// if it is cancelled.
+bool editRichText(QWidget *parent, const QString &title, QString *text) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle(title);
+    auto *tabs = new QTabWidget(&dialog);
+    auto *page = new QWidget(tabs);
+    auto *rich = new QTextEdit(page);
+    auto *source = new QPlainTextEdit(tabs);
+    if (Qt::mightBeRichText(*text))
+        rich->setHtml(*text);
+    else
+        rich->setPlainText(*text);
+    auto *tools = new QHBoxLayout;
+    auto tool = [&](const QString &label, bool checkable, auto apply) {
+        auto *b = new QPushButton(label, page);
+        b->setCheckable(checkable);
+        b->setAutoDefault(false);
+        QObject::connect(b, &QPushButton::clicked, rich, [rich, b, apply] { apply(rich, b->isChecked()); });
+        tools->addWidget(b);
+        return b;
+    };
+    tool(QObject::tr("Bold"), true, [](QTextEdit *e, bool on) {
+        e->setFontWeight(on ? 700 : 400);
+    })->setToolTip(QObject::tr("Bold"));
+    tool(QObject::tr("Italic"), true, [](QTextEdit *e, bool on) { e->setFontItalic(on); });
+    tool(QObject::tr("Underline"), true, [](QTextEdit *e, bool on) { e->setFontUnderline(on); });
+    tool(QObject::tr("Color..."), false, [parent](QTextEdit *e, bool) {
+        const QColor c = QColorDialog::getColor(Qt::black, parent);
+        if (c.isValid())
+            e->setTextColor(c);
+    });
+    tool(QObject::tr("Left"), false, [](QTextEdit *e, bool) { e->setAlignment(Qt::AlignLeft); });
+    tool(QObject::tr("Center"), false, [](QTextEdit *e, bool) { e->setAlignment(Qt::AlignHCenter); });
+    tool(QObject::tr("Right"), false, [](QTextEdit *e, bool) { e->setAlignment(Qt::AlignRight); });
+    tools->addStretch();
+    auto *pageLayout = new QVBoxLayout(page);
+    pageLayout->addLayout(tools);
+    pageLayout->addWidget(rich);
+    tabs->addTab(page, QObject::tr("Rich Text"));
+    tabs->addTab(source, QObject::tr("Source"));
+    // Each tab starts from the other one's text.
+    QObject::connect(tabs, &QTabWidget::currentChanged, &dialog, [=](int i) {
+        if (i == 1)
+            source->setPlainText(rich->toHtml());
+        else
+            rich->setHtml(source->toPlainText());
+    });
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(tabs);
+    layout->addWidget(buttons);
+    dialog.resize(520, 360);
+    if (dialog.exec() != QDialog::Accepted)
+        return false;
+    *text = tabs->currentIndex() == 1 ? source->toPlainText() : rich->toHtml();
+    return true;
 }
 
 // A table of the colour roles in the three groups; a double click on a cell chooses its colour.
@@ -613,6 +677,12 @@ void PropertyEditor::openDialog(QTreeWidgetItem *item, int column) {
         const QPalette edited = editPalette(this, current.value<QPalette>());
         if (edited != current.value<QPalette>())
             result = QVariant::fromValue(edited);
+    } else if (type == QMetaType::QString &&
+               (property == QLatin1String("toolTip") || property == QLatin1String("whatsThis") ||
+                property == QLatin1String("statusTip"))) {
+        QString text = current.toString();
+        if (editRichText(this, tr("Edit %1").arg(property), &text))
+            result = text;
     } else if (type == QMetaType::QString) {
         bool ok = false;
         const QString text =

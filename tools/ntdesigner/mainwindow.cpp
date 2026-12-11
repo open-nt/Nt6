@@ -279,7 +279,16 @@ DesignerMainWindow::DesignerMainWindow(QWidget *parent)
     updateActions();
 }
 
-DesignerMainWindow::~DesignerMainWindow() = default;
+DesignerMainWindow::~DesignerMainWindow() {
+    // The forms are deleted after this window's members, by ~QWidget(): their destroyed() handlers would use
+    // m_backupIds when it is gone. Cut them off and remove the backups here.
+    const QDir dir(backupDirectory());
+    for (auto it = m_backupIds.cbegin(); it != m_backupIds.cend(); ++it) {
+        disconnect(it.key(), &QObject::destroyed, this, nullptr);
+        QFile::remove(dir.filePath(it.value() + QStringLiteral(".ui")));
+        QFile::remove(dir.filePath(it.value() + QStringLiteral(".txt")));
+    }
+}
 
 void DesignerMainWindow::createDocks() {
     auto dock = [this](const QString &title, const QString &name, QWidget *w, Qt::DockWidgetArea area) {
@@ -939,6 +948,10 @@ void DesignerMainWindow::formSettings() {
     functionsLayout->addRow(tr("Spacing function:"), spacingFunction);
     auto *includes = new QPlainTextEdit(now.includes.join(QLatin1Char('\n')), &dialog);
     includes->setMaximumHeight(80);
+    auto *idBased = new QCheckBox(tr("Use &ids to look up translations"), &dialog);
+    idBased->setChecked(now.idBasedTranslation);
+    auto *connectByName = new QCheckBox(tr("Call connectSlotsByName() in the generated code"), &dialog);
+    connectByName->setChecked(now.connectSlotsByName);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -950,10 +963,14 @@ void DesignerMainWindow::formSettings() {
     layout->addRow(defaults);
     layout->addRow(functions);
     layout->addRow(tr("&Include hints (one a line, <name> for a global header):"), includes);
+    layout->addRow(idBased);
+    layout->addRow(connectByName);
     layout->addRow(buttons);
     if (dialog.exec() != QDialog::Accepted)
         return;
     FormSettings next;
+    next.idBasedTranslation = idBased->isChecked();
+    next.connectSlotsByName = connectByName->isChecked();
     next.author = author->text();
     next.comment = comment->toPlainText();
     next.exportMacro = exportMacro->text();

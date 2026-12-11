@@ -70,13 +70,16 @@ struct FormSettings {
     int margin = 0, spacing = 0;
     bool layoutFunction = false; // the layoutfunction element: functions that give them
     QString marginFunction, spacingFunction;
-    QStringList includes; // the include hints: a header name for a local one, <name> for a global one
+    QStringList includes;            // the include hints: a header name for a local one, <name> for a global one
+    bool idBasedTranslation = false; // the idbasedtr attribute: translations are looked up by id
+    bool connectSlotsByName = true;  // the connectslotsbyname attribute: false leaves out the call
 
     friend bool operator==(const FormSettings &a, const FormSettings &b) {
         return a.author == b.author && a.comment == b.comment && a.exportMacro == b.exportMacro &&
                a.pixmapFunction == b.pixmapFunction && a.layoutDefault == b.layoutDefault && a.margin == b.margin &&
                a.spacing == b.spacing && a.layoutFunction == b.layoutFunction && a.marginFunction == b.marginFunction &&
-               a.spacingFunction == b.spacingFunction && a.includes == b.includes;
+               a.spacingFunction == b.spacingFunction && a.includes == b.includes &&
+               a.idBasedTranslation == b.idBasedTranslation && a.connectSlotsByName == b.connectSlotsByName;
     }
 };
 

@@ -403,3 +403,6 @@ menu title renames it. Left in milestone 6: the pages of `QMdiArea`.
 
 Milestone 6, `QMdiArea`: the sub-windows are pages (`PageKind::Mdi`): the context menu inserts, deletes and reorders
 them, and a new one is a 200x120 `QWidget`. Milestone 6 is done.
+
+Milestone 9, Form Settings: the dialog has the translation switch (`idbasedtr`) and the `connectSlotsByName` switch
+(`connectslotsbyname="false"`), both attributes of `<ui>`; they are written only when they differ from the default.

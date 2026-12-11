@@ -1290,8 +1290,12 @@ static void testFormSettings() {
     s.spacing = 4;
     s.pixmapFunction = QStringLiteral("qPixmap");
     s.includes = {QStringLiteral("mine.h"), QStringLiteral("<QtCore/qglobal.h>")};
+    s.idBasedTranslation = true;
+    s.connectSlotsByName = false;
     form.setFormSettings(s);
     const QString text = form.contents();
+    CHECK(text.contains(QLatin1String("idbasedtr=\"true\"")) &&
+          text.contains(QLatin1String("connectslotsbyname=\"false\"")));
     CHECK(text.contains(QLatin1String("<author>Ada</author>")));
     CHECK(text.indexOf(QLatin1String("<author>")) < text.indexOf(QLatin1String("<class>")));
     CHECK(text.indexOf(QLatin1String("<layoutdefault")) > text.indexOf(QLatin1String("</widget>")));

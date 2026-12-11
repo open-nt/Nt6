@@ -540,6 +540,8 @@ FormSettings FormWindow::formSettings() const {
             f.includes << (i->attribute(QStringLiteral("location")) == QLatin1String("global")
                                ? QLatin1Char('<') + i->text + QLatin1Char('>')
                                : i->text);
+    f.idBasedTranslation = m_ui->attribute(QStringLiteral("idbasedtr")) == QLatin1String("true");
+    f.connectSlotsByName = m_ui->attribute(QStringLiteral("connectslotsbyname")) != QLatin1String("false");
     return f;
 }
 
@@ -578,6 +580,13 @@ void FormWindow::setFormSettings(const FormSettings &f) {
         putUiChild(ui, QStringLiteral("layoutdefault"), layoutDefault);
         putUiChild(ui, QStringLiteral("layoutfunction"), layoutFunction);
         putUiChild(ui, QStringLiteral("includes"), includes);
+        ui.attributes.removeIf([](const auto &a) {
+            return a.first == QLatin1String("idbasedtr") || a.first == QLatin1String("connectslotsbyname");
+        });
+        if (f.idBasedTranslation)
+            ui.setAttribute(QStringLiteral("idbasedtr"), QStringLiteral("true"));
+        if (!f.connectSlotsByName)
+            ui.setAttribute(QStringLiteral("connectslotsbyname"), QStringLiteral("false"));
         for (const QWidget *w : selectedWidgets())
             selection << w->objectName();
         return true;

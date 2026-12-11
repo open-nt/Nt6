@@ -93,7 +93,7 @@ Classes with `Q_OBJECT` need one more line, `nt_enable_automoc(hello)`; see [ntm
 
 | System | Command |
 |---|---|
-| Ubuntu 22.04, 24.04, 26.04 | add the signed [apt repository](https://open-nt.github.io/Nt6/install.html), then `sudo apt install libnt6-dev nt6-tools` |
+| Ubuntu 22.04, 24.04, 26.04 | add the signed [apt repository](https://open-nt.github.io/Nt6/install.html), then `sudo apt install libnt6-dev nt6-tools nt6-linguist` |
 | Any Linux with snapd | `sudo snap install open-nt6 --channel=candidate` ([Snap Store](https://snapcraft.io/open-nt6); pass `-DCMAKE_PREFIX_PATH=/snap/open-nt6/current/usr` to CMake) |
 | Enterprise Linux 9 and 10, Arch Linux | `.rpm` and pacman packages from the [releases](https://github.com/open-nt/Nt6/releases); see [Packages](#packages) |
 | From source | `cmake -S . -B build && cmake --build build && sudo cmake --install build` |
@@ -481,7 +481,11 @@ Differences from Qt: there are no Designer plug-ins to load; the `locale` proper
 
 ### Nt Designer: in progress
 
-`ntdesigner` is a form editor for Qt Widgets Designer forms (`.ui` files), and `Nt::Designer` (or `Qt6::Designer`) is the library under it. Forms it saves open in Qt's Designer and the other way round; the plan is `doc/internal/designer-plan.md`. What works: the New Form dialog with templates, opening and saving, recent files, form windows in an MDI area, the widget box (drag a class onto a form, or double click), select, rubber band, move and resize with the mouse and the keys (arrows by the grid, `Ctrl` by one pixel, `Shift` resizes), the grid with snapping, cut, copy, paste (the text that Designer puts on the clipboard), delete, raise and lower, the object inspector, the property editor (strings, numbers, booleans, enumerations, flags, sizes, rectangles, size policies, reset, changed values in bold), undo and redo for all of it, and preview with `QUiLoader`. Forms keep everything the editor does not know (layouts, icons, palettes, actions, connections), so a form that is only edited in part is written back whole. Layouts: lay out horizontally, vertically, in a grid, a form layout or a splitter, break layout, adjust size, simplify grid, drop with the insertion indicator, spacers, and layout margins, spacing and stretch. The guide is [Using Nt Designer](https://open-nt.github.io/Nt6/nt-designer.html); it is also a component of the installer (Nt Designer).
+`ntdesigner` is a form editor for Qt Widgets Designer forms (`.ui` files), and `Nt::Designer` (or `Qt6::Designer`) is the library under it. Forms it saves open in Qt's Designer and the other way round; the plan is `doc/internal/designer-plan.md`. What works: the New Form dialog with templates, opening and saving, recent files, form windows in an MDI area, the widget box (drag a class onto a form, or double click), select, rubber band, move and resize with the mouse and the keys (arrows by the grid, `Ctrl` by one pixel, `Shift` resizes), the grid with snapping, cut, copy, paste (the text that Designer puts on the clipboard), delete, raise and lower, the object inspector, the property editor (strings, numbers, booleans, enumerations, flags, sizes, rectangles, size policies, reset, changed values in bold), undo and redo for all of it, and preview with `QUiLoader`. Forms keep everything the editor does not know (layouts, icons, palettes, actions, connections), so a form that is only edited in part is written back whole. Layouts: lay out horizontally, vertically, in a grid, a form layout or a splitter, break layout, adjust size, simplify grid, drop with the insertion indicator, spacers, and layout margins, spacing and stretch. The guide is [Using Nt Designer](https://open-nt.github.io/Nt6/nt-designer.html); it is also a component of the installer (Nt Designer) and the `nt6-designer` package.
+
+### Nt Linguist: in progress
+
+Nt Linguist translates an application as Qt Linguist does: `ntlupdate` collects the texts marked with `tr()` from C++ sources and `.ui` forms into TS files, `ntlrelease` compiles them into the `.qm` files that `QTranslator` loads, and `ntlconvert` converts and filters them (TS, XLIFF 1.2, gettext PO and POT, phrase books, `.qm`). Their output equals that of Qt's `lupdate`, `lrelease` and `lconvert`, and `find_package(Nt6 COMPONENTS LinguistTools)` gives the CMake functions of Qt's LinguistTools package (`qt_add_translations()`, `qt_add_lupdate()`, `qt_add_lrelease()`). The tools are the Nt Linguist component of the installer and the `nt6-linguist` package; the guide is [Using Nt Linguist](https://open-nt.github.io/Nt6/nt-linguist.html) and the plan `doc/internal/linguist-plan.md`. Not yet: the `linguist` program for translators, and texts in JavaScript and QML.
 
 ### Nt XML: implemented
 
@@ -737,6 +741,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | (none, [Nt Only](#nt-only)) | Nt Comms | ✔ |
 | Qt UI Tools | Nt UI Tools | ✔ (`QUiLoader`; see [Nt UI Tools](#nt-ui-tools-implemented)) |
 | Qt Designer | Nt Designer | partly (the form editor `ntdesigner`; see [Nt Designer](#nt-designer-in-progress)) |
+| Qt Linguist | Nt Linguist | partly (`ntlupdate`, `ntlrelease`, `ntlconvert`; see [Nt Linguist](#nt-linguist-in-progress)) |
 | Qt Virtual Keyboard | Nt Virtual Keyboard |  |
 | Qt Wayland Compositor | Nt Wayland Compositor |  |
 | Qt WebChannel | Nt WebChannel |  |
@@ -959,7 +964,7 @@ Install instructions for every system below are in the [Installing Nt](https://o
 | Arch Linux | `nt6-<version>-1-x86_64.pkg.tar.zst` | `arch.yml` |
 | Any Linux with snapd (amd64 and arm64) | `open-nt6_<version>_amd64.snap`, `open-nt6_<version>_arm64.snap` (`snap install open-nt6`, from the [Snap Store](https://snapcraft.io/open-nt6)) | `snap.yml` |
 
-`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc`, `ntuic` and `ndoc`. Arch has one package with everything. In a project:
+`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc`, `ntuic` and `ndoc`; `nt6-linguist` holds `ntlupdate`, `ntlrelease` and `ntlconvert`, and `nt6-designer` holds `ntdesigner` and the `Nt::Designer` library. Arch has one package with everything. In a project:
 
 ```cmake
 find_package(Nt6 6 REQUIRED)

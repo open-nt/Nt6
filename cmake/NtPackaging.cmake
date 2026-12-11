@@ -72,14 +72,19 @@ set(CPACK_PACKAGE_DESCRIPTION
 set(CPACK_RESOURCE_FILE_LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE)
 set(CPACK_STRIP_FILES ON)
 # Each library and each tool is a component (see NtInstall.cmake). The packages of the distributions are made of
-# groups of them, one package for each group: Development (libnt6-dev, nt6-devel) and Tools (nt6-tools). The
-# installer shows them one by one.
+# groups of them, one package for each group: Development (libnt6-dev, nt6-devel), Tools (nt6-tools), Linguist
+# (nt6-linguist: ntlupdate, ntlrelease and ntlconvert) and Designer (nt6-designer: ntdesigner and the NtDesigner
+# library). The installer shows them one by one.
 include(CPackComponent)
 set(CPACK_COMPONENTS_GROUPING ONE_PER_GROUP)
 cpack_add_component_group(Development DISPLAY_NAME "Libraries" EXPANDED
     DESCRIPTION "The Nt libraries, each with its headers and its part of the CMake package.")
 cpack_add_component_group(Tools DISPLAY_NAME "Tools" EXPANDED
     DESCRIPTION "The programs of Nt.")
+cpack_add_component_group(Linguist DISPLAY_NAME "Nt Linguist"
+    DESCRIPTION "ntlupdate, ntlrelease and ntlconvert, the tools that translate an application.")
+cpack_add_component_group(Designer DISPLAY_NAME "Nt Designer"
+    DESCRIPTION "ntdesigner, the form editor for Qt Widgets Designer forms, and the NtDesigner library.")
 cpack_add_component(Base GROUP Development REQUIRED DISPLAY_NAME "CMake package"
     DESCRIPTION "find_package(Nt6) and the CMake functions of Nt (qt_add_executable(), moc and rcc).")
 foreach(_nt_component IN LISTS NT_LIBRARY_COMPONENTS)
@@ -89,7 +94,11 @@ foreach(_nt_component IN LISTS NT_LIBRARY_COMPONENTS)
     else()
         set(_nt_required)
     endif()
-    cpack_add_component(${_nt_component} GROUP Development ${_nt_required} DISPLAY_NAME "Nt ${_nt_module}"
+    set(_nt_group Development)
+    if(_nt_component STREQUAL "NtDesigner")
+        set(_nt_group Designer)
+    endif()
+    cpack_add_component(${_nt_component} GROUP ${_nt_group} ${_nt_required} DISPLAY_NAME "Nt ${_nt_module}"
         DEPENDS Base ${NT_COMPONENT_DEPENDS_${_nt_component}})
 endforeach()
 foreach(_nt_component IN LISTS NT_TOOL_COMPONENTS)
@@ -99,7 +108,13 @@ foreach(_nt_component IN LISTS NT_TOOL_COMPONENTS)
     else()
         set(_nt_required)
     endif()
-    cpack_add_component(${_nt_component} GROUP Tools ${_nt_required} DISPLAY_NAME "${_nt_component}")
+    set(_nt_group Tools)
+    if(_nt_component MATCHES "^Tool_ntl(update|release|convert)$")
+        set(_nt_group Linguist)
+    elseif(_nt_component STREQUAL "Tool_ntdesigner")
+        set(_nt_group Designer)
+    endif()
+    cpack_add_component(${_nt_component} GROUP ${_nt_group} ${_nt_required} DISPLAY_NAME "${_nt_component}")
 endforeach()
 set(CPACK_COMPONENTS_ALL Base ${NT_LIBRARY_COMPONENTS} ${NT_TOOL_COMPONENTS})
 # Nt Material Symbols is a package of its own: its icons are Google's, under Apache 2.0, and nothing else holds them.
@@ -123,7 +138,7 @@ if(TARGET NtIconPacks)
     cpack_add_component(IconPacks DISPLAY_NAME "Nt Icon Packs")
 endif()
 
-# Debian and Ubuntu: libnt6-dev and nt6-tools.
+# Debian and Ubuntu: libnt6-dev, nt6-tools, nt6-linguist, nt6-designer and the icon packages.
 set(CPACK_DEB_COMPONENT_INSTALL ON)
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_RELEASE "1")
@@ -136,41 +151,56 @@ set(CPACK_DEBIAN_DEVELOPMENT_PACKAGE_NAME libnt6-dev)
 set(CPACK_DEBIAN_DEVELOPMENT_PACKAGE_SECTION libdevel)
 set(CPACK_DEBIAN_DEVELOPMENT_PACKAGE_DEPENDS "libc6-dev, libssl-dev, libxcb1-dev, libfreetype-dev, libfontconfig-dev, zlib1g-dev, libzstd-dev, libsqlite3-dev")
 set(CPACK_DEBIAN_DEVELOPMENT_PACKAGE_RECOMMENDS "cmake, g++ | clang")
-set(CPACK_DEBIAN_DEVELOPMENT_PACKAGE_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION_SUMMARY} (development files)")
+set(CPACK_DEBIAN_DEVELOPMENT_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION_SUMMARY} (development files)")
 set(CPACK_DEBIAN_TOOLS_PACKAGE_NAME nt6-tools)
 set(CPACK_DEBIAN_TOOLS_PACKAGE_SECTION devel)
 set(CPACK_DEBIAN_TOOLS_PACKAGE_SHLIBDEPS ON)
-set(CPACK_DEBIAN_TOOLS_PACKAGE_DESCRIPTION "ntmoc, ntrcc, ntuic and ntpaths, moc, rcc, uic and qtpaths replacements, and ndoc, a documentation generator, for Nt")
+set(CPACK_DEBIAN_TOOLS_DESCRIPTION "ntmoc, ntrcc, ntuic and ntpaths, moc, rcc, uic and qtpaths replacements, and ndoc, a documentation generator, for Nt")
+
+set(CPACK_DEBIAN_LINGUIST_PACKAGE_NAME nt6-linguist)
+set(CPACK_DEBIAN_LINGUIST_PACKAGE_SECTION devel)
+set(CPACK_DEBIAN_LINGUIST_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_LINGUIST_PACKAGE_RECOMMENDS "libnt6-dev")
+set(CPACK_DEBIAN_LINGUIST_DESCRIPTION
+    "Nt Linguist: ntlupdate, ntlrelease and ntlconvert, lupdate, lrelease and lconvert replacements for Nt")
+
+set(CPACK_DEBIAN_DESIGNER_PACKAGE_NAME nt6-designer)
+set(CPACK_DEBIAN_DESIGNER_PACKAGE_SECTION devel)
+set(CPACK_DEBIAN_DESIGNER_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_DESIGNER_PACKAGE_DEPENDS
+    "libnt6-dev (= ${CPACK_DEBIAN_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_RELEASE})")
+set(CPACK_DEBIAN_DESIGNER_DESCRIPTION
+    "Nt Designer: ntdesigner, a form editor for Qt Widgets Designer forms (.ui files), and the NtDesigner library")
 
 set(CPACK_DEBIAN_MATERIALSYMBOLS_PACKAGE_NAME nt6-material-symbols)
 set(CPACK_DEBIAN_MATERIALSYMBOLS_PACKAGE_SECTION libdevel)
 set(CPACK_DEBIAN_MATERIALSYMBOLS_PACKAGE_DEPENDS
     "libnt6-dev (= ${CPACK_DEBIAN_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_RELEASE})")
-set(CPACK_DEBIAN_MATERIALSYMBOLS_PACKAGE_DESCRIPTION
+set(CPACK_DEBIAN_MATERIALSYMBOLS_DESCRIPTION
     "Nt Material Symbols: Google's Material Symbols icons for Nt (icons under Apache-2.0, not MIT)")
 
 set(CPACK_DEBIAN_BRANDICONS_PACKAGE_NAME nt6-brand-icons)
 set(CPACK_DEBIAN_BRANDICONS_PACKAGE_SECTION libdevel)
 set(CPACK_DEBIAN_BRANDICONS_PACKAGE_DEPENDS
     "libnt6-dev (= ${CPACK_DEBIAN_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_RELEASE})")
-set(CPACK_DEBIAN_BRANDICONS_PACKAGE_DESCRIPTION
+set(CPACK_DEBIAN_BRANDICONS_DESCRIPTION
     "Nt Brand Icons: logos of social networks, operating systems and Linux distributions for Nt (Simple Icons, CC0; trademarks of their owners)")
 
 set(CPACK_DEBIAN_FONTAWESOME_PACKAGE_NAME nt6-fontawesome)
 set(CPACK_DEBIAN_FONTAWESOME_PACKAGE_SECTION libdevel)
 set(CPACK_DEBIAN_FONTAWESOME_PACKAGE_DEPENDS
     "libnt6-dev (= ${CPACK_DEBIAN_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_RELEASE})")
-set(CPACK_DEBIAN_FONTAWESOME_PACKAGE_DESCRIPTION
+set(CPACK_DEBIAN_FONTAWESOME_DESCRIPTION
     "Nt Font Awesome: the Font Awesome Free icon fonts for Nt (SIL OFL 1.1 and CC BY 4.0, not MIT)")
 
 set(CPACK_DEBIAN_ICONPACKS_PACKAGE_NAME nt6-icon-packs)
 set(CPACK_DEBIAN_ICONPACKS_PACKAGE_SECTION libdevel)
 set(CPACK_DEBIAN_ICONPACKS_PACKAGE_DEPENDS
     "libnt6-dev (= ${CPACK_DEBIAN_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_RELEASE})")
-set(CPACK_DEBIAN_ICONPACKS_PACKAGE_DESCRIPTION
+set(CPACK_DEBIAN_ICONPACKS_DESCRIPTION
     "Nt Icon Packs: Lucide, Material Design, Phosphor, Tabler, Codicons, Eva, Simple Line and Bootstrap icon fonts for Nt (ISC, Apache-2.0, MIT and CC-BY-4.0, not MIT only)")
 
-# Enterprise Linux and Fedora: nt6-devel, nt6-tools and nt6-material-symbols.
+# Enterprise Linux and Fedora: nt6-devel, nt6-tools, nt6-linguist, nt6-designer and the icon packages.
 set(CPACK_RPM_COMPONENT_INSTALL ON)
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 # CPack has no license for each component, so the tag says it by the name of the package, which the spec has set before
@@ -188,6 +218,13 @@ set(CPACK_RPM_DEVELOPMENT_PACKAGE_SUMMARY "${CPACK_PACKAGE_DESCRIPTION_SUMMARY} 
 set(CPACK_RPM_TOOLS_PACKAGE_NAME nt6-tools)
 set(CPACK_RPM_TOOLS_PACKAGE_GROUP "Development/Tools")
 set(CPACK_RPM_TOOLS_PACKAGE_SUMMARY "ntmoc, ntrcc, ntuic, ntpaths and ndoc for Nt")
+set(CPACK_RPM_LINGUIST_PACKAGE_NAME nt6-linguist)
+set(CPACK_RPM_LINGUIST_PACKAGE_GROUP "Development/Tools")
+set(CPACK_RPM_LINGUIST_PACKAGE_SUMMARY "ntlupdate, ntlrelease and ntlconvert for Nt")
+set(CPACK_RPM_DESIGNER_PACKAGE_NAME nt6-designer)
+set(CPACK_RPM_DESIGNER_PACKAGE_GROUP "Development/Tools")
+set(CPACK_RPM_DESIGNER_PACKAGE_SUMMARY "ntdesigner, a form editor for Qt Widgets Designer forms, for Nt")
+set(CPACK_RPM_DESIGNER_PACKAGE_REQUIRES "nt6-devel = ${CPACK_RPM_PACKAGE_VERSION}")
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_NAME nt6-material-symbols)
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_GROUP "Development/Libraries")
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_SUMMARY "Material Symbols icons for Nt (icons under Apache-2.0, not MIT)")
@@ -247,11 +284,13 @@ if(TARGET ntbinarycreator AND TARGET ntinstallerbase)
 
     # In the installer the libraries are sorted into kinds, as Qt's installer sorts its own; a library that is
     # in none of them is under Additional Libraries. Each tool goes with the library it serves and is not shown.
-    set(_nt_kinds Essentials Designer Graphics Icons Connectivity Multimedia Location Embedded Simulation Installer Additional)
+    set(_nt_kinds Essentials Tools Graphics Icons Connectivity Multimedia Location Embedded Simulation Installer Additional)
     set(_nt_kind_Essentials_name "Essentials")
     set(_nt_kind_Essentials Core Gui Widgets Network Concurrent Sql Xml UiTools Test)
-    set(_nt_kind_Designer_name "Nt Designer")
-    set(_nt_kind_Designer Designer)
+    # The programs with a window or a workflow of their own: Nt Designer (shown by its library, NtDesigner) and
+    # Nt Linguist, which has no library: ntlupdate stands for it, and the other two tools go with it.
+    set(_nt_kind_Tools_name "Tools")
+    set(_nt_kind_Tools Designer Tool_ntlupdate)
     set(_nt_kind_Graphics_name "Graphics and Charts")
     set(_nt_kind_Graphics Svg SvgWidgets OpenGL OpenGLWidgets Charts PrintSupport Qml Gltf Barcode)
     set(_nt_kind_Icons_name "Icons")
@@ -276,6 +315,8 @@ if(TARGET ntbinarycreator AND TARGET ntinstallerbase)
     set(_nt_tool_ntpaths NtCore)
     set(_nt_tool_ntuic NtCore)
     set(_nt_tool_ntdesigner NtDesigner)
+    set(_nt_tool_ntlrelease Tool_ntlupdate)
+    set(_nt_tool_ntlconvert Tool_ntlupdate)
     set(_nt_tool_ntprotobufgen NtProtobuf)
     set(_nt_tool_ntinstallerbase NtInstaller)
     set(_nt_tool_ntbinarycreator NtInstaller)
@@ -300,6 +341,14 @@ if(TARGET ntbinarycreator AND TARGET ntinstallerbase)
         set(_nt_kind_of_${_nt_component} ${_nt_kind})
         list(APPEND _nt_ifw_components ${_nt_component})
     endforeach()
+    if("Tool_ntlupdate" IN_LIST NT_TOOL_COMPONENTS)
+        list(APPEND _nt_kind_Tools_members Tool_ntlupdate)
+        set(_nt_kind_of_Tool_ntlupdate Tools)
+        list(APPEND _nt_ifw_components Tool_ntlupdate)
+        # Selected: qt_add_translations() needs it.
+        cpack_ifw_configure_component(Tool_ntlupdate DEFAULT TRUE DISPLAY_NAME "Nt Linguist"
+            DESCRIPTION "The translation tools: ntlupdate collects the texts of the sources into TS files, ntlrelease compiles them into .qm files and ntlconvert converts them (XLIFF, PO, phrase books).")
+    endif()
     set(_nt_kind_priority 100)
     foreach(_nt_kind IN LISTS _nt_kinds)
         if(NOT _nt_kind_${_nt_kind}_members)

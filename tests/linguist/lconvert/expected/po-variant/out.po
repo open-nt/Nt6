@@ -1,0 +1,13 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Language: sr@latin\n"
+"X-Qt-Contexts: true\n"
+
+#, qt-format
+msgctxt "W|"
+msgid "%n file(s)"
+msgid_plural "%n file(s)"
+msgstr[0] "f0 %n"

@@ -1,0 +1,2 @@
+Warning: relative locations are not supported for non TS files. File out.po will be generated with the default location type.
+exit 0

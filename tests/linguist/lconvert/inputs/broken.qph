@@ -1,0 +1,45 @@
+<!DOCTYPE QPH>
+<QPH language="de_DE">
+<phrase>
+    <source>Long</source>
+    <target>Sehr lang❢Kurz</target>
+</phrase>
+<phrase>
+    <source>Tab	here</source>
+    <target>Tab	hier&#7;</target>
+</phrase>
+<phrase>
+    <source>Id source</source>
+    <target>Mit ID</target>
+    <definition>cmt</definition>
+</phrase>
+<phrase>
+    <source>Id two</source>
+    <target>Zwei</target>
+</phrase>
+<phrase>
+    <source>%n x</source>
+    <target>%n langes x❢%n x@%n xe</target>
+</phrase>
+<phrase>
+    <source>Same</source>
+    <target>Same</target>
+</phrase>
+<phrase>
+    <source>%n same</source>
+    <target>%n same@%n same</target>
+</phrase>
+<phrase>
+    <source>%n half</source>
+    <target>%n half@%n halbe</target>
+</phrase>
+<phrase>
+    <source>%n none</source>
+    <target>@</target>
+</phrase>
+<phrase>
+    <source>Same</source>
+    <target></target>
+    <definition>c</definition>
+</phrase>
+</QPH>

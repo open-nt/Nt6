@@ -1,0 +1,181 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Language: de_DE\n"
+"X-Qt-Contexts: true\n"
+
+#. ts-id about.title
+#: extra.ui:6
+msgid "About"
+msgstr ""
+
+#. ts-id editor.welcome
+#: main.cxx:15
+msgid "Welcome to the editor"
+msgstr ""
+
+#. ts-id editor.quit
+#: main.cxx:40
+msgid "Quit the editor"
+msgstr ""
+
+#: extra.ui:9
+msgctxt "AboutBox|credits"
+msgid "Ada"
+msgstr ""
+
+#: extra.ui:9
+msgctxt "AboutBox|credits"
+msgid "Grace"
+msgstr ""
+
+#: main.cxx:8
+msgctxt "Colours|"
+msgid "Red"
+msgstr ""
+
+#: main.cxx:9
+msgctxt "Colours|"
+msgid "Green"
+msgstr ""
+
+#: main.cxx:10
+msgctxt "Colours|the fruit"
+msgid "Orange"
+msgstr ""
+
+#. The number of files that were found
+#: dialog.cxx:10
+#, qt-format
+msgctxt "Editor::Dialog|"
+msgid "%n file(s) found"
+msgid_plural "%n file(s) found"
+msgstr[0] ""
+
+#: dialog.cxx:15
+msgctxt "Editor::Dialog|"
+msgid "Open the file"
+msgstr ""
+
+#: dialog.cxx:18
+msgctxt "Editor::Dialog|Settings of the editor."
+msgid ""
+msgstr ""
+
+#: dialog.cxx:26
+msgctxt "Editor::Dialog|"
+msgid "Save the file"
+msgstr ""
+
+#: dialog.hxx:13
+msgctxt "Editor::Dialog|"
+msgid "Preferences"
+msgstr ""
+
+#: dialog.hxx:20
+msgctxt "Editor::Dialog::Page|"
+msgid "General"
+msgstr ""
+
+#: form.ui:6
+msgctxt "FindDialog|"
+msgid "Find"
+msgstr ""
+
+#. Before the search field
+#: form.ui:12
+msgctxt "FindDialog|label"
+msgid "&Find what:"
+msgstr ""
+
+#: form.ui:23
+msgctxt "FindDialog|"
+msgid "Forward"
+msgstr ""
+
+#: form.ui:28
+msgctxt "FindDialog|"
+msgid "Backward"
+msgstr ""
+
+#: dialog.cxx:33
+msgctxt "Holder|"
+msgid "Holds a value"
+msgstr ""
+
+#: main.cxx:27
+msgctxt "MainWindow|"
+msgid "File"
+msgstr ""
+
+#: main.cxx:28
+msgctxt "MainWindow|menu"
+msgid "Open"
+msgstr ""
+
+#: main.cxx:29
+msgctxt "MainWindow|button"
+msgid "Open"
+msgstr ""
+
+#. Shown in the title bar
+#: main.cxx:32
+msgctxt "MainWindow|"
+msgid "Untitled"
+msgstr ""
+
+#: main.cxx:33
+msgctxt "MainWindow|"
+msgid "Tab\tand \"quotes\""
+msgstr ""
+
+#: main.cxx:34
+msgctxt "MainWindow|"
+msgid "A raw \"string\""
+msgstr ""
+
+#: main.cxx:35
+msgctxt "MainWindow|"
+msgid "Two pieces"
+msgstr ""
+
+#: main.cxx:36
+msgctxt "MainWindow|"
+msgid "From a lambda"
+msgstr ""
+
+#. ts-id editor.close
+#: main.cxx:42
+msgctxt "MainWindow|"
+msgid "Close"
+msgstr ""
+
+#: main.cxx:43
+msgctxt "MainWindow|"
+msgid "Marked only"
+msgstr ""
+
+#: main.cxx:48
+#, qt-format
+msgctxt "MainWindow|"
+msgid "%n item(s) selected"
+msgid_plural "%n item(s) selected"
+msgstr[0] ""
+
+#: main.cxx:58
+msgctxt "NoMacro|"
+msgid "Lacks the macro"
+msgstr ""
+
+#: dialog.hxx:30
+msgctxt "Plain|"
+msgid "Plain text"
+msgstr ""
+
+#: main.cxx:53
+msgctxt "QObject|"
+msgid "Without a class"
+msgstr ""

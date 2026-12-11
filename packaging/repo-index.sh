@@ -112,11 +112,11 @@ Components: main
 Signed-By: /etc/apt/keyrings/nt6.gpg
 EOF
 sudo apt update
-sudo apt install libnt6-dev nt6-tools</code></pre>
+sudo apt install libnt6-dev nt6-tools nt6-linguist</code></pre>
 
 <h2>RHEL, Rocky Linux, AlmaLinux 9 and 10 (dnf)</h2>
 <pre><code>sudo curl -fsSLo /etc/yum.repos.d/nt6.repo $u/nt6.repo
-sudo dnf install nt6-devel nt6-tools</code></pre>
+sudo dnf install nt6-devel nt6-tools nt6-linguist</code></pre>
 
 <h2>Arch Linux (pacman)</h2>
 <pre><code>curl -fsSLo /tmp/nt6.asc $u/nt6.asc

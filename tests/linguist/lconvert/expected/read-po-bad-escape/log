@@ -1,0 +1,4 @@
+PO parsing error: invalid escape '\q' (line 1).
+PO parsing error: invalid escape '\?' (line 1).
+PO parsing error: extra characters on line 2.
+exit 2

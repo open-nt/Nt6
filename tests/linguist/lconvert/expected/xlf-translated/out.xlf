@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:trolltech="urn:trolltech:names:ts:document:1.0">
+  <file original="extra.ui" datatype="x-trolltech-designer-ui" source-language="en" target-language="de-DE"><body>
+    <trans-unit id="about.title" approved="yes">
+      <source xml:space="preserve">About</source>
+      <target xml:space="preserve">[de] About</target>
+      <context-group purpose="location"><context context-type="linenumber">6</context></context-group>
+    </trans-unit>
+    <group restype="x-trolltech-linguist-context" resname="AboutBox">
+      <trans-unit id="_msg1" approved="yes">
+        <source xml:space="preserve">Ada</source>
+        <target xml:space="preserve">[de] Ada</target>
+        <context-group purpose="location"><context context-type="linenumber">9</context></context-group>
+        <context-group><context context-type="x-gettext-msgctxt">credits</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg2">
+        <source xml:space="preserve">Grace</source>
+        <target xml:space="preserve"></target>
+        <context-group purpose="location"><context context-type="linenumber">9</context></context-group>
+        <context-group><context context-type="x-gettext-msgctxt">credits</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="main.cxx" datatype="cpp" source-language="en" target-language="de-DE"><body>
+    <trans-unit id="editor.welcome" approved="yes">
+      <source xml:space="preserve">Welcome to the editor</source>
+      <target xml:space="preserve">[de] Welcome to the editor</target>
+      <context-group purpose="location"><context context-type="linenumber">15</context></context-group>
+    </trans-unit>
+    <trans-unit id="editor.quit">
+      <source xml:space="preserve">Quit the editor</source>
+      <target xml:space="preserve" state="needs-review-translation">[de?] Quit the editor</target>
+      <context-group purpose="location"><context context-type="linenumber">40</context></context-group>
+    </trans-unit>
+    <group restype="x-trolltech-linguist-context" resname="Colours">
+      <trans-unit id="_msg3" approved="yes">
+        <source xml:space="preserve">Red</source>
+        <target xml:space="preserve">[de] Red</target>
+        <context-group purpose="location"><context context-type="linenumber">8</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg4" approved="yes">
+        <source xml:space="preserve">Green</source>
+        <target xml:space="preserve">[de] Green</target>
+        <context-group purpose="location"><context context-type="linenumber">9</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg5">
+        <source xml:space="preserve">Orange</source>
+        <target xml:space="preserve" state="needs-review-translation">[de?] Orange</target>
+        <context-group purpose="location"><context context-type="linenumber">10</context></context-group>
+        <context-group><context context-type="x-gettext-msgctxt">the fruit</context></context-group>
+      </trans-unit>
+    </group>
+    <group restype="x-trolltech-linguist-context" resname="MainWindow">
+      <trans-unit id="_msg6">
+        <source xml:space="preserve">File</source>
+        <target xml:space="preserve"></target>
+        <context-group purpose="location"><context context-type="linenumber">27</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg7" approved="yes">
+        <source xml:space="preserve">Open</source>
+        <target xml:space="preserve">[de] Open</target>
+        <context-group purpose="location"><context context-type="linenumber">28</context></context-group>
+        <context-group><context context-type="x-gettext-msgctxt">menu</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg8" approved="yes">
+        <source xml:space="preserve">Open</source>
+        <target xml:space="preserve">[de] Open</target>
+        <context-group purpose="location"><context context-type="linenumber">29</context></context-group>
+        <context-group><context context-type="x-gettext-msgctxt">button</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg9">
+        <source xml:space="preserve">Untitled</source>
+        <target xml:space="preserve" state="needs-review-translation">[de?] Untitled</target>
+        <context-group purpose="location"><context context-type="linenumber">32</context></context-group>
+        <trolltech:Context>Main window</trolltech:Context>
+        <note annotates="source" from="developer">Shown in the title bar</note>
+      </trans-unit>
+      <trans-unit id="_msg10" approved="yes">
+        <source xml:space="preserve">Tab	and &quot;quotes&quot;</source>
+        <target xml:space="preserve">[de] Tab	and &quot;quotes&quot;</target>
+        <context-group purpose="location"><context context-type="linenumber">33</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg11">
+        <source xml:space="preserve">A raw &quot;string&quot;</source>
+        <target xml:space="preserve"></target>
+        <context-group purpose="location"><context context-type="linenumber">34</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg12" approved="yes">
+        <source xml:space="preserve">Two pieces</source>
+        <target xml:space="preserve">[de] Two pieces</target>
+        <context-group purpose="location"><context context-type="linenumber">35</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg13" approved="yes">
+        <source xml:space="preserve">From a lambda</source>
+        <target xml:space="preserve">[de] From a lambda</target>
+        <context-group purpose="location"><context context-type="linenumber">36</context></context-group>
+      </trans-unit>
+      <trans-unit id="editor.close">
+        <source xml:space="preserve">Close</source>
+        <target xml:space="preserve" state="needs-review-translation">[de?] Close</target>
+        <context-group purpose="location"><context context-type="linenumber">42</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg14" approved="yes">
+        <source xml:space="preserve">Marked only</source>
+        <target xml:space="preserve">[de] Marked only</target>
+        <context-group purpose="location"><context context-type="linenumber">43</context></context-group>
+      </trans-unit>
+      <group restype="x-gettext-plurals">
+        <context-group purpose="location"><context context-type="linenumber">48</context></context-group>
+        <trans-unit id="_msg15[0]" approved="yes">
+          <source xml:space="preserve">%n item(s) selected</source>
+          <target xml:space="preserve">[de] %n item(s) selected</target>
+        </trans-unit>
+        <trans-unit id="_msg15[1]" approved="yes">
+          <source xml:space="preserve">%n item(s) selected</source>
+          <target xml:space="preserve">[de] %n item(s) selected (plural)</target>
+        </trans-unit>
+      </group>
+    </group>
+    <group restype="x-trolltech-linguist-context" resname="NoMacro">
+      <trans-unit id="_msg16" approved="yes">
+        <source xml:space="preserve">Lacks the macro</source>
+        <target xml:space="preserve">[de] Lacks the macro</target>
+        <context-group purpose="location"><context context-type="linenumber">58</context></context-group>
+      </trans-unit>
+    </group>
+    <group restype="x-trolltech-linguist-context" resname="QObject">
+      <trans-unit id="_msg17">
+        <source xml:space="preserve">Without a class</source>
+        <target xml:space="preserve" state="needs-review-translation">[de?] Without a class</target>
+        <context-group purpose="location"><context context-type="linenumber">53</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="dialog.cxx" datatype="cpp" source-language="en" target-language="de-DE"><body>
+    <group restype="x-trolltech-linguist-context" resname="Editor::Dialog">
+      <group restype="x-gettext-plurals">
+        <context-group purpose="location"><context context-type="linenumber">10</context></context-group>
+        <note annotates="source" from="developer">The number of files that were found</note>
+        <trans-unit id="_msg18[0]" approved="yes">
+          <source xml:space="preserve">%n file(s) found</source>
+          <target xml:space="preserve">[de] %n file(s) found</target>
+        </trans-unit>
+        <trans-unit id="_msg18[1]" approved="yes">
+          <source xml:space="preserve">%n file(s) found</source>
+          <target xml:space="preserve">[de] %n file(s) found (plural)</target>
+        </trans-unit>
+      </group>
+      <trans-unit id="_msg19">
+        <source xml:space="preserve">Open the file</source>
+        <target xml:space="preserve"></target>
+        <context-group purpose="location"><context context-type="linenumber">15</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg20" approved="yes">
+        <source xml:space="preserve"></source>
+        <target xml:space="preserve"></target>
+        <context-group purpose="location"><context context-type="linenumber">18</context></context-group>
+        <context-group><context context-type="x-gettext-msgctxt">Settings of the editor.</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg21" approved="yes">
+        <source xml:space="preserve">Save the file</source>
+        <target xml:space="preserve">[de] Save the file</target>
+        <context-group purpose="location"><context context-type="linenumber">26</context></context-group>
+      </trans-unit>
+    </group>
+    <group restype="x-trolltech-linguist-context" resname="Holder">
+      <trans-unit id="_msg22" approved="yes">
+        <source xml:space="preserve">Holds a value</source>
+        <target xml:space="preserve">[de] Holds a value</target>
+        <context-group purpose="location"><context context-type="linenumber">33</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="dialog.hxx" datatype="cpp" source-language="en" target-language="de-DE"><body>
+    <group restype="x-trolltech-linguist-context" resname="Editor::Dialog">
+      <trans-unit id="_msg23">
+        <source xml:space="preserve">Preferences</source>
+        <target xml:space="preserve" state="needs-review-translation">[de?] Preferences</target>
+        <context-group purpose="location"><context context-type="linenumber">13</context></context-group>
+      </trans-unit>
+    </group>
+    <group restype="x-trolltech-linguist-context" resname="Editor::Dialog::Page">
+      <trans-unit id="_msg24" approved="yes">
+        <source xml:space="preserve">General</source>
+        <target xml:space="preserve">[de] General</target>
+        <context-group purpose="location"><context context-type="linenumber">20</context></context-group>
+      </trans-unit>
+    </group>
+    <group restype="x-trolltech-linguist-context" resname="Plain">
+      <trans-unit id="_msg25" approved="yes">
+        <source xml:space="preserve">Plain text</source>
+        <target xml:space="preserve">[de] Plain text</target>
+        <context-group purpose="location"><context context-type="linenumber">30</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="form.ui" datatype="x-trolltech-designer-ui" source-language="en" target-language="de-DE"><body>
+    <group restype="x-trolltech-linguist-context" resname="FindDialog">
+      <trans-unit id="_msg26">
+        <source xml:space="preserve">Find</source>
+        <target xml:space="preserve"></target>
+        <context-group purpose="location"><context context-type="linenumber">6</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg27" approved="yes">
+        <source xml:space="preserve">&amp;Find what:</source>
+        <target xml:space="preserve">[de] &amp;Find what:</target>
+        <context-group purpose="location"><context context-type="linenumber">12</context></context-group>
+        <context-group><context context-type="x-gettext-msgctxt">label</context></context-group>
+        <note annotates="source" from="developer">Before the search field</note>
+      </trans-unit>
+      <trans-unit id="_msg28" approved="yes">
+        <source xml:space="preserve">Forward</source>
+        <target xml:space="preserve">[de] Forward</target>
+        <context-group purpose="location"><context context-type="linenumber">23</context></context-group>
+      </trans-unit>
+      <trans-unit id="_msg29">
+        <source xml:space="preserve">Backward</source>
+        <target xml:space="preserve" state="needs-review-translation">[de?] Backward</target>
+        <context-group purpose="location"><context context-type="linenumber">28</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+</xliff>

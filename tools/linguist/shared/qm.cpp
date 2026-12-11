@@ -32,6 +32,7 @@
 #include <QtCore/qset.h>
 
 #include <algorithm>
+#include <cstring>
 #include <map>
 #include <vector>
 
@@ -343,6 +344,102 @@ QByteArray writeQm(const Translator &translator, const QmOptions &options, QmSta
     if (!rules.isEmpty())
         putSection(&out, NumerusRules, rules);
     return out;
+}
+
+bool readQm(const QByteArray &data, Translator *translator, QString *error) {
+    const auto u32 = [&](qsizetype at) {
+        const auto b = [&](qsizetype i) { return static_cast<quint32>(static_cast<unsigned char>(data.at(at + i))); };
+        return (b(0) << 24) | (b(1) << 16) | (b(2) << 8) | b(3);
+    };
+    if (data.size() < 16 || std::memcmp(data.constData(), kMagic, 16) != 0) {
+        *error = QStringLiteral("QM-Format error: magic marker missing");
+        return false;
+    }
+    const auto utf16 = [](const QByteArray &bytes) {
+        QString s;
+        for (qsizetype i = 0; i + 1 < bytes.size(); i += 2)
+            s += QChar(static_cast<char16_t>((static_cast<unsigned char>(bytes.at(i)) << 8) |
+                                             static_cast<unsigned char>(bytes.at(i + 1))));
+        return s;
+    };
+    const auto u32bytes = [](const QByteArray &bytes, qsizetype i) {
+        return (static_cast<quint32>(static_cast<unsigned char>(bytes.at(i))) << 24) |
+               (static_cast<quint32>(static_cast<unsigned char>(bytes.at(i + 1))) << 16) |
+               (static_cast<quint32>(static_cast<unsigned char>(bytes.at(i + 2))) << 8) |
+               static_cast<quint32>(static_cast<unsigned char>(bytes.at(i + 3)));
+    };
+    QList<qsizetype> offsets;
+    QByteArray messages;
+    qsizetype at = 16;
+    while (at + 5 <= data.size()) {
+        const auto tag = static_cast<unsigned char>(data.at(at));
+        const qsizetype length = static_cast<qsizetype>(u32(at + 1));
+        at += 5;
+        if (length > data.size() - at) {
+            error->clear(); // lconvert says nothing about a file cut short
+            return false;
+        }
+        const QByteArray body = data.mid(at, length);
+        at += length;
+        if (tag == Language) {
+            translator->language = QString::fromUtf8(body);
+        } else if (tag == Dependencies) {
+            for (qsizetype i = 0; i + 4 <= body.size();) {
+                const auto n =
+                    static_cast<qsizetype>((static_cast<quint32>(static_cast<unsigned char>(body.at(i))) << 24) |
+                                           (static_cast<quint32>(static_cast<unsigned char>(body.at(i + 1))) << 16) |
+                                           (static_cast<quint32>(static_cast<unsigned char>(body.at(i + 2))) << 8) |
+                                           static_cast<quint32>(static_cast<unsigned char>(body.at(i + 3))));
+                translator->dependencies.append(utf16(body.mid(i + 4, n)));
+                i += 4 + n;
+            }
+        } else if (tag == Hashes) {
+            for (qsizetype i = 0; i + 8 <= body.size(); i += 8)
+                offsets.append(static_cast<qsizetype>(u32(at - length + i + 4)));
+        } else if (tag == Messages) {
+            messages = body;
+        }
+    }
+    // As lconvert does, the messages in the order of the hash table: by hash.
+    Message previous;
+    for (const qsizetype offset : std::as_const(offsets)) {
+        // A field a compressed file leaves out is that of the message before.
+        Message m;
+        m.context = previous.context;
+        m.sourceText = previous.sourceText;
+        m.comment = previous.comment;
+        for (qsizetype i = offset; i < messages.size();) {
+            const auto field = static_cast<unsigned char>(messages.at(i++));
+            if (field == End)
+                break;
+            if (i + 4 > messages.size())
+                break;
+            const quint32 n = u32bytes(messages, i);
+            i += 4;
+            if (field == Translation && n == 0xffffffffU) { // an empty form
+                m.translations.append(QString());
+                continue;
+            }
+            const QByteArray bytes = messages.mid(i, static_cast<qsizetype>(n));
+            i += static_cast<qsizetype>(n);
+            if (field == Translation)
+                m.translations.append(utf16(bytes));
+            else if (field == SourceText)
+                m.sourceText = QString::fromUtf8(bytes);
+            else if (field == Context)
+                m.context = QString::fromUtf8(bytes);
+            else if (field == Comment)
+                m.comment = QString::fromUtf8(bytes);
+        }
+        // A plural message of a language with one form is told by its %n.
+        m.plural = m.translations.size() > 1 ||
+                   (numerusFormCount(translator->language) == 1 && m.sourceText.contains(QLatin1String("%n")));
+        if (m.translations.isEmpty())
+            m.translations.append(QString());
+        previous = m;
+        translator->messages.append(m);
+    }
+    return true;
 }
 
 } // namespace NtLinguist

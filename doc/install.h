@@ -19,11 +19,11 @@
     \row
         \li Ubuntu 22.04, 24.04 and 26.04
         \li \c .deb
-        \li \c libnt6-dev and \c nt6-tools
+        \li \c libnt6-dev, \c nt6-tools, \c nt6-linguist and \c nt6-designer
     \row
         \li Enterprise Linux 9 and 10 (RHEL, Rocky Linux, AlmaLinux)
         \li \c .rpm
-        \li \c nt6-devel and \c nt6-tools
+        \li \c nt6-devel, \c nt6-tools, \c nt6-linguist and \c nt6-designer
     \row
         \li Arch Linux
         \li \c .pkg.tar.zst (pacman)
@@ -34,6 +34,10 @@
     the static libraries and the CMake package. The tools package holds
     \c ntmoc and \c ntrcc, replacements for Qt's moc and rcc, and \c ndoc,
     the documentation generator. Install both to build a Qt-style project.
+    \c nt6-linguist holds \c ntlupdate, \c ntlrelease and \c ntlconvert, which
+    \c qt_add_translations() runs (see \l{nt-linguist.html}{Using Nt Linguist}),
+    and \c nt6-designer holds the form editor \c ntdesigner and its library
+    (see \l{nt-designer.html}{Using Nt Designer}).
 
     The packages need a C++17 compiler and CMake 3.18 or newer to be useful, which
     the sections below install too. Nt is statically linked, so a program built with
@@ -113,7 +117,7 @@
     Signed-By: /etc/apt/keyrings/nt6.gpg
     EOF
     sudo apt update
-    sudo apt install g++ cmake libnt6-dev nt6-tools
+    sudo apt install g++ cmake libnt6-dev nt6-tools nt6-linguist
     \endcode
 
     This repository has final releases only. Pre-releases such as \c 6.1.0-rc1
@@ -136,7 +140,7 @@
     Use the file names for your release. To remove them again:
 
     \code
-    sudo apt remove libnt6-dev nt6-tools
+    sudo apt remove libnt6-dev nt6-tools nt6-linguist nt6-designer
     \endcode
 
     On Ubuntu 22.04 the packaged CMake is 3.22, which is new enough. The libraries
@@ -156,7 +160,7 @@
 
     \code
     sudo curl -fsSLo /etc/yum.repos.d/nt6.repo https://packages.open-nt.org/nt6.repo
-    sudo dnf install gcc-c++ cmake nt6-devel nt6-tools
+    sudo dnf install gcc-c++ cmake nt6-devel nt6-tools nt6-linguist
     \endcode
 
     \c dnf asks once to import the signing key, the same key as the apt
@@ -175,7 +179,7 @@
     On Enterprise Linux 10 use the \c el10 files. To remove them again:
 
     \code
-    sudo dnf remove nt6-devel nt6-tools
+    sudo dnf remove nt6-devel nt6-tools nt6-linguist nt6-designer
     \endcode
 
     The libraries are installed in \c{/usr/lib64}.

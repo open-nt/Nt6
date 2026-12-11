@@ -152,9 +152,43 @@ bool extractUi(const QString &fileName, Extraction *extraction, QString *error);
 // Writes the .qm form of `translator`, the bytes lrelease writes for the same file and options.
 QByteArray writeQm(const Translator &translator, const QmOptions &options, QmStats *stats);
 
+// Reads a .qm file, as lconvert does: every message finished, a plural one when it has more than one form.
+bool readQm(const QByteArray &data, Translator *translator, QString *error);
+
 // The numerus rules of `language` ("de", "pt_BR", "pt-PT"), as lrelease stores them in a .qm file; empty if the
 // language has a single form or is unknown.
 QByteArray numerusRules(const QString &language);
+
+// Writes `translator` as a GNU gettext PO file, as lconvert writes it; with `pot`, as a template, without
+// translations.
+QByteArray writePo(const Translator &translator, bool pot);
+
+// Reads a GNU gettext PO (or POT) file named `fileName`, as lconvert does. Returns false with lconvert's messages in
+// *error if it is not well formed.
+bool readPo(const QByteArray &data, const QString &fileName, Translator *translator, QString *error);
+
+// Writes `translator` as an XLIFF 1.2 file, as lconvert writes it.
+QByteArray writeXliff(const Translator &translator);
+
+// Reads an XLIFF 1.2 file, as lconvert does. Returns false with a message in *error if it is not well formed.
+bool readXliff(const QByteArray &data, Translator *translator, QString *error);
+
+// Writes `translator` as a Qt Linguist phrase book, as lconvert writes it.
+QByteArray writeQph(const Translator &translator);
+
+// Reads a Qt Linguist phrase book, as lconvert does: every phrase an unfinished message without a context. An
+// XML error ends it, silently, with the phrases before it.
+bool readQph(const QByteArray &data, Translator *translator, QString *error);
+
+// The language lupdate writes for the locale name `name` ("de" gives "de_DE"; also "pt_BR", "sr_Latn",
+// "de-AT.UTF-8"), or an empty string if it is none. As in QLocale, a territory or script that is not known for the
+// language is ignored.
+QString localeName(const QString &name);
+
+// The language of a file from its name, without its last extension: the first locale name that follows a '_' or a
+// '.' ("app_de.ts", "app.pt_BR.ts", "my_app_de_AT.ts"), as lupdate gives a new TS file; with `wholeName`, as lconvert
+// gives a PO file, the whole name first ("fr.po").
+QString languageFromFileName(const QString &fileName, bool wholeName = false);
 
 // The number of plural forms of `language`: one more than its numerus rules, 1 if it has none.
 int numerusFormCount(const QString &language);

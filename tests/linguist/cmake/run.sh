@@ -85,7 +85,9 @@ for ts in i18ndemo_de.ts i18ndemo_fr_CA.ts i18ndemo_en.ts extra/app_ja.ts; do
     fi
 done
 
-if cmake --find-package -DNAME=Qt6LinguistTools -DCOMPILER_ID=GNU -DLANGUAGE=CXX -DMODE=EXIST >/dev/null 2>&1 ||
+# cmake --find-package leaves a CMakeFiles directory where it runs: in $work, not in the caller's directory.
+if (cd "$work" && cmake --find-package -DNAME=Qt6LinguistTools -DCOMPILER_ID=GNU -DLANGUAGE=CXX -DMODE=EXIST) \
+    >/dev/null 2>&1 ||
     [ -d /usr/lib/x86_64-linux-gnu/cmake/Qt6LinguistTools ] || [ -n "${QT_DIR:-}" ]; then
     if run qt Qt6; then
         if ! diff -ru "$work/qt/result" "$work/nt/result"; then

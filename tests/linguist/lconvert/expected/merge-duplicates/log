@@ -1,0 +1,10 @@
+Warning: dropping duplicate messages in 'duplicates.ts':
+
+* Context: Zed
+* Source: b fin
+* Line in .ts file: 6
+* Duplicate at line: 10
+
+Removed plural forms as the target language has less forms.
+If this sounds wrong, possibly the target language is not set or recognized.
+exit 0

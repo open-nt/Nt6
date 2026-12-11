@@ -1,0 +1,142 @@
+<!DOCTYPE QPH>
+<QPH language="de_DE">
+<phrase>
+    <source>About</source>
+    <target>[de] About</target>
+</phrase>
+<phrase>
+    <source>Welcome to the editor</source>
+    <target>[de] Welcome to the editor</target>
+</phrase>
+<phrase>
+    <source>Quit the editor</source>
+    <target>[de?] Quit the editor</target>
+</phrase>
+<phrase>
+    <source>Ada</source>
+    <target>[de] Ada</target>
+    <definition>credits</definition>
+</phrase>
+<phrase>
+    <source>Grace</source>
+    <target></target>
+    <definition>credits</definition>
+</phrase>
+<phrase>
+    <source>Red</source>
+    <target>[de] Red</target>
+</phrase>
+<phrase>
+    <source>Green</source>
+    <target>[de] Green</target>
+</phrase>
+<phrase>
+    <source>Orange</source>
+    <target>[de?] Orange</target>
+    <definition>the fruit</definition>
+</phrase>
+<phrase>
+    <source>%n file(s) found</source>
+    <target>[de] %n file(s) found@[de] %n file(s) found (plural)</target>
+</phrase>
+<phrase>
+    <source>Open the file</source>
+    <target></target>
+</phrase>
+<phrase>
+    <source></source>
+    <target></target>
+    <definition>Settings of the editor.</definition>
+</phrase>
+<phrase>
+    <source>Save the file</source>
+    <target>[de] Save the file</target>
+</phrase>
+<phrase>
+    <source>Preferences</source>
+    <target>[de?] Preferences</target>
+</phrase>
+<phrase>
+    <source>General</source>
+    <target>[de] General</target>
+</phrase>
+<phrase>
+    <source>Find</source>
+    <target></target>
+</phrase>
+<phrase>
+    <source>&amp;Find what:</source>
+    <target>[de] &amp;Find what:</target>
+    <definition>label</definition>
+</phrase>
+<phrase>
+    <source>Forward</source>
+    <target>[de] Forward</target>
+</phrase>
+<phrase>
+    <source>Backward</source>
+    <target>[de?] Backward</target>
+</phrase>
+<phrase>
+    <source>Holds a value</source>
+    <target>[de] Holds a value</target>
+</phrase>
+<phrase>
+    <source>File</source>
+    <target></target>
+</phrase>
+<phrase>
+    <source>Open</source>
+    <target>[de] Open</target>
+    <definition>menu</definition>
+</phrase>
+<phrase>
+    <source>Open</source>
+    <target>[de] Open</target>
+    <definition>button</definition>
+</phrase>
+<phrase>
+    <source>Untitled</source>
+    <target>[de?] Untitled</target>
+</phrase>
+<phrase>
+    <source>Tab	and &quot;quotes&quot;</source>
+    <target>[de] Tab	and &quot;quotes&quot;</target>
+</phrase>
+<phrase>
+    <source>A raw &quot;string&quot;</source>
+    <target></target>
+</phrase>
+<phrase>
+    <source>Two pieces</source>
+    <target>[de] Two pieces</target>
+</phrase>
+<phrase>
+    <source>From a lambda</source>
+    <target>[de] From a lambda</target>
+</phrase>
+<phrase>
+    <source>Close</source>
+    <target>[de?] Close</target>
+</phrase>
+<phrase>
+    <source>Marked only</source>
+    <target>[de] Marked only</target>
+</phrase>
+<phrase>
+    <source>%n item(s) selected</source>
+    <target>[de] %n item(s) selected@[de] %n item(s) selected (plural)</target>
+</phrase>
+<phrase>
+    <source>Lacks the macro</source>
+    <target>[de] Lacks the macro</target>
+</phrase>
+<phrase>
+    <source>Plain text</source>
+    <target>[de] Plain text</target>
+</phrase>
+<phrase>
+    <source>Without a class</source>
+    <target>[de?] Without a class</target>
+</phrase>
+</QPH>

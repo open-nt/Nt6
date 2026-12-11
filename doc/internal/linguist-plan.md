@@ -266,3 +266,93 @@ files:
 handling of duplicates, plural forms and location style (the same output and messages on every TS fixture); the rest
 is refused with a message until milestone 5. `MERGE_QT_TRANSLATIONS` merges nothing, since Nt has no translations of
 Qt's catalogs, and says so once. Packaging (`nt6-tools`, the installer) is milestone 8.
+
+Milestone 5 is begun: `ntlconvert` has every filter of `lconvert` and merges several inputs, for TS files. The other
+formats (`-if`, `-of`: PO, POT, XLIFF, QPH, QM) are still refused. `tests/linguist/lconvert` runs 27 cases against
+what `lconvert` wrote (`make_expected.sh`), and against `lconvert` itself when it is installed. What `lconvert` was
+seen to do:
+
+* Several inputs: the header (languages, extras, location style) comes from the first file. A later message that is
+  already there (the same id, or the same text when one of the two has no id) replaces it where it is, translation,
+  locations and comments alike, without a warning; the others are added at the end. Duplicates are dropped from each
+  file as it is read, with the warning naming that file.
+* The filters run after `-target-language` and `-source-language` are applied and before the plural forms are fitted:
+  a plural message that `-no-finished` or `-no-untranslated` drops is not reported as cut, and `-drop-translations`
+  (which also drops obsolete and vanished messages, and makes the rest unfinished) leaves empty forms that are padded.
+  `-no-untranslated` drops a message only when every form is empty.
+* `-drop-tags` takes regular expressions that must match the whole name (without `extra-`) of a message's extras and of
+  the file's; it may be given several times. A pattern that does not compile matches nothing; `ntlconvert` says so
+  once instead of at every match.
+* `-no-ui-lines` takes the line from locations in `.ui` and `.jui` files (case sensitive), which drops them from a TS
+  file, since a location without a line is not written.
+* `-sort-contexts` and `-sort-messages` compare names and source texts by UTF-16 code unit and keep the order of the
+  file for equal ones.
+* No language is guessed from a file name for a TS file, whatever the help says.
+
+PO and POT are read and written (`tools/linguist/shared/po.cpp`); `tests/linguist/lconvert` has 52 cases. What
+`lconvert` was seen to do with them:
+
+* Writing: lines of at most 79 characters, prefix and quotes included. A string goes on one line if it fits and has no
+  line break but at its end; otherwise `msgid ""` and lines broken after each `\n` and, to fit, after a space (the
+  header's fields are never broken). Escapes `\a \b \t \n \v \f \r \" \\`, other control characters `\xN`, with `""`
+  after it when a hexadecimal digit follows. References `#: file:line` (`file:-1` without a line, the file's
+  references without a line after them), wrapped at 79; `#.` and `#` lines are not wrapped.
+* msgctxt is `Context|disambiguation`, `~` and `|` escaped with `~`, the disambiguation alone for an empty context,
+  when some message has a context (and the header says `X-Qt-Contexts: true`); otherwise the disambiguation.
+* `#, fuzzy` for an unfinished or obsolete message with a translation; `qt-format` when the source text has `%1` or
+  `%n` (not `%L1`) and the file's `po-flags` name no format. Obsolete and vanished messages are written with `#~`,
+  even empty ones. A template has empty translations and one form for a plural message. Length variants are joined
+  with U+2762.
+* The header: the fields of the file read (`po-headers`), then `MIME-Version`, `Content-Type`,
+  `Content-Transfer-Encoding`, `Plural-Forms` (from the language's rules: 16 expressions, `nplurals=1; plural=0;` for a
+  known language without rules, none for an unknown one or a variant such as `sr@latin`), `X-Language`,
+  `X-Source-Language`, `X-Qt-Contexts`. `-locations` is ignored; a relative mode gives a warning.
+* Reading: the language comes from `X-Language` only, or else from the file name, the whole name first (`in.po` gives
+  `id_ID`, `fr.po` `fr_FR`). `#~` is vanished, with `#, fuzzy` obsolete; `qt-format` is dropped; the `#.` lines are
+  joined without a separator, and trimmed; `#. ts-id` gives the id; a reference without a line goes to
+  `po-references`. Every entry with an empty msgid is a header, even with a context. Errors are collected and end
+  with exit code 2: "PO parsing error: premature end of line N.", "... extra characters on line N.", "... invalid
+  escape '\x' (line N).", "PO-format error in line N: '...'", "Unexpected PO header format '...'".
+* Known difference: when an entry with an empty msgid and a context comes after the header (a message with an empty
+  source text, such as lupdate's TRANSLATOR comments), `lconvert` keeps a slice of the file's lines as the header
+  comment; `ntlconvert` keeps only that entry's comments.
+
+XLIFF 1.2 is read and written (`tools/linguist/shared/xliff.cpp`). What `lconvert` was seen to do:
+
+* A `<file>` for each file name of the messages' first locations, in the order they first come (`original=""` for
+  messages without a location, `Obsolete_PO_entries` for obsolete ones without one), `datatype` `cpp` (cpp, cxx, hpp,
+  hxx, c++), `c` (c, h, cc, hh, ch), `x-trolltech-designer-ui` (ui) or `plaintext`; languages with `-`, the source
+  language `en` when there is none (and `en` read back as none). In each, a `<group>` per context (none for the empty
+  context), then the units. Indentation two spaces a level.
+* A unit's id is the message's id, or `_msgN` counting the messages without one in the order written (read back as
+  none). `translate="no"` for obsolete and vanished messages, `approved="yes"` for finished and vanished ones,
+  `state="needs-review-translation"` on a non-empty target of an unfinished one. A previous source text goes into an
+  `<alt-trans>` with the target, and the unit then has no target of its own (the previous plural text likewise, with
+  `trolltech:plural="yes"`). Then the locations (the file and line, the file left out when it is the unit's; none at
+  all when the first location has no line), `x-gettext-msgctxt` and `x-gettext-previous-msgctxt` context groups, the
+  extras as `trolltech:` elements, and the developer's and translator's notes.
+* A plural message is a `<group restype="x-gettext-plurals">` holding those details and a unit per form, `ID[i]`, with
+  the source text in the first and `po-msgid_plural` (or the source text) in the others.
+* `& < > " '` are escaped; `\a \b \v \f` become `<ph id="phN" ctype="x-ch-bel">\a</ph>` (N counting through the
+  file); other control characters but tab, line feed and carriage return `&#xN;`, which `lconvert` (and Nt's XML
+  reader) then refuses to read back. Length variants are joined with U+2762.
+* Reading: a unit without a location gets its file's name, line -1, when the file has one.
+* Known differences: `lconvert` writes the extras of an element in a random order (a hash's); `ntlconvert` sorts them
+  by name. The column of an XML error comes from Nt's `QXmlStreamReader` and can differ from Qt's.
+
+QPH and QM are read and written too (`tools/linguist/shared/qph.cpp`, and a reader in `qm.cpp`), which completes
+`ntlconvert`'s formats; `tests/linguist/lconvert` has 75 cases.
+
+* QPH: no XML declaration, `<!DOCTYPE QPH>`, `<QPH language=.. sourcelanguage=..>` (each only when set), a `<phrase>`
+  per message with `<source>`, `<target>` (plural forms joined with `@`, length variants with U+2762) and
+  `<definition>` for the disambiguation; `& < > " '` escaped, control characters but tab, line feed and carriage
+  return as decimal `&#N;`. Read back, every phrase is an unfinished message without a context. An XML error ends the
+  phrase book silently, with the phrases before it.
+* QM output is what `lrelease` writes without options, and nothing is printed about it. Reading: the messages in the
+  order of the hash table (by hash), a field the file leaves out (as a compressed one does) taken from the message
+  before, every message finished, plural when it has more than one form, or when the language has one form and the
+  source text has `%n`. A file without the magic number gives "QM-Format error: magic marker missing" (exit code 2);
+  one cut short inside a section exits with 2 and prints nothing.
+
+Left of milestone 5: nothing known. The plan's `-sort-contexts`, `-no-ui-lines` and the other filters apply to every
+format as `lconvert` applies them (sorting only to TS output).

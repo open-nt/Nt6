@@ -1,0 +1,151 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Language: de\n"
+
+msgid "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+msgstr "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+
+msgid "ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+msgstr "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+
+msgid "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+msgstr "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+
+msgid "ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+msgstr ""
+"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+
+msgid ""
+"gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+msgstr ""
+"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+
+msgid ""
+"ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+msgstr ""
+"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+
+msgid ""
+"gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+msgstr ""
+"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+
+msgid ""
+"ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+msgstr ""
+"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+
+#, fuzzy
+#~ msgid "o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o "
+#~ msgstr "p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p "
+
+#, fuzzy
+#~ msgid "o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o "
+#~ msgstr "p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p "
+
+#, fuzzy
+#~ msgid "o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o "
+#~ msgstr "p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p "
+
+#, fuzzy
+#~ msgid "o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o "
+#~ msgstr "p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p "
+
+#, fuzzy
+#~ msgid "o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o "
+#~ msgstr ""
+#~ "p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p "
+
+#, fuzzy
+#~ msgid ""
+#~ "o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o "
+#~ msgstr ""
+#~ "p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p "
+
+#, fuzzy
+#~ msgid ""
+#~ "o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o "
+#~ msgstr ""
+#~ "p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p "
+
+#, fuzzy
+#~ msgid ""
+#~ "o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o "
+#~ msgstr ""
+#~ "p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p "
+
+#, fuzzy
+#~ msgid ""
+#~ "o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o "
+#~ "o "
+#~ msgstr ""
+#~ "p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p "
+#~ "p "
+
+#, fuzzy
+#~ msgid ""
+#~ "o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o o "
+#~ "o o "
+#~ msgstr ""
+#~ "p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p p "
+#~ "p p "
+
+msgid "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgid_plural ""
+"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgstr[0] "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+msgstr[1] "s"
+
+msgid "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgid_plural ""
+"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgstr[0] "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+msgstr[1] "s"
+
+msgid "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgid_plural ""
+"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgstr[0] ""
+"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+msgstr[1] "s"
+
+msgid "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgid_plural ""
+"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgstr[0] ""
+"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+msgstr[1] "s"
+
+msgid "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgid_plural ""
+"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgstr[0] ""
+"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+msgstr[1] "s"
+
+msgid "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgid_plural ""
+"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgstr[0] ""
+"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+msgstr[1] "s"
+
+msgid ""
+"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgid_plural ""
+"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgstr[0] ""
+"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+msgstr[1] "s"
+
+msgid ""
+"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgid_plural ""
+"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+msgstr[0] ""
+"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+msgstr[1] "s"

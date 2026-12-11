@@ -497,7 +497,7 @@ https://packages.open-nt.org \
 $(. /etc/os-release &amp;&amp; echo $VERSION_CODENAME) main" \
   | sudo tee /etc/apt/sources.list.d/nt6.list
 sudo apt update
-sudo apt install g++ cmake libnt6-dev nt6-tools</pre>
+sudo apt install g++ cmake libnt6-dev nt6-tools nt6-linguist</pre>
         <p class="panel-note">Headers go to <code>/usr/include/nt6</code>, so Nt can sit next to Qt. <code>apt upgrade</code> picks up each release. <a href="https://packages.open-nt.org/">packages.open-nt.org</a></p>
       </div>
       <div role="tabpanel" id="p-dnf" aria-labelledby="t-dnf" hidden>
@@ -505,7 +505,7 @@ sudo apt install g++ cmake libnt6-dev nt6-tools</pre>
 <span class="c"># x86_64 and aarch64</span>
 sudo curl -fsSLo /etc/yum.repos.d/nt6.repo \
   https://packages.open-nt.org/nt6.repo
-sudo dnf install gcc-c++ cmake nt6-devel nt6-tools</pre>
+sudo dnf install gcc-c++ cmake nt6-devel nt6-tools nt6-linguist</pre>
         <p class="panel-note">dnf asks once to import the signing key. The libraries go to <code>/usr/lib64</code>. <a href="https://packages.open-nt.org/">packages.open-nt.org</a></p>
       </div>
       <div role="tabpanel" id="p-pacman" aria-labelledby="t-pacman" hidden>

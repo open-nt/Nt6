@@ -328,7 +328,13 @@ protected:
         const QList<Component *> roots = packageManagerCore()->components(PackageManagerCore::Root);
         for (Component *root : roots)
             add(root, nullptr);
-        m_tree->expandAll();
+        // The tree starts with its first level open and the rest collapsed; a package deeper down can ask to be
+        // open with ExpandedByDefault, as in Qt's installers.
+        for (QTreeWidgetItem *item : std::as_const(m_items)) {
+            if (!item->parent() ||
+                componentOf(item)->value(QStringLiteral("ExpandedByDefault")) == QLatin1String("true"))
+                item->setExpanded(true);
+        }
         m_updating = false;
         for (QTreeWidgetItem *item : std::as_const(m_items)) {
             if (item->childCount() == 0)

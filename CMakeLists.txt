@@ -2260,11 +2260,15 @@ endif()
 if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
     add_library(NtLinguistPrivate STATIC
         tools/linguist/shared/cpp.cpp
+        tools/linguist/shared/locales.cpp
         tools/linguist/shared/plurals.cpp
+        tools/linguist/shared/po.cpp
+        tools/linguist/shared/qph.cpp
         tools/linguist/shared/qm.cpp
         tools/linguist/shared/ts.cpp
         tools/linguist/shared/tswriter.cpp
         tools/linguist/shared/ui.cpp
+        tools/linguist/shared/xliff.cpp
     )
     target_include_directories(NtLinguistPrivate PUBLIC tools/linguist/shared)
     target_link_libraries(NtLinguistPrivate PUBLIC NtCore)
@@ -2644,6 +2648,9 @@ if(NT_BUILD_TESTS)
         # ntlupdate on two rounds of a source tree, against what Qt's lupdate wrote (and lupdate itself, if installed).
         add_test(NAME nt_lupdate_tests
             COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/lupdate/compare.sh $<TARGET_FILE:ntlupdate>)
+        # ntlconvert's formats, filters and merging, against what Qt's lconvert wrote (and lconvert itself, if installed).
+        add_test(NAME nt_lconvert_tests
+            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/lconvert/compare.sh $<TARGET_FILE:ntlconvert>)
         # qt_add_translations() and friends in a project built against Nt installed in a temporary prefix (and
         # against Qt, when its LinguistTools package is there). Not with sanitizers: the project is built without them.
         if(NOT NT_SANITIZE)

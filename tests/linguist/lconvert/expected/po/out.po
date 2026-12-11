@@ -1,0 +1,62 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Language: de\n"
+"X-Qt-Contexts: true\n"
+
+#: z.cpp:5
+msgctxt "Zed|"
+msgid "b fin"
+msgstr "B"
+
+#, fuzzy
+msgctxt "Zed|"
+msgid "a unf"
+msgstr "A"
+
+msgctxt "Zed|"
+msgid "c unf empty"
+msgstr ""
+
+#, fuzzy
+#~ msgctxt "Zed|"
+#~ msgid "d obs"
+#~ msgstr "D"
+
+#~ msgctxt "Zed|"
+#~ msgid "e van"
+#~ msgstr "E"
+
+#~ msgctxt "Zed|"
+#~ msgid "f van empty"
+#~ msgstr ""
+
+#~ msgctxt "Zed|"
+#~ msgid "g obs empty"
+#~ msgstr ""
+
+msgctxt "Zed|"
+msgid "h fin empty"
+msgstr ""
+
+#, fuzzy
+msgctxt "Zed|"
+msgid "i plural empty"
+msgid_plural "i plural empty"
+msgstr[0] "x"
+msgstr[1] ""
+
+# tc
+#. ex
+#, c-format
+msgctxt "Zed|dis"
+msgid "a unf"
+msgstr "AA"
+
+#: y.ui:3 z.cpp:7
+msgctxt "Alpha|"
+msgid "x"
+msgstr "X"

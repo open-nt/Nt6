@@ -395,6 +395,18 @@ if(TARGET ntmoc AND NOT CMAKE_CROSSCOMPILING)
         RENAME copyright
         COMPONENT Tool_ntmoc)
 endif()
+if(TARGET ntlupdate AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nt6-linguist
+        RENAME copyright
+        COMPONENT Tool_ntlupdate)
+endif()
+if(TARGET ntdesigner AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nt6-designer
+        RENAME copyright
+        COMPONENT Tool_ntdesigner)
+endif()
 
 # "make uninstall" removes the files listed in install_manifest*.txt.
 set(NT_UNINSTALL_KEEP_DIRS

@@ -1075,6 +1075,28 @@ static void testActions() {
     CHECK(!form.changeAction(QStringLiteral("actionOpen"), ActionInfo{QStringLiteral("menuFile"), {}, {}, {}, {}}));
     form.removeActionFrom(changed.name, QStringLiteral("toolBar"));
     CHECK(form.actionUsers(changed.name) == QStringList{QStringLiteral("menuFile")});
+    // Dragged from the editor onto the tool bar of the form it is added there; on a label it is not.
+    {
+        QWidget *overlay = overlayOf(form);
+        QMimeData mime;
+        mime.setData(QLatin1String(ActionMimeType), changed.name.toUtf8());
+        const QPoint onBar = form.formRect(form.widgetNamed(QStringLiteral("toolBar"))).center();
+        QDragEnterEvent enter(onBar, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(overlay, &enter);
+        CHECK(enter.isAccepted());
+        QDragMoveEvent move(onBar, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(overlay, &move);
+        CHECK(move.isAccepted());
+        QDropEvent drop(QPointF(onBar), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(overlay, &drop);
+        CHECK(form.actionUsers(changed.name).contains(QStringLiteral("toolBar")));
+        const QPoint off(form.mainContainer()->width() / 2, form.mainContainer()->height() - 4);
+        QDragMoveEvent away(off, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        away.setAccepted(true);
+        QCoreApplication::sendEvent(overlay, &away);
+        CHECK(!away.isAccepted());
+        form.removeActionFrom(changed.name, QStringLiteral("toolBar"));
+    }
     // The editor lists it.
     ActionEditor editor;
     editor.setFormWindow(&form);

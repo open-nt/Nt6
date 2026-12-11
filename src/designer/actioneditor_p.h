@@ -24,6 +24,9 @@ public:
     // Asks for the settings of an action in a dialog; `info` is the initial one and is set if accepted.
     static bool editAction(QWidget *parent, ActionInfo *info);
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     void rebuild();
     void add();
@@ -39,6 +42,7 @@ private:
     QPushButton *m_removeButton;
     QPushButton *m_useButton;
     QPointer<FormWindow> m_form;
+    QPoint m_press;
 };
 
 } // namespace QtDesignerPrivate

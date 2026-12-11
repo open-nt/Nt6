@@ -44,6 +44,9 @@ inline constexpr const char *MoveMimeType = "application/x-ntdesigner-move";
 // The mime type of a widget that is dragged out of the widget box: the class name as text.
 inline constexpr const char *WidgetMimeType = "application/x-ntdesigner-widget";
 
+// The mime type of an action that is dragged out of the Action Editor: its name as text.
+inline constexpr const char *ActionMimeType = "application/x-ntdesigner-action";
+
 // A connection of the form: the signal of the sender is connected to the slot of the receiver (names of widgets and
 // signatures such as "clicked()" and "setText(QString)").
 struct Connection {

@@ -28,6 +28,8 @@
 #include <QtWidgets/qgroupbox.h>
 #include <QtWidgets/qlayout.h>
 #include <QtWidgets/qmenu.h>
+#include <QtWidgets/qmenubar.h>
+#include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtabbar.h>
 #include <QtWidgets/qtabwidget.h>
 
@@ -1012,7 +1014,20 @@ public:
     }
 
     static bool acceptsMime(const QMimeData *m) {
-        return m->hasFormat(QLatin1String(WidgetMimeType)) || m->hasFormat(QLatin1String(MoveMimeType));
+        return m->hasFormat(QLatin1String(WidgetMimeType)) || m->hasFormat(QLatin1String(MoveMimeType)) ||
+               m->hasFormat(QLatin1String(ActionMimeType));
+    }
+
+    // The menu or tool bar of the form under pos that an action can be dropped on: a tool bar, a menu, or the menu
+    // that the title under pos in a menu bar opens.
+    QWidget *actionTarget(const QPoint &pos) const {
+        QWidget *w = m_fw->widgetAt(pos);
+        if (auto *bar = qobject_cast<QMenuBar *>(w)) {
+            QAction *a = bar->actionAt(bar->mapFrom(m_fw, pos));
+            QMenu *menu = a ? QMenu::menuInAction(a) : nullptr;
+            return menu ? m_fw->widgetNamed(menu->objectName()) : nullptr;
+        }
+        return qobject_cast<QMenu *>(w) || qobject_cast<QToolBar *>(w) ? w : nullptr;
     }
     QList<QWidget *> movedBy(const QMimeData *m) const {
         QList<QWidget *> ws;
@@ -1030,6 +1045,17 @@ public:
     void dragMoveEvent(QDragMoveEvent *e) override {
         ProfileScope profile("dragMove");
         const QMimeData *m = e->mimeData();
+        if (m->hasFormat(QLatin1String(ActionMimeType))) {
+            const QRegion before = dropArea();
+            m_slot = DropSlot();
+            m_dropTarget = actionTarget(e->position().toPoint());
+            update(before + dropArea());
+            if (m_dropTarget)
+                e->acceptProposedAction();
+            else
+                e->ignore();
+            return;
+        }
         trackDrop(e->position().toPoint(), QString::fromUtf8(m->data(QLatin1String(WidgetMimeType))), movedBy(m));
         if (m_dropTarget)
             e->acceptProposedAction();
@@ -1045,6 +1071,17 @@ public:
     void dropEvent(QDropEvent *e) override {
         const QMimeData *m = e->mimeData();
         const QPoint at = e->position().toPoint();
+        if (m->hasFormat(QLatin1String(ActionMimeType))) {
+            QWidget *target = actionTarget(at);
+            const QString action = QString::fromUtf8(m->data(QLatin1String(ActionMimeType)));
+            const QRegion before = dropArea();
+            m_dropTarget = nullptr;
+            update(before);
+            if (target && !m_fw->actionUsers(action).contains(target->objectName()) &&
+                m_fw->addActionTo(action, target->objectName()))
+                e->acceptProposedAction();
+            return;
+        }
         const QList<QWidget *> moved = movedBy(m);
         const QString cls = QString::fromUtf8(m->data(QLatin1String(WidgetMimeType)));
         trackDrop(at, cls, moved);

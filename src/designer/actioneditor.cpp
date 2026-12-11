@@ -1,7 +1,13 @@
 // MIT License - see LICENSE
 #include "actioneditor_p.h"
 
+#include "formwindow_p.h"
+
+#include <QtCore/qmimedata.h>
 #include <QtGui/qaction.h>
+#include <QtGui/qdrag.h>
+#include <QtGui/qevent.h>
+#include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qcheckbox.h>
 #include <QtWidgets/qdialog.h>
@@ -40,6 +46,7 @@ ActionEditor::ActionEditor(QWidget *parent) : QWidget(parent), m_table(new QTabl
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addLayout(buttons);
     layout->addWidget(m_table);
+    m_table->viewport()->installEventFilter(this); // a drag of a row onto a menu or a tool bar of the form
     connect(m_addButton, &QPushButton::clicked, this, &ActionEditor::add);
     connect(m_changeButton, &QPushButton::clicked, this, &ActionEditor::change);
     connect(m_removeButton, &QPushButton::clicked, this, &ActionEditor::remove);
@@ -47,6 +54,29 @@ ActionEditor::ActionEditor(QWidget *parent) : QWidget(parent), m_table(new QTabl
     connect(m_table, &QTableWidget::itemSelectionChanged, this, &ActionEditor::updateButtons);
     connect(m_table, &QTableWidget::cellDoubleClicked, this, [this] { change(); });
     updateButtons();
+}
+
+bool ActionEditor::eventFilter(QObject *watched, QEvent *event) {
+    if (watched != m_table->viewport())
+        return QWidget::eventFilter(watched, event);
+    if (event->type() == QEvent::MouseButtonPress) {
+        m_press = static_cast<QMouseEvent *>(event)->position().toPoint();
+    } else if (event->type() == QEvent::MouseMove) {
+        auto *e = static_cast<QMouseEvent *>(event);
+        if ((e->buttons() & Qt::LeftButton) &&
+            (e->position().toPoint() - m_press).manhattanLength() >= QApplication::startDragDistance()) {
+            const QString name = currentName();
+            if (!name.isEmpty()) {
+                auto *mime = new QMimeData;
+                mime->setData(QLatin1String(ActionMimeType), name.toUtf8());
+                auto *drag = new QDrag(this);
+                drag->setMimeData(mime);
+                drag->exec(Qt::CopyAction);
+                return true;
+            }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void ActionEditor::setFormWindow(FormWindow *form) {

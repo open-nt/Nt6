@@ -355,6 +355,9 @@ on close and restores them at start; Edit > Preferences has the grid size, its v
 author, comment, export macro, pixmap function, layout default and function, and include hints, in the file's order, as
 one undo step (`FormWindow::formSettings()`). Left in 9: the translation and `connectSlotsByName` switches, the file-changed prompt, crash backups, `doc/designer.h`, README rows, packages.
 
+Milestone 7, part 5 (2026-12-11): a row of the Action Editor is dragged onto a tool bar, a menu, or a title in the menu bar
+of the form (`ActionMimeType`; the target is framed while the mouse is over it) and the action is added there.
+
 Next: the rest of milestones 8 and 9.
 
 Fixes after milestone 8 part 1: the About box shows the Nt logo and the version; a form layout is built with its

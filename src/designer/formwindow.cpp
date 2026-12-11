@@ -37,6 +37,7 @@
 #include <QtWidgets/qmenubar.h>
 #include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qwizard.h>
+#include <QtWidgets/qmdiarea.h>
 #include <QtWidgets/qtabbar.h>
 #include <QtWidgets/qtabwidget.h>
 
@@ -1002,6 +1003,10 @@ public:
                     at = box->currentIndex();
                 else if (auto *wizard = qobject_cast<QWizard *>(owner))
                     at = int(wizard->pageIds().indexOf(wizard->currentId()));
+                else if (auto *mdi = qobject_cast<QMdiArea *>(owner)) {
+                    if (mdi->activeSubWindow())
+                        at = int(mdi->subWindowList(QMdiArea::CreationOrder).indexOf(mdi->activeSubWindow()));
+                }
             }
             const int count = [&] {
                 if (auto *tabs = qobject_cast<QTabWidget *>(owner))
@@ -1010,6 +1015,8 @@ public:
                     return stack->count();
                 if (auto *wizard = qobject_cast<QWizard *>(owner))
                     return int(wizard->pageIds().size());
+                if (auto *mdi = qobject_cast<QMdiArea *>(owner))
+                    return int(mdi->subWindowList().size());
                 return qobject_cast<QToolBox *>(owner)->count();
             }();
             menu.addAction(tr("Insert Page Before Current Page"), m_fw, [=] { m_fw->insertPage(owner, qMax(at, 0)); });

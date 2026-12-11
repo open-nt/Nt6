@@ -400,3 +400,6 @@ repaints only the old and new highlight, and the moved widgets are no longer hid
 Milestone 6, "Type Here": the menu bar on the form shows a gray "Type Here" after the last menu. A double-click there
 edits a new menu title in place (`FormWindow::editMenuTitle`, adds the menu through `addMenu`); a double-click on a
 menu title renames it. Left in milestone 6: the pages of `QMdiArea`.
+
+Milestone 6, `QMdiArea`: the sub-windows are pages (`PageKind::Mdi`): the context menu inserts, deletes and reorders
+them, and a new one is a 200x120 `QWidget`. Milestone 6 is done.

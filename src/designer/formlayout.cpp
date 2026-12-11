@@ -19,6 +19,8 @@
 #include <QtWidgets/qtablewidget.h>
 #include <QtWidgets/qtreewidget.h>
 #include <QtWidgets/qwizard.h>
+#include <QtWidgets/qmdiarea.h>
+#include <QtWidgets/qmdisubwindow.h>
 #include <QtWidgets/qstackedwidget.h>
 #include <QtWidgets/qtabwidget.h>
 #include <QtWidgets/qtoolbar.h>
@@ -482,7 +484,7 @@ void FormWindow::pushModelEdit(const QString &text,
 
 namespace {
 
-enum class PageKind { None, Tab, Stack, Box, Wizard };
+enum class PageKind { None, Tab, Stack, Box, Wizard, Mdi };
 
 PageKind pageKindOf(const QWidget *w) {
     if (qobject_cast<const QTabWidget *>(w))
@@ -493,6 +495,8 @@ PageKind pageKindOf(const QWidget *w) {
         return PageKind::Box;
     if (qobject_cast<const QWizard *>(w))
         return PageKind::Wizard;
+    if (qobject_cast<const QMdiArea *>(w))
+        return PageKind::Mdi;
     return PageKind::None;
 }
 
@@ -512,7 +516,7 @@ void setCurrentIndexNode(DomNode &owner, int index) {
     const int i = propertyIndex(owner, name);
     if (i >= 0)
         owner.children.removeAt(i);
-    if (index > 0)
+    if (index > 0 && owner.attribute(QStringLiteral("class")) != QLatin1String("QMdiArea"))
         owner.children.insert(i >= 0 ? i : propertyInsertPosition(owner), numberProperty(name, index));
 }
 
@@ -549,6 +553,13 @@ int FormWindow::pageIndex(QWidget *page) const {
                 return i;
         return -1;
     }
+    if (auto *mdi = qobject_cast<QMdiArea *>(owner)) {
+        const auto windows = mdi->subWindowList(QMdiArea::CreationOrder);
+        for (qsizetype i = 0; i < windows.size(); ++i)
+            if (windows.at(i)->widget() == page)
+                return int(i);
+        return -1;
+    }
     return qobject_cast<QToolBox *>(owner)->indexOf(page);
 }
 
@@ -565,8 +576,9 @@ QWidget *FormWindow::insertPage(QWidget *owner, int index) {
         const QList<DomNode *> pages = pageNodes(*o);
         const int at = index < 0 || index > pages.size() ? int(pages.size()) : index;
         newName = freeName(kind == PageKind::Tab ? QStringLiteral("tab") : QStringLiteral("page"), allNames(ui));
+        const QRect mdiRect(0, 0, 200, 120);
         DomPtr page = widgetNode(kind == PageKind::Wizard ? QStringLiteral("QWizardPage") : QStringLiteral("QWidget"),
-                                 newName, nullptr);
+                                 newName, kind == PageKind::Mdi ? &mdiRect : nullptr);
         const QString number = QString::number(pages.size() + 1);
         if (kind == PageKind::Tab)
             page->children.append(attributeNode(QStringLiteral("title"), tr("Tab %1").arg(number)));

@@ -114,7 +114,7 @@
 
     \section1 What is missing
 
-    Compared with Qt's Designer: the pages of \c QMdiArea, the container, property sheet and member sheet extensions, the translation and \c connectSlotsByName
+    Compared with Qt's Designer: the container, property sheet and member sheet extensions, the translation and \c connectSlotsByName
     switches of the form settings, "Go to slot" (it belongs to an IDE).
 
     \sa QDesignerCustomWidgetInterface, QExtensionManager, {Using Nt Installer}

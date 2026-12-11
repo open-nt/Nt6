@@ -1401,6 +1401,30 @@ static void testWizardPages() {
     CHECK(again.setContents(form.contents()) && qobject_cast<QWizard *>(again.mainContainer())->pageIds().size() == 2);
 }
 
+static void testMdiPages() {
+    FormWindow form;
+    CHECK(form.setContents(QString::fromUtf8(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0"><class>Form</class>
+ <widget class="QWidget" name="Form">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>500</width><height>400</height></rect></property>
+  <widget class="QMdiArea" name="mdiArea">
+   <property name="geometry"><rect><x>0</x><y>0</y><width>400</width><height>300</height></rect></property>
+   <widget class="QWidget" name="sub1"><property name="windowTitle"><string>A</string></property></widget>
+  </widget>
+ </widget><resources/><connections/></ui>)")));
+    form.resize(form.sizeHint());
+    form.show();
+    QWidget *area = form.widgetNamed(QStringLiteral("mdiArea"));
+    QWidget *sub1 = form.widgetNamed(QStringLiteral("sub1"));
+    CHECK(area && sub1 && form.pagesOwner(sub1) == area && form.pageIndex(sub1) == 0);
+    QWidget *added = form.insertPage(area, -1);
+    CHECK(added && form.pageIndex(added) == 1);
+    CHECK(qobject_cast<QMdiArea *>(form.widgetNamed(QStringLiteral("mdiArea")))->subWindowList().size() == 2);
+    CHECK(!form.contents().contains(QLatin1String("currentIndex")));
+    form.removePage(form.widgetNamed(QStringLiteral("mdiArea")), 0);
+    CHECK(qobject_cast<QMdiArea *>(form.widgetNamed(QStringLiteral("mdiArea")))->subWindowList().size() == 1);
+}
+
 static void testLocaleProperty() {
     FormWindow form;
     load(form, kBlank);
@@ -1517,6 +1541,7 @@ int main(int argc, char **argv) {
     testConnections();
     testLocaleProperty();
     testWizardPages();
+    testMdiPages();
     testTreeAndTableItems();
     testPromotedClasses();
     testFormSettings();

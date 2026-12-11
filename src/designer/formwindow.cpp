@@ -907,6 +907,12 @@ public:
             m_fw->editMenuTitle(bar, bar->mapFrom(m_fw, e->position().toPoint()));
             return;
         }
+        if (w && w != m_fw->mainContainer())
+            if (auto *task = qt_extension<QDesignerTaskMenuExtension>(FormWindow::extensionManager(), w))
+                if (QAction *edit = task->preferredEditAction()) {
+                    edit->trigger();
+                    return;
+                }
         m_fw->editText(w);
     }
 

@@ -1239,7 +1239,10 @@ namespace {
 class TaskExtension : public QObject, public QDesignerTaskMenuExtension {
 public:
     explicit TaskExtension(QObject *parent)
-        : QObject(parent), m_action(new QAction(QStringLiteral("Edit gizmo"), this)) {}
+        : QObject(parent), m_action(new QAction(QStringLiteral("Edit gizmo"), this)) {
+        connect(m_action, &QAction::triggered, this, [] { ++s_triggered; });
+    }
+    static inline int s_triggered = 0;
     QList<QAction *> taskActions() const override { return {m_action}; }
     QAction *preferredEditAction() const override { return m_action; }
 
@@ -1274,6 +1277,18 @@ static void testExtensions() {
     CHECK(task && task->taskActions().size() == 1 && task->preferredEditAction() == task->taskActions().first());
     CHECK(task->taskActions().first()->text() == QLatin1String("Edit gizmo"));
     CHECK(!qt_extension<QDesignerTaskMenuExtension>(manager, &label)); // the factory has none for a label
+    // A double click on a widget runs the preferred edit action.
+    {
+        FormWindow form;
+        load(form, kBlank);
+        form.resize(form.sizeHint());
+        form.show();
+        QWidget *w = addAt(form, "QPushButton", 20, 20);
+        QCoreApplication::processEvents();
+        const int before = TaskExtension::s_triggered;
+        QTest::mouseDClick(overlayOf(form), Qt::LeftButton, Qt::NoModifier, form.formRect(w).center());
+        CHECK(TaskExtension::s_triggered == before + 1);
+    }
     manager->unregisterExtensions(factory, QStringLiteral(QDesignerTaskMenuExtension_iid));
     CHECK(!qt_extension<QDesignerTaskMenuExtension>(manager, &button));
 }

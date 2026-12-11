@@ -406,3 +406,7 @@ them, and a new one is a 200x120 `QWidget`. Milestone 6 is done.
 
 Milestone 9, Form Settings: the dialog has the translation switch (`idbasedtr`) and the `connectSlotsByName` switch
 (`connectslotsbyname="false"`), both attributes of `<ui>`; they are written only when they differ from the default.
+
+Milestone 8, task menu extension: a double click on a widget runs `preferredEditAction()` of its
+`QDesignerTaskMenuExtension` before the in-place text editor. The container, property sheet and member sheet
+extensions are still not declared.

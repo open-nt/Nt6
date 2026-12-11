@@ -19,6 +19,7 @@
 class QUndoStack;
 class QExtensionManager;
 class QLineEdit;
+class QMenuBar;
 
 namespace QtDesignerPrivate {
 
@@ -347,6 +348,9 @@ public:
     // Edits the text of a widget (its text, or title for a group box) in a line edit over it, as a double click does.
     // Returns false if the widget has no text to edit.
     bool editText(QWidget *widget);
+    // In-place editing of a menu bar: the title of the menu at pos, or a new menu after the last ("Type Here").
+    bool editMenuTitle(QMenuBar *bar, const QPoint &pos);
+    QRect typeHereRect(QMenuBar *bar) const;
     // The line edit of editText(), or null, for tests.
     QLineEdit *textEditor() const;
     QWidget *insertLayoutWidget(const QString &className, QWidget *parent, const QPoint &pos);

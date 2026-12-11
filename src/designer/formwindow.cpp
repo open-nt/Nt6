@@ -643,6 +643,12 @@ public:
             paintMode(p);
             return;
         }
+        for (QWidget *w : m_fw->formWidgets())
+            if (auto *bar = qobject_cast<QMenuBar *>(w); bar && bar->isVisible()) {
+                p.setPen(QColor(0x88, 0x88, 0x88));
+                p.drawText(m_fw->formRect(bar).translated(QPoint(m_fw->typeHereRect(bar).x(), 0)).adjusted(4, 0, 0, 0),
+                           Qt::AlignVCenter | Qt::AlignLeft, tr("Type Here"));
+            }
         const auto selection = m_fw->selectedWidgets();
         for (QWidget *w : selection) {
             if (!w)
@@ -893,8 +899,14 @@ public:
     }
 
     void mouseDoubleClickEvent(QMouseEvent *e) override {
-        if (e->button() == Qt::LeftButton && m_fw->editMode() == EditMode::Widgets)
-            m_fw->editText(m_fw->widgetAt(e->position().toPoint()));
+        if (e->button() != Qt::LeftButton || m_fw->editMode() != EditMode::Widgets)
+            return;
+        QWidget *w = m_fw->widgetAt(e->position().toPoint());
+        if (auto *bar = qobject_cast<QMenuBar *>(w)) {
+            m_fw->editMenuTitle(bar, bar->mapFrom(m_fw, e->position().toPoint()));
+            return;
+        }
+        m_fw->editText(w);
     }
 
     void keyPressEvent(QKeyEvent *e) override {
@@ -1462,6 +1474,62 @@ bool FormWindow::editText(QWidget *widget) {
         // The widgets are made again by some edits: the name finds the one.
         if (QWidget *w = widgetNamed(name))
             setPropertyValue({w}, property, edit->text());
+        edit->deleteLater();
+        edit->hide();
+    });
+    return true;
+}
+
+// The part of a menu bar after its last menu: where "Type Here" is drawn.
+QRect FormWindow::typeHereRect(QMenuBar *bar) const {
+    int x = 0;
+    for (QAction *a : bar->actions())
+        x = qMax(x, bar->actionGeometry(a).right() + 1);
+    return QRect(x, 0, qMax(60, bar->width() - x), bar->height());
+}
+
+// Edits the title of the menu at \a pos in \a bar, or adds a menu when \a pos is after the last one.
+bool FormWindow::editMenuTitle(QMenuBar *bar, const QPoint &pos) {
+    if (!bar || !formWidgets().contains(bar))
+        return false;
+    QWidget *mainWindow = bar->parentWidget();
+    QString menuName;
+    QString title;
+    if (QAction *a = bar->actionAt(pos)) {
+        QMenu *menu = QMenu::menuInAction(a);
+        if (!menu)
+            return false;
+        menuName = menu->objectName();
+        title = menu->title();
+    } else if (!typeHereRect(bar).contains(pos)) {
+        return false;
+    }
+    delete textEditor();
+    auto *edit = new InPlaceEdit(title, this);
+    edit->setObjectName(QStringLiteral("ntdesigner_inplace"));
+    QRect r = typeHereRect(bar);
+    if (!menuName.isEmpty())
+        r = bar->actionGeometry(bar->actionAt(pos));
+    r.setWidth(qMax(r.width(), 80));
+    edit->setGeometry(QRect(bar->mapTo(this, r.topLeft()), r.size()));
+    edit->show();
+    edit->raise();
+    edit->setFocus();
+    edit->selectAll();
+    const QString mwName = mainWindow ? mainWindow->objectName() : QString();
+    connect(edit, &QLineEdit::editingFinished, this, [this, edit, menuName, mwName] {
+        if (edit->cancelled)
+            return;
+        edit->cancelled = true;
+        const QString text = edit->text();
+        if (!text.trimmed().isEmpty()) {
+            if (menuName.isEmpty()) {
+                if (QWidget *mw = widgetNamed(mwName))
+                    addMenu(mw, text);
+            } else if (QWidget *m = widgetNamed(menuName)) {
+                setPropertyValue({m}, QStringLiteral("title"), text);
+            }
+        }
         edit->deleteLater();
         edit->hide();
     });

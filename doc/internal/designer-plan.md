@@ -396,3 +396,7 @@ Speed (2026-12-11): dragging in a big form was slow because the overlay drew the
 clip region (100 ms to 1.7 s a paint on a scaled screen); the dots are now copied from a cached image, a drag
 repaints only the old and new highlight, and the moved widgets are no longer hidden on each move.
 `NT_DESIGNER_PROFILE=1` prints the number and time of overlay paints and drop tracking once a second.
+
+Milestone 6, "Type Here": the menu bar on the form shows a gray "Type Here" after the last menu. A double-click there
+edits a new menu title in place (`FormWindow::editMenuTitle`, adds the menu through `addMenu`); a double-click on a
+menu title renames it. Left in milestone 6: the pages of `QMdiArea`.

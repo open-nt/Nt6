@@ -13,6 +13,10 @@
     palettes, actions, connections) is kept and written back as it was. The program is \c ntdesigner, the library under
     it is \c Nt::Designer (\c Qt6::Designer), and the forms are built by \c Nt::UiTools (\c QUiLoader and \c ntuic).
 
+    Nt Designer is the \b{Nt Designer} entry of the installer, and the \c nt6-designer package of the Linux
+    distributions (\c{sudo apt install nt6-designer} or \c{sudo dnf install nt6-designer}; see
+    \l{install.html}{Installing Nt}).
+
     \section1 Starting
 
     \code
@@ -110,7 +114,7 @@
 
     \section1 What is missing
 
-    Compared with Qt's Designer: the "Type Here" editing of menus on the form, the pages of \c QMdiArea, the container, property sheet and member sheet extensions, the translation and \c connectSlotsByName
+    Compared with Qt's Designer: the pages of \c QMdiArea, the container, property sheet and member sheet extensions, the translation and \c connectSlotsByName
     switches of the form settings, "Go to slot" (it belongs to an IDE).
 
     \sa QDesignerCustomWidgetInterface, QExtensionManager, {Using Nt Installer}

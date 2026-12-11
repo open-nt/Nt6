@@ -940,6 +940,21 @@ static void testMainWindow() {
           form.contents().contains(QLatin1String("<addaction name=\"separator\"/>")));
     auto *menu = form.mainContainer()->findChild<QMenu *>(QStringLiteral("menuFile"));
     CHECK(menu && menu->actions().size() == 2 && menu->actions().first()->text() == QLatin1String("Save As"));
+    // "Type Here": a new menu after the last one, and a rename by editing the title.
+    {
+        auto *bar = qobject_cast<QMainWindow *>(form.mainContainer())->menuBar();
+        QCoreApplication::processEvents();
+        CHECK(form.editMenuTitle(bar, form.typeHereRect(bar).center()) && form.textEditor());
+        form.textEditor()->setText(QStringLiteral("Edit"));
+        emit form.textEditor()->editingFinished();
+        CHECK(form.mainContainer()->findChild<QMenu *>(QStringLiteral("menuEdit")));
+        bar = qobject_cast<QMainWindow *>(form.mainContainer())->menuBar();
+        QCoreApplication::processEvents();
+        CHECK(form.editMenuTitle(bar, bar->actionGeometry(bar->actions().first()).center()));
+        form.textEditor()->setText(QStringLiteral("&File"));
+        emit form.textEditor()->editingFinished();
+        CHECK(form.contents().contains(QLatin1String("<string>&amp;File</string>")));
+    }
     CHECK(form.addToolBar(form.mainContainer()) != nullptr);
     QWidget *dock = form.addDockWidget(form.mainContainer(), QStringLiteral("RightDockWidgetArea"));
     CHECK(qobject_cast<QDockWidget *>(dock) &&

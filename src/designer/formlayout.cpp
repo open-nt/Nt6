@@ -1349,6 +1349,141 @@ void FormWindow::setHeaders(QWidget *widget, bool rows, const QStringList &texts
                   });
 }
 
+namespace {
+
+QStringList textPropertiesOf(const DomNode &item) {
+    QStringList texts;
+    for (const DomNode *p : item.childrenNamed(QStringLiteral("property")))
+        if (p->attribute(QStringLiteral("name")) == QLatin1String("text")) {
+            const DomNode *s = p->child(QStringLiteral("string"));
+            texts << (s ? s->text : QString());
+        }
+    return texts;
+}
+
+// Gives the item these texts, one text property for each, in front of its other properties.
+void setTextProperties(DomNode &item, const QStringList &texts) {
+    item.children.removeIf([](const DomPtr &c) {
+        return c->tag == QLatin1String("property") && c->attribute(QStringLiteral("name")) == QLatin1String("text");
+    });
+    qsizetype at = 0;
+    for (const QString &t : texts) {
+        DomPtr p = makeNode(QStringLiteral("property"));
+        p->setAttribute(QStringLiteral("name"), QStringLiteral("text"));
+        p->append(QStringLiteral("string"), t);
+        item.children.insert(at++, p);
+    }
+}
+
+QList<TreeItemData> readTreeItems(const DomNode &parent) {
+    QList<TreeItemData> list;
+    for (const DomNode *item : parent.childrenNamed(QStringLiteral("item"))) {
+        TreeItemData d;
+        d.texts = textPropertiesOf(*item);
+        d.children = readTreeItems(*item);
+        list << d;
+    }
+    return list;
+}
+
+// Writes the items below `parent`: the nodes at the same place are kept and get the new texts.
+void writeTreeItems(DomNode &parent, const QList<TreeItemData> &items, int columns) {
+    QList<DomPtr> old;
+    qsizetype first = parent.children.size();
+    for (qsizetype i = 0; i < parent.children.size(); ++i)
+        if (parent.children.at(i)->tag == QLatin1String("item")) {
+            if (old.isEmpty())
+                first = i;
+            old << parent.children.at(i);
+        }
+    parent.children.removeIf([](const DomPtr &c) { return c->tag == QLatin1String("item"); });
+    qsizetype at = qMin(first, qsizetype(parent.children.size()));
+    for (qsizetype i = 0; i < items.size(); ++i) {
+        DomPtr node = i < old.size() ? old.at(i) : makeNode(QStringLiteral("item"));
+        QStringList texts = items.at(i).texts;
+        while (texts.size() < columns)
+            texts << QString();
+        setTextProperties(*node, texts.mid(0, qMax(columns, 1)));
+        writeTreeItems(*node, items.at(i).children, columns);
+        parent.children.insert(at++, node);
+    }
+}
+
+} // namespace
+
+QList<TreeItemData> FormWindow::treeItems(const QWidget *widget) const {
+    const DomNode *n = qobject_cast<const QTreeWidget *>(widget) ? nodeOf(widget) : nullptr;
+    return n ? readTreeItems(*n) : QList<TreeItemData>();
+}
+
+void FormWindow::setTreeItems(QWidget *widget, const QList<TreeItemData> &items) {
+    auto *tree = qobject_cast<QTreeWidget *>(widget);
+    if (!tree || !nodeOf(widget))
+        return;
+    const QString name = widget->objectName();
+    const int columns = int(headers(widget, false).size());
+    pushModelEdit(tr("Change Items of %1").arg(name), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, name);
+        if (!w)
+            return false;
+        writeTreeItems(*w, items, columns);
+        selection = {name};
+        return true;
+    });
+}
+
+QList<TableCell> FormWindow::tableCells(const QWidget *widget) const {
+    QList<TableCell> cells;
+    const DomNode *n = qobject_cast<const QTableWidget *>(widget) ? nodeOf(widget) : nullptr;
+    if (!n)
+        return cells;
+    for (const DomNode *item : n->childrenNamed(QStringLiteral("item"))) {
+        TableCell c;
+        c.row = item->attribute(QStringLiteral("row")).toInt();
+        c.column = item->attribute(QStringLiteral("column")).toInt();
+        c.text = textPropertiesOf(*item).value(0);
+        cells << c;
+    }
+    return cells;
+}
+
+void FormWindow::setTableCells(QWidget *widget, const QList<TableCell> &cells) {
+    if (!qobject_cast<QTableWidget *>(widget) || !nodeOf(widget))
+        return;
+    const QString name = widget->objectName();
+    pushModelEdit(tr("Change Cells of %1").arg(name), [&](DomNode &ui, QStringList &selection) {
+        DomNode *w = findWidget(ui, name);
+        if (!w)
+            return false;
+        QList<DomPtr> old;
+        qsizetype first = w->children.size();
+        for (qsizetype i = 0; i < w->children.size(); ++i)
+            if (w->children.at(i)->tag == QLatin1String("item")) {
+                if (old.isEmpty())
+                    first = i;
+                old << w->children.at(i);
+            }
+        w->children.removeIf([](const DomPtr &c) { return c->tag == QLatin1String("item"); });
+        qsizetype at = qMin(first, qsizetype(w->children.size()));
+        for (const TableCell &c : cells) {
+            DomPtr node;
+            for (const DomPtr &o : old)
+                if (o->attribute(QStringLiteral("row")).toInt() == c.row &&
+                    o->attribute(QStringLiteral("column")).toInt() == c.column)
+                    node = o;
+            if (!node) {
+                node = makeNode(QStringLiteral("item"));
+                node->setAttribute(QStringLiteral("row"), QString::number(c.row));
+                node->setAttribute(QStringLiteral("column"), QString::number(c.column));
+            }
+            setTextProperties(*node, {c.text});
+            w->children.insert(at++, node);
+        }
+        selection = {name};
+        return true;
+    });
+}
+
 // ------------------------------------------------------------------------------------------------- laying out
 
 bool FormWindow::resolveLayoutTarget(LayoutKind kind, QWidget **container, QList<QWidget *> *group) const {

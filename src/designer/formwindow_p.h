@@ -86,6 +86,18 @@ struct PromotedClass {
     int users = 0;       // the widgets of the form that are of the class
 };
 
+// An item of a QTreeWidget as the item editor has it: a text for each column, and the items below it.
+struct TreeItemData {
+    QStringList texts;
+    QList<TreeItemData> children;
+};
+
+// A cell of a QTableWidget that has an item.
+struct TableCell {
+    int row = 0, column = 0;
+    QString text;
+};
+
 // What the mouse does on the form: edit the widgets, drag connections between them, drag buddy lines from labels, or
 // click the widgets in the order of the tab key.
 enum class EditMode { Widgets, SignalsSlots, Buddies, TabOrder };
@@ -319,6 +331,12 @@ public:
     QStringList items(const QWidget *widget) const;
     void setItems(QWidget *widget, const QStringList &texts);
     // The column headers (and for a table the row headers) of a QTreeWidget or QTableWidget, as the form has them.
+    // The items of a QTreeWidget and the cells of a QTableWidget (their texts), and setting them: one undo step. The
+    // other properties of an item (icons, tool tips) are kept for the items that stay at the same place.
+    QList<TreeItemData> treeItems(const QWidget *widget) const;
+    void setTreeItems(QWidget *widget, const QList<TreeItemData> &items);
+    QList<TableCell> tableCells(const QWidget *widget) const;
+    void setTableCells(QWidget *widget, const QList<TableCell> &cells);
     bool hasHeaders(const QWidget *widget, bool rows) const;
     QStringList headers(const QWidget *widget, bool rows) const;
     void setHeaders(QWidget *widget, bool rows, const QStringList &texts);

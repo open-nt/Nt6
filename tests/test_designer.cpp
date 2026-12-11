@@ -1304,6 +1304,48 @@ static void testPromotedClasses() {
     CHECK(form.promotedClassList().size() == 2);
 }
 
+static void testTreeAndTableItems() {
+    FormWindow form;
+    load(form, kBlank);
+    form.resize(form.sizeHint());
+    form.show();
+    QWidget *tree = addAt(form, "QTreeWidget", 10, 10);
+    QWidget *table = addAt(form, "QTableWidget", 10, 150);
+    CHECK(tree && table);
+    const QString treeName = tree->objectName(), tableName = table->objectName();
+    form.setHeaders(form.widgetNamed(treeName), false, {QStringLiteral("Name"), QStringLiteral("Size")});
+    TreeItemData root;
+    root.texts = {QStringLiteral("src"), QStringLiteral("4k")};
+    TreeItemData leaf;
+    leaf.texts = {QStringLiteral("main.cpp"), QStringLiteral("1k")};
+    root.children << leaf;
+    TreeItemData second;
+    second.texts = {QStringLiteral("README")};
+    form.setTreeItems(form.widgetNamed(treeName), {root, second});
+    const QList<TreeItemData> back = form.treeItems(form.widgetNamed(treeName));
+    CHECK(back.size() == 2 && back.at(0).children.size() == 1 &&
+          back.at(0).children.at(0).texts.value(1) == QLatin1String("1k"));
+    CHECK(back.at(1).texts == QStringList({QStringLiteral("README"), QString()}));
+    auto *live = qobject_cast<QTreeWidget *>(form.widgetNamed(treeName));
+    CHECK(live && live->topLevelItemCount() == 2 &&
+          live->topLevelItem(0)->child(0)->text(0) == QLatin1String("main.cpp"));
+    form.setHeaders(form.widgetNamed(tableName), false, {QStringLiteral("A"), QStringLiteral("B")});
+    form.setHeaders(form.widgetNamed(tableName), true, {QStringLiteral("1"), QStringLiteral("2")});
+    form.setTableCells(form.widgetNamed(tableName), {{0, 1, QStringLiteral("x")}, {1, 0, QStringLiteral("y")}});
+    auto *grid = qobject_cast<QTableWidget *>(form.widgetNamed(tableName));
+    CHECK(grid && grid->item(0, 1) && grid->item(0, 1)->text() == QLatin1String("x") &&
+          grid->item(1, 0)->text() == QLatin1String("y") && !grid->item(0, 0));
+    form.setTableCells(form.widgetNamed(tableName), {{1, 0, QStringLiteral("z")}});
+    CHECK(form.tableCells(form.widgetNamed(tableName)).size() == 1 &&
+          form.tableCells(form.widgetNamed(tableName)).first().text == QLatin1String("z"));
+    FormWindow again;
+    CHECK(again.setContents(form.contents()));
+    CHECK(again.treeItems(again.widgetNamed(treeName)).size() == 2 &&
+          again.tableCells(again.widgetNamed(tableName)).size() == 1);
+    form.commandHistory()->undo();
+    CHECK(form.tableCells(form.widgetNamed(tableName)).size() == 2);
+}
+
 static void testDragOut() {
     // A widget in a layout is dragged out with a QDrag; the mouse events of the window run it to its end.
     FormWindow form;
@@ -1399,6 +1441,7 @@ int main(int argc, char **argv) {
     testItems();
     testMainWindow();
     testConnections();
+    testTreeAndTableItems();
     testPromotedClasses();
     testFormSettings();
     testExtensions();

@@ -371,6 +371,11 @@ Milestone 6, part 4 (2026-12-11): the promoted widgets dialog (Form > Promoted W
 their base, header (global ones in angle brackets) and how many widgets use each, adding a class for a base and a header,
 removing an unused one (`promotedClassList()`, `addPromotedClass()`, `removePromotedClass()`).
 
+Milestone 6, part 5 (2026-12-11): the item editors of `QTreeWidget` (columns from Edit Columns; items in place, new item, new
+child, delete) and `QTableWidget` (the cells in a grid the size of its rows and columns): context menu Edit Items, in the
+model `treeItems()/setTreeItems()` and `tableCells()/setTableCells()`; the other properties of items that stay in place
+are kept.
+
 Next: the rest of milestones 8 and 9.
 
 Fixes after milestone 8 part 1: the About box shows the Nt logo and the version; a form layout is built with its

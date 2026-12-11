@@ -27,6 +27,12 @@
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qgroupbox.h>
 #include <QtWidgets/qlayout.h>
+#include <QtWidgets/qtreewidget.h>
+#include <QtWidgets/qtablewidget.h>
+#include <QtWidgets/qdialogbuttonbox.h>
+#include <QtWidgets/qdialog.h>
+#include <QtWidgets/qboxlayout.h>
+#include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qmenu.h>
 #include <QtWidgets/qmenubar.h>
 #include <QtWidgets/qtoolbar.h>
@@ -336,6 +342,107 @@ private:
 } // namespace
 
 // ----------------------------------------------------------------------------------------------------- overlay
+
+// The item editor of a tree widget: the items in place, a new item, a child, delete.
+static void editTreeItems(FormWindow *fw, QWidget *w) {
+    const QStringList columns = fw->headers(w, false);
+    const int count = qMax(1, int(columns.size()));
+    QDialog dialog(fw);
+    dialog.setWindowTitle(QCoreApplication::translate("FormOverlay", "Edit Tree Items"));
+    auto *tree = new QTreeWidget(&dialog);
+    tree->setColumnCount(count);
+    tree->setHeaderLabels(columns.isEmpty() ? QStringList{QString()} : columns);
+    std::function<void(const QList<TreeItemData> &, QTreeWidgetItem *)> fill = [&](const QList<TreeItemData> &list,
+                                                                                   QTreeWidgetItem *parent) {
+        for (const TreeItemData &d : list) {
+            auto *it = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree);
+            for (int c = 0; c < count; ++c)
+                it->setText(c, d.texts.value(c));
+            it->setFlags(it->flags() | Qt::ItemIsEditable);
+            fill(d.children, it);
+        }
+    };
+    fill(fw->treeItems(w), nullptr);
+    tree->expandAll();
+    auto *add = new QPushButton(QCoreApplication::translate("FormOverlay", "&New Item"), &dialog);
+    auto *child = new QPushButton(QCoreApplication::translate("FormOverlay", "New &Child"), &dialog);
+    auto *remove = new QPushButton(QCoreApplication::translate("FormOverlay", "&Delete"), &dialog);
+    auto make = [tree, count](QTreeWidgetItem *parent) {
+        auto *it = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree);
+        it->setText(0, QCoreApplication::translate("FormOverlay", "New Item"));
+        it->setFlags(it->flags() | Qt::ItemIsEditable);
+        if (parent)
+            parent->setExpanded(true);
+        tree->setCurrentItem(it);
+        Q_UNUSED(count)
+    };
+    QObject::connect(add, &QPushButton::clicked, &dialog, [make, tree] {
+        QTreeWidgetItem *cur = tree->currentItem();
+        make(cur ? cur->parent() : nullptr);
+    });
+    QObject::connect(child, &QPushButton::clicked, &dialog, [make, tree] {
+        if (QTreeWidgetItem *cur = tree->currentItem())
+            make(cur);
+    });
+    QObject::connect(remove, &QPushButton::clicked, &dialog, [tree] { delete tree->currentItem(); });
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *row = new QHBoxLayout;
+    row->addWidget(add);
+    row->addWidget(child);
+    row->addWidget(remove);
+    row->addStretch();
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addLayout(row);
+    layout->addWidget(tree);
+    layout->addWidget(buttons);
+    dialog.resize(480, 360);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    std::function<QList<TreeItemData>(QTreeWidgetItem *)> read = [&](QTreeWidgetItem *parent) {
+        QList<TreeItemData> list;
+        const int n = parent ? parent->childCount() : tree->topLevelItemCount();
+        for (int i = 0; i < n; ++i) {
+            QTreeWidgetItem *it = parent ? parent->child(i) : tree->topLevelItem(i);
+            TreeItemData d;
+            for (int c = 0; c < count; ++c)
+                d.texts << it->text(c);
+            d.children = read(it);
+            list << d;
+        }
+        return list;
+    };
+    fw->setTreeItems(w, read(nullptr));
+}
+
+// The item editor of a table widget: the cells that have an item, in a grid of the size the form gives it.
+static void editTableCells(FormWindow *fw, QWidget *w) {
+    const int columns = int(fw->headers(w, false).size()), rows = int(fw->headers(w, true).size());
+    QDialog dialog(fw);
+    dialog.setWindowTitle(QCoreApplication::translate("FormOverlay", "Edit Table Items"));
+    auto *table = new QTableWidget(rows, columns, &dialog);
+    table->setHorizontalHeaderLabels(fw->headers(w, false));
+    table->setVerticalHeaderLabels(fw->headers(w, true));
+    for (const TableCell &c : fw->tableCells(w))
+        if (c.row < rows && c.column < columns)
+            table->setItem(c.row, c.column, new QTableWidgetItem(c.text));
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(table);
+    layout->addWidget(buttons);
+    dialog.resize(520, 360);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    QList<TableCell> cells;
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < columns; ++c)
+            if (const QTableWidgetItem *it = table->item(r, c); it && !it->text().isEmpty())
+                cells.append({r, c, it->text()});
+    fw->setTableCells(w, cells);
+}
 
 class FormOverlay : public QWidget {
 public:
@@ -972,6 +1079,17 @@ public:
                 fw->setItems(w, list);
             });
             menu.addSeparator();
+        }
+        if (QWidget *w = m_fw->currentWidget();
+            w && (qobject_cast<QTreeWidget *>(w) || qobject_cast<QTableWidget *>(w))) {
+            menu.addAction(tr("Edit Items..."), m_fw, [fw = m_fw, w = QPointer<QWidget>(w)] {
+                if (!w)
+                    return;
+                if (qobject_cast<QTreeWidget *>(w))
+                    editTreeItems(fw, w);
+                else
+                    editTableCells(fw, w);
+            });
         }
         if (QWidget *w = m_fw->currentWidget(); w && qobject_cast<QLabel *>(w)) {
             QMenu *buddy = menu.addMenu(tr("Set Buddy"));

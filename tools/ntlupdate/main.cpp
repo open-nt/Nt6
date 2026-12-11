@@ -154,6 +154,12 @@ void scanDirectory(const QString &dir, const Options &o, QStringList *files) {
     files->append(found);
 }
 
+bool isJsFile(const QString &file) {
+    static const QStringList suffixes{QStringLiteral("js"), QStringLiteral("mjs"), QStringLiteral("qs"),
+                                      QStringLiteral("qml")};
+    return suffixes.contains(QFileInfo(file).suffix().toLower());
+}
+
 // The files a .qrc file lists that lupdate reads from it, as absolute paths.
 QStringList resourceFiles(const QString &qrc) {
     QFile f(qrc);
@@ -168,7 +174,7 @@ QStringList resourceFiles(const QString &qrc) {
         if (r.readNext() != QXmlStreamReader::StartElement || r.name() != QLatin1String("file"))
             continue;
         const QString path = QDir::cleanPath(dir.absoluteFilePath(r.readElementText().trimmed()));
-        if (QFileInfo(path).suffix().compare(QLatin1String("ui"), Qt::CaseInsensitive) == 0)
+        if (QFileInfo(path).suffix().compare(QLatin1String("ui"), Qt::CaseInsensitive) == 0 || isJsFile(path))
             result.append(path);
     }
     return result;
@@ -604,7 +610,7 @@ bool run(const QList<Group> &groups, const QStringList &tsFiles, const Options &
                 err(QStringLiteral("lupdate warning: File '%1' does not exist.\n").arg(s));
             }
         }
-        // A resource file stands for the forms (and, later, scripts) it lists, which are read after the files given
+        // A resource file stands for the forms and scripts it lists, which are read after the files given
         // themselves; its C++ files are not read.
         QStringList listed;
         files.removeIf([&listed](const QString &file) {
@@ -614,13 +620,16 @@ bool run(const QList<Group> &groups, const QStringList &tsFiles, const Options &
             return true;
         });
         files.append(listed);
-        // As in lupdate, the forms are read first and the C++ files after them.
+        // As in lupdate, the forms and scripts are read first, in the order given, and the C++ files after them.
         for (const QString &file : std::as_const(files)) {
-            if (QFileInfo(file).suffix().compare(QLatin1String("ui"), Qt::CaseInsensitive) != 0)
+            const bool ui = QFileInfo(file).suffix().compare(QLatin1String("ui"), Qt::CaseInsensitive) == 0;
+            if (!ui && !isJsFile(file))
                 continue;
             QString error;
-            if (!extractUi(file, &extraction, &error))
+            if (!(ui ? extractUi(file, &extraction, &error) : extractJs(file, &extraction, &error)))
                 err(error + QLatin1Char('\n'));
+            for (; printed < extraction.warnings.size(); ++printed)
+                err(extraction.warnings.at(printed) + QLatin1Char('\n'));
         }
         for (const QString &file : std::as_const(files)) {
             if (isCppFile(file) && !cpp.extract(file)) {
@@ -628,9 +637,9 @@ bool run(const QList<Group> &groups, const QStringList &tsFiles, const Options &
                 f.open(QIODevice::ReadOnly);
                 err(QStringLiteral("Cannot open %1: %2\n").arg(file, f.errorString()));
             }
+            for (; printed < extraction.warnings.size(); ++printed)
+                err(extraction.warnings.at(printed) + QLatin1Char('\n'));
         }
-        for (; printed < extraction.warnings.size(); ++printed)
-            err(extraction.warnings.at(printed) + QLatin1Char('\n'));
     }
     extraction.groupByFile();
     for (const QString &w : std::as_const(extraction.conflicts))

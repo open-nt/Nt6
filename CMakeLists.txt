@@ -2260,6 +2260,7 @@ endif()
 if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
     add_library(NtLinguistPrivate STATIC
         tools/linguist/shared/cpp.cpp
+        tools/linguist/shared/js.cpp
         tools/linguist/shared/locales.cpp
         tools/linguist/shared/plurals.cpp
         tools/linguist/shared/po.cpp

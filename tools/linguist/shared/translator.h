@@ -149,6 +149,12 @@ private:
 // what lupdate prints for a form that is not well-formed XML) and adds nothing if it cannot be read or parsed.
 bool extractUi(const QString &fileName, Extraction *extraction, QString *error);
 
+// Adds the translatable texts of the JavaScript (.js, .mjs, .qs) or QML (.qml) file `fileName` as lupdate does:
+// qsTr(), qsTranslate(), qsTrId(), QT_TR_NOOP(), QT_TRANSLATE_NOOP() and QT_TRID_NOOP(), their //: //~ //% //=
+// comments and TRANSLATOR comments. Returns false with `error` set if it cannot be read, or to what lupdate prints
+// for a syntax error, and then adds nothing.
+bool extractJs(const QString &fileName, Extraction *extraction, QString *error);
+
 // Writes the .qm form of `translator`, the bytes lrelease writes for the same file and options.
 QByteArray writeQm(const Translator &translator, const QmOptions &options, QmStats *stats);
 

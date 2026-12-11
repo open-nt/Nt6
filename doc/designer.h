@@ -53,7 +53,7 @@
 
     Tab widgets, stacked widgets and tool boxes take pages (context menu: insert, delete, previous and next page); the
     item editors of combo boxes, list widgets, tree widgets and table widgets edit the items; "Change objectName",
-    "Morph into" and "Promote to" are in the context menu. The Action Editor makes actions (text, tool tip, shortcut,
+    "Morph into" and "Promote to" are in the context menu, and \b{Form > Promoted Widgets} lists the promoted classes of the form, adds one for a base class and a header, and removes those that no widget uses. The Action Editor makes actions (text, tool tip, shortcut,
     icon, checkable) and adds them to a menu or a tool bar. The Resource Browser lists the \c .qrc files of the form and
     edits them.
 

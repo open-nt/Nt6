@@ -1275,6 +1275,35 @@ static void testFormSettings() {
     CHECK(form.contents() == before);
 }
 
+static void testPromotedClasses() {
+    FormWindow form;
+    load(form, kBlank);
+    form.resize(form.sizeHint());
+    form.show();
+    QWidget *button = addAt(form, "QPushButton", 20, 20);
+    CHECK(form.promotedClassList().isEmpty());
+    CHECK(
+        form.addPromotedClass(QStringLiteral("QPushButton"), QStringLiteral("FancyButton"), QStringLiteral("fancy.h")));
+    CHECK(form.addPromotedClass(QStringLiteral("QLabel"), QStringLiteral("GlassLabel"), QStringLiteral("glass/label.h"),
+                                true));
+    CHECK(
+        !form.addPromotedClass(QStringLiteral("QLabel"), QStringLiteral("GlassLabel"), QStringLiteral("x.h"))); // twice
+    CHECK(!form.addPromotedClass(QStringLiteral("QLabel"), QStringLiteral("QPushButton"),
+                                 QStringLiteral("x.h"))); // known
+    CHECK(!form.addPromotedClass(QStringLiteral("NoSuchBase"), QStringLiteral("Other"), QStringLiteral("x.h")));
+    QList<PromotedClass> list = form.promotedClassList();
+    CHECK(list.size() == 2 && list.at(1).global && list.at(1).header == QLatin1String("glass/label.h") &&
+          list.at(0).users == 0);
+    CHECK(form.contents().contains(QLatin1String("<header location=\"global\">glass/label.h</header>")));
+    CHECK(
+        form.promote(form.widgetNamed(button->objectName()), QStringLiteral("FancyButton"), QStringLiteral("fancy.h")));
+    CHECK(form.promotedClassList().at(0).users == 1);
+    CHECK(!form.removePromotedClass(QStringLiteral("FancyButton"))); // a widget uses it
+    CHECK(form.removePromotedClass(QStringLiteral("GlassLabel")) && form.promotedClassList().size() == 1);
+    form.commandHistory()->undo();
+    CHECK(form.promotedClassList().size() == 2);
+}
+
 static void testDragOut() {
     // A widget in a layout is dragged out with a QDrag; the mouse events of the window run it to its end.
     FormWindow form;
@@ -1370,6 +1399,7 @@ int main(int argc, char **argv) {
     testItems();
     testMainWindow();
     testConnections();
+    testPromotedClasses();
     testFormSettings();
     testExtensions();
     testDragOut();

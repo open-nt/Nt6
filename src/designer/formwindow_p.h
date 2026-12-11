@@ -79,6 +79,13 @@ struct FormSettings {
     }
 };
 
+// A class that the form promotes: a class of the program that extends one of the editor's, declared in `header`.
+struct PromotedClass {
+    QString className, base, header;
+    bool global = false; // the header is included with angle brackets
+    int users = 0;       // the widgets of the form that are of the class
+};
+
 // What the mouse does on the form: edit the widgets, drag connections between them, drag buddy lines from labels, or
 // click the widgets in the order of the tab key.
 enum class EditMode { Widgets, SignalsSlots, Buddies, TabOrder };
@@ -300,6 +307,11 @@ public:
     // back. The base class of a promoted widget is promotedBase(), empty for a widget that is not promoted.
     bool promote(QWidget *widget, const QString &className, const QString &header);
     void demote(QWidget *widget);
+    // The promoted classes of the form, with how many widgets use each; adding one that no widget uses (a base the
+    // editor can make, a new name) and removing one that is not used: one undo step each.
+    QList<PromotedClass> promotedClassList() const;
+    bool addPromotedClass(const QString &base, const QString &className, const QString &header, bool global = false);
+    bool removePromotedClass(const QString &className);
     QString promotedBase(const QWidget *widget) const;
     // The items of a QComboBox or QListWidget as the form has them (their texts), and setting them: one undo step.
     // Other things that an item holds (icons, flags) are kept for the items that stay at the same place.

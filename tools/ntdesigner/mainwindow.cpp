@@ -40,6 +40,7 @@
 #include <QtWidgets/qspinbox.h>
 #include <QtWidgets/qdockwidget.h>
 #include <QtWidgets/qfiledialog.h>
+#include <QtWidgets/qheaderview.h>
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qmdiarea.h>
@@ -49,6 +50,7 @@
 #include <QtWidgets/qmessagebox.h>
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qstatusbar.h>
+#include <QtWidgets/qtablewidget.h>
 #include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtreewidget.h>
 
@@ -364,6 +366,7 @@ void DesignerMainWindow::createActions() {
     m_aboutPluginsAction = make(tr("About &Plugins..."), QKeySequence());
     m_preferencesAction = make(tr("&Preferences..."), QKeySequence());
     m_formSettingsAction = make(tr("Form &Settings..."), QKeySequence());
+    m_promotedAction = make(tr("Promoted &Widgets..."), QKeySequence());
 
     connect(m_newAction, &QAction::triggered, this, &DesignerMainWindow::newFormFromDialog);
     connect(m_openAction, &QAction::triggered, this, &DesignerMainWindow::openDialog);
@@ -428,6 +431,7 @@ void DesignerMainWindow::createActions() {
     connect(m_aboutAction, &QAction::triggered, this, &DesignerMainWindow::about);
     connect(m_preferencesAction, &QAction::triggered, this, &DesignerMainWindow::preferences);
     connect(m_formSettingsAction, &QAction::triggered, this, &DesignerMainWindow::formSettings);
+    connect(m_promotedAction, &QAction::triggered, this, &DesignerMainWindow::promotedWidgets);
     connect(m_aboutPluginsAction, &QAction::triggered, this, &DesignerMainWindow::aboutPlugins);
 }
 
@@ -476,6 +480,7 @@ void DesignerMainWindow::createMenus() {
     form->addAction(m_gridAction);
     form->addAction(m_snapAction);
     form->addSeparator();
+    form->addAction(m_promotedAction);
     form->addAction(m_formSettingsAction);
     QMenu *window = menuBar()->addMenu(tr("&Window"));
     window->addAction(m_cascadeAction);
@@ -821,6 +826,83 @@ void DesignerMainWindow::preferences() {
     m_gridAction->setChecked(show->isChecked());
     m_snapAction->setChecked(snap->isChecked());
     saveSettings();
+}
+
+// The classes that the form promotes: add one for a base class and a header, remove the ones no widget uses.
+void DesignerMainWindow::promotedWidgets() {
+    FormWindow *form = m_current;
+    if (!form)
+        return;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Promoted Widgets"));
+    auto *table = new QTableWidget(0, 4, &dialog);
+    table->setHorizontalHeaderLabels({tr("Class"), tr("Extends"), tr("Header"), tr("Used")});
+    table->horizontalHeader()->setStretchLastSection(true);
+    table->verticalHeader()->hide();
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    auto *add = new QPushButton(tr("&Add..."), &dialog);
+    auto *remove = new QPushButton(tr("&Remove"), &dialog);
+    auto *close = new QPushButton(tr("&Close"), &dialog);
+    auto refresh = [table, remove, form] {
+        table->setRowCount(0);
+        for (const PromotedClass &p : form->promotedClassList()) {
+            const int row = table->rowCount();
+            table->insertRow(row);
+            const QString header = p.global ? QLatin1Char('<') + p.header + QLatin1Char('>') : p.header;
+            const QStringList cells{p.className, p.base, header, QString::number(p.users)};
+            for (int col = 0; col < cells.size(); ++col)
+                table->setItem(row, col, new QTableWidgetItem(cells.at(col)));
+        }
+        remove->setEnabled(false);
+    };
+    refresh();
+    connect(table, &QTableWidget::itemSelectionChanged, &dialog, [table, remove] {
+        const int row = table->currentRow();
+        remove->setEnabled(row >= 0 && table->item(row, 3)->text() == QLatin1String("0"));
+    });
+    connect(add, &QPushButton::clicked, &dialog, [this, form, &dialog, refresh] {
+        QDialog entry(&dialog);
+        entry.setWindowTitle(tr("Add Promoted Class"));
+        auto *base = new QComboBox(&entry);
+        base->setEditable(false);
+        base->addItems(m_widgetBox->classNames());
+        auto *name = new QLineEdit(&entry);
+        auto *header = new QLineEdit(&entry);
+        auto *global = new QCheckBox(tr("&Global include"), &entry);
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &entry);
+        connect(buttons, &QDialogButtonBox::accepted, &entry, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &entry, &QDialog::reject);
+        auto *layout = new QFormLayout(&entry);
+        layout->addRow(tr("Base class:"), base);
+        layout->addRow(tr("Promoted class name:"), name);
+        layout->addRow(tr("Header file:"), header);
+        layout->addRow(global);
+        layout->addRow(buttons);
+        if (entry.exec() != QDialog::Accepted)
+            return;
+        if (!form->addPromotedClass(base->currentText(), name->text().trimmed(), header->text(), global->isChecked()))
+            QMessageBox::warning(&dialog, tr("Promoted Widgets"),
+                                 tr("The class name is not valid or is already used, or the header is empty."));
+        refresh();
+    });
+    connect(remove, &QPushButton::clicked, &dialog, [table, form, refresh] {
+        const int row = table->currentRow();
+        if (row >= 0 && form->removePromotedClass(table->item(row, 0)->text()))
+            refresh();
+    });
+    connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
+    auto *buttons = new QHBoxLayout;
+    buttons->addWidget(add);
+    buttons->addWidget(remove);
+    buttons->addStretch();
+    buttons->addWidget(close);
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(table);
+    layout->addLayout(buttons);
+    dialog.resize(560, 320);
+    dialog.exec();
 }
 
 void DesignerMainWindow::formSettings() {

@@ -83,6 +83,7 @@ private:
     void about();
     void preferences();
     void formSettings();
+    void promotedWidgets();
     void loadSettings();
     void saveSettings();
     void aboutPlugins();
@@ -110,7 +111,7 @@ private:
     QAction *m_layoutH, *m_layoutV, *m_splitterH, *m_splitterV, *m_layoutGrid, *m_layoutForm, *m_breakLayout,
         *m_adjustSize, *m_simplifyGrid;
     QAction *m_cascadeAction, *m_tileAction, *m_aboutAction, *m_aboutPluginsAction, *m_preferencesAction,
-        *m_formSettingsAction;
+        *m_formSettingsAction, *m_promotedAction;
     QSize m_gridSize = QSize(10, 10);
     QFileSystemWatcher *m_watcher = nullptr;
     QString m_backupDir;

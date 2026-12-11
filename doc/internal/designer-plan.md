@@ -367,6 +367,10 @@ Milestone 9, part 4 (2026-12-11): backups after a crash. Every half minute the f
 backup. At start `restoreBackups()` opens what a dead process left as forms with unsaved changes, under their old file
 name (backups of a running process are skipped; /proc tells on Linux).
 
+Milestone 6, part 4 (2026-12-11): the promoted widgets dialog (Form > Promoted Widgets): the classes the form promotes with
+their base, header (global ones in angle brackets) and how many widgets use each, adding a class for a base and a header,
+removing an unused one (`promotedClassList()`, `addPromotedClass()`, `removePromotedClass()`).
+
 Next: the rest of milestones 8 and 9.
 
 Fixes after milestone 8 part 1: the About box shows the Nt logo and the version; a form layout is built with its

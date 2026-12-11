@@ -1107,6 +1107,24 @@ QString FormWindow::promotedBase(const QWidget *widget) const {
     return n ? promotedClasses().value(classNameOf(*n)) : QString();
 }
 
+// The customwidgets element of the form, made (before the tab stops and the other late elements) if there is none.
+static DomNode *customWidgetsNode(DomNode &ui) {
+    if (DomNode *custom = ui.child(QStringLiteral("customwidgets")))
+        return custom;
+    DomPtr created = makeNode(QStringLiteral("customwidgets"));
+    qsizetype at = ui.children.size();
+    for (qsizetype i = 0; i < ui.children.size(); ++i) {
+        const QString &tag = ui.children.at(i)->tag;
+        if (tag == QLatin1String("tabstops") || tag == QLatin1String("resources") ||
+            tag == QLatin1String("connections") || tag == QLatin1String("designerdata")) {
+            at = i;
+            break;
+        }
+    }
+    ui.children.insert(at, created);
+    return created.get();
+}
+
 bool FormWindow::promote(QWidget *widget, const QString &className, const QString &header) {
     const DomNode *current = nodeOf(widget);
     if (!current || widget == m_main || !promotedBase(widget).isEmpty())
@@ -1125,21 +1143,7 @@ bool FormWindow::promote(QWidget *widget, const QString &className, const QStrin
         if (!w)
             return false;
         w->setAttribute(QStringLiteral("class"), className);
-        DomNode *custom = ui.child(QStringLiteral("customwidgets"));
-        if (!custom) {
-            DomPtr created = makeNode(QStringLiteral("customwidgets"));
-            qsizetype at = ui.children.size();
-            for (qsizetype i = 0; i < ui.children.size(); ++i) {
-                const QString &tag = ui.children.at(i)->tag;
-                if (tag == QLatin1String("tabstops") || tag == QLatin1String("resources") ||
-                    tag == QLatin1String("connections") || tag == QLatin1String("designerdata")) {
-                    at = i;
-                    break;
-                }
-            }
-            ui.children.insert(at, created);
-            custom = created.get();
-        }
+        DomNode *custom = customWidgetsNode(ui);
         bool listed = false;
         for (const DomNode *c : custom->childrenNamed(QStringLiteral("customwidget")))
             if (const DomNode *cls = c->child(QStringLiteral("class")); cls && cls->text.trimmed() == className)
@@ -1990,6 +1994,82 @@ void FormWindow::moveWidgets(const QList<QWidget *> &widgets, QWidget *target, c
                       selection = names;
                       return true;
                   });
+}
+
+QList<PromotedClass> FormWindow::promotedClassList() const {
+    QList<PromotedClass> list;
+    if (!m_ui)
+        return list;
+    const DomNode *custom = m_ui->child(QStringLiteral("customwidgets"));
+    if (!custom)
+        return list;
+    std::function<int(const DomNode &, const QString &)> uses = [&](const DomNode &n, const QString &cls) {
+        int count = n.tag == QLatin1String("widget") && n.attribute(QStringLiteral("class")) == cls ? 1 : 0;
+        for (const auto &c : n.children)
+            count += uses(*c, cls);
+        return count;
+    };
+    for (const DomNode *c : custom->childrenNamed(QStringLiteral("customwidget"))) {
+        const DomNode *cls = c->child(QStringLiteral("class"));
+        const DomNode *ext = c->child(QStringLiteral("extends"));
+        const DomNode *header = c->child(QStringLiteral("header"));
+        if (!cls || !ext)
+            continue;
+        PromotedClass p;
+        p.className = cls->text.trimmed();
+        p.base = ext->text.trimmed();
+        p.header = header ? header->text.trimmed() : QString();
+        p.global = header && header->attribute(QStringLiteral("location")) == QLatin1String("global");
+        p.users = uses(*m_ui, p.className);
+        list << p;
+    }
+    return list;
+}
+
+bool FormWindow::addPromotedClass(const QString &base, const QString &className, const QString &header, bool global) {
+    static const QRegularExpression identifier(QStringLiteral("^[A-Za-z_][A-Za-z0-9_:]*$"));
+    if (!identifier.match(className).hasMatch() || QtUiPrivate::UiBuilder::widgetClasses().contains(className) ||
+        !QtUiPrivate::UiBuilder::widgetClasses().contains(base) || header.trimmed().isEmpty())
+        return false;
+    for (const PromotedClass &p : promotedClassList())
+        if (p.className == className)
+            return false;
+    pushModelEdit(tr("Add Promoted Class %1").arg(className), [&](DomNode &ui, QStringList &selection) {
+        DomNode *custom = customWidgetsNode(ui);
+        DomPtr entry = makeNode(QStringLiteral("customwidget"));
+        entry->append(QStringLiteral("class"), className);
+        entry->append(QStringLiteral("extends"), base);
+        DomNode *h = entry->append(QStringLiteral("header"), header.trimmed());
+        if (global)
+            h->setAttribute(QStringLiteral("location"), QStringLiteral("global"));
+        custom->children.append(entry);
+        for (const QWidget *w : selectedWidgets())
+            selection << w->objectName();
+        return true;
+    });
+    return true;
+}
+
+bool FormWindow::removePromotedClass(const QString &className) {
+    for (const PromotedClass &p : promotedClassList())
+        if (p.className == className && p.users == 0) {
+            pushModelEdit(tr("Remove Promoted Class %1").arg(className), [&](DomNode &ui, QStringList &selection) {
+                DomNode *custom = ui.child(QStringLiteral("customwidgets"));
+                if (!custom)
+                    return false;
+                custom->children.removeIf([&](const DomPtr &c) {
+                    const DomNode *cls = c->child(QStringLiteral("class"));
+                    return c->tag == QLatin1String("customwidget") && cls && cls->text.trimmed() == className;
+                });
+                if (custom->children.isEmpty())
+                    ui.children.removeIf([&](const DomPtr &c) { return c.get() == custom; });
+                for (const QWidget *w : selectedWidgets())
+                    selection << w->objectName();
+                return true;
+            });
+            return true;
+        }
+    return false;
 }
 
 } // namespace QtDesignerPrivate

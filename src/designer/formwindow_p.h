@@ -183,6 +183,10 @@ public:
     QString translationComment(const QObject *object, const QString &name) const;
     // Changes them; the property must have a value in the form (a string that is still the default has none yet).
     void setTranslation(QWidget *widget, const QString &name, bool translatable, const QString &comment);
+    // The other attributes of the string of a property that the translator tools read: `extracomment` (the comment
+    // for the translator) and `id` (the translation id). Setting one is one undo step; an empty value removes it.
+    QString translationAttribute(const QObject *object, const QString &name, const QString &attribute) const;
+    void setTranslationAttribute(QWidget *widget, const QString &name, const QString &attribute, const QString &value);
 
     QSize grid() const { return m_grid; }
     void setGrid(const QSize &grid);

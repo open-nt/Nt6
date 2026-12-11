@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include <algorithm>
 #include "uibuilder_p.h"
+#include "uilocale_p.h"
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdatetime.h>
@@ -358,6 +359,12 @@ QVariant UiBuilder::valueOf(const DomNode &n) {
             list.append(translated(sv));
         }
         return list;
+    }
+    if (t == QLatin1String("locale")) {
+        const QLocale::Language language = localeLanguage(n.attribute(QStringLiteral("language")));
+        const QString country = n.hasAttribute(QStringLiteral("country")) ? n.attribute(QStringLiteral("country"))
+                                                                          : n.attribute(QStringLiteral("territory"));
+        return QLocale(language, localeTerritory(country));
     }
     if (t == QLatin1String("url"))
         return QUrl(childText(n, "string"));

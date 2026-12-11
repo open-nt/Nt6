@@ -3,6 +3,7 @@
 
 #include "formwindow_p.h"
 #include "propertysheet_p.h"
+#include "uilocale_p.h"
 #include "resourcebrowser_p.h"
 
 #include <QtCore/qmetaobject.h>
@@ -122,6 +123,11 @@ QString dialogText(const QVariant &value, int type) {
     }
     case QMetaType::QKeySequence:
         return value.value<QKeySequence>().toString();
+    case QMetaType::QLocale: {
+        const QLocale locale = value.toLocale();
+        return QtUiPrivate::localeLanguageName(locale.language()) + QLatin1String(", ") +
+               QtUiPrivate::localeTerritoryName(locale.territory());
+    }
     case QMetaType::QPixmap:
         return value.value<QPixmap>().isNull() ? QString() : QStringLiteral("[Pixmap]");
     case QMetaType::QPalette:
@@ -338,8 +344,8 @@ void PropertyEditor::fill(QTreeWidgetItem *item, const QVariant &value, const QM
         item->setText(1, value.toString().split(QLatin1Char('\n')).value(0));
         item->setFlags(flags);
     } else if (type == QMetaType::QStringList || type == QMetaType::QColor || type == QMetaType::QFont ||
-               type == QMetaType::QCursor || type == QMetaType::QKeySequence || type == QMetaType::QPixmap ||
-               type == QMetaType::QIcon || type == QMetaType::QPalette) {
+               type == QMetaType::QCursor || type == QMetaType::QKeySequence || type == QMetaType::QLocale ||
+               type == QMetaType::QPixmap || type == QMetaType::QIcon || type == QMetaType::QPalette) {
         // These are edited in a dialog: double click the value, or press Enter.
         item->setData(0, KindRole, Dialog);
         item->setText(1, dialogText(value, type));
@@ -649,6 +655,28 @@ void PropertyEditor::openDialog(QTreeWidgetItem *item, int column) {
         box->addWidget(buttons);
         if (dialog.exec() == QDialog::Accepted)
             result = QVariant::fromValue(edit->keySequence());
+    } else if (type == QMetaType::QLocale) {
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("Edit Locale"));
+        const QLocale locale = current.toLocale();
+        auto *language = new QComboBox(&dialog);
+        for (QLocale::Language l : QtUiPrivate::localeLanguages())
+            language->addItem(QtUiPrivate::localeLanguageName(l), int(l));
+        language->setCurrentIndex(language->findData(int(locale.language())));
+        auto *territory = new QComboBox(&dialog);
+        for (QLocale::Territory t : QtUiPrivate::localeTerritories())
+            territory->addItem(QtUiPrivate::localeTerritoryName(t), int(t));
+        territory->setCurrentIndex(territory->findData(int(locale.territory())));
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        auto *form = new QFormLayout(&dialog);
+        form->addRow(tr("&Language:"), language);
+        form->addRow(tr("&Territory:"), territory);
+        form->addRow(buttons);
+        if (dialog.exec() == QDialog::Accepted)
+            result = QVariant::fromValue(QLocale(static_cast<QLocale::Language>(language->currentData().toInt()),
+                                                 static_cast<QLocale::Territory>(territory->currentData().toInt())));
     } else if (type == QMetaType::QPixmap || type == QMetaType::QIcon) {
         const QString path = ResourceBrowser::chooseImage(this, m_form);
         if (!path.isEmpty())
@@ -706,7 +734,7 @@ void PropertyEditor::contextMenu(const QPoint &pos) {
         return;
     }
     QAction *translatable = nullptr;
-    QAction *comment = nullptr;
+    QAction *comment = nullptr, *extraComment = nullptr, *translationId = nullptr;
     QWidget *w = m_form->currentWidget();
     const int mi = w->metaObject()->indexOfProperty(property.toUtf8().constData());
     if (mi >= 0 && w->metaObject()->property(mi).metaType().id() == QMetaType::QString &&
@@ -715,7 +743,9 @@ void PropertyEditor::contextMenu(const QPoint &pos) {
         translatable = menu.addAction(tr("Translatable"));
         translatable->setCheckable(true);
         translatable->setChecked(m_form->isTranslatable(w, property));
-        comment = menu.addAction(tr("Comment for the Translator..."));
+        comment = menu.addAction(tr("Disambiguation..."));
+        extraComment = menu.addAction(tr("Comment for the Translator..."));
+        translationId = menu.addAction(tr("Translation ID..."));
     }
     QAction *chosen = menu.exec(m_tree->viewport()->mapToGlobal(pos));
     if (!chosen)
@@ -726,10 +756,18 @@ void PropertyEditor::contextMenu(const QPoint &pos) {
         m_form->setTranslation(w, property, translatable->isChecked(), m_form->translationComment(w, property));
     } else if (chosen == comment) {
         bool ok = false;
-        const QString text = QInputDialog::getText(this, tr("Comment for the Translator"), tr("Comment:"),
-                                                   QLineEdit::Normal, m_form->translationComment(w, property), &ok);
+        const QString text = QInputDialog::getText(this, tr("Disambiguation"), tr("Disambiguation:"), QLineEdit::Normal,
+                                                   m_form->translationComment(w, property), &ok);
         if (ok)
             m_form->setTranslation(w, property, m_form->isTranslatable(w, property), text);
+    } else if (chosen == extraComment || chosen == translationId) {
+        const QString attribute = chosen == extraComment ? QStringLiteral("extracomment") : QStringLiteral("id");
+        bool ok = false;
+        const QString text =
+            QInputDialog::getText(this, chosen->text().remove(QLatin1String("...")), tr("Value:"), QLineEdit::Normal,
+                                  m_form->translationAttribute(w, property, attribute), &ok);
+        if (ok)
+            m_form->setTranslationAttribute(w, property, attribute, text);
     }
 }
 

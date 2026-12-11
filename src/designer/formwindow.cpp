@@ -2160,6 +2160,32 @@ QString FormWindow::translationComment(const QObject *object, const QString &nam
     return str ? str->attribute(QStringLiteral("comment")) : QString();
 }
 
+QString FormWindow::translationAttribute(const QObject *object, const QString &name, const QString &attribute) const {
+    const auto *w = qobject_cast<const QWidget *>(object);
+    const DomNode *n = w ? nodeOf(w) : nullptr;
+    const int pi = n ? propertyIndex(*n, name) : -1;
+    const DomNode *str = pi >= 0 ? n->children.at(pi)->child(QStringLiteral("string")) : nullptr;
+    return str ? str->attribute(attribute) : QString();
+}
+
+void FormWindow::setTranslationAttribute(QWidget *widget, const QString &name, const QString &attribute,
+                                         const QString &value) {
+    DomNode *n = widget ? nodeOf(widget) : nullptr;
+    const int pi = n ? propertyIndex(*n, name) : -1;
+    if (pi < 0 || !n->children.at(pi)->child(QStringLiteral("string")) ||
+        translationAttribute(widget, name, attribute) == value)
+        return;
+    PropertyCommand::Entry e;
+    e.widget = widget->objectName();
+    e.oldElement = n->children.at(pi);
+    e.newElement = cloneNode(*e.oldElement);
+    DomNode *str = e.newElement->child(QStringLiteral("string"));
+    str->attributes.removeIf([&](const auto &a) { return a.first == attribute; });
+    if (!value.isEmpty())
+        str->setAttribute(attribute, value);
+    m_stack->push(new PropertyCommand(this, name, {e}, tr("Change Translation of %1").arg(name), false));
+}
+
 void FormWindow::setTranslation(QWidget *widget, const QString &name, bool translatable, const QString &comment) {
     DomNode *n = widget ? nodeOf(widget) : nullptr;
     const int pi = n ? propertyIndex(*n, name) : -1;

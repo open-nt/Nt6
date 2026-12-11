@@ -766,6 +766,19 @@ static void testRichProperties() {
     form.commandHistory()->undo();
     CHECK(form.isTranslatable(sb, QStringLiteral("text")) &&
           form.translationComment(sb, QStringLiteral("text")).isEmpty());
+    // The comment for the translator and the translation id are attributes of the string too.
+    sb = form.widgetNamed(QStringLiteral("pushButton"));
+    form.setTranslationAttribute(sb, QStringLiteral("text"), QStringLiteral("extracomment"), QStringLiteral("Verb"));
+    form.setTranslationAttribute(sb, QStringLiteral("text"), QStringLiteral("id"), QStringLiteral("send_id"));
+    CHECK(form.translationAttribute(sb, QStringLiteral("text"), QStringLiteral("id")) == QLatin1String("send_id"));
+    CHECK(form.contents().contains(QLatin1String("extracomment=\"Verb\"")) &&
+          form.contents().contains(QLatin1String("id=\"send_id\"")));
+    form.setTranslationAttribute(sb, QStringLiteral("text"), QStringLiteral("id"), QString());
+    CHECK(!form.contents().contains(QLatin1String("id=\"send_id\"")));
+    form.commandHistory()->undo();
+    form.commandHistory()->undo();
+    form.commandHistory()->undo();
+    CHECK(!form.contents().contains(QLatin1String("extracomment")));
     // Escape gives it up.
     CHECK(form.editText(form.widgetNamed(QStringLiteral("pushButton"))));
     form.textEditor()->setText(QStringLiteral("Nope"));
@@ -1373,6 +1386,25 @@ static void testWizardPages() {
     CHECK(again.setContents(form.contents()) && qobject_cast<QWizard *>(again.mainContainer())->pageIds().size() == 2);
 }
 
+static void testLocaleProperty() {
+    FormWindow form;
+    load(form, kBlank);
+    form.resize(form.sizeHint());
+    form.show();
+    QWidget *button = addAt(form, "QPushButton", 20, 20);
+    form.setPropertyValue({button}, QStringLiteral("locale"),
+                          QVariant::fromValue(QLocale(QLocale::German, QLocale::Austria)));
+    CHECK(form.contents().contains(QLatin1String("<locale language=\"German\" country=\"Austria\"/>")));
+    QWidget *live = form.widgetNamed(button->objectName());
+    CHECK(live->locale().language() == QLocale::German && live->locale().territory() == QLocale::Austria);
+    FormWindow again;
+    CHECK(again.setContents(form.contents()));
+    CHECK(again.widgetNamed(button->objectName())->locale().territory() == QLocale::Austria);
+    form.setPropertyValue({live}, QStringLiteral("locale"),
+                          QVariant::fromValue(QLocale(QLocale::French, QLocale::Canada)));
+    CHECK(form.contents().contains(QLatin1String("country=\"Canada\"")));
+}
+
 static void testDragOut() {
     // A widget in a layout is dragged out with a QDrag; the mouse events of the window run it to its end.
     FormWindow form;
@@ -1468,6 +1500,7 @@ int main(int argc, char **argv) {
     testItems();
     testMainWindow();
     testConnections();
+    testLocaleProperty();
     testWizardPages();
     testTreeAndTableItems();
     testPromotedClasses();

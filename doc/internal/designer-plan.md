@@ -380,6 +380,11 @@ Milestone 6, part 6 (2026-12-11): `QWizard` and `QWizardPage` in the form builde
 after them) and in the editor: pages are inserted, deleted and moved like those of a tab widget, a wizard page takes
 widgets and layouts, and the New Form dialog lists Wizard and Wizard Page (a wizard starts with two pages).
 
+Milestone 5, part 4 (2026-12-11): the locale property (`<locale language= country=/>`, read by the form builder and written and
+edited by the property editor with a language and a territory list; names come from the readable names of the
+enumerations, `uilocale_p.h`), and the translation attributes `extracomment` (comment for the translator) and `id` in
+the context menu of a text property, with the old comment now called Disambiguation, as in Qt.
+
 Next: the rest of milestones 8 and 9.
 
 Fixes after milestone 8 part 1: the About box shows the Nt logo and the version; a form layout is built with its

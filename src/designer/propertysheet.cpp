@@ -2,6 +2,7 @@
 #include "propertysheet_p.h"
 
 #include "uibuilder_p.h"
+#include "uilocale_p.h"
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qset.h>
@@ -40,6 +41,7 @@ bool isScalar(int type) {
     case QMetaType::QFont:
     case QMetaType::QCursor:
     case QMetaType::QKeySequence:
+    case QMetaType::QLocale:
     case QMetaType::QPixmap:
     case QMetaType::QIcon:
     case QMetaType::QPalette:
@@ -239,6 +241,13 @@ DomPtr propertyElement(const QMetaProperty &property, const QVariant &value, con
                                    QStringLiteral("Qt::") + QString::fromLatin1(key ? key : "ArrowCursor")));
     } else if (type == QMetaType::QKeySequence) {
         p->children.append(element(QStringLiteral("string"), value.value<QKeySequence>().toString()));
+    } else if (type == QMetaType::QLocale) {
+        const QLocale locale = value.toLocale();
+        DomPtr e = std::make_shared<DomNode>();
+        e->tag = QStringLiteral("locale");
+        e->setAttribute(QStringLiteral("language"), QtUiPrivate::localeLanguageName(locale.language()));
+        e->setAttribute(QStringLiteral("country"), QtUiPrivate::localeTerritoryName(locale.territory()));
+        p->children.append(e);
     } else if (type == QMetaType::QPalette) {
         static const char *const roles[] = {
             "WindowText", "Button",      "Light",         "Midlight", "Dark",        "Mid",         "Text",

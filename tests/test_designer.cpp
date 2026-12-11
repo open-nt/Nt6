@@ -1346,6 +1346,33 @@ static void testTreeAndTableItems() {
     CHECK(form.tableCells(form.widgetNamed(tableName)).size() == 2);
 }
 
+static void testWizardPages() {
+    FormWindow form;
+    CHECK(form.setContents(QString::fromUtf8(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0"><class>Form</class>
+ <widget class="QWizard" name="Form">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>500</width><height>400</height></rect></property>
+  <widget class="QWizardPage" name="wizardPage1"><property name="title"><string>One</string></property></widget>
+  <widget class="QWizardPage" name="wizardPage2"><property name="title"><string>Two</string></property></widget>
+ </widget><resources/><connections/></ui>)")));
+    form.resize(form.sizeHint());
+    form.show();
+    auto *wizard = qobject_cast<QWizard *>(form.mainContainer());
+    CHECK(wizard && wizard->pageIds().size() == 2 && wizard->page(0)->title() == QLatin1String("One"));
+    QWidget *one = form.widgetNamed(QStringLiteral("wizardPage1"));
+    CHECK(one && form.pagesOwner(one) == form.mainContainer() && form.pageIndex(one) == 0 &&
+          form.isContainerWidget(one));
+    QWidget *added = form.insertPage(form.mainContainer(), 1);
+    CHECK(added && qobject_cast<QWizardPage *>(added) && form.pageIndex(added) == 1);
+    wizard = qobject_cast<QWizard *>(form.mainContainer());
+    CHECK(wizard->pageIds().size() == 3 && wizard->currentId() == 1);
+    form.removePage(form.mainContainer(), 1);
+    wizard = qobject_cast<QWizard *>(form.mainContainer());
+    CHECK(wizard->pageIds().size() == 2 && wizard->page(1)->title() == QLatin1String("Two"));
+    FormWindow again;
+    CHECK(again.setContents(form.contents()) && qobject_cast<QWizard *>(again.mainContainer())->pageIds().size() == 2);
+}
+
 static void testDragOut() {
     // A widget in a layout is dragged out with a QDrag; the mouse events of the window run it to its end.
     FormWindow form;
@@ -1441,6 +1468,7 @@ int main(int argc, char **argv) {
     testItems();
     testMainWindow();
     testConnections();
+    testWizardPages();
     testTreeAndTableItems();
     testPromotedClasses();
     testFormSettings();

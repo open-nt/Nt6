@@ -376,6 +376,10 @@ child, delete) and `QTableWidget` (the cells in a grid the size of its rows and 
 model `treeItems()/setTreeItems()` and `tableCells()/setTableCells()`; the other properties of items that stay in place
 are kept.
 
+Milestone 6, part 6 (2026-12-11): `QWizard` and `QWizardPage` in the form builder (pages are added in order, `currentId` is set
+after them) and in the editor: pages are inserted, deleted and moved like those of a tab widget, a wizard page takes
+widgets and layouts, and the New Form dialog lists Wizard and Wizard Page (a wizard starts with two pages).
+
 Next: the rest of milestones 8 and 9.
 
 Fixes after milestone 8 part 1: the About box shows the Nt logo and the version; a form layout is built with its

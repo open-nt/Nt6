@@ -73,6 +73,8 @@ const QList<std::pair<QString, WidgetFactory>> &widgetTable() {
         {QStringLiteral("QScrollArea"), make<QScrollArea>()},
         {QStringLiteral("QSplitter"), make<QSplitter>()},
         {QStringLiteral("QMdiArea"), make<QMdiArea>()},
+        {QStringLiteral("QWizard"), make<QWizard>()},
+        {QStringLiteral("QWizardPage"), make<QWizardPage>()},
         {QStringLiteral("QDockWidget"), make<QDockWidget>()},
         {QStringLiteral("QMenuBar"), make<QMenuBar>()},
         {QStringLiteral("QMenu"), make<QMenu>()},
@@ -467,7 +469,8 @@ void UiBuilder::applyProperties(QObject *object, const DomNode &node, const QStr
     bool haveMargins = false;
     for (const DomNode *property : node.childrenNamed(QStringLiteral("property"))) {
         const QString name = property->attribute(QStringLiteral("name"));
-        if (skipCurrent && (name == QLatin1String("currentIndex") || name == QLatin1String("currentRow")))
+        if (skipCurrent && (name == QLatin1String("currentIndex") || name == QLatin1String("currentRow") ||
+                            name == QLatin1String("currentId")))
             continue;
         if (layout) {
             static const char *const names[] = {"leftMargin", "topMargin", "rightMargin", "bottomMargin"};
@@ -580,7 +583,8 @@ QWidget *UiBuilder::widget(const DomNode &node, QWidget *parent, QWidget *) {
     // The properties that need the pages and the items to be there.
     for (const DomNode *property : node.childrenNamed(QStringLiteral("property"))) {
         const QString pname = property->attribute(QStringLiteral("name"));
-        if (pname == QLatin1String("currentIndex") || pname == QLatin1String("currentRow"))
+        if (pname == QLatin1String("currentIndex") || pname == QLatin1String("currentRow") ||
+            pname == QLatin1String("currentId"))
             applyProperty(w, pname, *property);
     }
     return w;
@@ -642,6 +646,9 @@ void UiBuilder::container(QWidget *parent, QWidget *child, const DomNode &childN
         splitter->addWidget(child);
     } else if (auto *dock = qobject_cast<QDockWidget *>(parent)) {
         dock->setWidget(child);
+    } else if (auto *wizard = qobject_cast<QWizard *>(parent)) {
+        if (auto *page = qobject_cast<QWizardPage *>(child))
+            wizard->addPage(page);
     } else if (auto *mdi = qobject_cast<QMdiArea *>(parent)) {
         mdi->addSubWindow(child);
     } else if (auto *toolbar = qobject_cast<QToolBar *>(parent)) {

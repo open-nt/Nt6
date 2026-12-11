@@ -51,7 +51,7 @@
 
     \section1 Containers, actions and resources
 
-    Tab widgets, stacked widgets and tool boxes take pages (context menu: insert, delete, previous and next page); the
+    Tab widgets, stacked widgets, tool boxes and wizards take pages (context menu: insert, delete, previous and next page); the
     item editors of combo boxes, list widgets, tree widgets and table widgets edit the items; "Change objectName",
     "Morph into" and "Promote to" are in the context menu, and \b{Form > Promoted Widgets} lists the promoted classes of the form, adds one for a base class and a header, and removes those that no widget uses. The Action Editor makes actions (text, tool tip, shortcut,
     icon, checkable) and adds them to a menu or a tool bar. The Resource Browser lists the \c .qrc files of the form and
@@ -110,8 +110,7 @@
 
     \section1 What is missing
 
-    Compared with Qt's Designer: the "Type Here" editing of menus on the form, the pages of \c QMdiArea and
-    \c QWizard, the container, property sheet and member sheet extensions, the translation and \c connectSlotsByName
+    Compared with Qt's Designer: the "Type Here" editing of menus on the form, the pages of \c QMdiArea, the container, property sheet and member sheet extensions, the translation and \c connectSlotsByName
     switches of the form settings, "Go to slot" (it belongs to an IDE).
 
     \sa QDesignerCustomWidgetInterface, QExtensionManager, {Using Nt Installer}

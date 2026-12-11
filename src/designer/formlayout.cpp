@@ -18,6 +18,7 @@
 #include <QtWidgets/qsplitter.h>
 #include <QtWidgets/qtablewidget.h>
 #include <QtWidgets/qtreewidget.h>
+#include <QtWidgets/qwizard.h>
 #include <QtWidgets/qstackedwidget.h>
 #include <QtWidgets/qtabwidget.h>
 #include <QtWidgets/qtoolbar.h>
@@ -481,7 +482,7 @@ void FormWindow::pushModelEdit(const QString &text,
 
 namespace {
 
-enum class PageKind { None, Tab, Stack, Box };
+enum class PageKind { None, Tab, Stack, Box, Wizard };
 
 PageKind pageKindOf(const QWidget *w) {
     if (qobject_cast<const QTabWidget *>(w))
@@ -490,6 +491,8 @@ PageKind pageKindOf(const QWidget *w) {
         return PageKind::Stack;
     if (qobject_cast<const QToolBox *>(w))
         return PageKind::Box;
+    if (qobject_cast<const QWizard *>(w))
+        return PageKind::Wizard;
     return PageKind::None;
 }
 
@@ -502,12 +505,15 @@ QList<DomNode *> pageNodes(DomNode &owner) {
 }
 
 void setCurrentIndexNode(DomNode &owner, int index) {
-    const int i = propertyIndex(owner, QStringLiteral("currentIndex"));
+    // A wizard names its current page by id, and its pages have the ids 0, 1, 2... in the order they were added.
+    const QString name = owner.attribute(QStringLiteral("class")) == QLatin1String("QWizard")
+                             ? QStringLiteral("currentId")
+                             : QStringLiteral("currentIndex");
+    const int i = propertyIndex(owner, name);
     if (i >= 0)
         owner.children.removeAt(i);
     if (index > 0)
-        owner.children.insert(i >= 0 ? i : propertyInsertPosition(owner),
-                              numberProperty(QStringLiteral("currentIndex"), index));
+        owner.children.insert(i >= 0 ? i : propertyInsertPosition(owner), numberProperty(name, index));
 }
 
 DomPtr attributeNode(const QString &name, const QString &text) {
@@ -536,6 +542,13 @@ int FormWindow::pageIndex(QWidget *page) const {
         return tabs->indexOf(page);
     if (auto *stack = qobject_cast<QStackedWidget *>(owner))
         return stack->indexOf(page);
+    if (auto *wizard = qobject_cast<QWizard *>(owner)) {
+        const QList<int> ids = wizard->pageIds();
+        for (int i = 0; i < ids.size(); ++i)
+            if (wizard->page(ids.at(i)) == page)
+                return i;
+        return -1;
+    }
     return qobject_cast<QToolBox *>(owner)->indexOf(page);
 }
 
@@ -552,12 +565,19 @@ QWidget *FormWindow::insertPage(QWidget *owner, int index) {
         const QList<DomNode *> pages = pageNodes(*o);
         const int at = index < 0 || index > pages.size() ? int(pages.size()) : index;
         newName = freeName(kind == PageKind::Tab ? QStringLiteral("tab") : QStringLiteral("page"), allNames(ui));
-        DomPtr page = widgetNode(QStringLiteral("QWidget"), newName, nullptr);
+        DomPtr page = widgetNode(kind == PageKind::Wizard ? QStringLiteral("QWizardPage") : QStringLiteral("QWidget"),
+                                 newName, nullptr);
         const QString number = QString::number(pages.size() + 1);
         if (kind == PageKind::Tab)
             page->children.append(attributeNode(QStringLiteral("title"), tr("Tab %1").arg(number)));
         else if (kind == PageKind::Box)
             page->children.append(attributeNode(QStringLiteral("label"), tr("Page %1").arg(number)));
+        else if (kind == PageKind::Wizard) {
+            DomPtr title = makeNode(QStringLiteral("property"));
+            title->setAttribute(QStringLiteral("name"), QStringLiteral("title"));
+            title->append(QStringLiteral("string"), tr("Page %1").arg(number));
+            page->children.append(title);
+        }
         // Before the page that is there, or after the last widget child.
         auto childIndex = [&](const DomNode *n) {
             for (qsizetype i = 0; i < o->children.size(); ++i)

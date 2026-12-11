@@ -36,6 +36,7 @@
 #include <QtWidgets/qmenu.h>
 #include <QtWidgets/qmenubar.h>
 #include <QtWidgets/qtoolbar.h>
+#include <QtWidgets/qwizard.h>
 #include <QtWidgets/qtabbar.h>
 #include <QtWidgets/qtabwidget.h>
 
@@ -987,12 +988,16 @@ public:
                     at = stack->currentIndex();
                 else if (auto *box = qobject_cast<QToolBox *>(owner))
                     at = box->currentIndex();
+                else if (auto *wizard = qobject_cast<QWizard *>(owner))
+                    at = int(wizard->pageIds().indexOf(wizard->currentId()));
             }
             const int count = [&] {
                 if (auto *tabs = qobject_cast<QTabWidget *>(owner))
                     return tabs->count();
                 if (auto *stack = qobject_cast<QStackedWidget *>(owner))
                     return stack->count();
+                if (auto *wizard = qobject_cast<QWizard *>(owner))
+                    return int(wizard->pageIds().size());
                 return qobject_cast<QToolBox *>(owner)->count();
             }();
             menu.addAction(tr("Insert Page Before Current Page"), m_fw, [=] { m_fw->insertPage(owner, qMax(at, 0)); });
@@ -1656,7 +1661,8 @@ bool FormWindow::isContainerWidget(const QWidget *widget) const {
     while (promoted.contains(cls))
         cls = promoted.value(cls);
     static const QSet<QString> containers{QStringLiteral("QWidget"), QStringLiteral("QFrame"),
-                                          QStringLiteral("QGroupBox"), QStringLiteral("QDialog")};
+                                          QStringLiteral("QGroupBox"), QStringLiteral("QDialog"),
+                                          QStringLiteral("QWizardPage")};
     return containers.contains(cls) || pluginContainers().contains(cls);
 }
 

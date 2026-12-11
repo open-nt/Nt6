@@ -61,6 +61,20 @@ QString dialogWithButtons(const QString &buttons, const QString &box, const QStr
 } // namespace
 
 QString templateForClass(const QString &className) {
+    // A wizard starts with two pages, as in Qt Designer.
+    const QString pages = className == QLatin1String("QWizard")
+                              ? QStringLiteral(R"(  <widget class="QWizardPage" name="wizardPage1">
+   <property name="title">
+    <string>Page 1</string>
+   </property>
+  </widget>
+  <widget class="QWizardPage" name="wizardPage2">
+   <property name="title">
+    <string>Page 2</string>
+   </property>
+  </widget>
+)")
+                              : QString();
     return QStringLiteral(R"(<?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>Form</class>
@@ -76,12 +90,12 @@ QString templateForClass(const QString &className) {
   <property name="windowTitle">
    <string>Form</string>
   </property>
- </widget>
+%2 </widget>
  <resources/>
  <connections/>
 </ui>
 )")
-        .arg(className);
+        .arg(className, pages);
 }
 
 QList<FormTemplate> formTemplates() {

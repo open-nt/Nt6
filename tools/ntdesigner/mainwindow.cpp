@@ -84,9 +84,9 @@ public:
         auto *widgets = new QTreeWidgetItem(m_tree, QStringList{tr("Widgets")});
         const QStringList available = main->widgetBox()->classNames();
         for (const char *name : {"QDockWidget", "QFrame", "QGroupBox", "QScrollArea", "QMdiArea", "QTabWidget",
-                                 "QToolBox", "QStackedWidget"}) {
+                                 "QToolBox", "QStackedWidget", "QWizard", "QWizardPage"}) {
             const QString cls = QLatin1String(name);
-            if (!available.contains(cls))
+            if (!available.contains(cls) && !cls.startsWith(QLatin1String("QWizard")))
                 continue;
             auto *item = new QTreeWidgetItem(widgets, QStringList{cls});
             item->setData(0, Qt::UserRole, templateForClass(cls));

@@ -2,7 +2,10 @@
 #pragma once
 
 #include <QtCore/qpointer.h>
+#include <QtCore/qfilesystemwatcher.h>
 #include <QtWidgets/qmainwindow.h>
+
+#include <functional>
 
 class QAction;
 class QMdiArea;
@@ -39,6 +42,11 @@ public:
     QtDesignerPrivate::PropertyEditor *propertyEditor() const { return m_properties; }
     QtDesignerPrivate::SignalSlotEditor *signalSlotEditor() const { return m_signalSlots; }
     QtDesignerPrivate::ActionEditor *actionEditor() const { return m_actions; }
+    // A form whose file was changed by another program is offered a reload (the prompt gets the file name and
+    // whether the form has unsaved changes, and returns true to reload). Nothing happens if the file holds what the
+    // form holds, as after a save. Called when the file system watcher reports the file; public for tests.
+    void setReloadPrompt(std::function<bool(const QString &, bool)> prompt) { m_reloadPrompt = std::move(prompt); }
+    bool reloadIfChanged(const QString &fileName);
     // The dialog of templates; true if a form was made or opened.
     bool showNewFormDialog();
     // Closes every form window, asking about those with changes. Returns false if the user cancelled.
@@ -48,6 +56,7 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    void watchFile(const QString &fileName);
     void createActions();
     void createMenus();
     void createDocks();
@@ -91,7 +100,9 @@ private:
     QAction *m_previewAction, *m_raiseAction, *m_lowerAction, *m_gridAction, *m_snapAction;
     QAction *m_layoutH, *m_layoutV, *m_splitterH, *m_splitterV, *m_layoutGrid, *m_layoutForm, *m_breakLayout,
         *m_adjustSize, *m_simplifyGrid;
-    QAction *m_cascadeAction, *m_tileAction, *m_aboutAction, *m_aboutPluginsAction,
-        *m_preferencesAction, *m_formSettingsAction;
+    QAction *m_cascadeAction, *m_tileAction, *m_aboutAction, *m_aboutPluginsAction, *m_preferencesAction,
+        *m_formSettingsAction;
     QSize m_gridSize = QSize(10, 10);
+    QFileSystemWatcher *m_watcher = nullptr;
+    std::function<bool(const QString &, bool)> m_reloadPrompt;
 };

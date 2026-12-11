@@ -86,6 +86,33 @@ int main(int argc, char **argv) {
     CHECK(window.openFile(copy) == again);
     CHECK(again->contents() == widgetForm->contents());
 
+    // A form whose file is changed by another program is offered a reload; its own save changes nothing.
+    {
+        QTemporaryDir dir2;
+        const QString wpath = dir2.filePath(QStringLiteral("watched.ui"));
+        CHECK(widgetForm->saveAs(wpath));
+        FormWindow *watched = window.openFile(wpath);
+        CHECK(watched);
+        int asked = 0;
+        window.setReloadPrompt([&](const QString &, bool) {
+            ++asked;
+            return true;
+        });
+        CHECK(!window.reloadIfChanged(wpath) && asked == 0); // the file holds what the form holds
+        QString edited = watched->contents();
+        edited.replace(QLatin1String("<class>"), QLatin1String("<author>Ada</author><class>"));
+        QFile out(wpath);
+        CHECK(out.open(QIODevice::WriteOnly) && out.write(edited.toUtf8()) > 0);
+        out.close();
+        CHECK(window.reloadIfChanged(wpath) && asked == 1);
+        CHECK(watched->formSettings().author == QLatin1String("Ada") && !watched->isDirty());
+        window.setReloadPrompt([](const QString &, bool) { return false; });
+        CHECK(out.open(QIODevice::WriteOnly) && out.write(widgetForm->contents().toUtf8()) > 0);
+        out.close();
+        CHECK(!window.reloadIfChanged(wpath) && watched->formSettings().author == QLatin1String("Ada"));
+        watched->setDirty(false);
+    }
+
     for (FormWindow *f : window.forms())
         f->setDirty(false);
     CHECK(window.closeAllForms());

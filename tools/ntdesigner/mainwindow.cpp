@@ -508,6 +508,47 @@ QList<FormWindow *> DesignerMainWindow::forms() const {
 
 FormWindow *DesignerMainWindow::currentForm() const { return m_current; }
 
+void DesignerMainWindow::watchFile(const QString &fileName) {
+    if (!m_watcher) {
+        m_watcher = new QFileSystemWatcher(this);
+        connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString &path) {
+            reloadIfChanged(path);
+            // A program that saves by replacing the file makes the watcher lose it.
+            if (QFileInfo::exists(path) && !m_watcher->files().contains(path))
+                m_watcher->addPath(path);
+        });
+    }
+    if (!fileName.isEmpty() && QFileInfo::exists(fileName) && !m_watcher->files().contains(fileName))
+        m_watcher->addPath(fileName);
+}
+
+bool DesignerMainWindow::reloadIfChanged(const QString &fileName) {
+    FormWindow *form = nullptr;
+    for (FormWindow *f : forms())
+        if (f->fileName() == fileName)
+            form = f;
+    QFile file(fileName);
+    if (!form || !file.open(QIODevice::ReadOnly))
+        return false;
+    const QString text = QString::fromUtf8(file.readAll());
+    if (text == form->contents())
+        return false;
+    const bool modified = form->isDirty();
+    const bool reload =
+        m_reloadPrompt
+            ? m_reloadPrompt(fileName, modified)
+            : QMessageBox::question(this, tr("File Changed"),
+                                    modified ? tr("%1 was changed by another program, and the form here has unsaved "
+                                                  "changes. Reload it and lose them?")
+                                                   .arg(fileName)
+                                             : tr("%1 was changed by another program. Reload it?").arg(fileName)) ==
+                  QMessageBox::Yes;
+    if (!reload || !form->setContents(text))
+        return false;
+    form->setDirty(false);
+    return true;
+}
+
 void DesignerMainWindow::addForm(FormWindow *form) {
     form->setGridVisible(m_gridAction->isChecked());
     form->setSnapToGrid(m_snapAction->isChecked());
@@ -515,7 +556,11 @@ void DesignerMainWindow::addForm(FormWindow *form) {
     m_undoGroup->addStack(form->commandHistory());
     auto *window = new FormSubWindow(this, form);
     m_area->addSubWindow(window);
-    connect(form, &FormWindow::fileNameChanged, this, [this, window] { updateTitle(window); });
+    connect(form, &FormWindow::fileNameChanged, this, [this, window](const QString &name) {
+        updateTitle(window);
+        watchFile(name);
+    });
+    watchFile(form->fileName());
     connect(form, &FormWindow::windowModifiedChanged, this, [this, window] { updateTitle(window); });
     connect(form, &FormWindow::changed, this, [this] { updateActions(); });
     connect(form, &FormWindow::selectionChanged, this, [this] { updateActions(); });

@@ -353,10 +353,14 @@ property sheet and member sheet extensions, Nt's own classes as plugins, `Qt6::U
 Milestone 9, part 1 (2026-12-11): the main window saves its geometry, dock and tool bar state, and the grid settings
 on close and restores them at start; Edit > Preferences has the grid size, its visibility and snapping. Form > Form Settings (part 2) edits the
 author, comment, export macro, pixmap function, layout default and function, and include hints, in the file's order, as
-one undo step (`FormWindow::formSettings()`). Left in 9: the translation and `connectSlotsByName` switches, the file-changed prompt, crash backups, `doc/designer.h`, README rows, packages.
+one undo step (`FormWindow::formSettings()`). Left in 9: the translation and `connectSlotsByName` switches, crash backups, `doc/designer.h`, README rows, packages.
 
 Milestone 7, part 5 (2026-12-11): a row of the Action Editor is dragged onto a tool bar, a menu, or a title in the menu bar
 of the form (`ActionMimeType`; the target is framed while the mouse is over it) and the action is added there.
+
+Milestone 9, part 3 (2026-12-11): a form whose file another program changed is offered a reload (a
+`QFileSystemWatcher` in the main window; nothing is asked when the file holds what the form holds, as after its own save;
+`DesignerMainWindow::reloadIfChanged()`, with a prompt that tests replace).
 
 Next: the rest of milestones 8 and 9.
 

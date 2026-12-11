@@ -119,6 +119,41 @@ int main(int argc, char **argv) {
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     CHECK(window.forms().isEmpty());
 
+    // Backups: a form with unsaved changes is written, a saved or closed one is not, and what is left comes back.
+    {
+        QTemporaryDir backups;
+        DesignerMainWindow crashing;
+        crashing.setBackupDirectory(backups.path());
+        FormWindow *unsaved = crashing.newForm(templates.first().contents);
+        FormWindow *clean = crashing.newForm(templates.last().contents);
+        clean->setDirty(false);
+        crashing.writeBackups();
+        CHECK(QDir(backups.path()).entryList({QStringLiteral("*.ui")}).size() == 1);
+        // Another program's backup, as a crash leaves it (a process id that does not exist).
+        QDir(backups.path()).mkpath(QStringLiteral("."));
+        QFile left(QDir(backups.path()).filePath(QStringLiteral("999999999-1.ui")));
+        CHECK(left.open(QIODevice::WriteOnly) && left.write(templates.last().contents.toUtf8()) > 0);
+        left.close();
+        QFile note(QDir(backups.path()).filePath(QStringLiteral("999999999-1.txt")));
+        CHECK(note.open(QIODevice::WriteOnly) && note.write("/tmp/original.ui") > 0);
+        note.close();
+        DesignerMainWindow recovered;
+        recovered.setBackupDirectory(backups.path());
+        CHECK(recovered.restoreBackups() == 1); // ours belongs to the running program, only the left one comes back
+        CHECK(recovered.forms().size() == 1 && recovered.forms().first()->isDirty() &&
+              recovered.forms().first()->fileName() == QLatin1String("/tmp/original.ui"));
+        CHECK(!QFile::exists(left.fileName()) && QDir(backups.path()).entryList({QStringLiteral("*.ui")}).size() == 1);
+        unsaved->setDirty(false);
+        crashing.writeBackups(); // saved: the backup goes
+        CHECK(QDir(backups.path()).entryList({QStringLiteral("*.ui")}).isEmpty());
+        for (FormWindow *f : recovered.forms())
+            f->setDirty(false);
+        recovered.closeAllForms();
+        for (FormWindow *f : crashing.forms())
+            f->setDirty(false);
+        crashing.closeAllForms();
+    }
+
     // The grid and the window come back from the settings of the last run.
     QSettings saved(QStringLiteral("Nt"), QStringLiteral("ntdesigner"));
     saved.setValue(QStringLiteral("gridX"), 20);

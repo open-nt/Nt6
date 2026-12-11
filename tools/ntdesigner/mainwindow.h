@@ -3,6 +3,7 @@
 
 #include <QtCore/qpointer.h>
 #include <QtCore/qfilesystemwatcher.h>
+#include <QtCore/qhash.h>
 #include <QtWidgets/qmainwindow.h>
 
 #include <functional>
@@ -47,6 +48,14 @@ public:
     // form holds, as after a save. Called when the file system watcher reports the file; public for tests.
     void setReloadPrompt(std::function<bool(const QString &, bool)> prompt) { m_reloadPrompt = std::move(prompt); }
     bool reloadIfChanged(const QString &fileName);
+    // Forms with unsaved changes are written to a backup folder every half minute and the backups are removed when
+    // the form is saved or closed, so after a crash they are what is left: restoreBackups() opens them as forms with
+    // unsaved changes (under the name of the file they came from) and returns how many. Backups of another program
+    // that is still running are left alone.
+    void setBackupDirectory(const QString &directory) { m_backupDir = directory; }
+    QString backupDirectory() const;
+    void writeBackups();
+    int restoreBackups();
     // The dialog of templates; true if a form was made or opened.
     bool showNewFormDialog();
     // Closes every form window, asking about those with changes. Returns false if the user cancelled.
@@ -104,5 +113,8 @@ private:
         *m_formSettingsAction;
     QSize m_gridSize = QSize(10, 10);
     QFileSystemWatcher *m_watcher = nullptr;
+    QString m_backupDir;
+    QHash<QtDesignerPrivate::FormWindow *, QString> m_backupIds;
+    int m_backupCounter = 0;
     std::function<bool(const QString &, bool)> m_reloadPrompt;
 };

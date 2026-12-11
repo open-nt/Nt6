@@ -15,6 +15,11 @@
 #include <QtCore/qregularexpression.h>
 #include <QtDesigner/extension.h>
 #include <QtDesigner/qdesignerformeditorinterface.h>
+#include <QtCore/qdir.h>
+#include <QtCore/qsavefile.h>
+#include <QtCore/qstandardpaths.h>
+#include <QtCore/qtimer.h>
+#include <QtCore/qcoreapplication.h>
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qsettings.h>
 #include <QtGui/qaction.h>
@@ -265,6 +270,10 @@ DesignerMainWindow::DesignerMainWindow(QWidget *parent)
     connect(m_area, &QMdiArea::subWindowActivated, this, &DesignerMainWindow::formActivated);
     resize(1280, 800);
     loadSettings();
+    auto *backupTimer = new QTimer(this);
+    backupTimer->setInterval(30000);
+    connect(backupTimer, &QTimer::timeout, this, &DesignerMainWindow::writeBackups);
+    backupTimer->start();
     updateActions();
 }
 
@@ -507,6 +516,76 @@ QList<FormWindow *> DesignerMainWindow::forms() const {
 }
 
 FormWindow *DesignerMainWindow::currentForm() const { return m_current; }
+
+QString DesignerMainWindow::backupDirectory() const {
+    return m_backupDir.isEmpty()
+               ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/ntdesigner-backups")
+               : m_backupDir;
+}
+
+void DesignerMainWindow::writeBackups() {
+    const QDir dir(backupDirectory());
+    for (FormWindow *form : forms()) {
+        QString id = m_backupIds.value(form);
+        if (id.isEmpty()) {
+            id = QStringLiteral("%1-%2").arg(QCoreApplication::applicationPid()).arg(++m_backupCounter);
+            m_backupIds.insert(form, id);
+            connect(form, &QObject::destroyed, this, [this, form, id] {
+                m_backupIds.remove(form);
+                const QDir d(backupDirectory());
+                QFile::remove(d.filePath(id + QStringLiteral(".ui")));
+                QFile::remove(d.filePath(id + QStringLiteral(".txt")));
+            });
+        }
+        const QString body = dir.filePath(id + QStringLiteral(".ui")), note = dir.filePath(id + QStringLiteral(".txt"));
+        if (!form->isDirty()) {
+            QFile::remove(body);
+            QFile::remove(note);
+            continue;
+        }
+        QDir().mkpath(dir.path());
+        QSaveFile out(body);
+        if (out.open(QIODevice::WriteOnly)) {
+            out.write(form->contents().toUtf8());
+            out.commit();
+        }
+        QSaveFile name(note);
+        if (name.open(QIODevice::WriteOnly)) {
+            name.write(form->fileName().toUtf8());
+            name.commit();
+        }
+    }
+}
+
+int DesignerMainWindow::restoreBackups() {
+    const QDir dir(backupDirectory());
+    int restored = 0;
+    const QFileInfoList backups = dir.entryInfoList({QStringLiteral("*.ui")}, QDir::Files, QDir::Name);
+    for (const QFileInfo &info : backups) {
+        const QString id = info.completeBaseName();
+        const qint64 pid = id.section(QLatin1Char('-'), 0, 0).toLongLong();
+        // A program that still runs owns its backups; /proc tells on Linux, elsewhere they are taken as left over.
+        if (pid == QCoreApplication::applicationPid() ||
+            (pid > 0 && QFileInfo::exists(QStringLiteral("/proc/%1").arg(pid))))
+            continue;
+        QFile body(info.filePath());
+        if (!body.open(QIODevice::ReadOnly))
+            continue;
+        const QString text = QString::fromUtf8(body.readAll());
+        body.close();
+        QString original;
+        if (QFile note(dir.filePath(id + QStringLiteral(".txt"))); note.open(QIODevice::ReadOnly))
+            original = QString::fromUtf8(note.readAll());
+        if (FormWindow *form = newForm(text)) {
+            if (!original.isEmpty())
+                form->setFileName(original);
+            ++restored;
+        }
+        QFile::remove(info.filePath());
+        QFile::remove(dir.filePath(id + QStringLiteral(".txt")));
+    }
+    return restored;
+}
 
 void DesignerMainWindow::watchFile(const QString &fileName) {
     if (!m_watcher) {

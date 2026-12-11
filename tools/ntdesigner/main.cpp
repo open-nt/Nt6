@@ -38,6 +38,8 @@ int main(int argc, char **argv) {
     DesignerMainWindow window;
     window.show();
     const QStringList files = parser.positionalArguments();
+    if (!parser.isSet(grab) && !parser.isSet(grabDialog))
+        window.restoreBackups(); // after a crash: the forms that had unsaved changes
     for (const QString &f : files)
         window.openFile(f);
     if (parser.isSet(select))

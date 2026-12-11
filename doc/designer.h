@@ -63,7 +63,8 @@
     function, and the include hints, which are written to the form in the order Designer uses. \b{Edit > Preferences}
     has the grid size, whether it is shown, and snapping. The window geometry, the docks and the grid are saved when the
     program closes. \b{Help > About Plugins} lists the custom widget plugins that were found and the errors of those
-    that were not.
+    that were not. A form that another program changes on disk is offered a reload, and forms with unsaved changes are
+    backed up every half minute, so that after a crash they open again with their changes.
 
     \section1 Custom widgets
 
@@ -111,7 +112,7 @@
 
     Compared with Qt's Designer: the "Type Here" editing of menus on the form, the pages of \c QMdiArea and
     \c QWizard, the container, property sheet and member sheet extensions, the translation and \c connectSlotsByName
-    switches of the form settings, "Go to slot" (it belongs to an IDE), and backups after a crash.
+    switches of the form settings, "Go to slot" (it belongs to an IDE).
 
     \sa QDesignerCustomWidgetInterface, QExtensionManager, {Using Nt Installer}
 */

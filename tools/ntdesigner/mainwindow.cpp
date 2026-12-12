@@ -642,11 +642,31 @@ void DesignerMainWindow::applyActionIcons() {
         {m_previewAction, "circle-play", IconRole::Primary},
     };
     // The actions with a drawn icon (assets/designer-icons/Action_*.svg) use it; the others the tinted font icon.
-    const std::pair<QAction *, const char *> drawn[] = {
-        {m_newAction, "Action_New"},        {m_openAction, "Action_Open"},   {m_saveAction, "Action_Save"},
-        {m_undoAction, "Action_Undo"},      {m_redoAction, "Action_Redo"},   {m_cutAction, "Action_Cut"},
-        {m_copyAction, "Action_Copy"},      {m_pasteAction, "Action_Paste"}, {m_deleteAction, "Action_Delete"},
-        {m_previewAction, "Action_Preview"}};
+    const std::pair<QAction *, const char *> drawn[] = {{m_newAction, "Action_New"},
+                                                        {m_openAction, "Action_Open"},
+                                                        {m_saveAction, "Action_Save"},
+                                                        {m_undoAction, "Action_Undo"},
+                                                        {m_redoAction, "Action_Redo"},
+                                                        {m_cutAction, "Action_Cut"},
+                                                        {m_copyAction, "Action_Copy"},
+                                                        {m_pasteAction, "Action_Paste"},
+                                                        {m_deleteAction, "Action_Delete"},
+                                                        {m_previewAction, "Action_Preview"},
+                                                        {m_closeAction, "Action_Close"},
+                                                        {m_layoutH, "Action_LayoutH"},
+                                                        {m_layoutV, "Action_LayoutV"},
+                                                        {m_layoutGrid, "Action_LayoutGrid"},
+                                                        {m_layoutForm, "Action_LayoutForm"},
+                                                        {m_splitterH, "Action_SplitterH"},
+                                                        {m_splitterV, "Action_SplitterV"},
+                                                        {m_breakLayout, "Action_BreakLayout"},
+                                                        {m_adjustSize, "Action_AdjustSize"},
+                                                        {m_raiseAction, "Action_Raise"},
+                                                        {m_lowerAction, "Action_Lower"},
+                                                        {m_modeActions[0], "Action_ModeWidgets"},
+                                                        {m_modeActions[1], "Action_ModeSignals"},
+                                                        {m_modeActions[2], "Action_ModeBuddies"},
+                                                        {m_modeActions[3], "Action_ModeTabOrder"}};
     for (const auto &d : drawn)
         if (d.first)
             d.first->setIcon(QtDesignerPrivate::drawnDesignerIcon(QString::fromLatin1(d.second)));

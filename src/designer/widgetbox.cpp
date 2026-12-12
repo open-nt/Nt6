@@ -46,12 +46,12 @@ QIcon drawnIcon(const QString &className) {
         icon.addPixmap(pixmap);
         // Disabled: the same picture, faint.
         QPixmap faint(pixmap.size());
+        faint.setDevicePixelRatio(2.0);
         faint.fill(Qt::transparent);
         QPainter dim(&faint);
         dim.setOpacity(0.35);
         dim.drawPixmap(0, 0, pixmap);
         dim.end();
-        faint.setDevicePixelRatio(2.0);
         icon.addPixmap(faint, QIcon::Disabled);
     }
     return icon;

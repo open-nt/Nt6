@@ -594,15 +594,27 @@ def _():
 
 @icon('Action_Cut')
 def _():
-    def blade(mirror):
-        pts = [(7.0, 2.2), (11.0, 3.4), (24.2, 22.2), (21.4, 23.6)]
-        if mirror:
-            pts = [(32 - x, y) for x, y in pts]
-        return poly(pts, 'url(#w)') + path('M' + ' L'.join(f'{x} {y}' for x, y in pts) + ' Z', DT, 1.2)
+    # The anatomy of a scissors pictogram: two straight blades that cross and run into the rim of their rings; the
+    # blade from the left tip ends in the right ring. Outlines first, then the fills, so the joins have no seams.
+    rl, rr, ry, rad = (9.0, 25.0, 24.6, 4.3)
+    tips = [((8.0, 3.6), (rr, ry)), ((24.0, 3.6), (rl, ry))]
 
-    def ring(cx):
-        return circ(cx, 25.8, 3.5, 'none', DT, 4.6) + circ(cx, 25.8, 3.5, 'none', N, 2.2)
-    return (ring(8.6) + ring(23.4) + blade(False) + blade(True) + line(9, 4.2, 21, 19.5, N, 0.9, 0.7) + circ(16, 12.2, 2.3, 'url(#t)', DT, 1) + circ(16, 12.2, 0.8, W))
+    def end(tip, c):
+        dx, dy = tip[0] - c[0], tip[1] - c[1]
+        n = math.hypot(dx, dy)
+        return (c[0] + dx / n * rad, c[1] + dy / n * rad)
+    blades = [(tip, end(tip, c)) for tip, c in tips]
+    out = ''
+    for cx in (rl, rr):
+        out += circ(cx, ry, rad, 'none', DT, 3.4 + 2.4)
+    for (x1, y1), (x2, y2) in blades:
+        out += line(x1, y1, x2, y2, DT, 3.8 + 2.4)
+    for cx in (rl, rr):
+        out += circ(cx, ry, rad, 'none', N, 3.4)
+    for (x1, y1), (x2, y2) in blades:
+        out += line(x1, y1, x2, y2, '#EAF8F4', 3.8)
+    out += line(blades[0][0][0] + 0.8, blades[0][0][1] + 1, 13.5, 11.4, W, 1.2, 0.9) + line(blades[1][0][0] - 0.8, blades[1][0][1] + 1, 18.5, 11.4, W, 1.2, 0.9)
+    return out + circ(16, 14, 2.1, 'url(#t)', DT, 1.2) + circ(16, 14, 0.7, W)
 
 
 @icon('Action_Copy')
@@ -642,6 +654,83 @@ def _():
 @icon('Action_Preview')
 def _():
     return circ(16, 16, 13, 'url(#n)', DT, 1.4) + poly([(12.5, 9.5), (23, 16), (12.5, 22.5)], W)
+
+
+# ---- layout, arrange and mode actions: the same pictures as the widget box where the thing is the same
+ICONS['Action_LayoutH'] = ICONS['QHBoxLayout']
+ICONS['Action_LayoutV'] = ICONS['QVBoxLayout']
+ICONS['Action_LayoutGrid'] = ICONS['QGridLayout']
+ICONS['Action_LayoutForm'] = ICONS['QFormLayout']
+
+
+def grip(cx, cy, vertical):
+    out = ''
+    for k in (-4, 0, 4):
+        out += circ(cx + (0 if vertical else k), cy + (k if vertical else 0), 1.3, 'url(#n)')
+    return out
+
+
+@icon('Action_SplitterH')
+def _():
+    return r(3, 5, 11, 22, 3, 'url(#t)') + r(18, 5, 11, 22, 3, 'url(#t)') + r(14, 5, 4, 22, 1.5, 'url(#p)') + grip(16, 16, True)
+
+
+@icon('Action_SplitterV')
+def _():
+    return r(5, 3, 22, 11, 3, 'url(#t)') + r(5, 18, 22, 11, 3, 'url(#t)') + r(5, 14, 22, 4, 1.5, 'url(#p)') + grip(16, 16, False)
+
+
+@icon('Action_BreakLayout')
+def _():
+    return (r(3, 4, 6, 24, 2) + r(12, 4, 6, 24, 2) + r(21.5, 8, 6, 22, 2, 'url(#n)') + path('M2 20 L9 14 L14 19 L21 12 L30 18', W, 1.8, 'none') +
+            path('M2 20 L9 14 L14 19 L21 12 L30 18', DT, 0.8, 'none'))
+
+
+@icon('Action_AdjustSize')
+def _():
+    out = r(10, 10, 12, 12, 3, 'url(#t)')
+    out += poly([(16, 1.5), (21, 7), (11, 7)], 'url(#n)') + poly([(16, 30.5), (21, 25), (11, 25)], 'url(#n)')
+    out += poly([(1.5, 16), (7, 11), (7, 21)], 'url(#n)') + poly([(30.5, 16), (25, 11), (25, 21)], 'url(#n)')
+    return out
+
+
+@icon('Action_Raise')
+def _():
+    return r(3, 12, 17, 17, 3, 'url(#t)', stroke=DT) + r(11, 4, 17, 17, 3, 'url(#n)', stroke=DT) + poly([(19.5, 8), (24.5, 14), (14.5, 14)], W)
+
+
+@icon('Action_Lower')
+def _():
+    return r(11, 4, 17, 17, 3, 'url(#n)', stroke=DT) + r(3, 12, 17, 17, 3, 'url(#t)', stroke=DT) + poly([(11.5, 25.5), (6.5, 19.5), (16.5, 19.5)], W)
+
+
+@icon('Action_ModeWidgets')
+def _():
+    return (r(3, 4, 22, 20, 3, 'url(#w)', stroke=DT) + r(3, 4, 22, 6, 3, 'url(#t)') + bar(7, 14, 12, 2, T, 0.8) + bar(7, 19, 8, 2, T, 0.6) +
+            poly([(16, 15), (16, 30), (20, 26), (23.5, 31.5), (26, 30), (22.5, 24.5), (28, 24)], 'url(#n)') + path('M16 15 V30 L20 26 L23.5 31.5 L26 30 L22.5 24.5 L28 24 Z', DT, 1.1))
+
+
+@icon('Action_ModeSignals')
+def _():
+    return (r(2, 4, 11, 9, 3, 'url(#t)', stroke=DT) + r(19, 19, 11, 9, 3, 'url(#t)', stroke=DT) + path('M13 8.5 C22 8.5 10 23.5 19 23.5', N, 2.6) +
+            poly([(19, 23.5), (13.6, 19.8), (13.6, 27.2)], 'url(#n)') + path('M19 23.5 L13.6 19.8 L13.6 27.2 Z', DT, 0.8))
+
+
+@icon('Action_ModeBuddies')
+def _():
+    return (r(2, 5, 11, 9, 3, 'url(#t)', stroke=DT) + bar(4.5, 8.5, 6, 2) + r(15, 18, 15, 9, 3, 'url(#w)', stroke=DT) + bar(18, 21.5, 9, 2, T, 0.8) +
+            circ(13, 16, 3.2, 'none', N, 2.2) + circ(17.5, 11.6, 3.2, 'none', N, 2.2) + line(8, 14, 12, 16, N, 2) )
+
+
+@icon('Action_ModeTabOrder')
+def _():
+    return (r(2, 5, 12, 12, 3, 'url(#t)', stroke=DT) + path('M5.5 9 L8 7.2 V14', W, 1.9) + r(18, 15, 12, 12, 3, 'url(#t)', stroke=DT) +
+            path('M21.5 18.8 a2.4 2.4 0 1 1 3.7 2 L21.4 24.6 H26.6', W, 1.9) + path('M14.5 11 C18.5 11 14 21 17.5 21', N, 2.2) + poly([(19, 21), (15.6, 18.2), (15.6, 23.8)], 'url(#n)'))
+
+
+@icon('Action_Close')
+def _():
+    return circ(16, 16, 13, 'url(#c)', BRICK, 1.2) + path('M10.5 10.5 L21.5 21.5 M21.5 10.5 L10.5 21.5', W, 3)
 
 
 def svg(name):

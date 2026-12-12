@@ -467,8 +467,10 @@ void PropertyEditor::rebuild() {
             item->setText(0, info.name);
             item->setData(0, PropertyRole, info.name);
             fill(item, info.meta.read(w), info.meta, info.editable);
-            item->setBackground(0, tint(groupIndex, 0.18));
-            item->setBackground(1, tint(groupIndex, 0.18));
+            // Odd and even rows differ a little, as Qt Designer's do.
+            const qreal rowTint = group->childCount() % 2 ? 0.12 : 0.22;
+            item->setBackground(0, tint(groupIndex, rowTint));
+            item->setBackground(1, tint(groupIndex, rowTint));
             QFont f = item->font(0);
             f.setBold(m_form->isPropertyChanged(w, info.name));
             item->setFont(0, f);

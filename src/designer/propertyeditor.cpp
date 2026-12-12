@@ -16,6 +16,7 @@
 #include <QtGui/qpixmap.h>
 #include <QtGui/qpalette.h>
 #include <QtGui/qpainter.h>
+#include <QtWidgets/qlabel.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qcolordialog.h>
 #include <QtWidgets/qcombobox.h>
@@ -300,6 +301,11 @@ PropertyEditor::PropertyEditor(QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(m_filter);
+    // The object being edited, as in Qt Designer: "name : Class".
+    auto *title = new QLabel(this);
+    title->setObjectName(QStringLiteral("propertyTitle"));
+    title->setContentsMargins(6, 3, 6, 3);
+    layout->addWidget(title);
     layout->addWidget(m_tree);
     connect(m_tree, &QTreeWidget::itemChanged, this, &PropertyEditor::itemChanged);
     connect(m_tree, &QTreeWidget::itemActivated, this, &PropertyEditor::openDialog);
@@ -460,6 +466,10 @@ void PropertyEditor::rebuild() {
     m_tree->clear();
     m_items.clear();
     QWidget *w = m_form ? m_form->currentWidget() : nullptr;
+    if (auto *title = findChild<QLabel *>(QStringLiteral("propertyTitle")))
+        title->setText(
+            w ? QStringLiteral("%1 : %2").arg(w->objectName(), QString::fromLatin1(w->metaObject()->className()))
+              : QString());
     if (w) {
         QTreeWidgetItem *group = nullptr;
         QString groupName;
@@ -488,6 +498,7 @@ void PropertyEditor::rebuild() {
             return 2 + h % 4;
         };
         int groupIndex = 0;
+        const bool dark = pal.color(QPalette::Window).lightness() < 128;
         for (const PropertyInfo &info : propertiesOf(w)) {
             if (info.group != groupName) {
                 groupIndex = colourIndex(info.group);
@@ -500,8 +511,11 @@ void PropertyEditor::rebuild() {
                 QFont f = group->font(0);
                 f.setBold(true);
                 group->setFont(0, f);
-                group->setBackground(0, tint(groupIndex, 0.45));
-                group->setBackground(1, tint(groupIndex, 0.45));
+                // As in Qt Designer: the class header is plain and dark, its rows carry the colour.
+                const QColor headerColour =
+                    dark ? pal.color(QPalette::Base).darker(170) : pal.color(QPalette::Mid).lighter(125);
+                group->setBackground(0, headerColour);
+                group->setBackground(1, headerColour);
                 group->setExpanded(true);
             }
             auto *item = new QTreeWidgetItem(group);
@@ -509,7 +523,8 @@ void PropertyEditor::rebuild() {
             item->setData(0, PropertyRole, info.name);
             fill(item, info.meta.read(w), info.meta, info.editable);
             // Odd and even rows differ a little, as Qt Designer's do.
-            const qreal rowTint = group->childCount() % 2 ? 0.12 : 0.22;
+            const qreal rowTint =
+                dark ? (group->childCount() % 2 ? 0.30 : 0.40) : (group->childCount() % 2 ? 0.14 : 0.24);
             item->setBackground(0, tint(groupIndex, rowTint));
             item->setBackground(1, tint(groupIndex, rowTint));
             QFont f = item->font(0);

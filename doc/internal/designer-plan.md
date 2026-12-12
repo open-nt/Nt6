@@ -445,3 +445,12 @@ Milestone 8, property sheet extension: `QDesignerPropertySheetExtension` with Qt
 properties with `isVisible()` false are left out of the editor (`objectName` stays) and `propertyGroup()` gives the
 group. Properties that only the extension has are not listed (the editor and the model work on meta-object
 properties). Left in milestone 8: the member sheet extension, which only the code view of Qt's Designer used.
+
+Icons (2026-12-12): the widget box has an icon drawn for every class (`assets/designer-icons/`, written by
+`make_icons.py` in the Nt palette: teal bodies, neon highlights, white marks; 48 classes, including the widgets of
+Nt's own modules and `QWizard`), compiled into `NtDesigner` as resources and drawn with Nt SVG. The actions of the
+program have icons of the Nt icon font tinted by role (File, Edit, Layout, Mode, Primary, Danger; each in a dark and a
+light colour; a checked mode sits on a teal tile; the colours are in `roleColor()` in `mainwindow.cpp`). The three
+bottom editors are tabs of one dock, as in Qt's Designer (the window state has version 2), and the buttons of the
+resource browser, the action editor and the signal/slot editor have margins and spacing. Left: Qt's box also lists
+horizontal and vertical variants of the scroll bar, slider and line, and a Qt-style icon for the form's own widgets.

@@ -4,18 +4,54 @@
 #include "formwindow_p.h"
 #include "uibuilder_p.h"
 
+#include <QtCore/qfile.h>
 #include <QtCore/qhash.h>
 #include <QtCore/qmimedata.h>
 #include <QtIcons/qiconfont.h>
 #include <QtGui/qdrag.h>
 #include <QtGui/qevent.h>
+#include <QtGui/qpainter.h>
+#include <QtSvg/qsvgrenderer.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qboxlayout.h>
 
+static void initDesignerIcons() { Q_INIT_RESOURCE(ntdesignericons); }
+
 namespace QtDesignerPrivate {
 
+namespace {
+// The icon that assets/designer-icons has for the class, drawn at the sizes of a tool bar and a list; null for none.
+QIcon drawnIcon(const QString &className) {
+    static const bool initialized = (initDesignerIcons(), true);
+    Q_UNUSED(initialized)
+    QString name = className;
+    if (name.startsWith(QLatin1Char('@')))
+        name.remove(0, 1);
+    const QString file = QStringLiteral(":/nt/designer-icons/") + name + QStringLiteral(".svg");
+    if (!QFile::exists(file))
+        return QIcon();
+    QSvgRenderer renderer(file);
+    if (!renderer.isValid())
+        return QIcon();
+    QIcon icon;
+    for (int extent : {16, 24, 32, 48, 64}) {
+        QPixmap pixmap(extent * 2, extent * 2);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        renderer.render(&painter, QRectF(0, 0, extent * 2, extent * 2));
+        painter.end();
+        pixmap.setDevicePixelRatio(2.0);
+        icon.addPixmap(pixmap);
+    }
+    return icon;
+}
+} // namespace
+
 QIcon widgetBoxIcon(const QString &className) {
+    if (const QIcon drawn = drawnIcon(className); !drawn.isNull())
+        return drawn;
     static const QHash<QString, QString> names = {
         {QStringLiteral("QVBoxLayout"), QStringLiteral("view-list")},
         {QStringLiteral("QHBoxLayout"), QStringLiteral("view-dual")},

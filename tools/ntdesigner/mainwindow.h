@@ -63,10 +63,12 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
 private:
     void watchFile(const QString &fileName);
     void createActions();
+    void applyActionIcons();
     void createMenus();
     void createDocks();
     void formActivated(QMdiSubWindow *window);

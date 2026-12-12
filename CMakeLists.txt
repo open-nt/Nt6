@@ -1537,7 +1537,7 @@ target_include_directories(NtDesigner
         ${CMAKE_CURRENT_SOURCE_DIR}/src/designer
         ${CMAKE_CURRENT_SOURCE_DIR}/src/uitools
 )
-target_link_libraries(NtDesigner PUBLIC NtWidgets NtUiTools NtIcons)
+target_link_libraries(NtDesigner PUBLIC NtWidgets NtUiTools NtIcons PRIVATE NtSvg)
 nt_set_compile_options(NtDesigner)
 
 # ntdesigner: the form editor, a main window of form windows around NtDesigner. Its window is tested too.
@@ -2361,6 +2361,11 @@ if(NOT NT_ZEPHYR AND TARGET NtGui)
               ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/codepoints.json
               ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/aliases.json)
 endif()
+
+# The widget box icons, drawn by assets/designer-icons/make_icons.py, are compiled in and drawn with Nt SVG.
+file(GLOB _nt_designer_icons CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons/*.svg)
+nt_add_resources(NtDesigner ntdesignericons PREFIX /nt/designer-icons
+    BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons FILES ${_nt_designer_icons})
 
 # Nt Brand Icons: logos of social networks, operating systems and Linux distributions from Simple Icons (CC0, the logos are
 # trademarks of their owners, see third_party/simple-icons), in a library of its own that nothing else in Nt links with. It

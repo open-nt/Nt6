@@ -43,7 +43,10 @@ ActionEditor::ActionEditor(QWidget *parent) : QWidget(parent), m_table(new QTabl
     buttons->addWidget(m_useButton);
     buttons->addStretch();
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    // The buttons get room around and between them.
+    layout->setContentsMargins(6, 6, 6, 6);
+    layout->setSpacing(6);
+    buttons->setSpacing(8);
     layout->addLayout(buttons);
     layout->addWidget(m_table);
     m_table->viewport()->installEventFilter(this); // a drag of a row onto a menu or a tool bar of the form

@@ -1243,6 +1243,11 @@ static void testWidgetBoxIcons() {
         for (const WidgetBoxEntry &e : c.entries) {
             CHECK(!e.icon.isNull());
             CHECK(!e.icon.pixmap(16, 16).isNull());
+            // Each class of the box has an icon drawn for it (assets/designer-icons), not the stand-in of the font.
+            QString file = e.className;
+            if (file.startsWith(QLatin1Char('@')))
+                file.remove(0, 1);
+            CHECK(QFile::exists(QStringLiteral(":/nt/designer-icons/") + file + QStringLiteral(".svg")));
         }
     CHECK(!widgetBoxIcon(QStringLiteral("NoSuchClass")).isNull()); // the placeholder
 }

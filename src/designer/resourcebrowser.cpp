@@ -33,7 +33,10 @@ ResourceBrowser::ResourceBrowser(QWidget *parent) : QWidget(parent), m_tree(new 
         buttons->addWidget(b);
     buttons->addStretch();
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    // The buttons get room around and between them.
+    layout->setContentsMargins(6, 6, 6, 6);
+    layout->setSpacing(6);
+    buttons->setSpacing(8);
     layout->addLayout(buttons);
     layout->addWidget(m_tree);
     connect(m_addButton, &QPushButton::clicked, this, &ResourceBrowser::addFile);

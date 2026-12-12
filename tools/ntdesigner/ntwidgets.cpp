@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include "ntwidgets.h"
 
+#include "widgetbox_p.h"
+
 #include <QtUiPlugin/customwidget.h>
 #include <QtWidgets/qwidget.h>
 
@@ -33,7 +35,7 @@ public:
     QString toolTip() const override { return m_toolTip; }
     QString whatsThis() const override { return QString(); }
     QString includeFile() const override { return m_header; }
-    QIcon icon() const override { return QIcon(); }
+    QIcon icon() const override { return QtDesignerPrivate::widgetBoxIcon(m_name); }
     QString domXml() const override {
         return QStringLiteral("<ui language=\"c++\"><widget class=\"%1\" name=\"%2\"><property name=\"geometry\"><rect>"
                               "<x>0</x><y>0</y><width>200</width><height>150</height></rect></property></widget></ui>")

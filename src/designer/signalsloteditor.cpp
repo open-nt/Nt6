@@ -33,7 +33,10 @@ SignalSlotEditor::SignalSlotEditor(QWidget *parent) : QWidget(parent) {
     buttons->addWidget(m_slotsButton);
     buttons->addStretch();
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    // The buttons get room around and between them.
+    layout->setContentsMargins(6, 6, 6, 6);
+    layout->setSpacing(6);
+    buttons->setSpacing(8);
     layout->addLayout(buttons);
     layout->addWidget(m_table);
     connect(m_addButton, &QPushButton::clicked, this, &SignalSlotEditor::add);

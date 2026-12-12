@@ -26,6 +26,7 @@
 #include <QtGui/qaction.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
+#include <QtIcons/qiconfont.h>
 #include <QtGui/qundogroup.h>
 #include <QtGui/qundostack.h>
 #include <QtUiTools/quiloader.h>
@@ -321,7 +322,14 @@ void DesignerMainWindow::createDocks() {
     m_actions = new ActionEditor(this);
     dock(tr("Action Editor"), QStringLiteral("actionEditor"), m_actions, Qt::BottomDockWidgetArea);
     m_resources = new ResourceBrowser(this);
-    dock(tr("Resource Browser"), QStringLiteral("resourceBrowser"), m_resources, Qt::BottomDockWidgetArea);
+    QDockWidget *resourceDock =
+        dock(tr("Resource Browser"), QStringLiteral("resourceBrowser"), m_resources, Qt::BottomDockWidgetArea);
+    // The three editors share the bottom area as tabs, as in Qt's Designer, the first one in front.
+    QDockWidget *signalDock = findChild<QDockWidget *>(QStringLiteral("signalSlotEditor"));
+    QDockWidget *actionDock = findChild<QDockWidget *>(QStringLiteral("actionEditor"));
+    tabifyDockWidget(signalDock, actionDock);
+    tabifyDockWidget(actionDock, resourceDock);
+    QTimer::singleShot(0, signalDock, [signalDock] { signalDock->raise(); });
     connect(m_widgetBox, &WidgetBox::widgetActivated, this, &DesignerMainWindow::insertFromBox);
 }
 
@@ -520,7 +528,129 @@ void DesignerMainWindow::createMenus() {
     editBar->addSeparator();
     for (QAction *a : m_modeActions)
         editBar->addAction(a);
+    editBar->addSeparator();
+    editBar->addAction(m_previewAction);
+    for (QToolBar *bar : {fileBar, formBar, editBar})
+        bar->setIconSize(QSize(24, 24));
+    applyActionIcons();
     updateRecent();
+}
+
+namespace {
+
+// The colours of the icon roles (doc: the Nt Designer icon colours), for a dark and a light desktop.
+enum class IconRole { File, Edit, Layout, Mode, Primary, Danger };
+
+QColor roleColor(IconRole role, bool dark) {
+    switch (role) {
+    case IconRole::File:
+        return dark ? QColor(0x3F, 0xD9, 0xB4) : QColor(0x13, 0x97, 0x7F);
+    case IconRole::Edit:
+        return dark ? QColor(0xA6, 0xCD, 0xC3) : QColor(0x0B, 0x2E, 0x27);
+    case IconRole::Layout:
+        return dark ? QColor(0x2B, 0xB8, 0x94) : QColor(0x0C, 0x66, 0x55);
+    case IconRole::Mode:
+        return dark ? QColor(Qt::white) : QColor(0x0B, 0x2E, 0x27);
+    case IconRole::Primary:
+        return QColor(Qt::white);
+    case IconRole::Danger:
+        return dark ? QColor(0xE5, 0x73, 0x6A) : QColor(0xB8, 0x3A, 0x2E);
+    }
+    return QColor();
+}
+
+// An icon of the Nt icon font in the colour of its role: dimmed when disabled; the Primary role sits on a teal tile and
+// a checked Mode action on a teal one with a rim.
+QIcon roleIcon(const QString &name, IconRole role, bool dark, bool checkable = false) {
+    QString use = name;
+    QIconFont::Style style = QIconFont::Solid;
+    if (!QIconFont::hasIcon(use))
+        return QIcon();
+    const QColor color = roleColor(role, dark);
+    const QColor teal(0x13, 0x97, 0x7F);
+    QIcon icon;
+    for (int extent : {16, 24, 32, 48}) {
+        const qreal ratio = 2.0;
+        const int px = int(extent * ratio);
+        QPixmap glyph = QIconFont::pixmap(use, int(extent * 1.1), color, style, ratio);
+        auto compose = [&](const QColor &fill, int alpha, bool rim, qreal opacity) {
+            QPixmap out(px, px);
+            out.fill(Qt::transparent);
+            out.setDevicePixelRatio(ratio);
+            QPainter p(&out);
+            p.setRenderHint(QPainter::Antialiasing);
+            if (fill.isValid()) {
+                QColor f = fill;
+                f.setAlpha(alpha);
+                p.setPen(Qt::NoPen);
+                p.setBrush(f);
+                p.drawRoundedRect(QRectF(0.5, 0.5, extent - 1.0, extent - 1.0), extent * 0.19, extent * 0.19);
+                if (rim) {
+                    p.setPen(QPen(fill, 1.5));
+                    p.setBrush(Qt::NoBrush);
+                    p.drawRoundedRect(QRectF(0.75, 0.75, extent - 1.5, extent - 1.5), extent * 0.19, extent * 0.19);
+                }
+            }
+            p.setOpacity(opacity);
+            p.drawPixmap(QPointF((extent - glyph.width() / ratio) / 2, (extent - glyph.height() / ratio) / 2), glyph);
+            return out;
+        };
+        const bool tile = role == IconRole::Primary;
+        icon.addPixmap(compose(tile ? teal : QColor(), 255, false, 1.0), QIcon::Normal, QIcon::Off);
+        icon.addPixmap(compose(tile ? teal : QColor(), 255, false, 0.35), QIcon::Disabled, QIcon::Off);
+        if (checkable)
+            icon.addPixmap(compose(dark ? QColor(0x3F, 0xD9, 0xB4) : teal, 72, true, 1.0), QIcon::Normal, QIcon::On);
+    }
+    return icon;
+}
+
+} // namespace
+
+void DesignerMainWindow::applyActionIcons() {
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    struct Entry {
+        QAction *action;
+        const char *icon;
+        IconRole role;
+    };
+    const Entry entries[] = {
+        {m_newAction, "document-new", IconRole::File},
+        {m_openAction, "folder-open", IconRole::File},
+        {m_saveAction, "document-save", IconRole::File},
+        {m_saveAsAction, "document-save-as", IconRole::File},
+        {m_closeAction, "window-close", IconRole::File},
+        {m_undoAction, "edit-undo", IconRole::Edit},
+        {m_redoAction, "edit-redo", IconRole::Edit},
+        {m_cutAction, "edit-cut", IconRole::Edit},
+        {m_copyAction, "edit-copy", IconRole::Edit},
+        {m_pasteAction, "edit-paste", IconRole::Edit},
+        {m_selectAllAction, "edit-select-all", IconRole::Edit},
+        {m_deleteAction, "edit-clear", IconRole::Danger},
+        {m_layoutH, "arrows-left-right", IconRole::Layout},
+        {m_layoutV, "arrows-up-down", IconRole::Layout},
+        {m_splitterH, "grip", IconRole::Layout},
+        {m_splitterV, "up-down", IconRole::Layout},
+        {m_layoutGrid, "table-cells", IconRole::Layout},
+        {m_layoutForm, "table-list", IconRole::Layout},
+        {m_breakLayout, "link-slash", IconRole::Layout},
+        {m_adjustSize, "up-right-and-down-left-from-center", IconRole::Layout},
+        {m_raiseAction, "arrow-up-long", IconRole::Layout},
+        {m_lowerAction, "arrow-down-long", IconRole::Layout},
+        {m_modeActions[0], "object-select", IconRole::Mode},
+        {m_modeActions[1], "bolt-lightning", IconRole::Mode},
+        {m_modeActions[2], "insert-link", IconRole::Mode},
+        {m_modeActions[3], "list-ol", IconRole::Mode},
+        {m_previewAction, "circle-play", IconRole::Primary},
+    };
+    for (const Entry &e : entries)
+        if (e.action)
+            e.action->setIcon(roleIcon(QString::fromLatin1(e.icon), e.role, dark, e.action->isCheckable()));
+}
+
+void DesignerMainWindow::changeEvent(QEvent *event) {
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange)
+        applyActionIcons();
 }
 
 QList<FormWindow *> DesignerMainWindow::forms() const {
@@ -788,7 +918,8 @@ void DesignerMainWindow::loadSettings() {
     m_gridAction->setChecked(s.value(QStringLiteral("showGrid"), true).toBool());
     m_snapAction->setChecked(s.value(QStringLiteral("snapToGrid"), true).toBool());
     restoreGeometry(s.value(QStringLiteral("windowGeometry")).toByteArray());
-    restoreState(s.value(QStringLiteral("windowState")).toByteArray());
+    // Version 2: the bottom editors are tabs. A state saved with the editors side by side is not restored.
+    restoreState(s.value(QStringLiteral("windowState")).toByteArray(), 2);
 }
 
 void DesignerMainWindow::saveSettings() {
@@ -798,7 +929,7 @@ void DesignerMainWindow::saveSettings() {
     s.setValue(QStringLiteral("showGrid"), m_gridAction->isChecked());
     s.setValue(QStringLiteral("snapToGrid"), m_snapAction->isChecked());
     s.setValue(QStringLiteral("windowGeometry"), saveGeometry());
-    s.setValue(QStringLiteral("windowState"), saveState());
+    s.setValue(QStringLiteral("windowState"), saveState(2));
     s.sync();
 }
 

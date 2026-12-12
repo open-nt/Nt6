@@ -15,6 +15,7 @@
 #include <QtGui/qkeysequence.h>
 #include <QtGui/qpixmap.h>
 #include <QtGui/qpalette.h>
+#include <QtGui/qpainter.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qcolordialog.h>
 #include <QtWidgets/qcombobox.h>
@@ -218,6 +219,16 @@ QString policyText(int v) {
 class PropertyDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
+    // As in Qt Designer: a thin line under every row and between the name and the value.
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
+        QStyledItemDelegate::paint(painter, option, index);
+        painter->save();
+        painter->setPen(option.palette.color(QPalette::Window).darker(160));
+        painter->drawLine(option.rect.left(), option.rect.bottom() - 1, option.rect.right(), option.rect.bottom() - 1);
+        if (index.column() == 1)
+            painter->drawLine(option.rect.topLeft(), option.rect.bottomLeft());
+        painter->restore();
+    }
     QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &option,
                           const QModelIndex &index) const override {
         if (index.data(KindRole).toInt() == Enum || index.data(KindRole).toInt() == PolicyPart) {

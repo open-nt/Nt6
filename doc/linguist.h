@@ -27,6 +27,10 @@
         up in it.
     \endlist
 
+    \image ntlinguist-light.png ntlinguist on a light desktop: a German TS file open, with the contexts on the left, the texts of MainWindow, the translation of the current text and a guess below it
+
+    The picture shows \l{ntlinguist}, the window in which translators fill in the TS files.
+
     The tools are the \b{Nt Linguist} entry of the installer, which is selected by default, and the
     \c nt6-linguist package of the Linux distributions (\c{sudo apt install nt6-linguist} or
     \c{sudo dnf install nt6-linguist}; see \l{install.html}{Installing Nt}). Without them, \c find_package() finds
@@ -152,12 +156,6 @@
     \c{ntlupdate -help} lists the functions.
 
     \section1 Working with translators
-
-    The Linguist window, \c ntlinguist, is still being written (see \l{Differences from Qt Linguist}). It lists the
-    contexts and texts of a TS file, edits the translations, marks them finished and shows guesses taken from the
-    texts already translated:
-
-    \image ntlinguist-light.png ntlinguist on a light desktop: a German TS file open, with the contexts on the left, the texts of MainWindow, the translation of the current text and a guess below it
 
     A translator who uses another tool gets the TS file in its format with \c ntlconvert, and the result back:
 

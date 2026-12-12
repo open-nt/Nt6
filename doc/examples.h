@@ -69,6 +69,8 @@
     \li \c hello_widgets, \c gallery, \c allwidgets, \c render_widgets, \c render_material, \c render_styles
     \li A form, a tour of the widgets, every widget in one window with a choice of style, and widgets rendered to PNG,
          also in the \l{Material 3 Expressive}, \l{NtAdwaita}, \l{Fluent (windows11)} and \l{Fusion} styles
+    \row \li \c designer/ \li \c designer_form, \c designer_loader \li A dialog drawn in \c ntdesigner, compiled in with \c ntuic and loaded at run time with QUiLoader; see \l{Using Nt Designer}
+    \row \li \c linguist/ \li \c notes \li A window translated into German and French with \c ntlupdate, \c ntlrelease and \l{ntlinguist}, switching language as it runs; see \l{Using Nt Linguist}
     \row \li \c qt/ \li \c hello_widgets, \c gallery \li The same sources built against Qt 6, for comparison
     \endtable
 

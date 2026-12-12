@@ -119,6 +119,17 @@
 
     \c ntuic compiles a form to a header, and \c nt_wrap_ui() and \c nt_enable_autouic() run it from CMake.
 
+    The \c designer/ directory of the \l{Nt Examples}{examples} does both with one form, \c contactdialog.ui:
+    \c designer_form compiles it in and adds a check of the fields in a QDialog subclass, and \c designer_loader
+    reads it from the program's resources with QUiLoader:
+
+    \code
+    add_executable(designer_form designer_form.cpp contactdialog.cpp contactdialog.h contactdialog.ui)
+    target_link_libraries(designer_form PRIVATE Nt6::Widgets)
+    nt_enable_automoc(designer_form)
+    nt_enable_autouic(designer_form)   # contactdialog.h includes "ui_contactdialog.h"
+    \endcode
+
     \section1 What is missing
 
     Compared with Qt's Designer: the member sheet extension, "Go to slot" (it belongs to an IDE).

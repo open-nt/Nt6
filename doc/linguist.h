@@ -132,6 +132,19 @@
     }
     \endcode
 
+    The \c linguist/ directory of the \l{Nt Examples}{examples} is such a project: \c notes, a window with a form,
+    translated into German and French in \c notes_de.ts and \c notes_fr.ts, with the English plural forms in
+    \c notes_en.ts. Its Language menu installs another translator while it runs, and the window retranslates its
+    texts in \c changeEvent():
+
+    \code
+    void NoteWindow::changeEvent(QEvent *event) {
+        if (event->type() == QEvent::LanguageChange)
+            retranslate();   // setWindowTitle(tr("Notes")), and the other texts
+        QMainWindow::changeEvent(event);
+    }
+    \endcode
+
     \c QTranslator::load() with a locale tries the names of the user's languages in turn, from the most to the least
     specific. Install the translator before the widgets are made; a widget that must follow a change of language
     retranslates its texts when it receives \c QEvent::LanguageChange (\c retranslateUi() does it for a form).

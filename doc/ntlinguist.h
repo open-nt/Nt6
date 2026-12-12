@@ -11,8 +11,8 @@
 
     \c ntlinguist is Nt's counterpart of Qt's Linguist, the window in which a translator fills in the TS files that
     \c ntlupdate writes. It reads and writes the same TS files as Qt's Linguist, so a translator can use either one.
-    It is installed with Nt Linguist (\c nt6-linguist, and an option of its own in the installer); the rest of the
-    tool chain is described in \l{Using Nt Linguist}.
+    It is built with Nt's other tools, but the packages and the installer do not install it yet; the rest of the
+    tool chain, which they do install, is described in \l{Using Nt Linguist}.
 
     \image ntlinguist-light.png ntlinguist on a light desktop: a German TS file open, with the contexts on the left, the texts of MainWindow, the translation of the current text and a guess below it
 

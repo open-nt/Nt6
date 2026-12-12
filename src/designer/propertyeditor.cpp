@@ -8,6 +8,7 @@
 
 #include <QtCore/qmetaobject.h>
 #include <QtCore/qtimer.h>
+#include <QtGui/qevent.h>
 #include <QtGui/qcolor.h>
 #include <QtGui/qcursor.h>
 #include <QtGui/qfont.h>
@@ -272,6 +273,18 @@ public:
     using QTreeWidget::QTreeWidget;
 
 protected:
+    // The arrow of a property that opens is drawn in the first column, one step left of where the tree has its slot:
+    // a click there opens it.
+    void mousePressEvent(QMouseEvent *event) override {
+        const QModelIndex index = indexAt(event->pos());
+        if (event->button() == Qt::LeftButton && index.isValid() && index.parent().isValid() &&
+            model()->hasChildren(index) && event->pos().x() < indentation()) {
+            setExpanded(index, !isExpanded(index));
+            event->accept();
+            return;
+        }
+        QTreeWidget::mousePressEvent(event);
+    }
     // As in Qt Designer: a dark line under every row, across the whole width, and one between name and value.
     void drawRow(QPainter *painter, const QStyleOptionViewItem &options, const QModelIndex &index) const override {
         QTreeWidget::drawRow(painter, options, index);

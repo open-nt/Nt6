@@ -220,18 +220,6 @@ QString policyText(int v) {
 class PropertyDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
-    // As in Qt Designer: a thin line under every row and between the name and the value.
-    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
-        QStyledItemDelegate::paint(painter, option, index);
-        painter->save();
-        QColor line = option.palette.color(QPalette::WindowText);
-        line.setAlpha(45); // see-through, so the row tints show
-        painter->setPen(line);
-        painter->drawLine(option.rect.left(), option.rect.bottom() - 1, option.rect.right(), option.rect.bottom() - 1);
-        if (index.column() == 1)
-            painter->drawLine(option.rect.topLeft(), option.rect.bottomLeft());
-        painter->restore();
-    }
     QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &option,
                           const QModelIndex &index) const override {
         if (index.data(KindRole).toInt() == Enum || index.data(KindRole).toInt() == PolicyPart) {
@@ -266,6 +254,20 @@ public:
     using QTreeWidget::QTreeWidget;
 
 protected:
+    // As in Qt Designer: a dark line under every row, across the whole width, and one between name and value.
+    void drawRow(QPainter *painter, const QStyleOptionViewItem &options, const QModelIndex &index) const override {
+        QTreeWidget::drawRow(painter, options, index);
+        const bool dark = palette().color(QPalette::Window).lightness() < 128;
+        painter->save();
+        painter->setPen(QColor(0, 0, 0, dark ? 170 : 90));
+        const int bottom = options.rect.bottom() - 1;
+        painter->drawLine(0, bottom, viewport()->width(), bottom);
+        if (index.data(KindRole).toInt() != Group) {
+            const int x = columnViewportPosition(1);
+            painter->drawLine(x, options.rect.top(), x, bottom);
+        }
+        painter->restore();
+    }
     void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override {
         const QVariant tint = index.siblingAtColumn(0).data(Qt::BackgroundRole);
         if (tint.isValid())
@@ -474,34 +476,18 @@ void PropertyEditor::rebuild() {
         QTreeWidgetItem *group = nullptr;
         QString groupName;
         const QPalette pal = QApplication::palette();
-        // Each class has its own tint, as in Qt Designer, and keeps it from widget to widget: its name picks one of
-        // the greens and teals below, which the base colour mixes with, strong on the group's header, faint on its rows.
-        auto tint = [&pal](int index, qreal amount) {
-            static const QColor accents[] = {QColor(0x13, 0x97, 0x7F), QColor(0x3F, 0xD9, 0xB4),
-                                             QColor(0x3A, 0xAE, 0x5C), QColor(0x1F, 0xA3, 0xB5),
-                                             QColor(0x7B, 0xC9, 0x6F), QColor(0x2B, 0xB8, 0x94)};
-            const QColor accent = accents[index % 6];
-            const QColor base = pal.color(QPalette::Base);
-            return QColor::fromRgbF(base.redF() + (accent.redF() - base.redF()) * amount,
-                                    base.greenF() + (accent.greenF() - base.greenF()) * amount,
-                                    base.blueF() + (accent.blueF() - base.blueF()) * amount);
-        };
-        // The same class gets the same colour in every widget: QObject and QWidget first, then by name.
-        auto colourIndex = [](const QString &name) {
-            if (name == QLatin1String("QObject"))
-                return 0;
-            if (name == QLatin1String("QWidget"))
-                return 1;
-            int h = 0;
-            for (const QChar c : name)
-                h = (h * 31 + c.unicode()) & 0x7fff;
-            return 2 + h % 4;
-        };
-        int groupIndex = 0;
         const bool dark = pal.color(QPalette::Window).lightness() < 128;
+        // The colours of Qt Designer's property editor: olive and green sections in turn, two shades each for odd and
+        // even rows.
+        auto rowColour = [dark](int section, bool odd) {
+            static const char *const darkRows[2][2] = {{"#6b6b47", "#5e5e3e"}, {"#476b4f", "#3e5e45"}};
+            static const char *const lightRows[2][2] = {{"#e9e9cb", "#dcdcbb"}, {"#d6e9d9", "#c9ddcc"}};
+            return QColor(QLatin1String((dark ? darkRows : lightRows)[section % 2][odd ? 1 : 0]));
+        };
+        int groupIndex = -1;
         for (const PropertyInfo &info : propertiesOf(w)) {
             if (info.group != groupName) {
-                groupIndex = colourIndex(info.group);
+                ++groupIndex;
                 groupName = info.group;
                 group = new QTreeWidgetItem(m_tree);
                 group->setText(0, groupName);
@@ -523,10 +509,9 @@ void PropertyEditor::rebuild() {
             item->setData(0, PropertyRole, info.name);
             fill(item, info.meta.read(w), info.meta, info.editable);
             // Odd and even rows differ a little, as Qt Designer's do.
-            const qreal rowTint =
-                dark ? (group->childCount() % 2 ? 0.30 : 0.40) : (group->childCount() % 2 ? 0.14 : 0.24);
-            item->setBackground(0, tint(groupIndex, rowTint));
-            item->setBackground(1, tint(groupIndex, rowTint));
+            const QColor rowTint = rowColour(groupIndex + 1, group->childCount() % 2 == 0);
+            item->setBackground(0, rowTint);
+            item->setBackground(1, rowTint);
             QFont f = item->font(0);
             f.setBold(m_form->isPropertyChanged(w, info.name));
             item->setFont(0, f);

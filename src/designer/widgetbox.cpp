@@ -12,6 +12,9 @@
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
 #include <QtSvg/qsvgrenderer.h>
+#include <QtWidgets/qstyleoption.h>
+#include <QtWidgets/qstyle.h>
+#include <QtWidgets/qstyleditemdelegate.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qboxlayout.h>
@@ -167,12 +170,49 @@ QList<WidgetBoxCategory> defaultWidgetBox() {
     return all;
 }
 
+namespace {
+
+// The widgets are not indented below their category, as in Qt Designer: the tree has no indentation, and the arrow of a
+// category is drawn here, with its name beside it.
+class WidgetBoxDelegate : public QStyledItemDelegate {
+public:
+    explicit WidgetBoxDelegate(QTreeWidget *tree) : QStyledItemDelegate(tree), m_tree(tree) {}
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
+        if (index.parent().isValid()) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        QStyleOptionViewItem shifted = option;
+        shifted.rect.adjust(kArrowWidth, 0, 0, 0);
+        QStyledItemDelegate::paint(painter, shifted, index);
+        QStyleOption arrow;
+        arrow.initFrom(m_tree);
+        arrow.rect = QRect(option.rect.left(), option.rect.top(), kArrowWidth, option.rect.height());
+        arrow.palette.setColor(QPalette::ButtonText, option.palette.color(QPalette::Text));
+        m_tree->style()->drawPrimitive(m_tree->isExpanded(index) ? QStyle::PE_IndicatorArrowDown
+                                                                 : QStyle::PE_IndicatorArrowRight,
+                                       &arrow, painter, m_tree);
+    }
+
+private:
+    static constexpr int kArrowWidth = 18;
+    QTreeWidget *m_tree;
+};
+
+} // namespace
+
 WidgetBoxTree::WidgetBoxTree(QWidget *parent) : QTreeWidget(parent) {
     setHeaderHidden(true);
-    setRootIsDecorated(true);
+    setRootIsDecorated(false);
+    setIndentation(0);
     setIconSize(QSize(22, 22));
-    setIndentation(12);
+    setItemDelegate(new WidgetBoxDelegate(this));
     setSelectionMode(QAbstractItemView::SingleSelection);
+    // A click on a category opens or closes it.
+    connect(this, &QTreeWidget::itemClicked, this, [](QTreeWidgetItem *item) {
+        if (item && !item->parent())
+            item->setExpanded(!item->isExpanded());
+    });
 }
 
 void WidgetBoxTree::mousePressEvent(QMouseEvent *event) {

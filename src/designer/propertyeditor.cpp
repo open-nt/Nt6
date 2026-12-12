@@ -242,7 +242,13 @@ public:
                 box->addItem(keys.at(i), values.at(i));
             return box;
         }
-        return QStyledItemDelegate::createEditor(parent, option, index);
+        QWidget *editor = QStyledItemDelegate::createEditor(parent, option, index);
+        if (editor) {
+            // The editor covers the value it replaces: no text of the cell shows through it.
+            editor->setAutoFillBackground(true);
+            editor->setBackgroundRole(QPalette::Base);
+        }
+        return editor;
     }
     void setEditorData(QWidget *editor, const QModelIndex &index) const override {
         if (auto *box = qobject_cast<QComboBox *>(editor)) {

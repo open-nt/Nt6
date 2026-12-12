@@ -562,9 +562,8 @@ QColor roleColor(IconRole role, bool dark) {
 // An icon of the Nt icon font in the colour of its role: dimmed when disabled; the Primary role sits on a teal tile and
 // a checked Mode action on a teal one with a rim.
 QIcon roleIcon(const QString &name, IconRole role, bool dark, bool checkable = false) {
-    QString use = name;
     QIconFont::Style style = QIconFont::Solid;
-    if (!QIconFont::hasIcon(use))
+    if (!QIconFont::hasIcon(name))
         return QIcon();
     const QColor color = roleColor(role, dark);
     const QColor teal(0x13, 0x97, 0x7F);
@@ -572,7 +571,7 @@ QIcon roleIcon(const QString &name, IconRole role, bool dark, bool checkable = f
     for (int extent : {16, 24, 32, 48, 64}) {
         const qreal ratio = 2.0;
         const int px = int(extent * ratio);
-        QPixmap glyph = QIconFont::pixmap(use, int(extent * 1.45), color, style, ratio);
+        QPixmap glyph = QIconFont::pixmap(name, int(extent * 1.45), color, style, ratio);
         auto compose = [&](const QColor &fill, int alpha, bool rim, qreal opacity) {
             QPixmap out(px, px);
             out.fill(Qt::transparent);

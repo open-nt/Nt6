@@ -220,6 +220,17 @@ QString policyText(int v) {
 class PropertyDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
+    // The name of a class lines up with the names of its properties, which sit one step further in.
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
+        if (index.data(KindRole).toInt() == Group && index.column() == 0) {
+            painter->fillRect(option.rect, index.data(Qt::BackgroundRole).value<QBrush>());
+            QStyleOptionViewItem shifted = option;
+            shifted.rect.adjust(20, 0, 0, 0);
+            QStyledItemDelegate::paint(painter, shifted, index);
+            return;
+        }
+        QStyledItemDelegate::paint(painter, option, index);
+    }
     QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &option,
                           const QModelIndex &index) const override {
         if (index.data(KindRole).toInt() == Enum || index.data(KindRole).toInt() == PolicyPart) {
@@ -272,7 +283,12 @@ protected:
         const QVariant tint = index.siblingAtColumn(0).data(Qt::BackgroundRole);
         if (tint.isValid())
             painter->fillRect(rect, tint.value<QBrush>());
-        QTreeWidget::drawBranches(painter, rect, index);
+        // The arrow of a property that opens (geometry, sizePolicy) sits in the column of the class arrows, as in
+        // Qt Designer, and the names of properties line up with the names of the classes.
+        QRect arrow = rect;
+        if (index.parent().isValid())
+            arrow.setRight(rect.left() + indentation() - 1);
+        QTreeWidget::drawBranches(painter, arrow, index);
     }
 };
 

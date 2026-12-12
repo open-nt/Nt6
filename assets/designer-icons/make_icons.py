@@ -735,9 +735,8 @@ def _():
 
 @icon('Status_NoLayout')
 def _():
-    # A grid of tiles with a coral bar across it: the container has no layout.
-    out = r(3, 3, 11, 11, 3, 'url(#t)') + r(18, 3, 11, 11, 3, 'url(#t)') + r(3, 18, 11, 11, 3, 'url(#t)') + r(18, 18, 11, 11, 3, 'url(#t)')
-    return out + circ(16, 16, 9.5, 'url(#c)', BRICK, 1.4) + path('M10.5 16 H21.5', W, 3.2)
+    # A coral no-entry sign, nothing around it: the container has no layout.
+    return circ(16, 16, 13.5, 'url(#c)', BRICK, 1.4) + path('M9 16 H23', W, 3.6)
 
 
 @icon('Action_Edit')

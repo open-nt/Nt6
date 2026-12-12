@@ -733,6 +733,13 @@ def _():
     return circ(16, 16, 13, 'url(#c)', BRICK, 1.2) + path('M10.5 10.5 L21.5 21.5 M21.5 10.5 L10.5 21.5', W, 3)
 
 
+@icon('Status_NoLayout')
+def _():
+    # A grid of tiles with a coral bar across it: the container has no layout.
+    out = r(3, 3, 11, 11, 3, 'url(#t)') + r(18, 3, 11, 11, 3, 'url(#t)') + r(3, 18, 11, 11, 3, 'url(#t)') + r(18, 18, 11, 11, 3, 'url(#t)')
+    return out + circ(16, 16, 9.5, 'url(#c)', BRICK, 1.4) + path('M10.5 16 H21.5', W, 3.2)
+
+
 def svg(name):
     body = ICONS[name]()
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">{DEFS}{body}</svg>\n'

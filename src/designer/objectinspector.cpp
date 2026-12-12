@@ -2,6 +2,7 @@
 #include "objectinspector_p.h"
 
 #include "formwindow_p.h"
+#include "widgetbox_p.h"
 
 #include <QtCore/qset.h>
 #include <QtGui/qcolor.h>
@@ -85,7 +86,9 @@ void ObjectInspector::rebuild() {
                 if (containers.contains(n.attribute(QStringLiteral("class"))) &&
                     n.child(QStringLiteral("layout")) == nullptr &&
                     !n.childrenNamed(QStringLiteral("widget")).isEmpty()) {
-                    here->setForeground(1, QColor(0xcc, 0x22, 0x22));
+                    // As in Qt Designer: a small icon beside the name.
+                    here->setIcon(0, QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Status_NoLayout")));
+                    here->setToolTip(0, tr("This container has no layout"));
                     here->setToolTip(1, tr("This container has no layout"));
                 }
             } else if (n.tag == QLatin1String("layout") || n.tag == QLatin1String("spacer")) {

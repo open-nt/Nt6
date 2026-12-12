@@ -477,12 +477,16 @@ void PropertyEditor::rebuild() {
         QString groupName;
         const QPalette pal = QApplication::palette();
         const bool dark = pal.color(QPalette::Window).lightness() < 128;
-        // The colours of Qt Designer's property editor: olive and green sections in turn, two shades each for odd and
-        // even rows.
+        // The colours of Qt Designer's property editor: each class section, from QObject down the inheritance chain,
+        // has its own, with a darker shade for odd rows (brown, olive, green, cyan, purple, pink, and round again).
         auto rowColour = [dark](int section, bool odd) {
-            static const char *const darkRows[2][2] = {{"#6b6b47", "#5e5e3e"}, {"#476b4f", "#3e5e45"}};
-            static const char *const lightRows[2][2] = {{"#e9e9cb", "#dcdcbb"}, {"#d6e9d9", "#c9ddcc"}};
-            return QColor(QLatin1String((dark ? darkRows : lightRows)[section % 2][odd ? 1 : 0]));
+            static const char *const darkRows[6][2] = {{"#6b5a47", "#5e4f3e"}, {"#6b6b47", "#5e5e3e"},
+                                                       {"#476b4f", "#3e5e45"}, {"#476b6b", "#3e5e5e"},
+                                                       {"#5e476b", "#523e5e"}, {"#6b4760", "#5e3e54"}};
+            static const char *const lightRows[6][2] = {{"#efe3d2", "#e3d6c2"}, {"#e9e9cb", "#dcdcbb"},
+                                                        {"#d6e9d9", "#c9ddcc"}, {"#d4e9e9", "#c6dddd"},
+                                                        {"#e3d6e9", "#d6c8dd"}, {"#e9d6e1", "#ddc8d3"}};
+            return QColor(QLatin1String((dark ? darkRows : lightRows)[section % 6][odd ? 1 : 0]));
         };
         int groupIndex = -1;
         for (const PropertyInfo &info : propertiesOf(w)) {
@@ -509,7 +513,7 @@ void PropertyEditor::rebuild() {
             item->setData(0, PropertyRole, info.name);
             fill(item, info.meta.read(w), info.meta, info.editable);
             // Odd and even rows differ a little, as Qt Designer's do.
-            const QColor rowTint = rowColour(groupIndex + 1, group->childCount() % 2 == 0);
+            const QColor rowTint = rowColour(groupIndex, group->childCount() % 2 == 0);
             item->setBackground(0, rowTint);
             item->setBackground(1, rowTint);
             QFont f = item->font(0);

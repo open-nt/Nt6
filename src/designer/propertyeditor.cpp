@@ -257,6 +257,20 @@ public:
     }
 };
 
+// A tree whose rows are tinted all the way to the left edge: the area of the branch arrows too, as in Qt Designer.
+class PropertyTree : public QTreeWidget {
+public:
+    using QTreeWidget::QTreeWidget;
+
+protected:
+    void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override {
+        const QVariant tint = index.siblingAtColumn(0).data(Qt::BackgroundRole);
+        if (tint.isValid())
+            painter->fillRect(rect, tint.value<QBrush>());
+        QTreeWidget::drawBranches(painter, rect, index);
+    }
+};
+
 QList<QVariant> variantList(const QList<int> &values) {
     QList<QVariant> out;
     for (int v : values)
@@ -267,7 +281,7 @@ QList<QVariant> variantList(const QList<int> &values) {
 } // namespace
 
 PropertyEditor::PropertyEditor(QWidget *parent)
-    : QWidget(parent), m_filter(new QLineEdit(this)), m_tree(new QTreeWidget(this)) {
+    : QWidget(parent), m_filter(new QLineEdit(this)), m_tree(new PropertyTree(this)) {
     m_filter->setPlaceholderText(tr("Filter"));
     m_filter->setClearButtonEnabled(true);
     m_tree->setColumnCount(2);

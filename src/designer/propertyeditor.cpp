@@ -280,7 +280,9 @@ protected:
         painter->setPen(QColor(0, 0, 0, dark ? 170 : 90));
         const int bottom = options.rect.bottom() - 1;
         painter->drawLine(0, bottom, viewport()->width(), bottom);
-        painter->drawLine(0, bottom + 1, viewport()->width(), bottom + 1); // the last pixel row is part of the line
+        // The last pixel row of a row belongs to the row's colour, so that none of the base shows under a section.
+        painter->fillRect(0, bottom + 1, viewport()->width(), 1,
+                          index.siblingAtColumn(0).data(Qt::BackgroundRole).value<QBrush>());
         if (index.data(KindRole).toInt() != Group) {
             const int x = columnViewportPosition(1);
             painter->drawLine(x, options.rect.top(), x, bottom);

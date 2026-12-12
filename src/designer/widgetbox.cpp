@@ -159,6 +159,7 @@ QList<WidgetBoxCategory> defaultWidgetBox() {
 WidgetBoxTree::WidgetBoxTree(QWidget *parent) : QTreeWidget(parent) {
     setHeaderHidden(true);
     setRootIsDecorated(true);
+    setIconSize(QSize(22, 22));
     setIndentation(12);
     setSelectionMode(QAbstractItemView::SingleSelection);
 }

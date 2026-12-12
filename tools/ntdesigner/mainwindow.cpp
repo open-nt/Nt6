@@ -531,7 +531,7 @@ void DesignerMainWindow::createMenus() {
     editBar->addSeparator();
     editBar->addAction(m_previewAction);
     for (QToolBar *bar : {fileBar, formBar, editBar})
-        bar->setIconSize(QSize(24, 24));
+        bar->setIconSize(QSize(32, 32));
     applyActionIcons();
     updateRecent();
 }
@@ -569,10 +569,10 @@ QIcon roleIcon(const QString &name, IconRole role, bool dark, bool checkable = f
     const QColor color = roleColor(role, dark);
     const QColor teal(0x13, 0x97, 0x7F);
     QIcon icon;
-    for (int extent : {16, 24, 32, 48}) {
+    for (int extent : {16, 24, 32, 48, 64}) {
         const qreal ratio = 2.0;
         const int px = int(extent * ratio);
-        QPixmap glyph = QIconFont::pixmap(use, int(extent * 1.1), color, style, ratio);
+        QPixmap glyph = QIconFont::pixmap(use, int(extent * 1.45), color, style, ratio);
         auto compose = [&](const QColor &fill, int alpha, bool rim, qreal opacity) {
             QPixmap out(px, px);
             out.fill(Qt::transparent);

@@ -189,9 +189,12 @@ if(NOT NT_ZEPHYR)
     # On Windows QLibrary does not load anything yet.
     target_sources(NtCore PRIVATE src/qlibrary.cpp src/qpluginloader.cpp)
 endif()
+# QFileSystemWatcher polls on the web and on Windows, which have no inotify.
+if(NOT NT_ZEPHYR)
+    target_sources(NtCore PRIVATE src/qfilesystemwatcher.cpp)
+endif()
 if(NOT NT_ZEPHYR AND NOT WIN32)
     target_sources(NtCore PRIVATE
-        src/qfilesystemwatcher.cpp
         src/qprocess.cpp
         src/qstorageinfo.cpp
         src/qsystemsemaphore.cpp)
@@ -254,7 +257,7 @@ elseif(WIN32)
         src/windows/qwindowspaths.cpp
         src/windows/qwindowswait.cpp)
     target_compile_definitions(NtCore
-        PUBLIC QT_NO_FILESYSTEMWATCHER QT_NO_PROCESS QT_NO_SHAREDMEMORY QT_NO_STORAGEINFO QT_NO_SYSTEMSEMAPHORE
+        PUBLIC QT_NO_PROCESS QT_NO_SHAREDMEMORY QT_NO_STORAGEINFO QT_NO_SYSTEMSEMAPHORE
         # <windows.h> must not take the names min and max.
         PUBLIC NOMINMAX
         PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 _FILE_OFFSET_BITS=64)
@@ -2220,7 +2223,8 @@ foreach(_nt_dw SVG:NtSvgWidgets CHARTS:NtCharts MULTIMEDIA:NtMultimediaWidgets L
     string(REPLACE ":" ";" _nt_dw_parts "${_nt_dw}")
     list(GET _nt_dw_parts 0 _nt_dw_name)
     list(GET _nt_dw_parts 1 _nt_dw_target)
-    if(TARGET ${_nt_dw_target})
+    # The Windows port has no Nt Network, which the location and multimedia widgets need.
+    if(TARGET ${_nt_dw_target} AND NOT (WIN32 AND _nt_dw_name MATCHES "^(LOCATION|MULTIMEDIA)$"))
         target_link_libraries(ntdesigner PRIVATE ${_nt_dw_target})
         target_compile_definitions(ntdesigner PRIVATE NT_DESIGNER_${_nt_dw_name})
     endif()
@@ -2289,6 +2293,7 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
         tools/linguist/shared/po.cpp
         tools/linguist/shared/qph.cpp
         tools/linguist/shared/qm.cpp
+        tools/linguist/shared/trfunctions.cpp
         tools/linguist/shared/ts.cpp
         tools/linguist/shared/tswriter.cpp
         tools/linguist/shared/ui.cpp
@@ -2672,6 +2677,9 @@ if(NT_BUILD_TESTS)
         # ntlupdate on two rounds of a source tree, against what Qt's lupdate wrote (and lupdate itself, if installed).
         add_test(NAME nt_lupdate_tests
             COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/lupdate/compare.sh $<TARGET_FILE:ntlupdate>)
+        # The same on JavaScript and QML files, with probes on each point of their syntax and meta comments.
+        add_test(NAME nt_lupdate_qml_tests
+            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/lupdate-qml/compare.sh $<TARGET_FILE:ntlupdate>)
         # ntlconvert's formats, filters and merging, against what Qt's lconvert wrote (and lconvert itself, if installed).
         add_test(NAME nt_lconvert_tests
             COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/lconvert/compare.sh $<TARGET_FILE:ntlconvert>)

@@ -11,8 +11,8 @@
 
 #include <cerrno>
 #include <dirent.h>
-#ifdef __EMSCRIPTEN__
-// The web has no inotify: inotify_init1() fails, so every path is polled.
+#if defined(__EMSCRIPTEN__) || defined(_WIN32)
+// The web and Windows have no inotify: inotify_init1() fails, so every path is polled.
 #include <cstdint>
 struct inotify_event {
     int wd;
@@ -77,6 +77,25 @@ struct Snapshot {
     bool operator!=(const Snapshot &o) const { return !(*this == o); }
 };
 
+#ifdef _WIN32
+// The narrow stat() of Windows does not take UTF-8 names, so the snapshot is made with QFileInfo.
+Snapshot takeSnapshot(const QString &absolutePath) {
+    Snapshot s;
+    const QFileInfo info(absolutePath);
+    if (!info.exists())
+        return s;
+    s.exists = true;
+    s.isDir = info.isDir();
+    s.size = info.size();
+    s.mtimeNs = info.lastModified().toMSecsSinceEpoch() * 1000000;
+    s.mode = info.isWritable() ? 1u : 0u;
+    if (s.isDir) {
+        s.names = QDir(absolutePath).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
+        s.names.sort();
+    }
+    return s;
+}
+#else
 Snapshot takeSnapshot(const QString &absolutePath) {
     Snapshot s;
     const QByteArray encoded = absolutePath.toUtf8();
@@ -99,6 +118,7 @@ Snapshot takeSnapshot(const QString &absolutePath) {
     }
     return s;
 }
+#endif
 
 QString normalized(const QString &path) {
     QString p = path;
@@ -359,8 +379,8 @@ struct QFileSystemWatcher::Private {
     changes of one path can produce a single signal.
 
     \differences
-    The platform is Linux only, using inotify. If inotify is not available,
-    or the kernel limit of watches is reached for a path, that path is polled
+    The platform engine is inotify, on Linux. On Windows and the web there is none, and every path is polled. If
+    inotify is not available, or the kernel limit of watches is reached for a path, that path is polled
     by comparing \c stat() results and directory listings every 200 ms
     instead, which cannot see changes that are undone within an interval. The
     polled engine can be forced for all paths by giving the watcher the

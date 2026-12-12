@@ -432,3 +432,11 @@ Milestone 8, container extension: `QDesignerContainerExtension` (`count`, `widge
 reorders pages, which are plain child widgets of the form model, and `UiBuilder::setChildAdder` makes the builder add
 them with `addWidget()` when the form is built. `QDesignerFormEditorInterface` unsets the manager when it is destroyed.
 Left in milestone 8: the property sheet and member sheet extensions.
+
+Milestone 9, Windows: `ntdesigner.exe` cross builds with `cmake/nt-mingw-w64.toolchain.cmake` (as a target of
+`tests/windows`; the build needed `-DNT_FREETYPE_SOURCE_DIR=` while savannah was down) and runs under Wine: it loads
+`dialog.ui` and draws the whole window (`--grab x.bmp`; PNG needs zlib, which that cross build does not have, and text
+needs fonts in the Wine prefix). Two changes came from it: the location and multimedia widgets are not linked on Windows
+(no Nt Network), and `QFileSystemWatcher` now exists there as a polling engine (`QT_NO_FILESYSTEMWATCHER` is no longer
+defined; `tests/windows/core.cpp` tests it under Wine). Milestone 9 has nothing left but packages for Windows (the
+installer) and the `--grab` check against real Windows.

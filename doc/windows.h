@@ -6,6 +6,7 @@
 /*!
     \page nt-windows.html
     \title Nt on Windows
+    \ingroup platforms
     \brief Building Qt 6 Widgets applications for Windows 11.
 
     Nt GUI has a \c windows platform: Win32 windows that the raster paint engine draws into, aware of the DPI of
@@ -79,8 +80,9 @@
     \section1 Differences in Nt Core
 
     \list
-    \li QProcess, QFileSystemWatcher, QSharedMemory, QSystemSemaphore and QStorageInfo are left out, and
+    \li QProcess, QSharedMemory, QSystemSemaphore and QStorageInfo are left out, and
         \c QT_NO_PROCESS and the matching macros are defined.
+    \li QFileSystemWatcher polls every path every 200 ms; there is no change notification.
     \li QSocketNotifier does not work.
     \li QLibrary does not load libraries.
     \li QThread::terminate() is not supported.

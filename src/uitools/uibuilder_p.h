@@ -31,6 +31,9 @@ public:
     static QStringList layoutClasses();
     // Classes that something else makes (the custom widget plugins of Designer), for every builder: the names are
     // listed with widgetClasses() and made by createWidget(). Registering a name again replaces its factory.
+    // A function that adds a child widget to a parent of a class that the builder does not know as a container (the
+    // pages of the widgets of a plugin); it returns true if it did. Designer sets it, from its container extension.
+    static void setChildAdder(std::function<bool(QWidget *parent, QWidget *child)> adder);
     static void registerWidgetClass(const QString &className, std::function<QWidget *(QWidget *)> factory);
     static void unregisterWidgetClass(const QString &className);
 
@@ -75,6 +78,7 @@ private:
     QIcon attributeIcon(const DomNode &node, const char *name);
 
     QHash<QString, QObject *> m_objects;
+    static std::function<bool(QWidget *, QWidget *)> &childAdder();
     QHash<QString, QString> m_extends;      // promoted class -> base class
     QHash<QString, QString> m_buddies;      // label name -> buddy name
     QHash<QString, QString> m_buttonGroups; // button name -> group name

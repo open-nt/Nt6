@@ -19,6 +19,7 @@
 #include <QtWidgets/qtablewidget.h>
 #include <QtWidgets/qtreewidget.h>
 #include <QtWidgets/qwizard.h>
+#include <QtDesigner/extension.h>
 #include <QtWidgets/qmdiarea.h>
 #include <QtWidgets/qmdisubwindow.h>
 #include <QtWidgets/qstackedwidget.h>
@@ -484,7 +485,7 @@ void FormWindow::pushModelEdit(const QString &text,
 
 namespace {
 
-enum class PageKind { None, Tab, Stack, Box, Wizard, Mdi };
+enum class PageKind { None, Tab, Stack, Box, Wizard, Mdi, Plugin };
 
 PageKind pageKindOf(const QWidget *w) {
     if (qobject_cast<const QTabWidget *>(w))
@@ -497,6 +498,10 @@ PageKind pageKindOf(const QWidget *w) {
         return PageKind::Wizard;
     if (qobject_cast<const QMdiArea *>(w))
         return PageKind::Mdi;
+    // A widget of a plugin that has a container extension.
+    if (w && FormWindow::extensionManager() &&
+        qt_extension<QDesignerContainerExtension>(FormWindow::extensionManager(), const_cast<QWidget *>(w)))
+        return PageKind::Plugin;
     return PageKind::None;
 }
 
@@ -508,6 +513,14 @@ QList<DomNode *> pageNodes(DomNode &owner) {
     return pages;
 }
 
+// The owners whose current page is not a property: the pages of an MDI area and of a plugin widget.
+bool isPlainPages(const DomNode &owner) {
+    const QString cls = owner.attribute(QStringLiteral("class"));
+    static const QSet<QString> known{QStringLiteral("QTabWidget"), QStringLiteral("QStackedWidget"),
+                                     QStringLiteral("QToolBox"), QStringLiteral("QWizard")};
+    return !known.contains(cls);
+}
+
 void setCurrentIndexNode(DomNode &owner, int index) {
     // A wizard names its current page by id, and its pages have the ids 0, 1, 2... in the order they were added.
     const QString name = owner.attribute(QStringLiteral("class")) == QLatin1String("QWizard")
@@ -516,7 +529,7 @@ void setCurrentIndexNode(DomNode &owner, int index) {
     const int i = propertyIndex(owner, name);
     if (i >= 0)
         owner.children.removeAt(i);
-    if (index > 0 && owner.attribute(QStringLiteral("class")) != QLatin1String("QMdiArea"))
+    if (index > 0 && !isPlainPages(owner))
         owner.children.insert(i >= 0 ? i : propertyInsertPosition(owner), numberProperty(name, index));
 }
 
@@ -560,6 +573,12 @@ int FormWindow::pageIndex(QWidget *page) const {
                 return int(i);
         return -1;
     }
+    if (auto *ext = qt_extension<QDesignerContainerExtension>(FormWindow::extensionManager(), owner)) {
+        for (int i = 0; i < ext->count(); ++i)
+            if (ext->widget(i) == page)
+                return i;
+        return -1;
+    }
     return qobject_cast<QToolBox *>(owner)->indexOf(page);
 }
 
@@ -578,7 +597,7 @@ QWidget *FormWindow::insertPage(QWidget *owner, int index) {
         newName = freeName(kind == PageKind::Tab ? QStringLiteral("tab") : QStringLiteral("page"), allNames(ui));
         const QRect mdiRect(0, 0, 200, 120);
         DomPtr page = widgetNode(kind == PageKind::Wizard ? QStringLiteral("QWizardPage") : QStringLiteral("QWidget"),
-                                 newName, kind == PageKind::Mdi ? &mdiRect : nullptr);
+                                 newName, kind == PageKind::Mdi || kind == PageKind::Plugin ? &mdiRect : nullptr);
         const QString number = QString::number(pages.size() + 1);
         if (kind == PageKind::Tab)
             page->children.append(attributeNode(QStringLiteral("title"), tr("Tab %1").arg(number)));

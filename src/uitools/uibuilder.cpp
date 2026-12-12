@@ -660,7 +660,18 @@ void UiBuilder::container(QWidget *parent, QWidget *child, const DomNode &childN
         mdi->addSubWindow(child);
     } else if (auto *toolbar = qobject_cast<QToolBar *>(parent)) {
         toolbar->addWidget(child);
+    } else if (childAdder()) {
+        childAdder()(parent, child);
     }
+}
+
+std::function<bool(QWidget *, QWidget *)> &UiBuilder::childAdder() {
+    static std::function<bool(QWidget *, QWidget *)> adder;
+    return adder;
+}
+
+void UiBuilder::setChildAdder(std::function<bool(QWidget *parent, QWidget *child)> adder) {
+    childAdder() = std::move(adder);
 }
 
 QLayout *UiBuilder::layout(const DomNode &node, QObject *parent, QWidget *parentWidget) {

@@ -82,10 +82,39 @@ public:
     virtual QAction *preferredEditAction() const { return nullptr; }
 };
 
+#define QDesignerContainerExtension_iid "org.qt-project.Qt.Designer.Container"
+
+// An extension that lets a widget class of a plugin hold pages: the form window adds, removes and orders them
+// through it, and writes the pages as child widgets of the widget.
+class QDesignerContainerExtension {
+public:
+    virtual ~QDesignerContainerExtension() = default;
+    // The number of pages.
+    virtual int count() const = 0;
+    // Returns the page at \a index.
+    virtual QWidget *widget(int index) const = 0;
+    virtual int currentIndex() const = 0;
+    virtual void setCurrentIndex(int index) = 0;
+    // Adds \a page after the last page, or at \a index.
+    virtual void addWidget(QWidget *page) = 0;
+    virtual void insertWidget(int index, QWidget *page) = 0;
+    // Removes the page at \a index; the form window deletes it.
+    virtual void remove(int index) = 0;
+    virtual bool canAddWidget() const { return true; }
+    virtual bool canRemove(int index) const {
+        Q_UNUSED(index)
+        return true;
+    }
+};
+
 // The interface id of an extension class, for qt_extension().
 template <typename T> struct QtExtensionIid;
 template <> struct QtExtensionIid<QDesignerTaskMenuExtension> {
     static const char *value() { return QDesignerTaskMenuExtension_iid; }
+};
+
+template <> struct QtExtensionIid<QDesignerContainerExtension> {
+    static const char *value() { return QDesignerContainerExtension_iid; }
 };
 
 // Returns the extension of the class \c T that \a manager has for \a object, or nullptr.

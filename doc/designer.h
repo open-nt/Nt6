@@ -6,6 +6,7 @@
 /*!
     \page nt-designer.html
     \title Using Nt Designer
+    \ingroup tools
     \brief Editing Qt Widgets Designer forms with ntdesigner, and loading them with Nt UI Tools.
 
     Nt Designer is a form editor for the \c .ui files of Qt Widgets Designer. A form that it saves opens in Qt's
@@ -96,7 +97,8 @@
     \endcode
 
     The widget drops with the properties and the size of its \c domXml(). A QExtensionManager lets a plugin add actions
-    to the context menu of a widget with a QDesignerTaskMenuExtension. See QDesignerCustomWidgetInterface and
+    to the context menu of a widget with a QDesignerTaskMenuExtension, and give it pages with a
+    QDesignerContainerExtension. See QDesignerCustomWidgetInterface and
     QExtensionManager.
 
     In CMake, link the plugin with \c Qt6::UiPlugin (or \c Nt::UiPlugin): it gives the include directory of the plugin
@@ -117,7 +119,7 @@
 
     \section1 What is missing
 
-    Compared with Qt's Designer: the container, property sheet and member sheet extensions, "Go to slot" (it belongs to an IDE).
+    Compared with Qt's Designer: the property sheet and member sheet extensions, "Go to slot" (it belongs to an IDE).
 
     \sa QDesignerCustomWidgetInterface, QExtensionManager, {Using Nt Installer}
 */

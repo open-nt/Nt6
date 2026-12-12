@@ -1012,7 +1012,8 @@ public:
                 else if (auto *mdi = qobject_cast<QMdiArea *>(owner)) {
                     if (mdi->activeSubWindow())
                         at = int(mdi->subWindowList(QMdiArea::CreationOrder).indexOf(mdi->activeSubWindow()));
-                }
+                } else if (auto *ext = qt_extension<QDesignerContainerExtension>(FormWindow::extensionManager(), owner))
+                    at = ext->currentIndex();
             }
             const int count = [&] {
                 if (auto *tabs = qobject_cast<QTabWidget *>(owner))
@@ -1023,6 +1024,8 @@ public:
                     return int(wizard->pageIds().size());
                 if (auto *mdi = qobject_cast<QMdiArea *>(owner))
                     return int(mdi->subWindowList().size());
+                if (auto *ext = qt_extension<QDesignerContainerExtension>(FormWindow::extensionManager(), owner))
+                    return ext->count();
                 return qobject_cast<QToolBox *>(owner)->count();
             }();
             menu.addAction(tr("Insert Page Before Current Page"), m_fw, [=] { m_fw->insertPage(owner, qMax(at, 0)); });
@@ -1729,7 +1732,21 @@ static QExtensionManager *&extensions() {
     return manager;
 }
 
-void FormWindow::setExtensionManager(QExtensionManager *manager) { extensions() = manager; }
+void FormWindow::setExtensionManager(QExtensionManager *manager) {
+    extensions() = manager;
+    if (!manager) {
+        QtUiPrivate::UiBuilder::setChildAdder(nullptr);
+        return;
+    }
+    // The pages of a widget of a plugin are added through its container extension, when the form is built.
+    QtUiPrivate::UiBuilder::setChildAdder([](QWidget *parent, QWidget *child) {
+        auto *container = qt_extension<QDesignerContainerExtension>(extensions(), parent);
+        if (!container)
+            return false;
+        container->addWidget(child);
+        return true;
+    });
+}
 
 QExtensionManager *FormWindow::extensionManager() { return extensions(); }
 

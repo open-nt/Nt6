@@ -1436,6 +1436,77 @@ static void testWizardPages() {
     CHECK(again.setContents(form.contents()) && qobject_cast<QWizard *>(again.mainContainer())->pageIds().size() == 2);
 }
 
+namespace {
+// A widget of a program with pages that its container extension manages: it keeps them in a list.
+class Book : public QFrame {
+public:
+    using QFrame::QFrame;
+    QList<QWidget *> pages;
+    int current = 0;
+};
+
+class BookExtension : public QObject, public QDesignerContainerExtension {
+public:
+    BookExtension(Book *book, QObject *parent) : QObject(parent), m_book(book) {}
+    int count() const override { return int(m_book->pages.size()); }
+    QWidget *widget(int i) const override { return m_book->pages.value(i); }
+    int currentIndex() const override { return m_book->current; }
+    void setCurrentIndex(int i) override { m_book->current = i; }
+    void addWidget(QWidget *page) override { m_book->pages.append(page); }
+    void insertWidget(int i, QWidget *page) override { m_book->pages.insert(i, page); }
+    void remove(int i) override { m_book->pages.removeAt(i); }
+
+private:
+    Book *m_book;
+};
+
+class BookFactory : public QExtensionFactory {
+public:
+    using QExtensionFactory::QExtensionFactory;
+
+protected:
+    QObject *createExtension(QObject *object, const QString &iid, QObject *parent) const override {
+        auto *book = dynamic_cast<Book *>(object);
+        if (book && iid == QLatin1String(QDesignerContainerExtension_iid))
+            return new BookExtension(book, parent);
+        return nullptr;
+    }
+};
+} // namespace
+
+static void testContainerExtension() {
+    QDesignerFormEditorInterface core;
+    auto *manager = new QExtensionManager(&core);
+    core.setExtensionManager(manager);
+    manager->registerExtensions(new BookFactory(manager), QStringLiteral(QDesignerContainerExtension_iid));
+    QtUiPrivate::UiBuilder::registerWidgetClass(QStringLiteral("Book"), [](QWidget *p) { return new Book(p); });
+    FormWindow form;
+    CHECK(form.setContents(QString::fromUtf8(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0"><class>Form</class>
+ <widget class="QWidget" name="Form">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>400</width><height>300</height></rect></property>
+  <widget class="Book" name="book">
+   <property name="geometry"><rect><x>0</x><y>0</y><width>300</width><height>200</height></rect></property>
+   <widget class="QWidget" name="chapter1"/>
+  </widget>
+ </widget><resources/><connections/></ui>)")));
+    form.resize(form.sizeHint());
+    form.show();
+    auto *book = dynamic_cast<Book *>(form.widgetNamed(QStringLiteral("book")));
+    CHECK(book && book->pages.size() == 1);
+    QWidget *chapter = form.widgetNamed(QStringLiteral("chapter1"));
+    CHECK(form.pagesOwner(chapter) == book && form.pageIndex(chapter) == 0);
+    QWidget *added = form.insertPage(book, -1);
+    book = dynamic_cast<Book *>(form.widgetNamed(QStringLiteral("book")));
+    CHECK(added && book->pages.size() == 2 && form.pageIndex(added) == 1);
+    CHECK(!form.contents().contains(QLatin1String("currentIndex")));
+    form.removePage(book, 0);
+    book = dynamic_cast<Book *>(form.widgetNamed(QStringLiteral("book")));
+    CHECK(book->pages.size() == 1);
+    core.setExtensionManager(nullptr);
+    QtUiPrivate::UiBuilder::unregisterWidgetClass(QStringLiteral("Book"));
+}
+
 static void testMdiPages() {
     FormWindow form;
     CHECK(form.setContents(QString::fromUtf8(R"(<?xml version="1.0" encoding="UTF-8"?>
@@ -1577,6 +1648,7 @@ int main(int argc, char **argv) {
     testLocaleProperty();
     testWizardPages();
     testMdiPages();
+    testContainerExtension();
     testTreeAndTableItems();
     testPromotedClasses();
     testFormSettings();

@@ -426,3 +426,9 @@ Milestone 8, `Qt6::UiPlugin`: an interface target (`NtUiPlugin`, aliases `Nt::Ui
 include directory of `QtUiPlugin` and a link to `NtWidgets`; it is exported with the `UiTools` component
 (`cmake --install --component NtUiTools` writes `Nt6::UiPlugin` into `Nt6UiToolsTargets.cmake`). Left in milestone 8:
 the container, property sheet and member sheet extensions.
+
+Milestone 8, container extension: `QDesignerContainerExtension` (`count`, `widget`, `currentIndex`, `addWidget`,
+`insertWidget`, `remove`). A widget with one is a page owner (`PageKind::Plugin`): the context menu inserts, deletes and
+reorders pages, which are plain child widgets of the form model, and `UiBuilder::setChildAdder` makes the builder add
+them with `addWidget()` when the form is built. `QDesignerFormEditorInterface` unsets the manager when it is destroyed.
+Left in milestone 8: the property sheet and member sheet extensions.

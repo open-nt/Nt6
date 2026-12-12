@@ -168,7 +168,11 @@ QDesignerFormEditorInterface::QDesignerFormEditorInterface(QObject *parent) : QO
 /*!
     Destroys the editor.
 */
-QDesignerFormEditorInterface::~QDesignerFormEditorInterface() = default;
+QDesignerFormEditorInterface::~QDesignerFormEditorInterface() {
+    // The form windows must not keep asking a manager that is gone.
+    if (m_extensions && QtDesignerPrivate::FormWindow::extensionManager() == m_extensions)
+        QtDesignerPrivate::FormWindow::setExtensionManager(nullptr);
+}
 
 /*!
     \fn QWidget *QDesignerFormEditorInterface::topLevel() const
@@ -269,8 +273,8 @@ void QDesignerFormEditorInterface::setExtensionManager(QExtensionManager *manage
     those for every interface.
 
     \differences
-    The four extension interfaces of Qt are not all there: only QDesignerTaskMenuExtension is consulted; the
-    container, property sheet and member sheet extensions are not declared.
+    The four extension interfaces of Qt are not all there: QDesignerTaskMenuExtension and
+    QDesignerContainerExtension are consulted; the property sheet and member sheet extensions are not declared.
     \enddifferences
 */
 
@@ -331,6 +335,82 @@ void QDesignerFormEditorInterface::setExtensionManager(QExtensionManager *manage
 
     Returns a new extension of \a object for the interface \a iid, owned by \a parent, or \c nullptr. The default
     implementation returns \c nullptr.
+*/
+
+/*!
+    \class QDesignerContainerExtension
+    \inmodule NtDesigner
+    \brief The QDesignerContainerExtension class lets a widget class of a plugin hold pages.
+    \since 6.0
+
+    The extension object is made by a factory for the interface id \c QDesignerContainerExtension_iid. The form window
+    inserts and deletes pages (plain child widgets, written to the form) through it, and the form builder adds the
+    pages to the widget with addWidget() when the form is built.
+
+    \differences
+    The form is read back by \c QUiLoader only for the widgets that the builder knows as containers; a plugin
+    widget needs the extension at run time too, which the loader does not use.
+    \enddifferences
+*/
+
+/*!
+    \fn QDesignerContainerExtension::~QDesignerContainerExtension()
+
+    Destroys the extension.
+*/
+
+/*!
+    \fn int QDesignerContainerExtension::count() const
+
+    Returns the number of pages.
+*/
+
+/*!
+    \fn QWidget *QDesignerContainerExtension::widget(int index) const
+
+    Returns the page at \a index, or \c nullptr.
+*/
+
+/*!
+    \fn int QDesignerContainerExtension::currentIndex() const
+
+    Returns the index of the current page, or -1.
+*/
+
+/*!
+    \fn void QDesignerContainerExtension::setCurrentIndex(int index)
+
+    Makes the page at \a index the current one.
+*/
+
+/*!
+    \fn void QDesignerContainerExtension::addWidget(QWidget *page)
+
+    Adds \a page after the last page.
+*/
+
+/*!
+    \fn void QDesignerContainerExtension::insertWidget(int index, QWidget *page)
+
+    Inserts \a page at \a index.
+*/
+
+/*!
+    \fn void QDesignerContainerExtension::remove(int index)
+
+    Removes the page at \a index.
+*/
+
+/*!
+    \fn bool QDesignerContainerExtension::canAddWidget() const
+
+    Returns whether a page can be added. The default returns \c true.
+*/
+
+/*!
+    \fn bool QDesignerContainerExtension::canRemove(int index) const
+
+    Returns whether the page at \a index can be removed. The default returns \c true.
 */
 
 /*!

@@ -319,15 +319,16 @@ protected:
     }
     // As in Qt Designer: a dark line under every row, across the whole width, and one between name and value.
     void drawRow(QPainter *painter, const QStyleOptionViewItem &options, const QModelIndex &index) const override {
+        // The last pixel row of a row belongs to the row's colour, so that none of the base shows under a section.
+        // It is painted first: the outline of the current row is drawn over it.
+        painter->fillRect(0, options.rect.bottom(), viewport()->width(), 1,
+                          index.siblingAtColumn(0).data(Qt::BackgroundRole).value<QBrush>());
         QTreeWidget::drawRow(painter, options, index);
         const bool dark = palette().color(QPalette::Window).lightness() < 128;
         painter->save();
         painter->setPen(QColor(0, 0, 0, dark ? 170 : 90));
         const int bottom = options.rect.bottom() - 1;
         painter->drawLine(0, bottom, viewport()->width(), bottom);
-        // The last pixel row of a row belongs to the row's colour, so that none of the base shows under a section.
-        painter->fillRect(0, bottom + 1, viewport()->width(), 1,
-                          index.siblingAtColumn(0).data(Qt::BackgroundRole).value<QBrush>());
         if (index.data(KindRole).toInt() != Group) {
             const int x = columnViewportPosition(1);
             painter->drawLine(x, options.rect.top(), x, bottom);

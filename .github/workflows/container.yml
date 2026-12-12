@@ -71,11 +71,19 @@ jobs:
     name: Build packaging/consumer in the image (Ubuntu ${{ matrix.ubuntu }})
     needs: [image]
     runs-on: ubuntu-latest
+    # Read access too, so that the image can be pulled while the package is still private.
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
         ubuntu: ['22.04', '24.04', '26.04']
-    container: ghcr.io/${{ github.repository_owner }}/nt6:${{ matrix.ubuntu }}
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/nt6:${{ matrix.ubuntu }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - run: |

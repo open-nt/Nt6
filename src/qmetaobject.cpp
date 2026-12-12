@@ -3,6 +3,7 @@
 /*!
     \page meta-object-system.html
     \title Meta-Object System
+    \ingroup start
     \brief How Nt describes classes at run time: introspection, properties and invoking by name.
 
     A class that contains \c Q_OBJECT (or \c Q_GADGET) and goes through the

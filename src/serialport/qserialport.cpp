@@ -25,6 +25,7 @@
 /*!
     \page nt-serialport.html
     \title Using Nt Serial Port
+    \ingroup guides
     \brief Finding, configuring and opening a serial port, reading and writing it, handling errors, and getting permission to use it on Linux.
 
     Link \c Nt::SerialPort (or \c Nt6::SerialPort from an installed package) and

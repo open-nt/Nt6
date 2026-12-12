@@ -234,7 +234,10 @@ endif()
 foreach(check "hello.html|<a class=\"external\" href=\"https://example.org/nt/qtimer.html\">QTimer</a>"
               "hello.html|<a class=\"external\" href=\"https://example.org/nt/qrasterwindow.html\">raster window</a>"
               "hello.html| Widget, Qt, QML and QNotThere stay"
-              "index.html|>Examples</h2>")
+              "index.html|>Examples</h2>"
+              "index.html|<h2 id=\"group-tools\">Tools</h2>"
+              "index.html|<li><a href=\"#group-tools\">Tools</a></li>"
+              "tool.html|<a href=\"index.html#group-tools\">Tools</a>")
     string(REPLACE "|" ";" check "${check}")
     list(GET check 0 file)
     list(GET check 1 text)
@@ -245,6 +248,14 @@ foreach(check "hello.html|<a class=\"external\" href=\"https://example.org/nt/qt
     endif()
 endforeach()
 file(READ "${OUTPUT_DIR}/pages/index.html" content)
+# A page_group section comes before the pages that have no group, and lists only its own pages.
+string(FIND "${content}" ">Tools</h2>" toolsAt)
+string(FIND "${content}" ">Examples</h2>" examplesAt)
+string(FIND "${content}" "href=\"tool.html\"" toolAt)
+string(FIND "${content}" "href=\"hello.html\"" helloAt)
+if(toolsAt EQUAL -1 OR NOT toolsAt LESS toolAt OR NOT toolAt LESS examplesAt OR NOT examplesAt LESS helloAt)
+    message(SEND_ERROR "pages index.html: the Tools group is not listed before the ungrouped pages")
+endif()
 foreach(text ">Modules</h2>" "classes.html\">All classes")
     string(FIND "${content}" "${text}" at)
     if(NOT at EQUAL -1)

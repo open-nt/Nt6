@@ -33,6 +33,7 @@
 /*!
     \page nt-gamepad.html
     \title Using Nt Gamepad
+    \ingroup guides
     \brief Reading a gamepad, hot plugging, mappings from SDL's GameControllerDB, rumble, menus driven by a gamepad, and permission on Linux.
 
     Link \c Nt::Gamepad (or \c Nt6::Gamepad from an installed package) and include

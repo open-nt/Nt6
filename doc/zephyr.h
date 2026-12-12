@@ -6,6 +6,7 @@
 /*!
     \page nt-zephyr.html
     \title Nt on Zephyr
+    \ingroup platforms
     \brief Cross building Nt Core and Nt Network for a board that runs the Zephyr RTOS.
 
     Nt Core and Nt Network build as a Zephyr module, for headless devices in the class of the

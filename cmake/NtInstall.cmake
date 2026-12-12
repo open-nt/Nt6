@@ -9,7 +9,7 @@
 # the packages of the distributions (see NtPackaging.cmake):
 #
 #   Development  Base and the libraries: headers, static or shared libraries, CMake package
-#   Tools        ntmoc, ntrcc, ndoc, ntpaths, ntuic, ntlupdate, ntlrelease, ntlconvert, ntdisplayemu, ntcast, ntinstallerbase, ntbinarycreator, ntarchivegen and, with Vulkan, ntgltfview
+#   Tools        ntmoc, ntrcc, ndoc, ntpaths, ntuic, ntlupdate, ntlrelease, ntlconvert, ntdisplayemu, ntcast, ntinstallerbase, ntbinarycreator, ntarchivegen, ntsb and, with Vulkan, ntgltfview
 #
 # and, apart from them, IconPacks (Nt Icon Packs: fonts of Lucide, Material Design Icons, Phosphor, Tabler and Codicons), FontAwesome (Nt Font Awesome: Font Awesome Free, SIL OFL and CC BY 4.0), BrandIcons (Nt Brand Icons: Simple Icons logos, CC0, trademarks of their owners; the copyright
 # file says so) and MaterialSymbols: Nt Material Symbols, whose icons are Google's and licensed under Apache 2.0,
@@ -113,7 +113,7 @@ endif()
 set(NT_TOOL_COMPONENTS)
 set(NT_TOOL_EXPORTS)
 if(NOT CMAKE_CROSSCOMPILING)
-    foreach(_nt_tool ntmoc ntrcc ndoc ntpaths ntprotobufgen ntuic ntlupdate ntlrelease ntlconvert ntdesigner ntdisplayemu ntcast ntinstallerbase ntbinarycreator ntarchivegen ntgltfview)
+    foreach(_nt_tool ntmoc ntrcc ndoc ntpaths ntprotobufgen ntuic ntlupdate ntlrelease ntlconvert ntdesigner ntdisplayemu ntcast ntinstallerbase ntbinarycreator ntarchivegen ntgltfview ntsb)
         if(NOT TARGET ${_nt_tool})
             continue()
         endif()

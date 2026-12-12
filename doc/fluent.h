@@ -6,6 +6,7 @@
 /*!
     \page nt-fluent.html
     \title Fluent (windows11)
+    \ingroup styles
     \brief How the Fluent style draws the widgets of Nt Widgets, widget by widget: the look of Windows 11.
 
     Fluent is Nt's style for Windows 11. It is the default on the \c windows platform, and it has the key

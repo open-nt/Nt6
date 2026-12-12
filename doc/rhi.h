@@ -6,6 +6,7 @@
 /*!
     \page nt-rhi.html
     \title Using Nt QRhi
+    \ingroup guides
     \brief How to draw and compute on the GPU with QRhi, over Vulkan, and how to make shaders for it.
 
     QRhi is the rendering hardware interface of Nt GUI: buffers, textures, pipelines and render passes that look the same

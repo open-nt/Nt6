@@ -6,6 +6,7 @@
 /*!
     \page nt-qml.html
     \title Using Nt Qml
+    \ingroup guides
     \brief How to run JavaScript in an application, and let scripts use its QObjects.
 
     Nt Qml runs JavaScript. QJSEngine evaluates programs, QJSValue holds what they make, and QObjects take

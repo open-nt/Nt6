@@ -6,6 +6,7 @@
 /*!
     \page nt-sensors.html
     \title Using Nt Sensors
+    \ingroup guides
     \brief Reading accelerometers, gyroscopes, magnetometers and environmental sensors on Linux and Zephyr.
 
     Nt Sensors is a subset of Qt Sensors. It depends only on Nt Core, so it also runs headless and on

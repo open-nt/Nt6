@@ -6,6 +6,7 @@
 /*!
     \page nt-material3.html
     \title Material 3 Expressive
+    \ingroup styles
     \brief How QMaterialStyle draws the widgets of Nt Widgets in the look of Material 3 Expressive, widget by widget.
 
     QMaterialStyle draws the widgets of Nt Widgets in the look of Google's Material 3 Expressive design: the color

@@ -33,6 +33,7 @@
 /*!
     \page nt-multimedia.html
     \title Using Nt Multimedia
+    \ingroup guides
     \brief Playing and recording WAV files, sound effects, raw audio, cameras and pictures, and choosing devices.
 
     Link \c Nt::Multimedia (or \c Nt6::Multimedia, or \c Qt6::Multimedia, from an installed package)

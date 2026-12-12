@@ -6,6 +6,7 @@
 /*!
     \page nt-positioning.html
     \title Using Nt Positioning
+    \ingroup guides
     \brief How to work with geographic coordinates and areas, and read positions from a GNSS receiver.
 
     Nt Positioning is the core of Qt Positioning. It depends only on Nt Core, so it also runs

@@ -6,6 +6,7 @@
 /*!
     \page nt-twin.html
     \title Using Nt Twin
+    \ingroup guides
     \brief How to place things on the Earth in double precision: geodetic positions, ECEF, local frames and UTM.
 
     Nt Twin is the world model of a digital twin: a scene that mirrors the state of a real site,

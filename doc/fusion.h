@@ -6,6 +6,7 @@
 /*!
     \page nt-fusion.html
     \title Fusion
+    \ingroup styles
     \brief How the Fusion style draws the widgets of Nt Widgets, widget by widget.
 
     Fusion is the style that Qt Widgets has on Linux, and Nt follows it: the same flat, lightly shaded controls with

@@ -6,6 +6,7 @@
 /*!
     \page examples.html
     \title Nt Examples
+    \ingroup examples
     \brief Example applications built against an installed Nt, from a hello world to a platform game and a
     real-time path tracer.
 
@@ -76,7 +77,7 @@
     \table
     \header \li Directory \li Program \li Shows
     \row \li \c platformer/ \li \c mochimaru, \c sprite_sheet \li A platform game: Nt Gamepad, Nt FM sound, a
-         MIDI soundtrack and an OpenGL window (see Mochimaru no Daibouken below)
+         MIDI soundtrack and an OpenGL window (see \l{Mochimaru no Daibouken})
     \endtable
 
     \section2 3D graphics
@@ -86,7 +87,7 @@
     \row \li \c opengl/ \li \c glwindow \li A window rendered with OpenGL and QPainter
     \row \li \c vulkan/ \li \c rtriangle \li A triangle traced with the Vulkan ray tracing pipeline
     \row \li \c raytracing/ \li \c pathtracer \li A path tracer on the Vulkan ray tracing pipeline in a
-         QVulkanWindow (see Path Tracer below)
+         QVulkanWindow (see \l{Path Tracer})
     \row \li \c gltf/ \li \c gltfinfo \li What a glTF file holds
     \endtable
 
@@ -161,49 +162,10 @@
     \row \li \c zephyr/update/ \li Firmware updates over the air with Nt Device and MCUboot
     \endtable
 
-    \section1 Mochimaru no Daibouken
+    \section1 Featured Examples
 
-    \image examples/mochimaru.png Mochimaru no Daibouken: the bunny in 1-2 Bamboo Grove, with a pipe and enemies
+    Two examples have pages of their own: \l{Mochimaru no Daibouken}, a platform game with an FM soundtrack, and
+    the \l{Path Tracer}, a real-time path tracer on the Vulkan ray tracing pipeline.
 
-    \c platformer/ is a small platform game. The controls come from Nt Gamepad, with the keyboard as a
-    fallback, and the sound effects and soundtrack are played by the FM synthesizer of
-    \l{nt-fm.html}{Nt FM}, drawn into an OpenGL window. Run \c{build/mochimaru}, or
-    \c{build/mochimaru song.mid} to play with your own MIDI soundtrack (several files, or a directory of them,
-    work too); \c{mochimaru --export-song tune.mid} writes the built-in tune as a starting point. The pixel art
-    is text, in \c{platformer/sprites.h}, and \c sprite_sheet draws all of it on one sheet for review.
-
-    \table
-    \header \li Action \li Gamepad \li Keyboard
-    \row \li Move \li D-pad or left stick \li Arrows or WASD
-    \row \li Jump \li A \li Space, Z or Up
-    \row \li Run \li X or B \li X or Shift
-    \row \li Pause / start \li Start \li Esc or Enter
-    \row \li Music on/off \li Select \li M
-    \row \li Next song \li Y \li N
-    \row \li Fullscreen \li \li Alt+Enter or F11
-    \endtable
-
-    \section1 Path Tracer
-
-    \image examples/pathtracer.jpg The path tracer: spheres of glass, metal and colour on a checkered floor
-
-    \c raytracing/ renders a scene of spheres and boxes with a progressive path tracer on the Vulkan ray
-    tracing pipeline (\c VK_KHR_ray_tracing_pipeline) in a QVulkanWindow; see \l{nt-vulkan.html}{Using Nt
-    Vulkan}. It is built the way an RTX game pipeline is: a few paths per pixel per frame, up to 16 bounces,
-    direct light chosen by resampled importance sampling, per-pixel history reprojected through the motion of
-    the camera and the objects, and an à-trous wavelet denoiser, so the picture stays smooth while everything
-    moves and converges exactly when it rests. It is an Nt-only example, with no Qt 6 counterpart.
-
-    On an RTX GPU it also uses shader execution reordering
-    (\c VK_NV_ray_tracing_invocation_reorder; press R to compare frame rates), ray tracing position fetch,
-    and, in a build against NVIDIA's separately licensed DLSS SDK, DLSS Ray Reconstruction (\c{--dlss} or the N
-    key). It needs a GPU with ray tracing (NVIDIA RTX, AMD RDNA 2 or later, Intel Arc), or Mesa's \c lavapipe
-    for a slow software run, and an Nt built with the Vulkan headers.
-
-    Run \c{build/pathtracer}, or \c{build/pathtracer --fly} to let the camera circle the scene. Drag with the
-    left button to orbit, use the wheel to zoom, Space to pause the motion and let the image converge, D to
-    switch the denoiser, + and - to change the bounces, S to save a screenshot and Q to quit. The
-    \l{https://github.com/open-nt/nt6-examples#path-tracer}{repository's README} lists every option.
-
-    \sa {Installing Nt}, {Using Nt Vulkan}, {Using Nt FM}
+    \sa {Installing Nt}, {Nt Tools}, {Mochimaru no Daibouken}, {Path Tracer}
 */

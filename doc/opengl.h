@@ -6,6 +6,7 @@
 /*!
     \page nt-opengl.html
     \title Using Nt OpenGL
+    \ingroup guides
     \brief How to render with OpenGL in a window, a widget or offscreen, paint with QPainter through OpenGL, and control vsync.
 
     Nt renders with OpenGL through the same classes as Qt. The contexts and their functions are in Nt GUI

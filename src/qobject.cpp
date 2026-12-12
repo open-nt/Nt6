@@ -3,6 +3,7 @@
 /*!
     \page signals-and-slots.html
     \title Signals and Slots
+    \ingroup start
     \brief How Nt objects notify each other without knowing about each other.
 
     Objects often need to react to each other: a label shows a new value, a timer starts work, a

@@ -6,6 +6,7 @@
 /*!
     \page threads.html
     \title Thread Support in Nt
+    \ingroup start
     \brief How threads, event loops and objects fit together in Nt Core.
 
     Nt follows Qt's threading model. Every thread has its own event loop, every

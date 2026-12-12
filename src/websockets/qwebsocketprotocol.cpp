@@ -19,6 +19,7 @@
 /*!
     \page nt-websockets.html
     \title Using Nt WebSockets
+    \ingroup guides
     \brief Connecting to a WebSocket server, accepting connections, messages, closing, TLS, and WebSockets on the port of an HTTP server.
 
     Link \c Nt::WebSockets (or \c Nt6::WebSockets from an installed package)

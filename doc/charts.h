@@ -6,6 +6,7 @@
 /*!
     \page nt-charts.html
     \title Using Nt Charts
+    \ingroup guides
     \brief How to draw line, area, scatter, bar and pie charts, and show them in a widget.
 
     Nt Charts draws charts for dashboards and reports in applications made with Nt Widgets. It has the API

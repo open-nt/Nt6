@@ -6,6 +6,7 @@
 /*!
     \page install.html
     \title Installing Nt
+    \ingroup start
     \brief Installing Nt from the .deb, .rpm and pacman packages for Ubuntu, Enterprise Linux and Arch Linux.
 
     Nt is packaged for these systems. Each package is built on the system it is

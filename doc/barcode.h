@@ -7,6 +7,7 @@
 /*!
     \page nt-barcode.html
     \title Using Nt Barcode
+    \ingroup guides
     \brief How to make QR Codes, Data Matrix, Aztec and linear barcodes and draw them as images, SVG or with QPainter.
 
     Nt Barcode encodes data as a two-dimensional QR Code, Data Matrix or Aztec Code, or as a linear

@@ -6,6 +6,7 @@
 /*!
     \page nt-cast.html
     \title Using Nt Cast
+    \ingroup guides
     \brief Finding Cast devices on the local network and playing media on them.
 
     Nt Cast is a sender for Google Cast devices: Chromecasts, Google and Nest speakers and displays, and televisions

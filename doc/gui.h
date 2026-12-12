@@ -6,6 +6,7 @@
 /*!
     \page nt-gui.html
     \title Using Nt GUI
+    \ingroup guides
     \brief How to open a window, paint on it and handle input with Nt GUI.
 
     Nt GUI follows the layering of Qt GUI. An application creates a

@@ -6,6 +6,7 @@
 /*!
     \page ntpaths.html
     \title ntpaths
+    \ingroup tools
     \brief Where an Nt installation keeps its files, for scripts, build systems and editors.
 
     \c ntpaths is Nt's replacement for Qt's \c qtpaths. It prints the directories of the Nt installation it belongs

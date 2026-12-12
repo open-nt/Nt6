@@ -6,6 +6,7 @@
 /*!
     \page nt-vulkan.html
     \title Using Nt Vulkan
+    \ingroup guides
     \brief How to create a Vulkan instance, render into a window with QVulkanWindow, and trace rays with
     VK_KHR_ray_tracing_pipeline.
 

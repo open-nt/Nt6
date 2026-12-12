@@ -442,6 +442,7 @@ struct Doc {
     std::string inModule;
     std::string inHeader;
     std::string cmakeTarget;
+    std::string group; // \ingroup: the section of the landing page that lists a page
     std::vector<std::string> seeAlso;
     bool overload = false;
     bool reimp = false;
@@ -519,6 +520,8 @@ std::shared_ptr<Doc> parseDoc(const std::string &text, const std::string &file, 
             doc->inHeader = rest;
         } else if (word == "cmaketarget") {
             doc->cmakeTarget = rest;
+        } else if (word == "ingroup") {
+            doc->group = rest;
         } else if (word == "overload") {
             doc->overload = true;
         } else if (word == "reimp") {
@@ -1742,6 +1745,7 @@ struct Config {
     std::string externalDocs; // where classes that are not documented here are, such as Nt's own reference
     fs::path externalPages;   // a local copy of that reference: only the pages it has are linked
     std::string pagesHeading = "Overviews";
+    std::vector<std::pair<std::string, std::string>> pageGroups; // name and heading, in landing-page order
     fs::path output = "html";
     std::vector<fs::path> sources;
     std::vector<fs::path> snippets;
@@ -1803,6 +1807,8 @@ bool applySetting(Config &cfg, const std::string &key, const std::string &value,
     } else if (key == "images") {
         for (const std::string &w : splitWords(value))
             cfg.images.push_back(resolve(w));
+    } else if (startsWith(key, "page_group ")) {
+        cfg.pageGroups.emplace_back(trim(key.substr(11)), value);
     } else if (startsWith(key, "module ")) {
         std::vector<fs::path> dirs;
         for (const std::string &w : splitWords(value))
@@ -3430,18 +3436,44 @@ private:
             body += "</table></div>\n";
         }
 
-        std::vector<const PageDoc *> overviews;
-        for (const PageDoc &page : S.M.pages)
-            if (page.href != "index.html")
-                overviews.push_back(&page);
-        if (!overviews.empty()) {
-            std::sort(overviews.begin(), overviews.end(), [](const PageDoc *a, const PageDoc *b) {
-                return a->doc->title < b->doc->title;
+        // Pages with an \ingroup that the config names are listed under that group's heading, in the order of
+        // the config; the others under pages_heading.
+        std::vector<std::pair<std::string, std::string>> sections = S.cfg.pageGroups;
+        sections.emplace_back(std::string(), S.cfg.pagesHeading);
+        std::vector<std::vector<const PageDoc *>> listed(sections.size());
+        for (const PageDoc &page : S.M.pages) {
+            if (page.href == "index.html")
+                continue;
+            std::size_t at = sections.size() - 1;
+            if (!page.doc->group.empty()) {
+                const std::size_t found = pageGroupIndex(page.doc->group);
+                if (found == npos)
+                    m_diag.warn(page.doc->file, page.doc->line,
+                                "\\ingroup names a group that no page_group declares: " + page.doc->group);
+                else
+                    at = found;
+            }
+            listed[at].push_back(&page);
+        }
+        for (std::size_t g = 0; g < sections.size(); ++g) {
+            std::vector<const PageDoc *> &pages = listed[g];
+            if (pages.empty())
+                continue;
+            // Case is ignored, so that the pages of tools such as ndoc sit among the others.
+            std::sort(pages.begin(), pages.end(), [](const PageDoc *a, const PageDoc *b) {
+                const auto lower = [](const std::string &t) {
+                    std::string out = t;
+                    for (char &c : out)
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    return out;
+                };
+                return lower(a->doc->title) < lower(b->doc->title);
             });
-            toc.emplace_back("overviews", S.cfg.pagesHeading);
-            body += "<h2 id=\"overviews\">" + escapeHtml(S.cfg.pagesHeading) +
+            const std::string id = sections[g].first.empty() ? std::string("overviews") : groupAnchor(g);
+            toc.emplace_back(id, sections[g].second);
+            body += "<h2 id=\"" + id + "\">" + escapeHtml(sections[g].second) +
                     "</h2>\n<div class=\"scroll\"><table class=\"summary\">\n";
-            for (const PageDoc *page : overviews)
+            for (const PageDoc *page : pages)
                 body += "<tr><td><a href=\"" + escapeHtml(page->href) + "\">" + escapeHtml(page->doc->title) +
                         "</a></td><td>" + R.brief(*page->doc, ctx) + "</td></tr>\n";
             body += "</table></div>\n";
@@ -3449,6 +3481,24 @@ private:
         if (!visible.empty())
             body += "<p><a href=\"classes.html\">All classes (" + std::to_string(visible.size()) + ")</a></p>\n";
         return write("index.html", layout(title, {}, toc, body));
+    }
+
+    // The position of the page group called \a name in the config, or npos.
+    std::size_t pageGroupIndex(const std::string &name) const {
+        for (std::size_t i = 0; i < S.cfg.pageGroups.size(); ++i)
+            if (S.cfg.pageGroups[i].first == name)
+                return i;
+        return npos;
+    }
+
+    // The anchor of the landing page's section for page group \a index.
+    std::string groupAnchor(std::size_t index) const {
+        std::string id;
+        for (const char c : S.cfg.pageGroups[index].first)
+            id += std::isalnum(static_cast<unsigned char>(c))
+                      ? static_cast<char>(std::tolower(static_cast<unsigned char>(c)))
+                      : '-';
+        return "group-" + id;
     }
 
     bool writeClassIndex(const std::vector<const ClassDoc *> &visible) {
@@ -3498,7 +3548,12 @@ private:
         if (!doc.brief.empty())
             body += "<p class=\"brief\">" + R.brief(doc, ctx) + "</p>\n";
         body += content + R.seeAlso(doc, ctx);
-        return write(page.href, layout(doc.title, {{doc.title, ""}}, toc, body));
+        Crumbs crumbs;
+        const std::size_t group = doc.group.empty() ? npos : pageGroupIndex(doc.group);
+        if (group != npos)
+            crumbs.emplace_back(S.cfg.pageGroups[group].second, "index.html#" + groupAnchor(group));
+        crumbs.emplace_back(doc.title, "");
+        return write(page.href, layout(doc.title, crumbs, toc, body));
     }
 
     // Shows a declaration with known classes linked and parameter names marked.

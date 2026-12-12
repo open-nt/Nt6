@@ -6,6 +6,7 @@
 /*!
     \page nt-linguist.html
     \title Using Nt Linguist
+    \ingroup tools
     \brief Translating an application: marking its texts, keeping TS files up to date with ntlupdate, and loading the
     translations with QTranslator.
 

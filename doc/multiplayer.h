@@ -6,6 +6,7 @@
 /*!
     \page nt-multiplayer.html
     \title Multiplayer Sessions
+    \ingroup guides
     \brief How copies of an application share a session on a LAN: discovery, admission, DIS entity updates and chat.
 
     Several machines can join one session and see each other's people, vehicles, aircraft, drones

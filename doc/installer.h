@@ -6,6 +6,7 @@
 /*!
     \page nt-installer.html
     \title Using Nt Installer
+    \ingroup guides
     \brief Making installers with the tools and classes of the Qt Installer Framework.
 
     Nt Installer follows the Qt Installer Framework: a configuration file and a directory of packages become one

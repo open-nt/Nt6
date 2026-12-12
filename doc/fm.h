@@ -6,6 +6,7 @@
 /*!
     \page nt-fm.html
     \title Using Nt FM
+    \ingroup guides
     \brief How to synthesise game sound effects with four-operator FM instead of shipping WAV files.
 
     Nt FM synthesises sound effects in real time: lasers, coins, jumps, hits, explosions, user

@@ -6,6 +6,7 @@
 /*!
     \page nt-location.html
     \title Using Nt Location
+    \ingroup guides
     \brief How to find addresses, calculate routes and show them on a map in a Widgets application.
 
     Nt Location is the C++ API of Qt Location, with OpenStreetMap as its built-in provider, and a

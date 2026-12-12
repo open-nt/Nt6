@@ -6,6 +6,7 @@
 /*!
     \page nt-widgets.html
     \title Using Nt Widgets
+    \ingroup guides
     \brief How to build a user interface from widgets and layouts.
 
     A user interface is a tree of widgets. The widget without a parent is a window; its children are drawn

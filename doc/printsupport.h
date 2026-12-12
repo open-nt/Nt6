@@ -6,6 +6,7 @@
 /*!
     \page nt-printsupport.html
     \title Using Nt Print Support
+    \ingroup guides
     \brief How to print, write PDF files, list the printers and show the print dialogs.
 
     Nt Print Support is the Qt Print Support API: QPrinter is a paint device for printers, QPrinterInfo

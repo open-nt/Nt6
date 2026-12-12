@@ -6,6 +6,7 @@
 /*!
     \page nt-wasm.html
     \title Nt on the Web
+    \ingroup platforms
     \brief Building Qt 6 GUI applications for the browser with Emscripten.
 
     Nt Core and Nt GUI build with Emscripten into WebAssembly. Nt GUI then has a \c wasm platform, which is the only

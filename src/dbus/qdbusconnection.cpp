@@ -33,6 +33,7 @@
 /*!
     \page nt-dbus.html
     \title Using Nt D-Bus
+    \ingroup guides
     \brief Connecting to a bus, exporting an object with an adaptor, calling it, receiving its signals, and the types that travel over D-Bus.
 
     Link \c Nt::DBus (or \c Nt6::DBus from an installed package) and include \c{<QtDBus>}:

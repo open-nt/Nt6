@@ -6,6 +6,7 @@
 /*!
     \page nt-android.html
     \title Nt on Android
+    \ingroup platforms
     \brief Building Qt 6 applications for Android with the NDK.
 
     A project written for Qt 6 builds for Android against Nt, with its \c CMakeLists.txt unchanged: it finds

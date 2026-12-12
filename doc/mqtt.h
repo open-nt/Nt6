@@ -6,6 +6,7 @@
 /*!
     \page nt-mqtt.html
     \title Using Nt Mqtt
+    \ingroup guides
     \brief Publishing and subscribing to an MQTT broker over MQTT 3.1.1 or 5, from a desktop or a Zephyr board.
 
     Nt Mqtt is the client of Qt MQTT. It needs only Nt Network, so it runs headless and on Zephyr,

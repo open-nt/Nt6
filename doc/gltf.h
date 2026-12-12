@@ -6,6 +6,7 @@
 /*!
     \page nt-gltf.html
     \title Using Nt glTF
+    \ingroup guides
     \brief How to load glTF 2.0 scenes and hand their meshes, materials and instances to a renderer.
 
     Nt glTF reads glTF 2.0, the Khronos format for 3D scenes, from \c .gltf files (JSON with

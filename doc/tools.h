@@ -46,6 +46,7 @@
     \table
     \header \li Tool \li Replaces \li Does \li More
     \row \li \c ntdesigner \li Qt Widgets Designer \li A form editor for \c .ui files \li \l{Using Nt Designer}
+    \row \li \c ntlinguist \li Qt Linguist \li The window in which translators fill in TS files \li \l{ntlinguist}
     \row \li \c ntbinarycreator \li \c binarycreator \li Makes an installer from a configuration and package directories \li \l{Using Nt Installer}
     \row \li \c ntarchivegen \li \c archivegen \li Packs files into an archive that an installer reads \li \l{Using Nt Installer}
     \row \li \c ntinstallerbase \li \c installerbase \li The program every installer and maintenance tool is \li \l{Using Nt Installer}

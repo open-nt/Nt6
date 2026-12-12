@@ -2248,6 +2248,32 @@ static void testWindowStates() {
     CHECK(!child.isMaximized() && child.windowState() == Qt::WindowNoState);
 }
 
+// A label with a buddy shows "&Name:" as "Name:" with the N underlined, as Qt does; without one it shows the "&".
+static void testLabelMnemonic() {
+    QWidget top;
+    QLineEdit edit(&top);
+    QLabel plain("Name:", &top), marked("&Name:", &top), alone("&Name:", &top);
+    marked.setBuddy(&edit);
+    CHECK(marked.sizeHint() == plain.sizeHint());
+    if (QFontMetrics(alone.font()).horizontalAdvance(QLatin1Char('&')) > 0) // no width without a font engine
+        CHECK(alone.sizeHint().width() > plain.sizeHint().width());
+    for (QLabel *label : {&plain, &marked})
+        label->resize(plain.sizeHint() + QSize(4, 8));
+    const QImage a = plain.grab().toImage(), b = marked.grab().toImage();
+    CHECK(a.size() == b.size());
+    // The only difference is the underline, below the baseline of the text.
+    const int baseline = (a.height() - plain.fontMetrics().height()) / 2 + plain.fontMetrics().ascent();
+    int above = 0, below = 0;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x)
+            if (a.pixel(x, y) != b.pixel(x, y))
+                ++(y > baseline ? below : above);
+    CHECK(above == 0 && below > 0);
+    // Taking the buddy away shows the "&" again.
+    marked.setBuddy(nullptr);
+    CHECK(marked.sizeHint() == alone.sizeHint());
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     ::setenv("QT_SCALE_FACTOR", "1", 1);
@@ -2276,6 +2302,7 @@ int main(int argc, char **argv) {
     testLineEditClearButton();
     testShortcutContexts();
     testWindowStates();
+    testLabelMnemonic();
     if (g_failures == 0)
         std::puts("all control tests passed");
     return g_failures == 0 ? 0 : 1;

@@ -13,6 +13,27 @@
 #include <cmath>
 
 namespace {
+
+// The text a label with a buddy shows: its "&" marks are taken out ("&&" stays as one "&"), and *mnemonic is set to
+// the place of the letter after the first one, or -1.
+QString withoutMnemonic(const QString &text, qsizetype *mnemonic) {
+    QString plain;
+    plain.reserve(text.size());
+    *mnemonic = -1;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        if (text.at(i) == QLatin1Char('&') && i + 1 < text.size()) {
+            ++i;
+            if (text.at(i) != QLatin1Char('&') && *mnemonic < 0)
+                *mnemonic = plain.size();
+        }
+        plain += text.at(i);
+    }
+    return plain;
+}
+
+} // namespace
+
+namespace {
 constexpr int wrappedWidth =
     80; // the characters of average width that a wrapped label would like a line to have at most
 } // namespace
@@ -117,6 +138,9 @@ QWidget *QLabel::buddy() const { return m_buddy.data(); }
 void QLabel::setBuddy(QWidget *buddy) {
     m_buddy = buddy;
     updateBuddyShortcut();
+    // The "&" of the text is shown only while there is no buddy.
+    updateGeometry();
+    update();
 }
 
 void QLabel::updateBuddyShortcut() {
@@ -389,7 +413,9 @@ void QLabel::setMargin(int margin) {
 
 QSize QLabel::textSize(int width) const {
     const int flags = m_wordWrap ? int(Qt::TextWordWrap) : 0;
-    return fontMetrics().boundingRect(QRect(0, 0, width, 0), flags, m_text).size();
+    qsizetype mnemonic = -1;
+    const QString shown = m_buddy ? withoutMnemonic(m_text, &mnemonic) : m_text;
+    return fontMetrics().boundingRect(QRect(0, 0, width, 0), flags, shown).size();
 }
 
 /*!
@@ -490,6 +516,24 @@ void QLabel::paintEvent(QPaintEvent *event) {
     int flags = int(m_alignment);
     if (m_wordWrap)
         flags |= Qt::TextWordWrap;
+    if (m_buddy) {
+        // As in Qt: with a buddy, "&Name:" is shown as "Name:" with the N underlined (if the style underlines
+        // mnemonics), and the "&" is shown only in a label without one.
+        qsizetype mnemonic = -1;
+        const QString shown = withoutMnemonic(m_text, &mnemonic);
+        const QRect area = labelArea();
+        painter.drawText(area, flags, shown);
+        if (mnemonic >= 0 && !m_wordWrap && !shown.contains(QLatin1Char('\n')) &&
+            style()->styleHint(QStyle::SH_UnderlineShortcut, nullptr, this) != 0) {
+            const QFontMetrics fm = fontMetrics();
+            const QRect bounds = fm.boundingRect(area, flags, shown);
+            const int x = bounds.left() + fm.horizontalAdvance(shown.left(mnemonic));
+            const int width = fm.horizontalAdvance(shown.at(mnemonic));
+            const int y = bounds.top() + fm.ascent() + 2;
+            painter.drawLine(x, y, x + width - 1, y);
+        }
+        return;
+    }
     if (m_selectionLength > 0 && !m_wordWrap && !m_text.contains(QLatin1Char('\n'))) {
         // The selection of a line of plain text: highlighted under the text, which is drawn in its color there.
         const QRect area = labelArea();

@@ -774,7 +774,7 @@ static void testRichProperties() {
     QTreeWidgetItem *item = editor.itemFor(QStringLiteral("font"));
     CHECK(item && item->text(1).startsWith(QLatin1Char('[')));
     item = editor.itemFor(QStringLiteral("cursor"));
-    CHECK(item && item->text(1) == QLatin1String("ArrowCursor"));
+    CHECK(item && item->text(1) == QLatin1String("Arrow"));
     CHECK(editor.itemFor(QStringLiteral("styleSheet")) &&
           editor.itemFor(QStringLiteral("styleSheet"))->flags() & Qt::ItemIsEnabled);
     CHECK(editor.itemFor(QStringLiteral("icon")) != nullptr && editor.itemFor(QStringLiteral("shortcut")) != nullptr);

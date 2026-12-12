@@ -225,6 +225,9 @@ bool isChoice(const QModelIndex &index) {
     return kind == Enum || kind == PolicyPart;
 }
 
+// The step of the tree's indentation: the arrow of a class or a property sits in the first, names in the second.
+constexpr int kStep = 14;
+
 // An enumeration row picks from a list.
 class PropertyDelegate : public QStyledItemDelegate {
 public:
@@ -235,7 +238,7 @@ public:
             const QColor header = index.data(Qt::BackgroundRole).value<QBrush>().color();
             painter->fillRect(option.rect, header);
             QStyleOptionViewItem shifted = option;
-            shifted.rect.adjust(20, 0, 0, 0);
+            shifted.rect.adjust(kStep, 0, 0, 0);
             QStyledItemDelegate::paint(painter, shifted, index);
             return;
         }
@@ -399,6 +402,7 @@ PropertyEditor::PropertyEditor(QWidget *parent)
     : QWidget(parent), m_filter(new QLineEdit(this)), m_tree(new PropertyTree(this)) {
     m_filter->setPlaceholderText(tr("Filter"));
     m_filter->setClearButtonEnabled(true);
+    m_tree->setIndentation(kStep);
     m_tree->setColumnCount(2);
     m_tree->setHeaderLabels({tr("Property"), tr("Value")});
     m_tree->setAlternatingRowColors(true);

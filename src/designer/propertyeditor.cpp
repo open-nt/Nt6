@@ -253,6 +253,9 @@ public:
                           const QModelIndex &index) const override {
         if (isChoice(index)) {
             auto *box = new QComboBox(parent);
+            // It covers the value of the cell: the text of the cell does not show through.
+            box->setAutoFillBackground(true);
+            box->setBackgroundRole(QPalette::Base);
             const QStringList keys = index.siblingAtColumn(0).data(KeysRole).toStringList();
             const QList<QVariant> values = index.siblingAtColumn(0).data(ValuesRole).toList();
             for (int i = 0; i < keys.size(); ++i)

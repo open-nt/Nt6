@@ -18,7 +18,7 @@
     distributions (\c{sudo apt install nt6-designer} or \c{sudo dnf install nt6-designer}; see
     \l{install.html}{Installing Nt}).
 
-    \image ntdesigner-dark.png ntdesigner on a dark GNOME desktop: a settings dialog open in the form window, with the widget box, the object inspector, the property editor and the signal/slot editor around it
+    \image ntdesigner-light.png ntdesigner on a light desktop: a settings dialog open in the form window, with the widget box, the object inspector, the property editor and the signal/slot editor around it
 
     \section1 Starting
 

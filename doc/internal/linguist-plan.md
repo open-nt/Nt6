@@ -237,7 +237,7 @@ Known differences, each rare: `lupdate`'s similarity measure for the similar-tex
 over bigrams and lengths, agrees on about 97.5% of pairs of short texts); when moved messages make the old order
 unsorted, `lupdate` chooses between runs in a way not yet understood (Nt takes the run that encloses the line, or the
 longest); the column of an XML error in a form is that of Nt's `QXmlStreamReader` (the start of the bad tag, where Qt
-gives its end). JavaScript and QML files are milestone 6.
+gives its end). JavaScript and QML files are milestone 6, below.
 
 Milestone 4 is written: `cmake/NtLinguist.cmake` has `nt_add_translations`, `nt_add_lupdate`, `nt_add_lrelease`,
 `nt_collect_translation_source_targets` and Qt 5's `nt_add_translation` and `nt_create_translation`, with the `qt_` and
@@ -356,3 +356,52 @@ QPH and QM are read and written too (`tools/linguist/shared/qph.cpp`, and a read
 
 Left of milestone 5: nothing known. The plan's `-sort-contexts`, `-no-ui-lines` and the other filters apply to every
 format as `lconvert` applies them (sorting only to TS output).
+
+Milestone 6 is written: `ntlupdate` reads `.js`, `.mjs`, `.qs` and `.qml` files (`tools/linguist/shared/js.cpp`: a
+lexer and a recursive-descent parser of the JavaScript and QML that Qt's parser accepts, then the meta comments in
+order of position). Its test, `nt_lupdate_qml_tests`, runs `tests/linguist/lupdate-qml/cases.txt`: an application
+(QML, a `.ui.qml` form, a script, a module, a form and C++, read by name, through a `.qrc` and as a directory, then
+edited and merged into a translated TS file) and about 175 probes, each on one point. 961 `.qml` and `.js` files of
+Qt's own modules give the same TS file and output as `lupdate` 6.10; of 400 files from npm packages, none gives a
+different TS file (156 print different errors, below). What `lupdate` does with scripts, as observed:
+
+* The whole file is parsed first: a file with a syntax error gives no message, and its error (file, line, column, the
+  source line, a caret) is printed after the warnings of every file and the merge's conflicts, as is that of a form.
+  The parser is that of ES2016 with `?.`, `??`, `**`, numeric separators, generators, classes with methods, arrow
+  functions, destructuring and tagged templates; `async`/`await` are plain names, and object spread, class fields,
+  BigInt, optional catch bindings, logical assignment and `import()` are errors. `import` and `export` only in `.mjs`.
+  A raw line break in a string is allowed in `.qml` only.
+* A call counts when it ends (an inner call first) and takes the meta comments before its name. The end of a statement
+  (not of a function or class declaration in JavaScript; of every member in QML, the root object too) discards the
+  comments before it with "Discarding unconsumed meta data". The context is the file name without its last suffix.
+* `qsTr`/`QT_TR_NOOP` (a second argument that is a string is the disambiguation; three arguments make it plural),
+  `qsTranslate`/`QT_TRANSLATE_NOOP` (four), `qsTrId`/`QT_TRID_NOOP` (two). A text is a string, a template (its head
+  when it has substitutions; a template with substitutions as the whole text of `qsTr` is refused with a warning) or
+  `+` between them; anything else skips the call silently. `obj.qsTr()` is not a call to `qsTr`.
+* `//%` takes double-quoted strings only, `//=` warns that it is deprecated and makes `qsTrId` drop the call.
+  TRANSLATOR comments give a message each, never merged: the same comment read twice is in the TS file twice.
+* File order: forms and scripts in the order given, C++ after them; a directory is scanned in case-insensitive order.
+
+Known differences: on a file both tools refuse, `lupdate`'s parser recovers and may print several errors, and its
+message names the token it would have needed; `ntlupdate` stops at the first error and chooses the message by a few
+rules that agree on Qt's own error probes. When messages with an empty id or text meet a message with the same id in
+another context (three files of the probes), `lupdate`'s merge depends on the order of the files in a way
+`ntlupdate` does not follow.
+
+`-tr-function-alias` is there too, for C++ and scripts alike, and `findMessage()`, which `lupdate` reads as
+`translate()` and `ntlupdate` did not read; the cases `alias-*` and `encoding` of `tests/linguist/lupdate-qml` check
+them. What `lupdate` does, as observed:
+
+* The option takes `function+=alias` (one more spelling) or `function=alias` (the only one), separated by commas (empty
+  ones skipped), and may be given several times; each applies in turn, and `-help` lists the spellings as they stand
+  where it is given. The function's name ends at the first `=` (`tr-=a` names `tr-`). An unknown function, a mapping
+  without `=` and an empty alias end the run with exit code 1 and lupdate's message (after an unknown function, the
+  list of functions, without a line break at the end).
+* One table maps each spelling to one function: a spelling of two functions belongs to the later one in the list of
+  the help (`tr+=translate` changes nothing; `translate+=tr` makes `tr()` a `translate()`, also in C++, and
+  `qsTr+=tr` makes C++ lose `tr()`). C++ reads only its functions and scripts only `qsTr`, `qsTranslate`, `qsTrId` and
+  the three `NOOP`s. C++ warnings name the function (`tr()`), script warnings the spelling (`myTr()`).
+* Qt 4's encoding argument of `translate()` and `QT_TRANSLATE_NOOP3()`: a fourth argument that starts with
+  `UnicodeUTF8` (alone or after `QCoreApplication::` or `QApplication::`) does not make the message plural; one that
+  starts with `Latin1`, `DefaultCodec` or `CodecForTr` warns "Unsupported encoding Latin1/DefaultCodec/CodecForTr" at
+  its line, with four arguments or more. `ntlupdate` made every fourth argument a count and said nothing.

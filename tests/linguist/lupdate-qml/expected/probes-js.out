@@ -1,0 +1,99 @@
+Updating 'app_de.ts'...
+    Found 73 source text(s) (73 new and 0 already existing)
+--- stderr
+c03.js:2: Discarding unconsumed meta data
+c04.js:2: Discarding unconsumed meta data
+c05.js:2: Discarding unconsumed meta data
+c10.js:2: Discarding unconsumed meta data
+c11.js:2: Discarding unconsumed meta data
+c14.js:1: QT_TR_NOOP() template strings with arguments are not supported for translation.
+c24.js:1: qsTr() template strings with arguments are not supported for translation.
+c28.js:2: Discarding unconsumed meta data
+c29.js:1: Discarding unconsumed meta data
+c30.js:1: Discarding unconsumed meta data
+c31.js:1: Discarding unconsumed meta data
+c33.js:1: Unexpected character in meta string
+c35.js:1: Unterminated meta string
+c38.js:2: //% cannot be used with qsTr(). Ignoring
+c39.js:2: //% cannot be used with qsTranslate(). Ignoring
+c44.js:1: Setting translation IDs using //= or #= is deprecated and will be removed in the upcoming versions.
+c44.js:2: //= cannot be used with qsTrId(). Ignoring
+c44.js:2: Discarding unconsumed meta data
+c45.js:1: Setting translation IDs using //= or #= is deprecated and will be removed in the upcoming versions.
+c48.js:1: QT_TR_NOOP() requires at least one argument.
+c48.js:2: QT_TRANSLATE_NOOP() requires at least two arguments.
+c48.js:3: QT_TRID_NOOP() requires at least one argument.
+c48.js:4: QT_TRANSLATE_NOOP() requires at least two arguments.
+c50.js:2: //% cannot be used with QT_TR_NOOP(). Ignoring
+c50.js:4: //% cannot be used with QT_TRANSLATE_NOOP(). Ignoring
+c51.js:1: Setting translation IDs using //= or #= is deprecated and will be removed in the upcoming versions.
+c51.js:3: Setting translation IDs using //= or #= is deprecated and will be removed in the upcoming versions.
+c51.js:4: //= cannot be used with QT_TRID_NOOP(). Ignoring
+c51.js:4: Discarding unconsumed meta data
+c51.js:5: Setting translation IDs using //= or #= is deprecated and will be removed in the upcoming versions.
+c52.js:1: qsTr() requires at least one argument.
+c53.js:1: qsTr() template strings with arguments are not supported for translation.
+c54.js:2: //% cannot be used with qsTr(). Ignoring
+c58.js:2: Discarding unconsumed meta data
+c59.js:2: qsTr() requires at least one argument.
+c59.js:2: Discarding unconsumed meta data
+meta.js:2: Discarding unconsumed meta data
+Contradicting source strings for message with id 'i3'.
+c61.js:1:11: error: Expected token `,'
+var a = (1;
+          ^
+
+c62.js:1:12: error: Expected token `numeric literal'
+var a = 1 +;
+           ^
+
+c63.js:1:10: error: Expected token `}'
+var a = {;
+         ^
+
+c64.js:2:1: error: Expected token `)'
+
+^
+
+c65.js:1:9: error: Expected token `numeric literal'
+var a = "x
+        ^
+
+c66.js:1:9: error: Expected token `numeric literal'
+var a = `x
+        ^
+
+c67.js:1:11: error: Expected token `;'
+var a = 1 }
+          ^
+
+c68.js:1:5: error: Unexpected token `numeric literal'
+var 3x = 1;
+    ^
+
+c69.js:2:1: error: Expected token `)'
+
+^
+
+c70.js:1:14: error: Expected token `,'
+var a = [1, 2;
+             ^
+
+c71.js:1:10: error: Expected token `)'
+var a = (;
+         ^
+
+broken.js:2:9: error: Expected token `numeric literal'
+var b = "unterminated;
+        ^
+
+nl-crlf.js:1:6: error: Expected token `)'
+qsTr("cr
+     ^
+
+nl-nl.js:1:6: error: Expected token `)'
+qsTr("line one
+     ^
+
+lupdate warning: Message with id 'i ' has no source.
+--- exit 0

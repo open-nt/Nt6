@@ -1,0 +1,1 @@
+qsTr(/*: inside */ "x");

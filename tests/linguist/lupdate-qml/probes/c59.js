@@ -1,0 +1,3 @@
+//: c
+qsTr();
+qsTr("next");

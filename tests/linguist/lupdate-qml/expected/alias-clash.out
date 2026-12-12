@@ -1,0 +1,6 @@
+Updating 'app_de.ts'...
+    Found 5 source text(s) (5 new and 0 already existing)
+--- stderr
+alias.js:9: Discarding unconsumed meta data
+alias.cpp:11: Discarding unconsumed meta data
+--- exit 0

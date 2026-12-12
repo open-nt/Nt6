@@ -1,0 +1,3 @@
+--- stderr
+Empty alias for tr-function 'qsTr' in -tr-function-alias option.
+--- exit 1

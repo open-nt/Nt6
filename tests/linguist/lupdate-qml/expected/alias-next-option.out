@@ -1,0 +1,3 @@
+--- stderr
+tr-function mapping '-ts' in -tr-function-alias is missing the '='.
+--- exit 1

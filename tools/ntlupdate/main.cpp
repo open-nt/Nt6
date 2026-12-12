@@ -47,12 +47,13 @@ void err(const QString &text) {
 
 const char *const kDefaultExtensions = "java,jui,ui,c,c++,cc,cpp,cxx,ch,h,h++,hh,hpp,hxx,js,mjs,qs,qml,qrc";
 
-void usage() {
+void usage(const TrFunctions &functions) {
     out(QStringLiteral("Usage:\n"
                        "    ntlupdate [options] [project-file]...\n"
                        "    ntlupdate [options] [source-file|path|@lst-file]... -ts ts-files|@lst-file\n\n"
                        "ntlupdate is part of Nt's Linguist tool chain. It extracts translatable\n"
-                       "messages from Qt UI files and C++ source code, as Qt's lupdate does.\n"
+                       "messages from Qt UI files, C++ and JavaScript/QML source code, as Qt's\n"
+                       "lupdate does.\n"
                        "Extracted messages are stored in textual translation source files (typically\n"
                        "Qt TS XML). New and modified messages can be merged into existing TS files.\n\n"
                        "Options:\n"
@@ -96,6 +97,11 @@ void usage() {
                        "    -target-language <language>[_<region>]\n"
                        "           Specify the language of the translations for new files.\n"
                        "           Guessed from the file name if not specified.\n"
+                       "    -tr-function-alias <function>{+=,=}<alias>[,<function>{+=,=}<alias>]...\n"
+                       "           With +=, recognize <alias> as an alternative spelling of <function>.\n"
+                       "           With  =, recognize <alias> as the only spelling of <function>.\n"
+                       "           Available <function>s (with their currently defined aliases) are:\n"
+                       "%2"
                        "    -ts <ts-file>...\n"
                        "           Specify the output file(s). This will override the TRANSLATIONS.\n"
                        "    -version\n"
@@ -103,7 +109,7 @@ void usage() {
                        "    @lst-file\n"
                        "           Read additional file names (one per line) or includepaths (one per\n"
                        "           line, and prefixed with -I) from lst-file.\n")
-            .arg(QLatin1String(kDefaultExtensions)));
+            .arg(QLatin1String(kDefaultExtensions), functions.help()));
 }
 
 struct Options {
@@ -150,7 +156,7 @@ void scanDirectory(const QString &dir, const Options &o, QStringList *files) {
         if (o.extensions.contains(QFileInfo(f).suffix(), Qt::CaseInsensitive))
             found.append(QFileInfo(f).absoluteFilePath());
     }
-    found.sort();
+    found.sort(Qt::CaseInsensitive);
     files->append(found);
 }
 
@@ -592,6 +598,7 @@ bool run(const QList<Group> &groups, const QStringList &tsFiles, const Options &
     Extraction extraction;
     CppExtractor cpp(o.cpp, &extraction);
     qsizetype printed = 0;
+    QStringList failures;
     for (const Group &group : groups) {
         for (const QString &note : group.notes)
             err(note);
@@ -621,13 +628,14 @@ bool run(const QList<Group> &groups, const QStringList &tsFiles, const Options &
         });
         files.append(listed);
         // As in lupdate, the forms and scripts are read first, in the order given, and the C++ files after them.
+        // The errors of forms and scripts are printed at the end, after the warnings of every file.
         for (const QString &file : std::as_const(files)) {
             const bool ui = QFileInfo(file).suffix().compare(QLatin1String("ui"), Qt::CaseInsensitive) == 0;
             if (!ui && !isJsFile(file))
                 continue;
             QString error;
-            if (!(ui ? extractUi(file, &extraction, &error) : extractJs(file, &extraction, &error)))
-                err(error + QLatin1Char('\n'));
+            if (!(ui ? extractUi(file, &extraction, &error) : extractJs(file, o.cpp.trFunctions, &extraction, &error)))
+                failures.append(error);
             for (; printed < extraction.warnings.size(); ++printed)
                 err(extraction.warnings.at(printed) + QLatin1Char('\n'));
         }
@@ -644,6 +652,8 @@ bool run(const QList<Group> &groups, const QStringList &tsFiles, const Options &
     extraction.groupByFile();
     for (const QString &w : std::as_const(extraction.conflicts))
         err(w + QLatin1Char('\n'));
+    for (const QString &failure : std::as_const(failures))
+        err(failure + QLatin1Char('\n'));
     for (const Message &m : std::as_const(extraction.messages))
         if (!m.id.isEmpty() && m.sourceText.isEmpty())
             err(QStringLiteral("lupdate warning: Message with id '%1' has no source.\n").arg(m.id));
@@ -697,7 +707,7 @@ int main(int argc, char **argv) {
             return args.at(++i);
         };
         if (a == QLatin1String("-help") || a == QLatin1String("--help") || a == QLatin1String("-h")) {
-            usage();
+            usage(o.cpp.trFunctions);
             return 0;
         }
         if (a == QLatin1String("-version")) {
@@ -730,6 +740,17 @@ int main(int argc, char **argv) {
             o.warningsAreErrors = true;
         } else if (a == QLatin1String("-no-ui-lines")) {
             o.noUiLines = true;
+        } else if (a == QLatin1String("-tr-function-alias")) {
+            if (i + 1 >= args.size()) {
+                err(QStringLiteral("The -tr-function-alias option should be followed by a list of function=alias "
+                                   "mappings.\n"));
+                return 1;
+            }
+            QString error;
+            if (!o.cpp.trFunctions.alias(args.at(++i), &error)) {
+                err(error);
+                return 1;
+            }
         } else if (a == QLatin1String("-disable-heuristic")) {
             const QString h = value();
             if (h == QLatin1String("sametext"))

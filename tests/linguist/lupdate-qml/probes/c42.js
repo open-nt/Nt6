@@ -1,0 +1,2 @@
+// TRANSLATOR NoComment
+qsTr("x");

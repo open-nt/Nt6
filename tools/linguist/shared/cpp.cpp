@@ -87,6 +87,15 @@ void Extraction::add(Message message) {
     }
 }
 
+void Extraction::append(Message message) {
+    const auto context = fileContexts.constFind(message.context);
+    const int rank = context != fileContexts.cend() ? *context : int(fileContexts.size());
+    if (context == fileContexts.cend())
+        fileContexts.insert(message.context, rank);
+    groups.emplace_back(file, rank);
+    messages.append(std::move(message));
+}
+
 void Extraction::startFile() {
     ++file;
     fileContexts.clear();
@@ -1311,7 +1320,9 @@ private:
         bool pure = false; // is nothing but string literals
         QByteArray value;  // the bytes of the leading string literals
         int tokens = 0;
-        QByteArray only; // the text of its only token
+        QByteArray only;        // the text of its only token
+        QList<QByteArray> head; // the texts of its first three tokens
+        QList<int> headLines;   // and their lines
     };
 
     // The arguments of the call whose '(' is at `open`. Returns the index after the closing ')'.
@@ -1353,6 +1364,10 @@ private:
             any = true;
             if (++current.tokens == 1)
                 current.only = t.text;
+            if (current.head.size() < 3) {
+                current.head.append(t.text);
+                current.headLines.append(t.line);
+            }
             if (depth == 0 && t.type == Tok::String && (startOfArgument || collecting)) {
                 current.text = true;
                 current.pure = true;
@@ -1412,32 +1427,46 @@ private:
         const int line = t.line;
         enum class Kind { None, Tr, Translate, TrNoop, TranslateNoop, TrId, TrIdNoop } kind = Kind::None;
         bool plural = false; // the _N_ variants
-        if (w == "tr" || w == "trUtf8") {
+        switch (options.trFunctions.function(w)) {
+        case TrFunction::Tr:
+        case TrFunction::TrUtf8:
             kind = Kind::Tr;
-        } else if (w == "translate") {
+            break;
+        case TrFunction::Translate:
+        case TrFunction::FindMessage:
             kind = Kind::Translate;
-        } else if (w == "QT_TR_NOOP" || w == "QT_TR_NOOP_UTF8") {
+            break;
+        case TrFunction::TrNoop:
+        case TrFunction::TrNoopUtf8:
             kind = Kind::TrNoop;
-        } else if (w == "QT_TR_N_NOOP") {
+            break;
+        case TrFunction::TrNNoop:
             kind = Kind::TrNoop;
             plural = true;
-        } else if (w == "QT_TRANSLATE_NOOP" || w == "QT_TRANSLATE_NOOP_UTF8") {
+            break;
+        case TrFunction::TranslateNoop:
+        case TrFunction::TranslateNoopUtf8:
+        case TrFunction::TranslateNoop3:
+        case TrFunction::TranslateNoop3Utf8:
             kind = Kind::TranslateNoop;
-        } else if (w == "QT_TRANSLATE_NOOP3" || w == "QT_TRANSLATE_NOOP3_UTF8") {
-            kind = Kind::TranslateNoop;
-        } else if (w == "QT_TRANSLATE_N_NOOP") {
+            break;
+        case TrFunction::TranslateNNoop:
+        case TrFunction::TranslateNNoop3:
             kind = Kind::TranslateNoop;
             plural = true;
-        } else if (w == "QT_TRANSLATE_N_NOOP3") {
-            kind = Kind::TranslateNoop;
-            plural = true;
-        } else if (w == "qtTrId") {
+            break;
+        case TrFunction::QtTrId:
             kind = Kind::TrId;
-        } else if (w == "QT_TRID_NOOP") {
+            break;
+        case TrFunction::TrIdNoop:
             kind = Kind::TrIdNoop;
-        } else if (w == "QT_TRID_N_NOOP") {
+            break;
+        case TrFunction::TrIdNNoop:
             kind = Kind::TrIdNoop;
             plural = true;
+            break;
+        default:
+            break;
         }
         if (kind == Kind::None)
             return false;
@@ -1484,6 +1513,21 @@ private:
                 return false;
             const QByteArray &only = args.at(i).only;
             return only == "0" || only == "nullptr" || only == "NULL" || only == "Q_NULLPTR";
+        };
+        // The name at the start of Qt 4's encoding argument of translate() (UnicodeUTF8, Latin1...), alone or as a
+        // member of QCoreApplication or QApplication.
+        const auto encodingAt = [&](qsizetype i) -> qsizetype {
+            if (i >= args.size())
+                return -1;
+            const QList<QByteArray> &h = args.at(i).head;
+            const qsizetype name =
+                h.size() == 3 && (h.at(0) == "QCoreApplication" || h.at(0) == "QApplication") && h.at(1) == "::" ? 2
+                                                                                                                 : 0;
+            return name < h.size() ? name : -1;
+        };
+        const auto encoding = [&](qsizetype i) {
+            const qsizetype name = encodingAt(i);
+            return name < 0 ? QByteArray() : args.at(i).head.at(name);
         };
         Message m;
         bool ok = true;
@@ -1538,7 +1582,10 @@ private:
             m.sourceText = text(1);
             if (isPure(2))
                 m.comment = text(2);
-            m.plural = plural || args.size() >= 4;
+            m.plural = plural || args.size() > 4 || (args.size() == 4 && encoding(3) != "UnicodeUTF8");
+            if (const QByteArray e = encoding(3); e == "Latin1" || e == "DefaultCodec" || e == "CodecForTr")
+                warn(args.at(3).headLines.at(encodingAt(3)),
+                     QStringLiteral("Unsupported encoding Latin1/DefaultCodec/CodecForTr"));
             break;
         case Kind::TrId:
         case Kind::TrIdNoop:
@@ -1648,7 +1695,8 @@ private:
             }
             return;
         }
-        if (t.type == Tok::Ident && t.text == "Q_DECLARE_TR_FUNCTIONS" && isPunct(at + 1, "(")) {
+        if (t.type == Tok::Ident && isPunct(at + 1, "(") &&
+            options.trFunctions.function(t.text) == TrFunction::DeclareTrFunctions) {
             // Likewise the context it declares, for the global namespace too.
             QString context;
             std::size_t i = at + 2;
@@ -1775,7 +1823,7 @@ private:
                     resetStatement();
                     return;
                 }
-                if (w == "Q_DECLARE_TR_FUNCTIONS" && isPunct(at + 1, "(")) {
+                if (isPunct(at + 1, "(") && options.trFunctions.function(w) == TrFunction::DeclareTrFunctions) {
                     QString context;
                     std::size_t i = at + 2;
                     for (; i < toks.size() && !isPunct(i, ")"); ++i)

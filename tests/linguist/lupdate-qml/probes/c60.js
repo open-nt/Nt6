@@ -1,0 +1,2 @@
+qsTr("x");
+/* unterminated

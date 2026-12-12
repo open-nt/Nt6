@@ -1,0 +1,12 @@
+Updating 'app_de.ts'...
+    Found 13 source text(s) (13 new and 0 already existing)
+--- stderr
+alias.js:4: myQsTr() requires at least one argument.
+alias.js:5: myTrans() requires at least two arguments.
+alias.js:7: myQsTr() template strings with arguments are not supported for translation.
+alias.js:9: //% cannot be used with myQsTr(). Ignoring
+alias.cpp:9: Cannot invoke tr() like this
+alias.cpp:11: //% cannot be used with tr() / QT_TR_NOOP(). Ignoring
+alias.cpp:27: tr() cannot be called without context
+lupdate warning: Message with id 'noop.id' has no source.
+--- exit 0

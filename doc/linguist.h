@@ -18,7 +18,8 @@
     edit them.
 
     \list
-    \li \c ntlupdate finds the texts in C++ sources and Qt Widgets Designer forms (\c .ui) and updates TS files.
+    \li \c ntlupdate finds the texts in C++ sources, Qt Widgets Designer forms (\c .ui), QML files and JavaScript
+        (\c .js, \c .mjs, \c .qs) and updates TS files.
     \li \c ntlrelease compiles TS files into \c .qm files.
     \li \c ntlconvert converts and filters translation files: TS, XLIFF 1.2, GNU gettext PO and POT, phrase books
         (\c .qph) and \c .qm files.
@@ -59,6 +60,19 @@
     \li Texts can also be found by an id instead of their context: \c qtTrId("editor.title") with a \c //% comment
         that gives the source text.
     \endlist
+
+    In QML and JavaScript, \c qsTr() marks a text and translates it; the file name without its last suffix is the
+    context (\c Main for \c Main.qml, \c Form.ui for \c Form.ui.qml). \c qsTranslate() takes the context first and
+    \c qsTrId() an id; \c QT_TR_NOOP(), \c QT_TRANSLATE_NOOP() and \c QT_TRID_NOOP() mark a text to translate later.
+    The \c //: and \c //% comments are the same as in C++.
+
+    \code
+    Button {
+        //: Saves the document
+        text: qsTr("Save")
+        ToolTip.text: qsTr("%n change(s) not saved", "", changes)
+    }
+    \endcode
 
     Do not build a text from pieces: \c{tr("Saved %1 of %2").arg(done).arg(total)} lets a translator put the numbers
     where the language needs them, \c{tr("Saved ") + QString::number(done)} does not.
@@ -132,6 +146,11 @@
     \c -nounfinished leaves out the translations that a translator has not marked as finished. \c -help lists the
     options of each tool.
 
+    A project that marks its texts with its own function or macro names tells \c ntlupdate with
+    \c{-tr-function-alias}: \c{-tr-function-alias tr+=trLater,qsTr+=i18n} reads \c trLater() as \c tr() and
+    \c i18n() as \c qsTr(), besides the usual names; with \c = instead of \c +=, the alias becomes the only name.
+    \c{ntlupdate -help} lists the functions.
+
     \section1 Working with translators
 
     A translator who uses another tool gets the TS file in its format with \c ntlconvert, and the result back:
@@ -152,7 +171,8 @@
     \list
     \li There is no Linguist window yet (\c ntlinguist is planned): edit TS files with Qt's Linguist, or convert them
         with \c ntlconvert for another tool.
-    \li \c ntlupdate reads C++ and \c .ui files; JavaScript and QML files are not read yet.
+    \li On a QML or JavaScript file with a syntax error, \c ntlupdate prints the first error only; \c lupdate may
+        print several, and its message can name another token. Neither reads anything from such a file.
     \li Nt has no translations of Qt's own texts, so \c MERGE_QT_TRANSLATIONS merges nothing and says so.
     \li \c ntlconvert writes the extra elements of an XLIFF file sorted by name; \c lconvert writes them in an order
         that changes from run to run.

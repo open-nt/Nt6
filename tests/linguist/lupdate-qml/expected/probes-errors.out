@@ -1,0 +1,58 @@
+Updating 'app_de.ts'...
+    Found 0 source text(s) (0 new and 0 already existing)
+--- stderr
+recover-e1.js:1:11: error: Expected token `,'
+var a = (1;
+          ^
+
+recover-e7.js:1:15: error: Expected token `}'
+var o = {a: 1 b: 2 c: 3};
+              ^
+
+
+export-l.js:1:4: error: FunctionDeclarations are not allowed after a label.
+l: function f() {}
+   ^
+
+
+export-x10.js:1:1: error: Expected token `;'
+export default class K {}
+^
+
+export-x1.js:1:1: error: Expected token `;'
+export const k = 1;
+^
+
+export-x2.js:1:1: error: Expected token `;'
+export default 1;
+^
+
+export-x3.js:1:1: error: Unexpected token `export'
+export function f() {}
+^
+
+export-x4.js:1:1: error: Unexpected token `export'
+export { a };
+^
+
+export-x5.js:1:1: error: Expected token `;'
+export * from "y";
+^
+
+export-x6.js:1:1: error: Unexpected token `export'
+export var v;
+^
+
+export-x7.js:1:1: error: Expected token `;'
+export let l;
+^
+
+export-x8.js:1:1: error: Unexpected token `export'
+export class K {}
+^
+
+export-x9.js:1:1: error: Expected token `;'
+export default function f() {}
+^
+
+--- exit 0

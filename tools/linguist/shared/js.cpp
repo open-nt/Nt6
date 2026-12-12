@@ -29,6 +29,8 @@ struct Tok {
     T type = T::Eof;
     Tpl tpl = Tpl::NoSubst;
     bool nlBefore = false; // a line ends between the previous token and this one
+    bool glued = false;    // an identifier written right after a number (10n, 3px), which is an error
+    QString error;         // for an Error token that has a message of its own
     QString text;          // an identifier, a punctuator or the spelling of a number
     QString value;         // a string, or the text of a template part, with its escapes decoded
     qsizetype start = 0;
@@ -68,17 +70,17 @@ int hexDigit(QChar c) {
 
 // The words after which a '/' starts a regular expression rather than a division.
 bool keywordBeforeExpression(const QString &w) {
-    static const QStringList words{
-        QStringLiteral("return"), QStringLiteral("typeof"), QStringLiteral("case"),       QStringLiteral("do"),
-        QStringLiteral("else"),   QStringLiteral("in"),     QStringLiteral("instanceof"), QStringLiteral("new"),
-        QStringLiteral("delete"), QStringLiteral("void"),   QStringLiteral("throw"),      QStringLiteral("yield"),
-        QStringLiteral("await"),  QStringLiteral("of")};
+    static const QStringList words{QStringLiteral("return"),     QStringLiteral("typeof"), QStringLiteral("case"),
+                                   QStringLiteral("do"),         QStringLiteral("else"),   QStringLiteral("in"),
+                                   QStringLiteral("instanceof"), QStringLiteral("new"),    QStringLiteral("delete"),
+                                   QStringLiteral("void"),       QStringLiteral("throw"),  QStringLiteral("yield"),
+                                   QStringLiteral("of")};
     return words.contains(w);
 }
 
 class Lexer {
 public:
-    explicit Lexer(const QString &source) : s(source) {}
+    Lexer(const QString &source, bool qmlFile) : s(source), qml(qmlFile) {}
 
     std::vector<Tok> tokens;
     std::vector<Comment> comments;
@@ -95,8 +97,11 @@ public:
                 tokens.push_back(t);
                 return;
             }
+            const bool afterNumber =
+                !nl && !tokens.empty() && tokens.back().type == T::Number && tokens.back().end == pos;
             Tok t = next();
             t.nlBefore = nl;
+            t.glued = afterNumber && t.type == T::Ident;
             const bool stop = t.type == T::Error;
             tokens.push_back(std::move(t));
             if (stop) {
@@ -109,6 +114,7 @@ public:
 
 private:
     const QString &s;
+    bool qml; // a QML file, whose strings may hold line breaks
     qsizetype pos = 0;
     int line = 1;
     qsizetype lineStart = 0;
@@ -320,8 +326,14 @@ private:
         ++pos;
         while (pos < s.size() && s.at(pos) != quote) {
             const QChar c = s.at(pos);
-            if (isLineTerminator(c) && c.unicode() < 0x2028)
-                break;
+            if (isLineTerminator(c) && c.unicode() < 0x2028) {
+                if (!qml)
+                    break;
+                // \r\n is one line end, read as \n.
+                t.value.append(u'\n');
+                newline();
+                continue;
+            }
             if (c == u'\\') {
                 if (!escape(&t.value))
                     break;
@@ -403,8 +415,6 @@ private:
                 }
             }
         }
-        if (pos < s.size() && s.at(pos) == u'n') // BigInt
-            ++pos;
         t.end = pos;
         t.text = s.mid(t.start, pos - t.start);
         return t;
@@ -463,8 +473,15 @@ private:
             } else if (c == u']') {
                 inClass = false;
             } else if (c == u'/' && !inClass) {
-                while (pos < s.size() && isIdentPart(s.at(pos)))
+                // The flags of ECMAScript 2015.
+                while (pos < s.size() && isIdentPart(s.at(pos))) {
+                    if (!QStringLiteral("gimuy").contains(s.at(pos))) {
+                        t.type = T::Error;
+                        t.error = QStringLiteral("Invalid regular expression flag '%1'").arg(s.at(pos));
+                        return t;
+                    }
                     ++pos;
+                }
                 t.end = pos;
                 return t;
             }
@@ -474,10 +491,9 @@ private:
     }
 
     Tok punctuator() {
-        static const char *const puncts[] = {">>>=", "...", "===", "!==", "**=", "<<=", ">>=", ">>>", "&&=", "||=",
-                                             "?\?=", "=>",  "==",  "!=",  "<=",  ">=",  "&&",  "||",  "??",  "?.",
-                                             "++",   "--",  "+=",  "-=",  "*=",  "/=",  "%=",  "&=",  "|=",  "^=",
-                                             "**",   "<<",  ">>"};
+        static const char *const puncts[] = {
+            ">>>=", "...", "===", "!==", "**=", "<<=", ">>=", ">>>", "=>", "==", "!=", "<=", ">=", "&&", "||",
+            "??",   "?.",  "++",  "--",  "+=",  "-=",  "*=",  "/=",  "%=", "&=", "|=", "^=", "**", "<<", ">>"};
         Tok t = make(T::Punct, pos);
         for (const char *p : puncts) {
             const QLatin1StringView v(p);
@@ -520,22 +536,24 @@ struct Event {
     enum class Kind { Call, End } kind = Kind::End;
     qsizetype pos = 0; // a call: the start of its name; an end: the end of the statement or member
     int line = 0;      // a call: the line of its name; an end: the line of the last token
-    QString name;
+    QString name;      // a call: the function's name as written
+    TrFunction function = TrFunction::None;
     QList<Expr> args;
 };
 
 class Parser {
 public:
-    Parser(const std::vector<Tok> &tokens, bool qmlFile) : t(tokens), qml(qmlFile) {
+    Parser(const std::vector<Tok> &tokens, const TrFunctions &functions, bool qmlFile, bool moduleFile)
+        : t(tokens), trFunctions(functions), qml(qmlFile), module(moduleFile) {
         // The braces open before each token, for the ';' that a '}' stands for.
         int open = 0;
         braceDepth.reserve(t.size());
         for (const Tok &k : t) {
-            if (k.type == T::Punct && k.text == QLatin1String("}"))
-                --open;
             braceDepth.push_back(open);
             if (k.type == T::Punct && k.text == QLatin1String("{"))
                 ++open;
+            else if (k.type == T::Punct && k.text == QLatin1String("}"))
+                --open;
         }
     }
 
@@ -554,10 +572,13 @@ public:
 
 private:
     const std::vector<Tok> &t;
+    const TrFunctions &trFunctions;
     bool qml;
+    bool module; // an .mjs file, with import and export
     size_t p = 0;
     int depth = 0;
     std::vector<int> braceDepth;
+    bool afterLabel = false; // the statement being read has a label
 
     const Tok &cur() const { return t[p]; }
     const Tok &peek(size_t n = 1) const { return t[std::min(p + n, t.size() - 1)]; }
@@ -573,13 +594,15 @@ private:
     void advance() {
         if (p + 1 < t.size())
             ++p;
+        if (t[p].glued)
+            unexpected();
     }
     const Tok &previous() const { return t[p > 0 ? p - 1 : 0]; }
 
     static QString describe(const Tok &k) {
         switch (k.type) {
         case T::Ident:
-            return QStringLiteral("identifier");
+            return isReserved(k.text) ? k.text : QStringLiteral("identifier");
         case T::String:
             return QStringLiteral("string literal");
         case T::Number:
@@ -621,8 +644,9 @@ private:
         return false;
     }
 
-    // A ';', or where one is inserted: before '}', at the end, or after a line end.
-    void semicolon() {
+    // A ';', or where one is inserted: before '}', at the end, or after a line end. What lupdate says is missing
+    // when there is none: ';', but ',' after an expression statement.
+    void semicolon(const char *missing = ";") {
         if (failed)
             return;
         if (is(";")) {
@@ -634,7 +658,7 @@ private:
         if (cur().type == T::Error)
             expected("numeric literal");
         else
-            expected(";");
+            expected(missing);
     }
 
     void endEvent() {
@@ -664,12 +688,8 @@ private:
             statementListItem();
     }
 
-    bool isAsyncFunction() const {
-        return isWord("async") && tokWord(peek(), "function") && !peek().nlBefore;
-    }
-
     void statementListItem() {
-        if (isWord("function") || isAsyncFunction()) {
+        if (isWord("function")) {
             function(true);
             return;
         }
@@ -678,11 +698,23 @@ private:
             return;
         }
         if (isWord("import") && !tokIs(peek(), "(") && !tokIs(peek(), ".")) {
-            importDeclaration();
+            if (!module)
+                unexpected();
+            else
+                importDeclaration();
             return;
         }
         if (isWord("export")) {
-            exportDeclaration();
+            if (!module) {
+                // lupdate drops the word when what follows can start a statement by itself.
+                if (tokWord(peek(), "function") || tokWord(peek(), "var") || tokWord(peek(), "class") ||
+                    tokIs(peek(), "{"))
+                    unexpected();
+                else
+                    expected(";");
+            } else {
+                exportDeclaration();
+            }
             return;
         }
         if ((isWord("let") && (peek().type == T::Ident || tokIs(peek(), "[") || tokIs(peek(), "{"))) ||
@@ -761,7 +793,7 @@ private:
         advance(); // export
         if (isWord("default")) {
             advance();
-            if (isWord("function") || isAsyncFunction()) {
+            if (isWord("function")) {
                 function(true);
             } else if (isWord("class")) {
                 classDefinition(true);
@@ -793,7 +825,7 @@ private:
             advance();
             declarations(true);
             semicolon();
-        } else if (isWord("function") || isAsyncFunction()) {
+        } else if (isWord("function")) {
             function(true);
         } else if (isWord("class")) {
             classDefinition(true);
@@ -812,6 +844,8 @@ private:
     }
 
     void statementBody() {
+        const bool labelled = afterLabel;
+        afterLabel = false;
         const Tok &k = cur();
         if (tokIs(k, "{")) {
             block();
@@ -908,8 +942,13 @@ private:
                 endEvent();
                 return;
             }
-            if (w == QLatin1String("function") || (w == QLatin1String("async") && isAsyncFunction())) {
-                function(true);
+            if (w == QLatin1String("function")) {
+                // A function declaration is no statement here: lupdate gives up on the file, after a label with a
+                // message and elsewhere without one.
+                if (labelled)
+                    fail(QStringLiteral("FunctionDeclarations are not allowed after a label."));
+                else
+                    fail(QString());
                 return;
             }
             if (w == QLatin1String("class")) {
@@ -928,13 +967,14 @@ private:
             if (tokIs(peek(), ":") && !isReserved(w)) {
                 advance();
                 advance();
+                afterLabel = true;
                 statement();
                 endEvent();
                 return;
             }
         }
         expression(true);
-        semicolon();
+        semicolon(",");
         endEvent();
     }
 
@@ -968,8 +1008,6 @@ private:
 
     void forStatement() {
         advance(); // for
-        if (isWord("await"))
-            advance();
         if (!expect("("))
             return;
         if (is(";")) {
@@ -1032,12 +1070,14 @@ private:
         block();
         if (isWord("catch")) {
             advance();
-            if (is("(")) {
-                advance();
-                bindingElement();
-                if (!expect(")"))
-                    return;
+            if (!is("(")) { // the parameter is not optional
+                fail(QStringLiteral("Syntax error"));
+                return;
             }
+            advance();
+            bindingElement();
+            if (!expect(")"))
+                return;
             if (!is("{")) {
                 expected("{");
                 return;
@@ -1101,8 +1141,8 @@ private:
             advance();
             while (!failed && !is("}")) {
                 if (is("...")) {
-                    advance();
-                    bindingIdentifier();
+                    expected("}");
+                    break;
                 } else {
                     const bool shorthand = cur().type == T::Ident && !tokIs(peek(), ":");
                     propertyName();
@@ -1179,10 +1219,8 @@ private:
         expected("}");
     }
 
-    // function [*] [name] (params) [: Type] { body }, at "function" or "async".
+    // function [*] [name] (params) [: Type] { body }, at "function".
     void function(bool declaration) {
-        if (isWord("async"))
-            advance();
         advance(); // function
         if (is("*"))
             advance();
@@ -1257,28 +1295,23 @@ private:
                 advance();
                 continue;
             }
-            if (isWord("static") && tokIs(peek(), "{")) {
-                advance();
-                block();
-                continue;
-            }
-            // Modifiers, unless they are the name themselves.
-            while (!failed && cur().type == T::Ident &&
-                   (isWord("static") || isWord("async") || isWord("get") || isWord("set")) &&
-                   !tokIs(peek(), "(") && !tokIs(peek(), "=") && !tokIs(peek(), ";") && !tokIs(peek(), "}"))
+            // Modifiers, unless they are the name themselves. There are no fields, private names or static blocks.
+            while (!failed && cur().type == T::Ident && (isWord("static") || isWord("get") || isWord("set")) &&
+                   (peek().type == T::Ident || peek().type == T::String || peek().type == T::Number ||
+                    tokIs(peek(), "[") || tokIs(peek(), "*")))
                 advance();
             if (is("*"))
                 advance();
-            propertyName();
-            if (is("(")) {
-                functionRest();
-            } else {
-                if (is("=")) {
-                    advance();
-                    assignment(true);
-                }
-                semicolon();
+            if (cur().type == T::Ident && cur().text.startsWith(u'#')) {
+                expected("}");
+                return;
             }
+            propertyName();
+            if (!is("(")) {
+                expected("(");
+                return;
+            }
+            functionRest();
         }
         expect("}");
     }
@@ -1340,31 +1373,16 @@ private:
     }
 
     bool assignmentOperator() const {
-        static const QStringList ops{QStringLiteral("="),   QStringLiteral("+="),  QStringLiteral("-="),
-                                     QStringLiteral("*="),  QStringLiteral("/="),  QStringLiteral("%="),
-                                     QStringLiteral("**="), QStringLiteral("<<="), QStringLiteral(">>="),
+        static const QStringList ops{QStringLiteral("="),    QStringLiteral("+="),  QStringLiteral("-="),
+                                     QStringLiteral("*="),   QStringLiteral("/="),  QStringLiteral("%="),
+                                     QStringLiteral("**="),  QStringLiteral("<<="), QStringLiteral(">>="),
                                      QStringLiteral(">>>="), QStringLiteral("&="),  QStringLiteral("|="),
-                                     QStringLiteral("^="),  QStringLiteral("&&="), QStringLiteral("||="),
-                                     QStringLiteral("?\?=")};
+                                     QStringLiteral("^=")};
         return cur().type == T::Punct && ops.contains(cur().text);
     }
 
     Expr assignmentBody(bool allowIn) {
         // Arrow functions.
-        if (isWord("async") && !peek().nlBefore) {
-            if (peek().type == T::Ident && tokIs(peek(2), "=>")) {
-                advance();
-                advance();
-                arrowBody();
-                return {};
-            }
-            if (tokIs(peek(), "(") && arrowAfter(closingParen(p + 1))) {
-                advance();
-                parameters();
-                arrowBody();
-                return {};
-            }
-        }
         if (cur().type == T::Ident && tokIs(peek(), "=>") && !peek().nlBefore) {
             advance();
             arrowBody();
@@ -1442,6 +1460,12 @@ private:
             return {};
         Expr left = unary();
         while (!failed) {
+            if (isWord("as") && !cur().nlBefore && min <= 7) { // QML: value as Type
+                advance();
+                typeName();
+                left = Expr();
+                continue;
+            }
             const int prec = precedence(allowIn);
             if (prec < 0 || prec < min)
                 break;
@@ -1469,9 +1493,7 @@ private:
                                         QStringLiteral("-"), QStringLiteral("++"), QStringLiteral("--")};
         if ((k.type == T::Punct && prefix.contains(k.text)) ||
             (k.type == T::Ident && (k.text == QLatin1String("delete") || k.text == QLatin1String("void") ||
-                                    k.text == QLatin1String("typeof"))) ||
-            (k.type == T::Ident && k.text == QLatin1String("await") && startsExpression(peek()) &&
-             !peek().nlBefore)) {
+                                    k.text == QLatin1String("typeof")))) {
             advance();
             unary();
         } else {
@@ -1490,7 +1512,7 @@ private:
         QList<Expr> args;
         advance(); // (
         while (!failed && !is(")")) {
-            if (atEnd()) {
+            if (atEnd() || cur().type == T::Error) {
                 expected(")");
                 break;
             }
@@ -1510,10 +1532,20 @@ private:
         return args;
     }
 
-    static bool isTranslationFunction(const QString &name) {
-        return name == QLatin1String("qsTr") || name == QLatin1String("qsTranslate") ||
-               name == QLatin1String("qsTrId") || name == QLatin1String("QT_TR_NOOP") ||
-               name == QLatin1String("QT_TRANSLATE_NOOP") || name == QLatin1String("QT_TRID_NOOP");
+    // The translation function `name` spells, or None for any other name (lupdate reads only these six in scripts).
+    TrFunction translationFunction(const QString &name) const {
+        const TrFunction f = trFunctions.function(name);
+        switch (f) {
+        case TrFunction::QsTr:
+        case TrFunction::QsTranslate:
+        case TrFunction::QsTrId:
+        case TrFunction::TrNoop:
+        case TrFunction::TranslateNoop:
+        case TrFunction::TrIdNoop:
+            return f;
+        default:
+            return TrFunction::None;
+        }
     }
 
     Expr leftHandSide() {
@@ -1563,8 +1595,11 @@ private:
                 e = Expr();
             } else if (is("(")) {
                 const QList<Expr> args = arguments();
-                if (first && bare && !failed && isTranslationFunction(t[nameAt].text)) {
+                const TrFunction function =
+                    first && bare && !failed ? translationFunction(t[nameAt].text) : TrFunction::None;
+                if (function != TrFunction::None) {
                     Event ev;
+                    ev.function = function;
                     ev.kind = Event::Kind::Call;
                     ev.pos = t[nameAt].start;
                     ev.line = t[nameAt].line;
@@ -1661,7 +1696,7 @@ private:
             advance();
             return e;
         case T::Ident:
-            if (k.text == QLatin1String("function") || isAsyncFunction()) {
+            if (k.text == QLatin1String("function")) {
                 function(false);
                 return e;
             }
@@ -1671,8 +1706,12 @@ private:
             }
             if (isReserved(k.text) && k.text != QLatin1String("this") && k.text != QLatin1String("super") &&
                 k.text != QLatin1String("null") && k.text != QLatin1String("true") &&
-                k.text != QLatin1String("false") && k.text != QLatin1String("import")) {
-                unexpected();
+                k.text != QLatin1String("false")) {
+                // import() and import.meta are not there either.
+                if (k.text == QLatin1String("import") && !tokIs(peek(), "("))
+                    expected("numeric literal");
+                else
+                    unexpected();
                 return e;
             }
             advance();
@@ -1702,8 +1741,10 @@ private:
         default:
             break;
         }
-        if (k.type == T::Punct && k.text != QLatin1String(")") && k.text != QLatin1String("]") &&
-            k.text != QLatin1String("}") && k.text != QLatin1String(";") && k.text != QLatin1String(","))
+        if (k.type == T::Error && !k.error.isEmpty())
+            fail(k.error);
+        else if (k.type == T::Punct && k.text != QLatin1String(")") && k.text != QLatin1String("]") &&
+                 k.text != QLatin1String("}") && k.text != QLatin1String(";") && k.text != QLatin1String(","))
             unexpected();
         else
             expected("numeric literal");
@@ -1739,18 +1780,23 @@ private:
         if (!enter())
             return;
         advance(); // {
+        bool first = true;
         while (!failed && !is("}")) {
             if (atEnd()) {
                 expected("}");
                 break;
             }
-            if (is("...")) {
-                advance();
-                assignment(true);
-            } else {
-                // get, set, async and * before a method name.
-                while (cur().type == T::Ident &&
-                       (isWord("get") || isWord("set") || isWord("async")) && !tokIs(peek(), ":") &&
+            if (is("...")) { // no spread
+                if (first)
+                    unexpected();
+                else
+                    expected("}");
+                break;
+            }
+            first = false;
+            {
+                // get, set and * before a method name.
+                while (cur().type == T::Ident && (isWord("get") || isWord("set")) && !tokIs(peek(), ":") &&
                        !tokIs(peek(), "(") && !tokIs(peek(), ",") && !tokIs(peek(), "}") && !tokIs(peek(), "="))
                     advance();
                 if (is("*"))
@@ -1774,7 +1820,7 @@ private:
             if (is(","))
                 advance();
             else if (!is("}"))
-                expected(atEnd() ? "}" : ",");
+                expected("}");
         }
         expect("}");
         leave();
@@ -1814,6 +1860,7 @@ private:
         }
         if (failed)
             return;
+        annotations();
         if (cur().type != T::Ident) {
             unexpected();
             return;
@@ -1863,11 +1910,23 @@ private:
                 advance();
                 continue;
             }
+            annotations();
             qmlMember();
             endEvent();
         }
         expect("}");
         leave();
+    }
+
+    // @Name { bindings } before a member or an object: no member of the object, and no texts.
+    void annotations() {
+        while (!failed && is("@")) {
+            const size_t before = events.size();
+            advance();
+            qualifiedId();
+            qmlObjectBody();
+            events.resize(before);
+        }
     }
 
     // Is the token at i the start of an object: a qualified name and '{'?
@@ -1972,7 +2031,7 @@ private:
             qmlObject();
             return;
         }
-        if (declaration("function") || (isAsyncFunction() && !tokIs(peek(), ":"))) {
+        if (declaration("function")) {
             function(true);
             return;
         }
@@ -2009,6 +2068,13 @@ private:
                 advance();
             }
             expect("]");
+            return;
+        }
+        // { "key": value } is an object, where JavaScript would read a block.
+        if (is("{") && (peek().type == T::String || peek().type == T::Number) && tokIs(peek(2), ":")) {
+            expression(true);
+            semicolon();
+            endEvent();
             return;
         }
         statement();
@@ -2185,15 +2251,15 @@ private:
         m.type = Message::Type::Finished;
         m.locations.append({fileName, c.line});
         m.translations.append(QString());
-        ex->add(std::move(m));
+        ex->append(std::move(m));
     }
 
     void call(const Event &e) {
         const QString &f = e.name;
         const auto &a = e.args;
-        const bool tr = f == QLatin1String("qsTr") || f == QLatin1String("QT_TR_NOOP");
-        const bool translate = f == QLatin1String("qsTranslate") || f == QLatin1String("QT_TRANSLATE_NOOP");
-        const bool trId = f == QLatin1String("qsTrId") || f == QLatin1String("QT_TRID_NOOP");
+        const bool tr = e.function == TrFunction::QsTr || e.function == TrFunction::TrNoop;
+        const bool translate = e.function == TrFunction::QsTranslate || e.function == TrFunction::TranslateNoop;
+        const bool trId = e.function == TrFunction::QsTrId || e.function == TrFunction::TrIdNoop;
         const int needed = translate ? 2 : 1;
         if (a.size() < needed) {
             warn(e.line, QStringLiteral("%1() requires at least %2 argument%3.")
@@ -2252,24 +2318,27 @@ private:
 
 } // namespace
 
-bool extractJs(const QString &fileName, Extraction *extraction, QString *error) {
+bool extractJs(const QString &fileName, const TrFunctions &functions, Extraction *extraction, QString *error) {
     QFile f(fileName);
     if (!f.open(QIODevice::ReadOnly)) {
         *error = QStringLiteral("Cannot open %1: %2").arg(fileName, f.errorString());
         return false;
     }
     const QString source = QString::fromUtf8(f.readAll());
-    Lexer lexer(source);
-    lexer.run();
     const bool qml = QFileInfo(fileName).suffix().compare(QLatin1String("qml"), Qt::CaseInsensitive) == 0;
-    Parser parser(lexer.tokens, qml);
+    Lexer lexer(source, qml);
+    lexer.run();
+    const bool module = QFileInfo(fileName).suffix().compare(QLatin1String("mjs"), Qt::CaseInsensitive) == 0;
+    Parser parser(lexer.tokens, functions, qml, module);
     parser.parse();
+    if (parser.failed && parser.errorMessage.isEmpty()) {
+        error->clear();
+        return false;
+    }
     if (parser.failed) {
         // As lupdate prints it: the place, the line, and a caret under the column.
         const QStringList lines = source.split(QLatin1Char('\n'));
-        QString text = parser.errorLine - 1 < lines.size() ? lines.at(parser.errorLine - 1) : QString();
-        if (text.endsWith(u'\r'))
-            text.chop(1);
+        const QString text = parser.errorLine - 1 < lines.size() ? lines.at(parser.errorLine - 1) : QString();
         *error = QStringLiteral("%1:%2:%3: error: %4\n%5\n%6^\n")
                      .arg(fileName)
                      .arg(parser.errorLine)

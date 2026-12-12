@@ -111,6 +111,9 @@ struct Extraction {
 
     // Adds `message`, or a location to the message it repeats. The first of the repetitions decides the rest.
     void add(Message message);
+    // Adds `message` as a message of its own, even if it repeats another, as lupdate does with the TRANSLATOR
+    // comments of JavaScript and QML.
+    void append(Message message);
     // Starts the messages of the next source file.
     void startFile();
     // Puts the messages in lupdate's order: file by file, and in each file context by context, in the order each
@@ -122,8 +125,55 @@ struct Extraction {
     std::vector<std::pair<int, int>> groups; // per message: the file and context it came first in
 };
 
+// The functions whose spelling -tr-function-alias sets, in the order lupdate lists them.
+enum class TrFunction {
+    None = -1,
+    DeclareTrFunctions, // Q_DECLARE_TR_FUNCTIONS
+    TrNNoop,
+    TrIdNNoop,
+    TranslateNNoop,
+    TranslateNNoop3,
+    TrNoop,
+    TrIdNoop,
+    TranslateNoop,
+    TranslateNoop3,
+    TrNoopUtf8,
+    TranslateNoopUtf8,
+    TranslateNoop3Utf8,
+    FindMessage,
+    QtTrId,
+    Tr,
+    TrUtf8,
+    Translate,
+    QsTr,
+    QsTrId,
+    QsTranslate,
+};
+
+// The spellings of the translation functions: each function's own name, unless -tr-function-alias changed them.
+class TrFunctions {
+public:
+    TrFunctions();
+
+    // Applies the argument of one -tr-function-alias option ("tr+=myTr,qsTr=translateQml"); returns false with
+    // lupdate's message (and nothing changed after the faulty mapping) if it is wrong.
+    bool alias(const QString &mappings, QString *error);
+    // The function `name` spells. A name given to several functions spells the one listed last.
+    TrFunction function(const QString &name) const;
+    TrFunction function(const QByteArray &name) const;
+    // The lines of lupdate's -help that list the functions with their spellings.
+    QString help() const;
+
+private:
+    void index();
+
+    QList<QStringList> spellings; // per function
+    QHash<QString, TrFunction> functions;
+};
+
 struct CppOptions {
     QStringList includePaths; // -I, searched for #include <...> and, after the file's own directory, "..."
+    TrFunctions trFunctions;  // -tr-function-alias
 };
 
 // Finds the translatable texts of C++ source files as lupdate's C++ parser does: tr(), translate(), qtTrId(), the
@@ -153,7 +203,8 @@ bool extractUi(const QString &fileName, Extraction *extraction, QString *error);
 // qsTr(), qsTranslate(), qsTrId(), QT_TR_NOOP(), QT_TRANSLATE_NOOP() and QT_TRID_NOOP(), their //: //~ //% //=
 // comments and TRANSLATOR comments. Returns false with `error` set if it cannot be read, or to what lupdate prints
 // for a syntax error, and then adds nothing.
-bool extractJs(const QString &fileName, Extraction *extraction, QString *error);
+// `functions` gives the spellings of the six functions.
+bool extractJs(const QString &fileName, const TrFunctions &functions, Extraction *extraction, QString *error);
 
 // Writes the .qm form of `translator`, the bytes lrelease writes for the same file and options.
 QByteArray writeQm(const Translator &translator, const QmOptions &options, QmStats *stats);

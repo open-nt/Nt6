@@ -1,0 +1,2 @@
+//:nospace
+qsTr("x");

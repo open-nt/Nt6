@@ -1,0 +1,2 @@
+//% "unterminated
+qsTrId("i3");

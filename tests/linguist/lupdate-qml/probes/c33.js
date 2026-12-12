@@ -1,0 +1,2 @@
+//% 'single'
+qsTrId("i1");

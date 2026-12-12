@@ -1,0 +1,29 @@
+# The cases of the ntlupdate tests on JavaScript and QML, -tr-function-alias and the encodings of translate(): name,
+# source, TS file the case starts from ("-" for none) and the arguments. Source "1" copies round1/ into an empty directory, "2" copies round2/ over it, and "p" copies
+# probes/ instead (small files, each on one point of the syntax, the meta comments or the errors). The tool runs
+# there with the arguments (globs expand in that directory) and "-ts app_de.ts".
+# expected/ holds what Qt's lupdate wrote and printed (make_expected.sh); translated.ts is expected/first.ts with
+# translations filled in by make_expected.sh.
+first               1 -             main.cpp dialog.ui Main.qml pages/Settings.qml Form.ui.qml util.js format.mjs
+first-dir           1 -             .
+first-qrc           1 -             app.qrc
+first-mixed         1 -             main.cpp dialog.ui Main.qml format.mjs -no-sort
+first-twice         1 -             Main.qml util.js Main.qml -no-sort -locations relative
+second              2 translated.ts main.cpp dialog.ui Main.qml pages/Settings.qml Form.ui.qml util.js format.mjs
+second-noobsolete   2 translated.ts main.cpp dialog.ui Main.qml pages/Settings.qml Form.ui.qml util.js format.mjs -no-obsolete
+probes-qml          p -             *.qml -no-sort
+probes-js           p -             c0*.js c1*.js c2*.js c3*.js c4[0-8].js c5*.js c6*.js c7*.js meta.js util.js broken.js nl-*.js -no-sort
+probes-empty        p -             c49.js -no-sort
+probes-mjs          p -             *.mjs script.qs -no-sort
+probes-features     p -             feature-*.js -no-sort
+probes-errors       p -             recover-e1.js recover-e7.js export-*.js -no-sort
+encoding            p -             encoding.cpp -no-sort
+alias-none          p -             alias.cpp alias.js -no-sort
+alias-add           p -             alias.cpp alias.js -no-sort -tr-function-alias tr+=myTr,qsTr+=myQsTr,qsTranslate+=myTrans -tr-function-alias Q_DECLARE_TR_FUNCTIONS+=MY_DECLARE,QT_TR_NOOP+=NOOPX,QT_TRANSLATE_NOOP+=TRN,QT_TRID_NOOP+=IDN
+alias-only          p -             alias.cpp alias.js -no-sort -tr-function-alias tr=myTr,qsTr=myQsTr,,findMessage=nothing
+alias-clash         p -             alias.cpp alias.js -no-sort -tr-function-alias qsTr+=myTr,tr+=myTr,translate+=tr,qsTr+=tr,tr+=qsTr
+alias-unknown       p -             alias.cpp -tr-function-alias tr+=a,foo+=b
+alias-no-equals     p -             alias.cpp -tr-function-alias tr+=a,b
+alias-empty         p -             alias.cpp -tr-function-alias qsTr+=
+alias-minus         p -             alias.cpp -tr-function-alias tr-=a
+alias-next-option   p -             alias.cpp -tr-function-alias

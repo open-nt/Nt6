@@ -1,0 +1,9 @@
+<RCC>
+    <qresource prefix="/">
+        <file>Main.qml</file>
+        <file>pages/Settings.qml</file>
+        <file>util.js</file>
+        <file>dialog.ui</file>
+        <file>main.cpp</file>
+    </qresource>
+</RCC>

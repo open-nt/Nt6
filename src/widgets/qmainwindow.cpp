@@ -15,6 +15,7 @@
 #include <QtWidgets/qstatusbar.h>
 #include <QtWidgets/qtabbar.h>
 #include <QtWidgets/qtoolbar.h>
+#include <QtCore/qcoreapplication.h>
 #include <QtGui/qevent.h>
 
 #include <algorithm>
@@ -32,6 +33,34 @@ QSize minimumOf(const QWidget *w) {
 }
 
 bool isHorizontal(Qt::ToolBarArea area) { return area == Qt::TopToolBarArea || area == Qt::BottomToolBarArea; }
+
+// The split cursor belongs to the main window's own area, the gap between the docks, but the widgets inside inherit it.
+// The window gets no mouse move once the pointer is over one of them, so this watches the application until the pointer
+// enters a child, and takes the cursor away then.
+class SeparatorCursorGuard : public QObject {
+public:
+    explicit SeparatorCursorGuard(QMainWindow *window) : QObject(window), m_window(window) {
+        QCoreApplication::instance()->installEventFilter(this);
+    }
+    ~SeparatorCursorGuard() override {
+        if (QCoreApplication *app = QCoreApplication::instance())
+            app->removeEventFilter(this);
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (event->type() != QEvent::Enter && event->type() != QEvent::MouseMove)
+            return false;
+        const auto *w = qobject_cast<QWidget *>(watched);
+        if (w && w != m_window && m_window->isAncestorOf(w)) {
+            m_window->unsetCursor();
+            deleteLater();
+        }
+        return false;
+    }
+
+private:
+    QMainWindow *m_window;
+};
 
 } // namespace
 
@@ -1602,6 +1631,8 @@ bool QMainWindow::event(QEvent *event) {
             const bool sideways = m_separators[static_cast<std::size_t>(i)].second ? horizontalArea : !horizontalArea;
             setCursor(sideways ? Qt::SplitHCursor : Qt::SplitVCursor);
             m_separatorCursor = true;
+            if (!findChild<SeparatorCursorGuard *>(QString(), Qt::FindDirectChildrenOnly))
+                new SeparatorCursorGuard(this);
         } else if (m_separatorCursor) {
             unsetCursor();
             m_separatorCursor = false;

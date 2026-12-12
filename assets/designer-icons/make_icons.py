@@ -14,6 +14,7 @@ DEFS = ('<defs>'
         f'<linearGradient id="n" x1="0" y1="0" x2="0.3" y2="1"><stop offset="0" stop-color="#7DEBD0"/><stop offset="1" stop-color="{ND}"/></linearGradient>'
         f'<linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16463C"/><stop offset="1" stop-color="{P}"/></linearGradient>'
         f'<linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{W}"/><stop offset="1" stop-color="#CFE9E2"/></linearGradient>'
+ f'<linearGradient id="c" x1="0" y1="0" x2="0.3" y2="1"><stop offset="0" stop-color="#F2A49C"/><stop offset="1" stop-color="#B83A2E"/></linearGradient>'
         f'<pattern id="h" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="{PALE}"/><rect width="2.2" height="5" fill="{T}"/></pattern>'
         '</defs>')
 
@@ -434,6 +435,213 @@ def _():
 @icon('QWizardPage')
 def _():
     return r(3, 4, 26, 24, 3, 'url(#w)', stroke=DT) + r(3, 4, 26, 6, 3, 'url(#t)') + r(3, 7, 26, 3, 0, 'url(#t)') + bar(6, 6, 10, 2, W) + bar(7, 15, 16, 2, T, 0.7) + bar(7, 20, 11, 2, T, 0.5)
+
+
+# ---- the actions of the tool bars that have no widget of their own: splitters, breaking and sizing layouts, and the
+# four editing modes. The layouts themselves use the widget box's pictures, as in Qt's Designer.
+def grip(cx, cy, vertical):
+    dots = [(cx, cy + d) if vertical else (cx + d, cy) for d in (-4, 0, 4)]
+    return ''.join(circ(x, y, 1.1, W) for x, y in dots)
+
+
+@icon('ActionSplitterH')
+def _():
+    return (r(3, 4, 10, 24, 2) + shine(3, 4, 10) + r(19, 4, 10, 24, 2) + shine(19, 4, 10) +
+            r(14.25, 6, 3.5, 20, 1.75, 'url(#n)') + grip(16, 16, True))
+
+
+@icon('ActionSplitterV')
+def _():
+    return (r(4, 3, 24, 10, 2) + shine(4, 3, 24) + r(4, 19, 24, 10, 2) + shine(4, 19, 24) +
+            r(6, 14.25, 20, 3.5, 1.75, 'url(#n)') + grip(16, 16, False))
+
+
+@icon('ActionBreakLayout')
+def _():
+    cols = ''.join(r(x, 4, 6, 24, 2, op=0.45) for x in (3, 13, 23))
+    return cols + path('M6 27 L26 5', P, 5.2) + path('M6 27 L26 5', N, 2.6)
+
+
+@icon('ActionAdjustSize')
+def _():
+    dashed = (f'<rect x="3.5" y="3.5" width="25" height="25" rx="3" fill="none" stroke="{ND}" stroke-width="1.4" '
+              'stroke-dasharray="3 2.2"/>')
+    return (dashed + r(3, 3, 15, 13, 3, 'url(#t)') + shine(3, 3, 15) + path('M20 18 L27 25', N, 2.2) +
+            poly([(27.8, 26.8), (27.8, 20.4), (21.4, 26.8)], N))
+
+
+@icon('ActionEditWidgets')
+def _():
+    cursor = 'M13 9 L13 27 L17.4 22.6 L20.4 29 L23.4 27.6 L20.4 21.4 L26.4 21.4 Z'
+    return (r(3, 3, 20, 14, 3, 'url(#t)') + shine(3, 3, 20) +
+            f'<path d="{cursor}" fill="{W}" stroke="{P}" stroke-width="1.4" stroke-linejoin="round"/>')
+
+
+@icon('ActionEditSignals')
+def _():
+    return (r(2, 4, 11, 9, 3, 'url(#t)') + shine(2, 4, 11) + r(19, 19, 11, 9, 3, 'url(#t)') + shine(19, 19, 11) +
+            path('M13 8.5 C21 8.5 24 11 24.5 16.5', N, 2.2) + poly([(20.8, 15.4), (28.2, 15.4), (24.5, 19.6)], N) +
+            circ(13, 8.5, 2.2, W, stroke=DT, sw=1))
+
+
+@icon('ActionEditBuddies')
+def _():
+    return (r(2, 8, 10, 16, 3, 'url(#n)') + bar(4.5, 12, 5, 2, P, 0.8) + bar(4.5, 17, 5, 2, P, 0.6) +
+            r(17, 6, 13, 20, 3, 'url(#w)', stroke=DT, sw=1.3) + line(20.5, 11, 20.5, 21, T, 1.6) +
+            path('M12 16 H17', N, 2.6) + circ(12, 16, 2.2, W, stroke=DT, sw=0.8) + circ(17, 16, 2.2, W, stroke=DT, sw=0.8))
+
+
+def digit(cx, cy, n):
+    d = {1: f'M{cx - 0.9} {cy - 1.6} L{cx + 0.3} {cy - 2.6} L{cx + 0.3} {cy + 2.6}',
+         2: f'M{cx - 1.6} {cy - 1.4} Q{cx - 1.2} {cy - 2.8} {cx} {cy - 2.8} Q{cx + 1.7} {cy - 2.8} {cx + 1.4} {cy - 0.8}'
+            f' L{cx - 1.7} {cy + 2.6} L{cx + 1.8} {cy + 2.6}',
+         3: f'M{cx - 1.6} {cy - 2.6} L{cx + 1.6} {cy - 2.6} L{cx - 0.2} {cy - 0.4} Q{cx + 1.9} {cy - 0.4} {cx + 1.7}'
+            f' {cy + 1.2} Q{cx + 1.2} {cy + 2.9} {cx - 0.2} {cy + 2.8} Q{cx - 1.4} {cy + 2.7} {cx - 1.8} {cy + 1.9}'}[n]
+    return path(d, W, 1.25)
+
+
+@icon('ActionEditTabOrder')
+def _():
+    out = ''
+    for i in range(3):
+        y = 3 + 9.5 * i
+        out += r(13, y, 17, 7, 2, 'url(#w)', stroke=DT, sw=1.1) + circ(6.5, y + 3.5, 4.2, 'url(#t)') + digit(6.5, y + 3.5, i + 1)
+    return out
+
+
+# ---- the file actions
+def page(x=6, y=3, w=18, h=24, fold=6):
+    d = f'M{x + 2} {y} H{x + w - fold} L{x + w} {y + fold} V{y + h - 2} Q{x + w} {y + h} {x + w - 2} {y + h} H{x + 2} Q{x} {y + h} {x} {y + h - 2} V{y + 2} Q{x} {y} {x + 2} {y} Z'
+    corner = f'M{x + w - fold} {y} V{y + fold - 1.5} Q{x + w - fold} {y + fold} {x + w - fold + 1.5} {y + fold} H{x + w}'
+    return (f'<path d="{d}" fill="url(#w)" stroke="{DT}" stroke-width="1.2" stroke-linejoin="round"/>' +
+            f'<path d="{corner}" fill="{PALE}" stroke="{DT}" stroke-width="1.2" stroke-linejoin="round"/>')
+
+
+def badge(cx, cy, rad=6.5):
+    return circ(cx, cy, rad, 'url(#t)', stroke=W, sw=1.2) + path(f'M{cx - 3} {cy} H{cx + 3} M{cx} {cy - 3} V{cy + 3}', W, 2)
+
+
+def disk(x=3, y=3, s=26):
+    body = f'M{x + 3} {y} H{x + s - 5} L{x + s} {y + 5} V{y + s - 3} Q{x + s} {y + s} {x + s - 3} {y + s} H{x + 3} Q{x} {y + s} {x} {y + s - 3} V{y + 3} Q{x} {y} {x + 3} {y} Z'
+    return (f'<path d="{body}" fill="url(#t)"/>' + shine(x, y, s - 5) +
+            r(x + 6, y, s - 13, 8, 1.5, PALE) + r(x + s - 11, y + 1.5, 3, 5, 1, DT) +
+            r(x + 4, y + 13, s - 8, s - 15, 2, 'url(#w)') + bar(x + 7, y + 17, s - 14, 1.6, T, 0.7) +
+            bar(x + 7, y + 21, s - 17, 1.6, T, 0.5))
+
+
+@icon('ActionNew')
+def _():
+    return page(5, 2, 19, 26) + bar(9, 11, 9, 1.8, T, 0.6) + bar(9, 15, 11, 1.8, T, 0.45) + badge(23, 23)
+
+
+@icon('ActionOpen')
+def _():
+    back = 'M3 9 Q3 6 6 6 H12 L15 9 H25 Q28 9 28 12 V25 Q28 27 26 27 H5 Q3 27 3 25 Z'
+    front = 'M8.5 14 H30 Q31.2 14 30.8 15.3 L27.6 25.8 Q27.2 27 26 27 H4.6 Q3.4 27 3.8 25.8 L6.8 15.3 Q7.2 14 8.5 14 Z'
+    return (f'<path d="{back}" fill="url(#p)" stroke="{DT}" stroke-width="1"/>' + r(7, 10, 17, 6, 1.5, 'url(#w)') +
+            f'<path d="{front}" fill="url(#t)"/>' + path('M9 16 H29', N, 1.4))
+
+
+@icon('ActionSave')
+def _():
+    return disk()
+
+
+@icon('ActionSaveAs')
+def _():
+    pencil = 'M18.5 29.5 L19.6 24.6 L28.2 16 L31.6 19.4 L23 28 Z'
+    return disk(2, 2, 24) + f'<path d="{pencil}" fill="{N}" stroke="{P}" stroke-width="1.2" stroke-linejoin="round"/>'
+
+
+# ---- actions of the program (tool bars and menus): the same look; pale bodies edged in deep teal read on dark and light
+def thick(d, color='url(#w)', w=5, edge=DT):
+    return path(d, edge, w + 2.4) + path(d, color, w)
+
+
+CORAL, BRICK = '#E5736A', '#B83A2E'
+
+
+def flip(body):
+    return f'<g transform="translate(32,0) scale(-1,1)">{body}</g>'
+
+
+def undo_body():
+    # An arc over the top, counter-clockwise, ending in a head: the ribbon pale, the head neon.
+    cx, cy, rad = 17, 17, 9
+    t0, t1 = math.radians(40), math.radians(-198)
+    p0 = (cx + rad * math.cos(t0), cy + rad * math.sin(t0))
+    p1 = (cx + rad * math.cos(t1), cy + rad * math.sin(t1))
+    d = f'M{p0[0]:.2f} {p0[1]:.2f} A{rad} {rad} 0 1 0 {p1[0]:.2f} {p1[1]:.2f}'
+    # the head points along the motion at the end of the arc
+    ux, uy = math.sin(t1), -math.cos(t1)
+    nx, ny = -uy, ux
+    tip = (p1[0] + ux * 6.5, p1[1] + uy * 6.5)
+    b1 = (p1[0] + nx * 5.2, p1[1] + ny * 5.2)
+    b2 = (p1[0] - nx * 5.2, p1[1] - ny * 5.2)
+    head = poly([tip, b1, b2], 'url(#n)') + path(f'M{tip[0]:.2f} {tip[1]:.2f} L{b1[0]:.2f} {b1[1]:.2f} L{b2[0]:.2f} {b2[1]:.2f} Z', DT, 1.3)
+    return thick(d, 'url(#w)', 3.4) + head
+
+
+@icon('Action_Undo')
+def _():
+    return undo_body()
+
+
+@icon('Action_Redo')
+def _():
+    return flip(undo_body())
+
+
+@icon('Action_Cut')
+def _():
+    def blade(mirror):
+        pts = [(7.0, 2.2), (11.0, 3.4), (24.2, 22.2), (21.4, 23.6)]
+        if mirror:
+            pts = [(32 - x, y) for x, y in pts]
+        return poly(pts, 'url(#w)') + path('M' + ' L'.join(f'{x} {y}' for x, y in pts) + ' Z', DT, 1.2)
+
+    def ring(cx):
+        return circ(cx, 25.8, 3.5, 'none', DT, 4.6) + circ(cx, 25.8, 3.5, 'none', N, 2.2)
+    return (ring(8.6) + ring(23.4) + blade(False) + blade(True) + line(9, 4.2, 21, 19.5, N, 0.9, 0.7) + circ(16, 12.2, 2.3, 'url(#t)', DT, 1) + circ(16, 12.2, 0.8, W))
+
+
+@icon('Action_Copy')
+def _():
+    return (r(4, 3, 17, 21, 3, 'url(#t)', stroke=DT) + r(11, 8, 17, 21, 3, 'url(#w)', stroke=DT) + bar(14.5, 14, 10, 2, T, 0.85) + bar(14.5, 19, 10, 2, T, 0.7) + bar(14.5, 24, 6, 2, T, 0.55))
+
+
+@icon('Action_Paste')
+def _():
+    return (r(4, 5, 24, 24, 3.5, 'url(#t)', stroke=DT) + r(10, 2, 12, 7, 2.5, 'url(#n)', stroke=DT) + r(8, 11, 16, 16, 2.5, 'url(#w)', stroke=DT) +
+            bar(11, 16, 10, 2, T, 0.85) + bar(11, 21, 7, 2, T, 0.65))
+
+
+@icon('Action_Delete')
+def _():
+    return r(7, 8, 18, 21, 3, f'url(#c)', stroke=BRICK) + r(5, 4.5, 22, 4, 2, 'url(#c)', stroke=BRICK) + r(12, 2, 8, 4, 2, 'url(#c)', stroke=BRICK) + line(12, 13, 12, 24, W, 2) + line(16, 13, 16, 24, W, 2) + line(20, 13, 20, 24, W, 2)
+
+
+@icon('Action_New')
+def _():
+    return (poly([(6, 3), (20, 3), (26, 9), (26, 29), (6, 29)], 'url(#w)') + path('M6 3 H20 L26 9 V29 H6 Z', DT, 1.4) + poly([(20, 3), (26, 9), (20, 9)], 'url(#n)') +
+            bar(10, 15, 12, 2, T, 0.75) + bar(10, 20, 8, 2, T, 0.55) + circ(23.5, 24.5, 6, 'url(#n)', P, 1.2) + line(23.5, 21.5, 23.5, 27.5, P, 2) + line(20.5, 24.5, 26.5, 24.5, P, 2))
+
+
+@icon('Action_Open')
+def _():
+    return (r(2, 6, 28, 21, 3, 'url(#t)', stroke=DT) + poly([(2, 12), (6, 7), (14, 7), (17, 10), (30, 10), (30, 12)], 'url(#n)') +
+            poly([(5, 14), (31, 14), (27, 28), (1, 28)], 'url(#n)', 1) + path('M5 14 H31 L27 28 H1 Z', DT, 1.2))
+
+
+@icon('Action_Save')
+def _():
+    return (poly([(4, 3), (24, 3), (29, 8), (29, 29), (4, 29)], 'url(#t)') + path('M4 3 H24 L29 8 V29 H4 Z', DT, 1.4) + r(9, 3, 13, 8, 1.5, 'url(#w)') + r(18, 4.5, 2.6, 5, 1, P) +
+            r(8, 17, 16, 12, 2, 'url(#w)') + bar(11, 21, 10, 2, T, 0.8) + bar(11, 25, 7, 2, T, 0.6))
+
+
+@icon('Action_Preview')
+def _():
+    return circ(16, 16, 13, 'url(#n)', DT, 1.4) + poly([(12.5, 9.5), (23, 16), (12.5, 22.5)], W)
 
 
 def svg(name):

@@ -641,8 +641,17 @@ void DesignerMainWindow::applyActionIcons() {
         {m_modeActions[3], "list-ol", IconRole::Mode},
         {m_previewAction, "circle-play", IconRole::Primary},
     };
+    // The actions with a drawn icon (assets/designer-icons/Action_*.svg) use it; the others the tinted font icon.
+    const std::pair<QAction *, const char *> drawn[] = {
+        {m_newAction, "Action_New"},        {m_openAction, "Action_Open"},   {m_saveAction, "Action_Save"},
+        {m_undoAction, "Action_Undo"},      {m_redoAction, "Action_Redo"},   {m_cutAction, "Action_Cut"},
+        {m_copyAction, "Action_Copy"},      {m_pasteAction, "Action_Paste"}, {m_deleteAction, "Action_Delete"},
+        {m_previewAction, "Action_Preview"}};
+    for (const auto &d : drawn)
+        if (d.first)
+            d.first->setIcon(QtDesignerPrivate::drawnDesignerIcon(QString::fromLatin1(d.second)));
     for (const Entry &e : entries)
-        if (e.action)
+        if (e.action && e.action->icon().isNull())
             e.action->setIcon(roleIcon(QString::fromLatin1(e.icon), e.role, dark, e.action->isCheckable()));
 }
 

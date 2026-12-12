@@ -44,10 +44,21 @@ QIcon drawnIcon(const QString &className) {
         painter.end();
         pixmap.setDevicePixelRatio(2.0);
         icon.addPixmap(pixmap);
+        // Disabled: the same picture, faint.
+        QPixmap faint(pixmap.size());
+        faint.fill(Qt::transparent);
+        QPainter dim(&faint);
+        dim.setOpacity(0.35);
+        dim.drawPixmap(0, 0, pixmap);
+        dim.end();
+        faint.setDevicePixelRatio(2.0);
+        icon.addPixmap(faint, QIcon::Disabled);
     }
     return icon;
 }
 } // namespace
+
+QIcon drawnDesignerIcon(const QString &name) { return drawnIcon(name); }
 
 QIcon widgetBoxIcon(const QString &className) {
     if (const QIcon drawn = drawnIcon(className); !drawn.isNull())

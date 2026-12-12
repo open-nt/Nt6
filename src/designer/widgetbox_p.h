@@ -24,6 +24,8 @@ struct WidgetBoxCategory {
 };
 
 // The icon of a class of the widget box (a placeholder cube for a class that has none).
+// The icon drawn for the name in assets/designer-icons (a class, or Action_<Name>), with its disabled look; null for none.
+QIcon drawnDesignerIcon(const QString &name);
 QIcon widgetBoxIcon(const QString &className);
 
 // The categories of Designer's widget box, with the classes that the form builder can make.

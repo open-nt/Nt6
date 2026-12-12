@@ -223,7 +223,9 @@ public:
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
         QStyledItemDelegate::paint(painter, option, index);
         painter->save();
-        painter->setPen(option.palette.color(QPalette::Window).darker(160));
+        QColor line = option.palette.color(QPalette::WindowText);
+        line.setAlpha(45); // see-through, so the row tints show
+        painter->setPen(line);
         painter->drawLine(option.rect.left(), option.rect.bottom() - 1, option.rect.right(), option.rect.bottom() - 1);
         if (index.column() == 1)
             painter->drawLine(option.rect.topLeft(), option.rect.bottomLeft());

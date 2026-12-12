@@ -482,7 +482,7 @@ void PropertyEditor::rebuild() {
         auto rowColour = [dark](int section, bool odd) {
             static const char *const darkRows[6][2] = {{"#6b5a47", "#5e4f3e"}, {"#6b6b47", "#5e5e3e"},
                                                        {"#476b4f", "#3e5e45"}, {"#476b6b", "#3e5e5e"},
-                                                       {"#5e476b", "#523e5e"}, {"#6b4760", "#5e3e54"}};
+                                                       {"#685573", "#5e4c69"}, {"#77566f", "#6a4c63"}};
             static const char *const lightRows[6][2] = {{"#efe3d2", "#e3d6c2"}, {"#e9e9cb", "#dcdcbb"},
                                                         {"#d6e9d9", "#c9ddcc"}, {"#d4e9e9", "#c6dddd"},
                                                         {"#e3d6e9", "#d6c8dd"}, {"#e9d6e1", "#ddc8d3"}};

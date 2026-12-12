@@ -216,6 +216,11 @@ QString policyText(int v) {
     return QString::number(v);
 }
 
+// The arrow column of a class header is a shade apart from the rest of the header, as in Qt Designer.
+QColor groupArrowShade(const QColor &header) {
+    return header.lightness() < 128 ? header.lighter(170) : header.darker(106);
+}
+
 // An enumeration row picks from a list.
 class PropertyDelegate : public QStyledItemDelegate {
 public:
@@ -223,7 +228,9 @@ public:
     // The name of a class lines up with the names of its properties, which sit one step further in.
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
         if (index.data(KindRole).toInt() == Group && index.column() == 0) {
-            painter->fillRect(option.rect, index.data(Qt::BackgroundRole).value<QBrush>());
+            const QColor header = index.data(Qt::BackgroundRole).value<QBrush>().color();
+            painter->fillRect(option.rect, header);
+            painter->fillRect(option.rect.x(), option.rect.y(), 20, option.rect.height(), groupArrowShade(header));
             QStyleOptionViewItem shifted = option;
             shifted.rect.adjust(20, 0, 0, 0);
             QStyledItemDelegate::paint(painter, shifted, index);
@@ -282,7 +289,8 @@ protected:
     void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override {
         const QVariant tint = index.siblingAtColumn(0).data(Qt::BackgroundRole);
         if (tint.isValid())
-            painter->fillRect(rect, tint.value<QBrush>());
+            painter->fillRect(rect, index.parent().isValid() ? tint.value<QBrush>()
+                                                             : QBrush(groupArrowShade(tint.value<QBrush>().color())));
         // The arrow of a property that opens (geometry, sizePolicy) sits in the column of the class arrows, as in
         // Qt Designer, and the names of properties line up with the names of the classes.
         QRect arrow = rect;

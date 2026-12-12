@@ -73,7 +73,7 @@ set(CPACK_RESOURCE_FILE_LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE)
 set(CPACK_STRIP_FILES ON)
 # Each library and each tool is a component (see NtInstall.cmake). The packages of the distributions are made of
 # groups of them, one package for each group: Development (libnt6-dev, nt6-devel), Tools (nt6-tools), Linguist
-# (nt6-linguist: ntlupdate, ntlrelease and ntlconvert) and Designer (nt6-designer: ntdesigner and the NtDesigner
+# (nt6-linguist: ntlupdate, ntlrelease, ntlconvert and the window ntlinguist) and Designer (nt6-designer: ntdesigner and the NtDesigner
 # library). The installer shows them one by one.
 include(CPackComponent)
 set(CPACK_COMPONENTS_GROUPING ONE_PER_GROUP)
@@ -82,7 +82,7 @@ cpack_add_component_group(Development DISPLAY_NAME "Libraries" EXPANDED
 cpack_add_component_group(Tools DISPLAY_NAME "Tools" EXPANDED
     DESCRIPTION "The programs of Nt.")
 cpack_add_component_group(Linguist DISPLAY_NAME "Nt Linguist"
-    DESCRIPTION "ntlupdate, ntlrelease and ntlconvert, the tools that translate an application.")
+    DESCRIPTION "ntlupdate, ntlrelease and ntlconvert, the tools that translate an application, and ntlinguist, the translator's window.")
 cpack_add_component_group(Designer DISPLAY_NAME "Nt Designer"
     DESCRIPTION "ntdesigner, the form editor for Qt Widgets Designer forms, and the NtDesigner library.")
 cpack_add_component(Base GROUP Development REQUIRED DISPLAY_NAME "CMake package"
@@ -109,7 +109,7 @@ foreach(_nt_component IN LISTS NT_TOOL_COMPONENTS)
         set(_nt_required)
     endif()
     set(_nt_group Tools)
-    if(_nt_component MATCHES "^Tool_ntl(update|release|convert)$")
+    if(_nt_component MATCHES "^Tool_ntl(update|release|convert|inguist)$")
         set(_nt_group Linguist)
     elseif(_nt_component STREQUAL "Tool_ntdesigner")
         set(_nt_group Designer)
@@ -162,7 +162,7 @@ set(CPACK_DEBIAN_LINGUIST_PACKAGE_SECTION devel)
 set(CPACK_DEBIAN_LINGUIST_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_LINGUIST_PACKAGE_RECOMMENDS "libnt6-dev")
 set(CPACK_DEBIAN_LINGUIST_DESCRIPTION
-    "Nt Linguist: ntlupdate, ntlrelease and ntlconvert, lupdate, lrelease and lconvert replacements for Nt")
+    "Nt Linguist: ntlupdate, ntlrelease and ntlconvert, lupdate, lrelease and lconvert replacements for Nt, and ntlinguist, the translator's window")
 
 set(CPACK_DEBIAN_DESIGNER_PACKAGE_NAME nt6-designer)
 set(CPACK_DEBIAN_DESIGNER_PACKAGE_SECTION devel)
@@ -220,7 +220,7 @@ set(CPACK_RPM_TOOLS_PACKAGE_GROUP "Development/Tools")
 set(CPACK_RPM_TOOLS_PACKAGE_SUMMARY "ntmoc, ntrcc, ntuic, ntsb, ntpaths and ndoc for Nt")
 set(CPACK_RPM_LINGUIST_PACKAGE_NAME nt6-linguist)
 set(CPACK_RPM_LINGUIST_PACKAGE_GROUP "Development/Tools")
-set(CPACK_RPM_LINGUIST_PACKAGE_SUMMARY "ntlupdate, ntlrelease and ntlconvert for Nt")
+set(CPACK_RPM_LINGUIST_PACKAGE_SUMMARY "ntlupdate, ntlrelease, ntlconvert and ntlinguist for Nt")
 set(CPACK_RPM_DESIGNER_PACKAGE_NAME nt6-designer)
 set(CPACK_RPM_DESIGNER_PACKAGE_GROUP "Development/Tools")
 set(CPACK_RPM_DESIGNER_PACKAGE_SUMMARY "ntdesigner, a form editor for Qt Widgets Designer forms, for Nt")
@@ -288,9 +288,10 @@ if(TARGET ntbinarycreator AND TARGET ntinstallerbase)
     set(_nt_kind_Essentials_name "Essentials")
     set(_nt_kind_Essentials Core Gui Widgets Network Concurrent Sql Xml UiTools Test)
     # The programs with a window or a workflow of their own: Nt Designer (shown by its library, NtDesigner) and
-    # Nt Linguist, which has no library: ntlupdate stands for it, and the other two tools go with it.
+    # Nt Linguist, which has no library: ntlupdate stands for it, and the other two tools go with it; its window,
+    # ntlinguist, is shown beside it.
     set(_nt_kind_Tools_name "Tools")
-    set(_nt_kind_Tools Designer Tool_ntlupdate)
+    set(_nt_kind_Tools Designer Tool_ntlupdate Tool_ntlinguist)
     set(_nt_kind_Graphics_name "Graphics and Charts")
     set(_nt_kind_Graphics Svg SvgWidgets OpenGL OpenGLWidgets Charts PrintSupport Qml Gltf Barcode)
     set(_nt_kind_Icons_name "Icons")
@@ -349,6 +350,14 @@ if(TARGET ntbinarycreator AND TARGET ntinstallerbase)
         # Selected: qt_add_translations() needs it.
         cpack_ifw_configure_component(Tool_ntlupdate DEFAULT TRUE DISPLAY_NAME "Nt Linguist"
             DESCRIPTION "The translation tools: ntlupdate collects the texts of the sources into TS files, ntlrelease compiles them into .qm files and ntlconvert converts them (XLIFF, PO, phrase books).")
+    endif()
+    # ntlinguist, the translator's window, is an option of its own beside them.
+    if("Tool_ntlinguist" IN_LIST NT_TOOL_COMPONENTS)
+        list(APPEND _nt_kind_Tools_members Tool_ntlinguist)
+        set(_nt_kind_of_Tool_ntlinguist Tools)
+        list(APPEND _nt_ifw_components Tool_ntlinguist)
+        cpack_ifw_configure_component(Tool_ntlinguist DEFAULT TRUE DISPLAY_NAME "Nt Linguist window (ntlinguist)"
+            DESCRIPTION "ntlinguist, the translator's window: it opens TS files side by side, edits, checks and finishes their translations, with guesses from the other messages, as Qt Linguist does.")
     endif()
     set(_nt_kind_priority 100)
     foreach(_nt_kind IN LISTS _nt_kinds)

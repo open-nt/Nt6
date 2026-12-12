@@ -6,13 +6,17 @@
 
 #include <QIconFont>
 #include <QtCore/qdir.h>
+#include <QtCore/qfile.h>
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qsettings.h>
 #include <QtCore/qsortfilterproxymodel.h>
 #include <QtGui/qaction.h>
 #include <QtGui/qevent.h>
+#include <QtGui/qfont.h>
 #include <QtGui/qpainter.h>
+#include <QtGui/qpolygon.h>
 #include <QtGui/qstandarditemmodel.h>
+#include <QtSvg/qsvgrenderer.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qdockwidget.h>
 #include <QtWidgets/qfiledialog.h>
@@ -77,6 +81,59 @@ private:
 QIcon themeIcon(const char *name) {
     const QString n = QString::fromLatin1(name);
     return QIconFont::hasIcon(n) ? QIconFont::icon(n, QApplication::palette().color(QPalette::WindowText)) : QIcon();
+}
+
+// The drawn icon of assets/linguist-icons for the action `name` ("actionOpen" has Open.svg), at the sizes of a tool
+// bar and a menu, faint when disabled; null if there is none.
+QIcon drawnIcon(const QString &name) {
+    const QString file = QStringLiteral(":/nt/linguist-icons/") + name.mid(6) + QStringLiteral(".svg");
+    if (!name.startsWith(QLatin1String("action")) || !QFile::exists(file))
+        return QIcon();
+    QSvgRenderer renderer(file);
+    if (!renderer.isValid())
+        return QIcon();
+    QIcon icon;
+    // One pixmap for each size in pixels, so that a tool bar of 24 and a screen of ratio 2 both find theirs.
+    for (int extent : {16, 20, 24, 32, 40, 48, 64, 96, 128}) {
+        QPixmap pixmap(extent, extent);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        renderer.render(&painter, QRectF(0, 0, extent, extent));
+        painter.end();
+        icon.addPixmap(pixmap);
+        QPixmap faint(pixmap.size());
+        faint.fill(Qt::transparent);
+        QPainter dim(&faint);
+        dim.setOpacity(0.35);
+        dim.drawPixmap(0, 0, pixmap);
+        dim.end();
+        icon.addPixmap(faint, QIcon::Disabled);
+    }
+    return icon;
+}
+
+// The Nt logo, as Nt Designer's About box shows it: a teal hexagon with the white letters.
+QPixmap ntLogo(int size, qreal ratio) {
+    QPixmap pm(QSize(size, size) * ratio);
+    pm.setDevicePixelRatio(ratio);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    const qreal k = size / 256.0;
+    p.scale(k, k);
+    const QColor teal(0x13, 0x97, 0x7f);
+    p.setPen(QPen(teal, 24, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(teal);
+    p.drawPolygon(QPolygonF(
+        {QPointF(128, 24), QPointF(218, 76), QPointF(218, 180), QPointF(128, 232), QPointF(38, 180), QPointF(38, 76)}));
+    QFont f;
+    f.setBold(true);
+    f.setPixelSize(118);
+    p.setFont(f);
+    p.setPen(Qt::white);
+    p.drawText(QRectF(0, 0, 256, 256), Qt::AlignCenter, QStringLiteral("Nt"));
+    return pm;
 }
 
 QTreeView *makeView(QWidget *parent) {
@@ -237,7 +294,7 @@ void MainWindow::createActions() {
         {"actionStatistics", "&Statistics", nullptr, nullptr, nullptr},
         {"actionManual", "&Manual", "F1", nullptr, nullptr},
         {"actionAbout", "About Nt Linguist", nullptr, nullptr, nullptr},
-        {"actionAboutQt", "About Qt", nullptr, nullptr, nullptr},
+        {"actionAboutQt", "About Nt", nullptr, nullptr, nullptr},
         {"actionWhatsThis", "&What's This?", "Shift+F1", "help-about", nullptr},
     };
     for (const Def &d : defs) {
@@ -249,7 +306,9 @@ void MainWindow::createActions() {
                 keys.append(QKeySequence(k));
             a->setShortcuts(keys);
         }
-        if (d.icon)
+        if (const QIcon drawn = drawnIcon(a->objectName()); !drawn.isNull())
+            a->setIcon(drawn);
+        else if (d.icon)
             a->setIcon(themeIcon(d.icon));
         if (d.tip)
             a->setToolTip(QString::fromUtf8(d.tip));
@@ -343,10 +402,16 @@ void MainWindow::createActions() {
         m_messageView->header()->setSortIndicatorShown(false);
     });
     connect(action(QStringLiteral("actionAbout")), &QAction::triggered, this, [this] {
-        QMessageBox::about(this, QStringLiteral("About Nt Linguist"),
-                           QStringLiteral("<h3>Nt Linguist %1</h3><p>Nt Linguist is a tool for adding translations to "
-                                          "Qt and Nt applications.</p><p>Part of Nt, MIT License.</p>")
-                               .arg(QApplication::applicationVersion()));
+        QString version = QApplication::applicationVersion();
+        if (version.isEmpty())
+            version = QString::fromLatin1(qVersion());
+        QMessageBox box(this);
+        box.setWindowTitle(QStringLiteral("About Nt Linguist"));
+        box.setIconPixmap(ntLogo(96, devicePixelRatioF()));
+        box.setText(QStringLiteral("<h3>Nt Linguist</h3><p>Version %1</p><p>Nt Linguist is a tool for adding "
+                                   "translations to Qt and Nt applications.</p><p>Part of Nt, MIT License.</p>")
+                        .arg(version.toHtmlEscaped()));
+        box.exec();
     });
     connect(action(QStringLiteral("actionAboutQt")), &QAction::triggered, this, [] { QApplication::aboutQt(); });
 }

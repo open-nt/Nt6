@@ -246,6 +246,26 @@ int main(int argc, char **argv) {
         window.show();
         CHECK(window.windowTitle() == QStringLiteral("Nt Linguist[*]"));
         CHECK(window.action(QStringLiteral("actionSave")) && !window.action(QStringLiteral("actionSave"))->isEnabled());
+        // The drawn tool bar icons (assets/linguist-icons), at the tool bar's size; the About boxes.
+        for (const char *name :
+             {"actionOpen", "actionSaveAll", "actionDone", "actionAccelerators", "actionPlaceMarkerMatches"})
+            CHECK(window.action(QString::fromLatin1(name))->icon().pixmap(QSize(24, 24)).width() == 24);
+        CHECK(window.action(QStringLiteral("actionAboutQt"))->text() == QStringLiteral("About Nt"));
+        // Both About boxes show the Nt logo and the version.
+        for (const char *name : {"actionAboutQt", "actionAbout"}) {
+            bool logo = false;
+            QString text;
+            QTimer::singleShot(0, [&] {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                    logo = !box->iconPixmap().isNull();
+                    text = box->text();
+                    box->accept();
+                }
+            });
+            window.action(QString::fromLatin1(name))->trigger();
+            CHECK(logo);
+            CHECK(text.contains(QString::fromLatin1(qVersion())) || text.contains(QApplication::applicationVersion()));
+        }
         CHECK(window.openFiles({de}));
         CHECK(window.dataModel()->modelCount() == 1);
         CHECK(window.windowTitle() == QStringLiteral("app_de.ts[*] - Nt Linguist"));

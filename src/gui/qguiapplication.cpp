@@ -3,6 +3,7 @@
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qicon.h>
 
+#include "qcoreapplication_p.h"
 #include "qfont_p.h"
 #include "qicon_p.h"
 #include "qpa/qplatformintegration_p.h"
@@ -58,18 +59,6 @@ GuiState *g_state = nullptr;
 QtPrivate::DesktopSettingsHandler g_desktopSettingsHandler = nullptr;
 QGuiApplication *g_app = nullptr;
 
-// "-platform name", "-platform=name" or "--platform name"; empty when absent.
-QString platformFromArguments(const QStringList &args) {
-    for (qsizetype i = 1; i < args.size(); ++i) {
-        const QString &a = args.at(i);
-        if ((a == QString::fromLatin1("-platform") || a == QString::fromLatin1("--platform")) && i + 1 < args.size())
-            return args.at(i + 1);
-        if (a.startsWith(QString::fromLatin1("-platform=")) || a.startsWith(QString::fromLatin1("--platform=")))
-            return a.mid(a.indexOf(QChar('=')) + 1);
-    }
-    return QString();
-}
-
 bool envSet(const char *name) {
     const char *v = std::getenv(name);
     return v && *v;
@@ -116,10 +105,18 @@ QString chooseDefaultPlatform() {
     \c wasm in a browser (see \l{Nt on the Web}), \c xcb if \c DISPLAY is set and \c offscreen if not. An unknown or unavailable platform
     aborts the program, as in Qt.
 
+    The options that QGuiApplication reads are taken out of \c argc and \c argv, and so out of arguments(), as in
+    Qt: a program that parses its command line, with QCommandLineParser for one, does not see them. \c{-reverse}
+    sets the layout direction to Qt::RightToLeft.
+
     \differences
     Only the functions below exist. There is no clipboard, no style hints, no
     palette or font, no translators, no high-DPI settings, no \c queryKeyboardModifiers()
-    and no session management. The \c{-platform} option stays in arguments().
+    and no session management. Of the command line options of QGuiApplication, only \c{-platform} and \c{-reverse}
+    have an effect; the others (\c{-platformpluginpath}, \c{-platformtheme}, \c{-plugin}, \c{-qwindowtitle},
+    \c{-qwindowgeometry}, \c{-qwindowicon}, \c{-session}, \c{-testability} and \c{-qmljsdebugger=}) are only
+    taken out of the command line. Nt also reads \c{-platform=name}, and leaves the arguments after \c{--} alone, where Qt takes its options
+    from them too.
     Platform options after a colon are read by the \c ssd1322 platform and ignored by the others
     (\c{xcb:foo}). There are no platform plugins:
     the platforms are built in. \c qApp is not redefined by Nt GUI; use \c qGuiApp.
@@ -136,7 +133,20 @@ QString chooseDefaultPlatform() {
 QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc, argv) {
     g_state = new GuiState;
     g_app = this;
-    QString name = platformFromArguments(arguments());
+    // The options of QGuiApplication leave the command line, as in Qt; only -platform and -reverse do something.
+    const QHash<QString, QString> taken = QtPrivate::takeApplicationOptions(argc, argv,
+                                                                            {{"platform", true, true, true},
+                                                                             {"platformpluginpath", true, false, true},
+                                                                             {"platformtheme", true, false, true},
+                                                                             {"plugin", true, false, true},
+                                                                             {"qwindowtitle", true, false, true},
+                                                                             {"qwindowgeometry", true, false, true},
+                                                                             {"qwindowicon", true, false, true},
+                                                                             {"session", true, false, false},
+                                                                             {"reverse", false, false, false},
+                                                                             {"testability", false, false, false},
+                                                                             {"qmljsdebugger", false, true, false}});
+    QString name = taken.value(QStringLiteral("platform"));
     if (name.isEmpty()) {
         const char *env = std::getenv("QT_QPA_PLATFORM");
         if (env)
@@ -162,6 +172,8 @@ QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc
     g_state->integration->initialize();
     QtPrivate::GuiAccess::setPlatformColorScheme(g_state->integration->colorScheme());
     QtPrivate::GuiAccess::applyDesktopSettings();
+    if (taken.contains(QStringLiteral("reverse")))
+        setLayoutDirection(Qt::RightToLeft);
 }
 
 /*!

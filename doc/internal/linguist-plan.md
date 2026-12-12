@@ -450,5 +450,5 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   highlighting (place markers, accelerators, tags; visualized whitespace, NCR mode, length variants, zoom), which needs
   `QSyntaxHighlighter` in Nt Gui.
 * 7d. Help (the manual opens Nt's page), About, What's This, the settings (`open-nt/ntlinguist`), the pictures beside
-  `linguist`'s with Fusion in both, and `ntlinguist` in the `nt6-linguist` package, the installer, a `.desktop` file and
-  the TS MIME type.
+  `linguist`'s with Fusion in both, and `ntlinguist` in the `nt6-linguist` package and the installer (done early, as an
+  option of its own beside Nt Linguist, on request), a `.desktop` file and the TS MIME type.

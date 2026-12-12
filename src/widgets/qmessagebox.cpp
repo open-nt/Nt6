@@ -3,6 +3,8 @@
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
+#include <QtGui/qpainterpath.h>
+#include <QtGui/qpolygon.h>
 #include <QtWidgets/qcheckbox.h>
 #include <QtWidgets/qgridlayout.h>
 #include <QtWidgets/qlabel.h>
@@ -25,14 +27,27 @@ public:
         setFixedSize(kIconSize, kIconSize);
     }
 
+    // A standard icon takes the place of a pixmap, as in Qt.
     void setIcon(QMessageBox::Icon icon) {
         m_icon = icon;
+        if (icon != QMessageBox::NoIcon && !m_pixmap.isNull()) {
+            m_pixmap = QPixmap();
+            setFixedSize(kIconSize, kIconSize);
+        }
         update();
     }
     QPixmap pixmap() const { return m_pixmap; }
+    // A pixmap is shown at its own size, in device-independent pixels, as Qt shows it; the drawn signs are 32 square.
     void setPixmap(const QPixmap &pixmap) {
         m_pixmap = pixmap;
+        setFixedSize(pixmap.isNull() ? QSize(kIconSize, kIconSize) : logicalSize());
         update();
+    }
+
+private:
+    QSize logicalSize() const {
+        const qreal ratio = m_pixmap.devicePixelRatio() > 0 ? m_pixmap.devicePixelRatio() : 1.0;
+        return QSize(qRound(m_pixmap.width() / ratio), qRound(m_pixmap.height() / ratio));
     }
 
 protected:
@@ -40,9 +55,8 @@ protected:
         (void)event;
         if (!m_pixmap.isNull()) {
             QPainter painter(this);
-            const QSize size = m_pixmap.size().scaled(kIconSize, kIconSize, Qt::KeepAspectRatio);
-            painter.drawPixmap(QRect(QPoint((kIconSize - size.width()) / 2, (kIconSize - size.height()) / 2), size),
-                               m_pixmap);
+            painter.setRenderHint(QPainter::SmoothPixmapTransform);
+            painter.drawPixmap(QRect(QPoint(0, 0), logicalSize()), m_pixmap);
             return;
         }
         if (m_icon == QMessageBox::NoIcon)
@@ -591,18 +605,77 @@ void QMessageBox::about(QWidget *parent, const QString &title, const QString &te
     box.exec();
 }
 
+namespace {
+
+// The Nt logo (assets/nt-logo.svg): a teal hexagon with rounded corners and the white letters, `size` pixels square
+// at the device pixel ratio `ratio`.
+QPixmap ntLogo(int size, qreal ratio) {
+    QPixmap pm(QSize(size, size) * ratio);
+    pm.setDevicePixelRatio(ratio);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.scale(size / 256.0, size / 256.0);
+    const QColor teal(0x13, 0x97, 0x7f);
+    p.setPen(QPen(teal, 24, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(teal);
+    p.drawPolygon(QPolygonF(
+        {QPointF(128, 24), QPointF(218, 76), QPointF(218, 180), QPointF(128, 232), QPointF(38, 180), QPointF(38, 76)}));
+    QPainterPath path;
+    path.moveTo(57.05, 179.38);
+    path.lineTo(57.05, 76.62);
+    path.lineTo(86.15, 76.62);
+    path.lineTo(117.35, 164.68);
+    path.lineTo(119.6, 164.68);
+    path.lineTo(119.6, 76.62);
+    path.lineTo(136.25, 76.62);
+    path.lineTo(136.25, 179.38);
+    path.lineTo(107.75, 179.38);
+    path.lineTo(75.8, 91.17);
+    path.lineTo(73.7, 91.17);
+    path.lineTo(73.7, 179.38);
+    path.closeSubpath();
+    path.moveTo(198.35, 118.33);
+    path.lineTo(177.65, 118.33);
+    path.lineTo(177.65, 151.32);
+    path.quadTo(177.65, 160.47, 179, 163.47);
+    path.quadTo(180.35, 166.47, 185.9, 166.47);
+    path.lineTo(198.2, 166.03);
+    path.lineTo(198.95, 179.07);
+    path.quadTo(188.9, 181.03, 183.65, 181.03);
+    path.quadTo(170.9, 181.03, 166.18, 175.18);
+    path.quadTo(161.45, 169.32, 161.45, 153.12);
+    path.lineTo(161.45, 118.33);
+    path.lineTo(151.85, 118.33);
+    path.lineTo(151.85, 104.38);
+    path.lineTo(161.45, 104.38);
+    path.lineTo(161.45, 82.62);
+    path.lineTo(177.65, 82.62);
+    path.lineTo(177.65, 104.38);
+    path.lineTo(198.35, 104.38);
+    path.closeSubpath();
+    p.setPen(Qt::NoPen);
+    p.setBrush(Qt::white);
+    p.drawPath(path);
+    return pm;
+}
+
+} // namespace
+
 /*!
     \since 6.0
 
     Shows a message box that tells about Nt, the library that the application is built with, with the given
-    \a parent and window \a title ("About Nt" if it is empty), and waits for the user.
+    \a parent and window \a title ("About Nt" if it is empty), with the Nt logo, and waits for the user.
 */
 void QMessageBox::aboutQt(QWidget *parent, const QString &title) {
     const QString text =
         tr("<h3>About Nt</h3><p>This program uses Nt version %1, a clean-room implementation of the Qt 6 API "
            "under the MIT license.</p><p>See <a href=\"https://open-nt.org/\">open-nt.org</a>.</p>")
             .arg(QString::fromLatin1(qVersion()));
-    about(parent, title.isEmpty() ? tr("About Nt") : title, text);
+    QMessageBox box(NoIcon, title.isEmpty() ? tr("About Nt") : title, text, Ok, parent);
+    box.setIconPixmap(ntLogo(64, box.devicePixelRatioF()));
+    box.exec();
 }
 
 /*!
@@ -744,7 +817,8 @@ QPixmap QMessageBox::iconPixmap() const { return static_cast<MessageIcon *>(m_ic
 /*!
     \since 6.0
 
-    Shows \a pixmap, scaled to fit, in place of the standard icon. The icon() becomes NoIcon.
+    Shows \a pixmap at its own size (in device-independent pixels) in place of the standard icon. The icon() becomes
+    NoIcon; setIcon() with a standard icon takes its place again.
 */
 void QMessageBox::setIconPixmap(const QPixmap &pixmap) {
     m_icon = NoIcon;

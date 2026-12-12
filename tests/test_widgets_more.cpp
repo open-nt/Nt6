@@ -1877,6 +1877,16 @@ static void testLabelAndSmallClassExtras() {
     px.fill(Qt::red);
     box.setIconPixmap(px);
     CHECK(box.icon() == QMessageBox::NoIcon && !box.iconPixmap().isNull());
+    {
+        // A pixmap is shown at its own size, as in Qt; a standard icon takes its place again.
+        QMessageBox big(QMessageBox::NoIcon, QStringLiteral("t"), QStringLiteral("x"));
+        QPixmap large(96, 96);
+        large.fill(Qt::blue);
+        big.setIconPixmap(large);
+        CHECK(big.sizeHint().height() >= 96);
+        big.setIcon(QMessageBox::Information);
+        CHECK(big.iconPixmap().isNull() && big.sizeHint().height() < 96);
+    }
     box.setTextInteractionFlags(Qt::TextSelectableByMouse);
     CHECK(box.textInteractionFlags() == Qt::TextSelectableByMouse);
     box.setOption(QMessageBox::Option::DontUseNativeDialog);

@@ -17,6 +17,8 @@
 #include <QtGui/qpixmap.h>
 #include <QtGui/qpalette.h>
 #include <QtGui/qpainter.h>
+#include <QtGui/qpen.h>
+#include <QtGui/qpolygon.h>
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qcolordialog.h>
@@ -348,6 +350,42 @@ protected:
     }
 };
 
+// A small picture of a cursor shape, as Qt Designer shows beside the name of the cursor.
+QIcon cursorIcon(Qt::CursorShape shape) {
+    QPixmap pix(32, 32);
+    pix.setDevicePixelRatio(2.0);
+    pix.fill(Qt::transparent);
+    QPainter p(&pix);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(Qt::black, 1));
+    p.setBrush(Qt::white);
+    switch (shape) {
+    case Qt::CrossCursor:
+        p.drawLine(8, 1, 8, 15);
+        p.drawLine(1, 8, 15, 8);
+        break;
+    case Qt::IBeamCursor:
+        p.drawLine(8, 2, 8, 14);
+        p.drawLine(5, 2, 11, 2);
+        p.drawLine(5, 14, 11, 14);
+        break;
+    case Qt::SizeHorCursor:
+    case Qt::SizeVerCursor: {
+        if (shape == Qt::SizeVerCursor)
+            p.translate(16, 0), p.rotate(90);
+        p.drawPolygon(QPolygonF({QPointF(1, 8), QPointF(5, 4), QPointF(5, 7), QPointF(11, 7), QPointF(11, 4),
+                                 QPointF(15, 8), QPointF(11, 12), QPointF(11, 9), QPointF(5, 9), QPointF(5, 12)}));
+        break;
+    }
+    default:
+        p.drawPolygon(QPolygonF({QPointF(3, 1), QPointF(3, 13), QPointF(6, 10), QPointF(8.5, 15), QPointF(10.5, 14),
+                                 QPointF(8, 9), QPointF(12, 9)}));
+        break;
+    }
+    p.end();
+    return QIcon(pix);
+}
+
 QList<QVariant> variantList(const QList<int> &values) {
     QList<QVariant> out;
     for (int v : values)
@@ -525,6 +563,12 @@ void PropertyEditor::fill(QTreeWidgetItem *item, const QVariant &value, const QM
             QPixmap swatch(12, 12);
             swatch.fill(value.value<QColor>());
             item->setData(1, Qt::DecorationRole, QVariant::fromValue(QIcon(swatch)));
+        } else if (type == QMetaType::QCursor) {
+            const Qt::CursorShape shape = value.value<QCursor>().shape();
+            QString name = dialogText(value, type);
+            name.remove(QStringLiteral("Cursor"));
+            item->setText(1, name);
+            item->setData(1, Qt::DecorationRole, QVariant::fromValue(cursorIcon(shape)));
         } else {
             item->setData(1, Qt::DecorationRole, QVariant());
         }
@@ -588,6 +632,12 @@ void PropertyEditor::rebuild() {
             const QColor rowTint = rowColour(groupIndex, group->childCount() % 2 == 0);
             item->setBackground(0, rowTint);
             item->setBackground(1, rowTint);
+            // The parts of a property that opens (font, geometry) carry the colour of the section too, in the other shade.
+            const QColor partTint = rowColour(groupIndex, group->childCount() % 2 != 0);
+            for (int i = 0; i < item->childCount(); ++i) {
+                item->child(i)->setBackground(0, partTint);
+                item->child(i)->setBackground(1, partTint);
+            }
             QFont f = item->font(0);
             f.setBold(m_form->isPropertyChanged(w, info.name));
             item->setFont(0, f);

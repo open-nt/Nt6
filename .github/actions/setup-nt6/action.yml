@@ -1,0 +1,78 @@
+# MIT License - see LICENSE
+#
+# Installs Nt from the apt repository at https://packages.open-nt.org (final releases only), so
+# that a workflow can build against it with find_package(Qt6) without building Nt itself:
+#
+#   - uses: open-nt/Nt6/.github/actions/setup-nt6@main
+#     with:
+#       version: latest          # or a release, such as 6.2.1
+#
+# Works on the Ubuntu runners (22.04, 24.04, 26.04; amd64 and arm64) and in ubuntu:* job
+# containers, where it runs as root without sudo. For a job with nothing to install, use the
+# image ghcr.io/open-nt/nt6 instead (packaging/container/Dockerfile).
+name: Set up Nt 6
+description: Installs Nt 6 (libnt6-dev, nt6-tools) from packages.open-nt.org on Ubuntu.
+
+inputs:
+  version:
+    description: The Nt release to install, such as 6.2.1, or latest.
+    default: latest
+  packages:
+    description: The packages to install. libnt6-dev also brings the libraries it needs to link.
+    default: libnt6-dev nt6-tools
+  extra-packages:
+    description: More packages to install in the same step, such as cmake g++ ninja-build.
+    default: cmake g++ ninja-build
+
+outputs:
+  version:
+    description: The Nt version that was installed.
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        NT_VERSION: ${{ inputs.version }}
+        NT_PACKAGES: ${{ inputs.packages }}
+        NT_EXTRA: ${{ inputs.extra-packages }}
+      run: |
+        set -euo pipefail
+        sudo=; [ "$(id -u)" -eq 0 ] || sudo=sudo
+        export DEBIAN_FRONTEND=noninteractive
+        . /etc/os-release
+        if [ "${ID:-}" != ubuntu ]; then
+          echo "::error::setup-nt6 supports Ubuntu only (found ${ID:-unknown}); see doc/install.h for dnf and pacman."
+          exit 1
+        fi
+        if ! command -v curl > /dev/null; then
+          $sudo apt-get update -qq
+          $sudo apt-get install -y -qq --no-install-recommends ca-certificates curl
+        fi
+        $sudo install -d -m 0755 /etc/apt/keyrings
+        $sudo curl -fsSLo /etc/apt/keyrings/nt6.gpg https://packages.open-nt.org/nt6.gpg
+        printf 'Types: deb\nURIs: https://packages.open-nt.org\nSuites: %s\nComponents: main\nSigned-By: /etc/apt/keyrings/nt6.gpg\n' \
+          "$VERSION_CODENAME" | $sudo tee /etc/apt/sources.list.d/nt6.sources > /dev/null
+        $sudo apt-get update -qq
+        pkgs=()
+        for p in $NT_PACKAGES; do
+          if [ "$NT_VERSION" = latest ]; then
+            pkgs+=("$p")
+          else
+            # The repository's versions carry a distribution suffix (6.2.1-1~ubuntu24.04).
+            v=$(apt-cache madison "$p" | awk -v want="$NT_VERSION" '{ split($3, a, "-"); if (a[1] == want) { print $3; exit } }')
+            if [ -z "$v" ]; then
+              echo "::error::Nt $NT_VERSION has no $p for $VERSION_CODENAME at packages.open-nt.org."
+              exit 1
+            fi
+            pkgs+=("$p=$v")
+          fi
+        done
+        # shellcheck disable=SC2086
+        $sudo apt-get install -y -qq --no-install-recommends "${pkgs[@]}" $NT_EXTRA
+        installed=$(dpkg-query -W -f='${Version}' libnt6-dev 2>/dev/null || dpkg-query -W -f='${Version}' "${pkgs[0]%%=*}")
+        installed=${installed%%-*}
+        echo "version=$installed" >> "$GITHUB_OUTPUT"
+        echo "Installed Nt $installed"

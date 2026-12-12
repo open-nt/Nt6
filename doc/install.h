@@ -270,6 +270,41 @@
     running Ubuntu 24.04 that has no container runtime, such as a Jetson, pass
     \c{-DNT_SNAPCRAFT_ARGS=--destructive-mode}.
 
+    \section1 GitHub Actions
+
+    A project that builds against Nt on GitHub's hosted runners can install
+    it from the apt repository with the \c setup-nt6 action, on the Ubuntu
+    runners and in \c ubuntu:* job containers:
+
+    \code
+    steps:
+      - uses: actions/checkout@v4
+      - uses: open-nt/Nt6/.github/actions/setup-nt6@main
+        with:
+          version: latest        # or a release, such as 6.2.1
+      - run: cmake -S . -B build -G Ninja && cmake --build build
+    \endcode
+
+    It installs \c libnt6-dev, \c nt6-tools, CMake, g++ and Ninja; the
+    \c packages and \c extra-packages inputs change the lists. A job can
+    also run in the image \c ghcr.io/open-nt/nt6, which has all of them
+    and Xvfb already installed, so it has no install step:
+
+    \code
+    jobs:
+      build:
+        runs-on: ubuntu-latest
+        container: ghcr.io/open-nt/nt6:latest
+        steps:
+          - uses: actions/checkout@v4
+          - run: cmake -S . -B build -G Ninja && cmake --build build
+    \endcode
+
+    \c latest is the latest release on Ubuntu 24.04. A release (\c 6.2.1),
+    its minor series (\c 6.2), an Ubuntu release (\c 22.04, \c 26.04) or
+    both (\c 6.2.1-26.04) pick another; the images are for amd64 and
+    arm64. Both hold final releases only.
+
     \section1 Using Nt
 
     The headers are in \c{/usr/include/nt6}, away from the headers of a Qt

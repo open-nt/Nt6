@@ -164,3 +164,12 @@ jobs:
     needs: [release]
     uses: ./.github/workflows/r2-repos.yml
     secrets: inherit
+
+  container:
+    name: CI image ghcr.io/open-nt/nt6
+    if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')
+    needs: [r2-repos]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/container.yml

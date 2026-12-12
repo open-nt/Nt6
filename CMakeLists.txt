@@ -2325,7 +2325,7 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
     # ntlinguist: the translator's window, Qt Linguist's counterpart (Widgets). Its window is tested too.
     if(TARGET NtWidgets AND NOT NT_ZEPHYR)
         set(NT_LINGUIST_APP_SOURCES tools/ntlinguist/datamodel.cpp tools/ntlinguist/mainwindow.cpp
-            tools/ntlinguist/messageeditor.cpp tools/ntlinguist/messagemodel.cpp)
+            tools/ntlinguist/messageeditor.cpp tools/ntlinguist/messagemodel.cpp tools/ntlinguist/validator.cpp)
         add_executable(ntlinguist tools/ntlinguist/main.cpp ${NT_LINGUIST_APP_SOURCES})
         target_include_directories(ntlinguist PRIVATE tools/ntlinguist)
         target_compile_definitions(ntlinguist PRIVATE NT_VERSION_STRING="${NT_VERSION}")

@@ -6,6 +6,7 @@
 #include "datamodel.h"
 #include "mainwindow.h"
 #include "messageeditor.h"
+#include "validator.h"
 
 #include <QtCore/QtCore>
 #include <QtGui/QtGui>
@@ -109,10 +110,123 @@ QByteArray readFile(const QString &path) {
 
 QByteArray utf8(const char *s) { return QByteArray(s); }
 
+const QString kAccelMissing = QStringLiteral("Accelerator possibly missing in translation.");
+const QString kAccelSuperfluous = QStringLiteral("Accelerator possibly superfluous in translation.");
+const QString kMarkers = QStringLiteral("Translation does not refer to the same place markers as in the source text.");
+const QString kNumerus = QStringLiteral("Translation does not contain the necessary %n/%Ln place marker.");
+const QString kPunctuation = QStringLiteral("Translation does not end with the same punctuation as the source text.");
+const QString kWhitespace =
+    QStringLiteral("Translation does not have same leading and trailing whitespace as the source text.");
+
+// The warnings for `source` translated as `translations` (several for a plural message) into German.
+QStringList check(const QString &source, const QStringList &translations, bool plural = false,
+                  Message::Type type = Message::Type::Finished, const Checks &checks = Checks()) {
+    Message m;
+    m.sourceText = source;
+    m.translations = translations;
+    m.plural = plural;
+    m.type = type;
+    return validate(m, checks, singleNumberForms(QStringLiteral("de_DE")));
+}
+
+QStringList check(const QString &source, const QString &translation) { return check(source, QStringList{translation}); }
+
 } // namespace
+
+// The cases recorded from Qt Linguist 6.10, with the warnings it gave.
+static void testValidator() {
+    const QStringList none;
+    CHECK(check(QStringLiteral("&Open"), QStringLiteral("Öffnen")) == QStringList{kAccelMissing});
+    CHECK(check(QStringLiteral("Open"), QStringLiteral("Ö&ffnen")) == QStringList{kAccelSuperfluous});
+    CHECK(check(QStringLiteral("A && B"), QStringLiteral("A und B")) == none);
+    CHECK(check(QStringLiteral("A && B"), QStringLiteral("A && B")) == none);
+    CHECK(check(QStringLiteral("&Open"), QStringLiteral("Ö&ffnen")) == none);
+    CHECK(check(QStringLiteral("Open&"), QStringLiteral("Öffnen")) == none);
+    CHECK(check(QStringLiteral("&Open &Now"), QStringLiteral("&Öffnen")) == none);
+
+    CHECK(check(QStringLiteral("Done."), QStringLiteral("Fertig")) == QStringList{kPunctuation});
+    CHECK(check(QStringLiteral("Done."), QStringLiteral("Fertig!")) == QStringList{kPunctuation});
+    CHECK(check(QStringLiteral("Done"), QStringLiteral("Fertig.")) == QStringList{kPunctuation});
+    CHECK(check(QStringLiteral("Wait:"), QStringLiteral("Warte")) == QStringList{kPunctuation});
+    CHECK(check(QStringLiteral("Wait;"), QStringLiteral("Warte")) == none);
+    CHECK(check(QStringLiteral("Wait,"), QStringLiteral("Warte")) == none);
+    CHECK(check(QStringLiteral("Really?"), QStringLiteral("Wirklich?")) == none);
+    CHECK(check(QStringLiteral("Stop!"), QStringLiteral("Halt")) == QStringList{kPunctuation});
+    CHECK(check(QStringLiteral("More..."), QStringLiteral("Mehr")) == QStringList{kPunctuation});
+    CHECK(check(QStringLiteral("More..."), QStringLiteral("Mehr.")) == QStringList{kPunctuation});
+    CHECK(check(QStringLiteral("More…"), QStringLiteral("Mehr")) == QStringList{kPunctuation});
+    CHECK(check(QStringLiteral("Go)"), QStringLiteral("Los")) == none);
+    CHECK(check(QStringLiteral("Done."), QStringLiteral("完了。")) == none);
+    CHECK(check(QStringLiteral("Done"), QStringLiteral("完了。")) == QStringList{kPunctuation});
+    CHECK(check(QStringLiteral("Go!"), QStringLiteral("Los！")) == none);
+    CHECK(check(QStringLiteral("Why?"), QStringLiteral("Warum？")) == none);
+    CHECK(check(QStringLiteral("To:"), QStringLiteral("An：")) == none);
+    CHECK(check(QStringLiteral("Why?"), QStringLiteral("Warum!")) == none);
+
+    CHECK(check(QStringLiteral("Hello"), QStringLiteral("Hallo ")) == QStringList{kWhitespace});
+    CHECK(check(QStringLiteral(" Lead"), QStringLiteral("Lead")) == QStringList{kWhitespace});
+    CHECK(check(QStringLiteral("Lead"), QStringLiteral(" Lead")) == QStringList{kWhitespace});
+    CHECK(check(QStringLiteral("Trail "), QStringLiteral("Trail")) == QStringList{kWhitespace});
+    CHECK(check(QStringLiteral("  Two"), QStringLiteral(" Two")) == QStringList{kWhitespace});
+    CHECK(check(QStringLiteral("Tab\t"), QStringLiteral("Tab ")) == QStringList{kWhitespace});
+    CHECK(check(QStringLiteral("Line\n"), QStringLiteral("Line")) == QStringList{kWhitespace});
+    CHECK(check(QStringLiteral("A\u00a0"), QStringLiteral("A")) == QStringList{kWhitespace});
+
+    CHECK(check(QStringLiteral("%1 of %2"), QStringLiteral("%2 von %1")) == none);
+    CHECK(check(QStringLiteral("%1 of %2"), QStringLiteral("%1 von %1")) == QStringList{kMarkers});
+    CHECK(check(QStringLiteral("%1"), QStringLiteral("%1 %2")) == QStringList{kMarkers});
+    CHECK(check(QStringLiteral("%1"), QStringLiteral("%1 %1")) == QStringList{kMarkers});
+    CHECK(check(QStringLiteral("%1 %1"), QStringLiteral("%1")) == QStringList{kMarkers});
+    CHECK(check(QStringLiteral("%L1 files"), QStringLiteral("%1 Dateien")) == QStringList{kMarkers});
+    CHECK(check(QStringLiteral("%1%"), QStringLiteral("%1 %")) == none);
+    CHECK(check(QStringLiteral("100%"), QStringLiteral("100 %")) == none);
+    CHECK(check(QStringLiteral("%10 x"), QStringLiteral("%1 x")) == QStringList{kMarkers});
+    CHECK(check(QStringLiteral("%1 x"), QStringLiteral("%01 x")) == none);
+    CHECK(check(QStringLiteral("%1%2"), QStringLiteral("%2%1")) == none);
+    CHECK(check(QStringLiteral("Hi %n"), QStringLiteral("Hallo")) == none);
+
+    // All four, in Qt Linguist's order.
+    CHECK(check(QStringLiteral(" &Save %1?"), QStringLiteral("Speichern")) ==
+          (QStringList{kAccelMissing, kMarkers, kPunctuation, kWhitespace}));
+    // Unfinished translations are checked, empty, obsolete and vanished ones are not.
+    CHECK(check(QStringLiteral("Save"), {QStringLiteral("Sichern.")}, false, Message::Type::Unfinished) ==
+          QStringList{kPunctuation});
+    CHECK(check(QStringLiteral("Draft."), {QString()}, false, Message::Type::Unfinished) == none);
+    CHECK(check(QStringLiteral("&Save"), {QStringLiteral("Spei&chern")}, false, Message::Type::Vanished) == none);
+    CHECK(check(QStringLiteral("Draft."), {QStringLiteral("Entwurf")}, false, Message::Type::Obsolete) == none);
+
+    // Plural forms: each is checked; the German singular, taken by n == 1 alone, may leave out %n.
+    const QString files = QStringLiteral("%n file(s)");
+    CHECK(check(files, {QStringLiteral("%n Datei"), QStringLiteral("%n Dateien")}, true) == none);
+    CHECK(check(files, {QStringLiteral("Eine Datei"), QStringLiteral("%n Dateien")}, true) == none);
+    CHECK(check(files, {QStringLiteral("%n Datei"), QString()}, true) == none);
+    CHECK(check(files, {QStringLiteral("%n Datei"), QStringLiteral("Dateien")}, true) == QStringList{kNumerus});
+    CHECK(check(QStringLiteral("%Ln file(s)"), {QStringLiteral("%Ln Datei"), QStringLiteral("%n Dateien")}, true) ==
+          none);
+    CHECK(check(QStringLiteral("%n file(s)."), {QStringLiteral("%n Datei"), QStringLiteral("%n Dateien.")}, true) ==
+          QStringList{kPunctuation});
+
+    // A check that is off gives no warning.
+    Checks off;
+    off.accelerators = false;
+    CHECK(check(QStringLiteral("&Open"), {QStringLiteral("Öffnen")}, false, Message::Type::Finished, off) == none);
+
+    // The forms a single count takes: the singular of German and Polish; Japanese has one form for every count.
+    CHECK(singleNumberForms(QStringLiteral("de_DE")) == (QList<bool>{true, false}));
+    CHECK(singleNumberForms(QStringLiteral("pl_PL")) == (QList<bool>{true, false, false}));
+    CHECK(singleNumberForms(QStringLiteral("ja_JP")) == QList<bool>{false});
+
+    // Likeness: equal when only case and whitespace differ; nothing in common gives 0.
+    CHECK(similarity(QStringLiteral(" Ready "), QStringLiteral("ready")) == 1.0);
+    CHECK(similarity(QStringLiteral("Open file"), QStringLiteral("Save changes?")) < kGuessThreshold);
+    CHECK(similarity(QStringLiteral("&Open file"), QStringLiteral("Open file")) > 0.8);
+    CHECK(similarity(QStringLiteral("&Open file"), QStringLiteral("Open a file")) >= kGuessThreshold);
+    CHECK(similarity(QStringLiteral("abc"), QStringLiteral("xyz")) == 0.0);
+}
 
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
+    testValidator();
     QApplication::setOrganizationName(QStringLiteral("NtLinguistTest"));
     QApplication::setApplicationName(QStringLiteral("ntlinguist-test"));
     QTemporaryDir config;
@@ -159,6 +273,51 @@ int main(int argc, char **argv) {
         CHECK(strings->columnWidth(1) > 100);
         CHECK(strings->isColumnHidden(2));
         CHECK(window.messageEditor()->message() == 0);
+
+        // The warnings of the current message, "&Open file" -> "Datei öffnen", in the Warnings dock and the status
+        // bar, and its icon; none once the check is off.
+        QListWidget *warnings = window.warningsView();
+        CHECK(warnings->count() == 1 && warnings->item(0)->text() == kAccelMissing);
+        CHECK(window.statusBar()->currentMessage() == kAccelMissing);
+        CHECK(window.dataModel()->hasWarnings(0, 0, 0) && window.dataModel()->contextHasWarnings(0, 0));
+        CHECK(window.dataModel()->warnings(0, 3, 0) == QStringList{kWhitespace});
+        CHECK(window.dataModel()->warnings(0, 4, 0).isEmpty());
+        CHECK(contexts->index(0, 0).data(Qt::ToolTipRole).toString() ==
+              QStringLiteral("Completion status for Deutsch (Deutschland)"));
+        CHECK(contexts->index(0, 2).data(Qt::ToolTipRole).toString() ==
+              QStringLiteral("3 unfinished message(s) left."));
+        window.action(QStringLiteral("actionAccelerators"))->setChecked(false);
+        CHECK(warnings->count() == 0 && window.statusBar()->currentMessage().isEmpty());
+        CHECK(!window.dataModel()->hasWarnings(0, 0, 0));
+        window.action(QStringLiteral("actionAccelerators"))->setChecked(true);
+        CHECK(warnings->count() == 1);
+
+        // The guesses: the message itself, then the likest translated source texts of every context; none of the
+        // unfinished ones ("Save changes?").
+        QAbstractItemModel *phrases = window.phraseView()->model();
+        CHECK(phrases->headerData(2, Qt::Horizontal).toString() == QStringLiteral("Definition"));
+        CHECK(phrases->rowCount() >= 2);
+        CHECK(phrases->index(0, 0).data().toString() == QStringLiteral("&Open file") &&
+              phrases->index(0, 1).data().toString() == QStringLiteral("Datei öffnen") &&
+              phrases->index(0, 2).data().toString() == QStringLiteral("Guess from 'Editor' (Ctrl+1)"));
+        CHECK(phrases->index(1, 0).data().toString() == QStringLiteral("Open file") &&
+              phrases->index(1, 2).data().toString() == QStringLiteral("Guess from 'Other' (Ctrl+2)"));
+        for (int r = 0; r < phrases->rowCount(); ++r)
+            CHECK(phrases->index(r, 0).data().toString() != QStringLiteral("Save changes?"));
+        window.action(QStringLiteral("actionShowFewerGuesses"))->trigger();
+        window.action(QStringLiteral("actionShowFewerGuesses"))->trigger();
+        window.action(QStringLiteral("actionShowFewerGuesses"))->trigger();
+        window.action(QStringLiteral("actionShowFewerGuesses"))->trigger();
+        CHECK(phrases->rowCount() == 1);
+        window.action(QStringLiteral("actionResetGuessesToDefault"))->trigger();
+        CHECK(phrases->rowCount() >= 2);
+        window.action(QStringLiteral("actionDisplayGuesses"))->setChecked(false);
+        CHECK(phrases->rowCount() == 0);
+        window.action(QStringLiteral("actionDisplayGuesses"))->setChecked(true);
+        // " Ready " is shown simplified.
+        window.setCurrentMessage(0, 3);
+        CHECK(phrases->rowCount() == 1 && phrases->index(0, 0).data().toString() == QStringLiteral("Ready"));
+        window.setCurrentMessage(0, 0);
 
         // Done and Next finishes "Save changes?" and moves to the next unfinished message, "Copy %1 to %2".
         window.setCurrentMessage(0, 1);
@@ -217,6 +376,23 @@ int main(int argc, char **argv) {
         CHECK(window.messageView()->columnWidth(2) > 100);
         CHECK(window.dataModel()->model(1)->languageName() == QStringLiteral("polski"));
         CHECK(window.dataModel()->model(1)->formNames().size() == 3);
+        // With two languages, each warning names its language.
+        window.setCurrentMessage(0, 3);
+        CHECK(window.warningsView()->count() == 2);
+        CHECK(window.warningsView()->count() == 2 &&
+              window.warningsView()->item(0)->text() == QStringLiteral("Deutsch (Deutschland): ") + kWhitespace &&
+              window.warningsView()->item(1)->text() == QStringLiteral("polski: ") + kWhitespace);
+        CHECK(window.statusBar()->currentMessage() == QStringLiteral("Deutsch (Deutschland): ") + kWhitespace);
+        // Ctrl+2 puts the second guess, "&Open file" of Editor, in the translation of "Open file" of Other.
+        window.setCurrentMessage(1, 0);
+        CHECK(window.phraseView()->model()->index(1, 0).data().toString() == QStringLiteral("&Open file"));
+        window.messageEditor()->focusTranslation(0);
+        if (FormatTextEdit *e = window.messageEditor()->currentEditor())
+            e->clear();
+        CHECK(window.dataModel()->message(1, 0, 0)->translations.value(0).isEmpty());
+        window.action(QStringLiteral("actionGuess2"))->trigger();
+        CHECK(window.dataModel()->message(1, 0, 0)->translations.value(0) == QStringLiteral("Datei öffnen"));
+        window.dataModel()->model(0)->setModified(false); // no prompt on close
         window.action(QStringLiteral("actionCloseAll"))->trigger();
         CHECK(window.dataModel()->modelCount() == 0);
         CHECK(window.windowTitle() == QStringLiteral("Nt Linguist[*]"));

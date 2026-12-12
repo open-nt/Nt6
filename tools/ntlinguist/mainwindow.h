@@ -12,8 +12,10 @@
 class QAction;
 class QDockWidget;
 class QLabel;
+class QListWidget;
 class QMenu;
 class QSortFilterProxyModel;
+class QStandardItemModel;
 class QToolBar;
 class QTreeView;
 
@@ -36,6 +38,13 @@ public:
     MessageEditor *messageEditor() const { return m_editor; }
     QTreeView *contextView() const { return m_contextView; }
     QTreeView *messageView() const { return m_messageView; }
+    // The Warnings dock's list: the warnings of the current message, each file's prefixed with its language's name
+    // when more than one is open.
+    QListWidget *warningsView() const { return m_warnings; }
+    // The Phrases and guesses dock's view: Source phrase, Translation and Definition ("Guess from 'Editor' (Ctrl+1)").
+    QTreeView *phraseView() const { return m_phrases; }
+    // Puts guess `index` (from 0) in the current translation, as Ctrl+1 and the following do.
+    void useGuess(int index);
     // The current message: its context and index, -1 if none.
     int currentContext() const;
     int currentMessage() const;
@@ -81,6 +90,9 @@ private:
     QList<int> messageOrder(int context) const;
     void done(bool andNext);
     void copyFromSource();
+    void updateChecks();
+    void updateWarnings();
+    void updateGuesses();
 
     MultiDataModel *m_data;
     ContextModel *m_contextModel;
@@ -89,6 +101,12 @@ private:
     QSortFilterProxyModel *m_messageProxy;
     QTreeView *m_contextView = nullptr;
     QTreeView *m_messageView = nullptr;
+    QListWidget *m_warnings = nullptr;
+    QTreeView *m_phrases = nullptr;
+    QStandardItemModel *m_phraseModel = nullptr;
+    QList<MultiDataModel::Guess> m_guesses;
+    int m_guessLimit = kDefaultGuesses;
+    static constexpr int kDefaultGuesses = 5;
     MessageEditor *m_editor;
     QLabel *m_counter = nullptr;
     QLabel *m_modified = nullptr;

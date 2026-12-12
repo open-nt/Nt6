@@ -91,7 +91,8 @@ int numerusForm(const QByteArray &rules, int n) {
         case OpBetween:
             if (i >= size)
                 return false;
-            v = left >= right && left <= r[i++];
+            v = left >= right;
+            v = left <= r[i++] && v; // the upper bound is read whatever the lower gives
             break;
         default:
             return false;

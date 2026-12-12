@@ -164,6 +164,23 @@ static void testRoundTrip() {
     CHECK(qtTrId("app-hello") == QLatin1String("Hallo ID") &&
           QCoreApplication::translate("Ctx", "Plain") == QLatin1String("Schlicht"));
     QCoreApplication::removeTranslator(&tr);
+
+    // Arabic has six forms; its ranges (3-10, 11-99 of n % 100) are read whether or not n is below them.
+    Translator arabic;
+    arabic.language = QStringLiteral("ar");
+    Message forms;
+    forms.context = QStringLiteral("Window");
+    forms.sourceText = QStringLiteral("%n file(s)");
+    forms.plural = true;
+    forms.translations = {QStringLiteral("f0"), QStringLiteral("f1"), QStringLiteral("f2"),
+                          QStringLiteral("f3"), QStringLiteral("f4"), QStringLiteral("f5")};
+    arabic.messages.append(forms);
+    const QByteArray ar = writeQm(arabic, QmOptions(), nullptr);
+    CHECK(tr.load(reinterpret_cast<const uchar *>(ar.constData()), int(ar.size())));
+    QStringList got;
+    for (int n : {0, 1, 2, 3, 10, 11, 99, 100, 102, 103, 111})
+        got.append(tr.translate("Window", "%n file(s)", nullptr, n));
+    CHECK(got.join(u' ') == QLatin1String("f0 f1 f2 f3 f3 f4 f4 f5 f5 f3 f4"));
 }
 
 static void testNumerusRules() {
@@ -194,6 +211,21 @@ static void testNumerusFormNames() {
         "to ts ug uk ur uz vo wa wo xh yi zu");
     for (const QString &language : languages.split(u' '))
         CHECK(numerusFormNames(language).size() == numerusFormCount(language));
+}
+
+static void testNumerusForm() {
+    const auto forms = [](const char *language, std::initializer_list<int> counts) {
+        const QByteArray rules = numerusRules(QString::fromLatin1(language));
+        QList<int> result;
+        for (int n : counts)
+            result.append(numerusForm(rules, n));
+        return result;
+    };
+    CHECK(forms("de", {0, 1, 2, 21}) == (QList<int>{1, 0, 1, 1}));
+    CHECK(forms("fr", {0, 1, 2}) == (QList<int>{0, 0, 1}));
+    CHECK(forms("pl", {1, 2, 4, 5, 12, 22, 25, 101}) == (QList<int>{0, 1, 1, 2, 2, 1, 2, 2}));
+    CHECK(forms("ar", {0, 1, 2, 3, 10, 11, 99, 100, 102}) == (QList<int>{0, 1, 2, 3, 3, 4, 4, 5, 5}));
+    CHECK(forms("ja", {0, 1, 2}) == (QList<int>{0, 0, 0}));
 }
 
 static QString run(const QStringList &args, int *exitCode, QString *errors = nullptr) {
@@ -318,6 +350,7 @@ int main(int argc, char **argv) {
     testRoundTrip();
     testNumerusRules();
     testNumerusFormNames();
+    testNumerusForm();
     testCommandLine();
     testExtractUi();
     if (g_failures == 0)

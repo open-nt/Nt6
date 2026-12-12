@@ -12,11 +12,13 @@
 #include <QtGui/qaction.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
+#include <QtGui/qstandarditemmodel.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qdockwidget.h>
 #include <QtWidgets/qfiledialog.h>
 #include <QtWidgets/qheaderview.h>
 #include <QtWidgets/qlabel.h>
+#include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qmenu.h>
 #include <QtWidgets/qmenubar.h>
 #include <QtWidgets/qmessagebox.h>
@@ -24,6 +26,8 @@
 #include <QtWidgets/qstyleditemdelegate.h>
 #include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtreeview.h>
+
+#include <algorithm>
 
 namespace NtLinguistApp {
 
@@ -137,13 +141,19 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_data(new MultiD
         updateCounter();
         updateActions();
     });
-    connect(m_data, &MultiDataModel::messageChanged, this, [this] { updateCounter(); });
+    connect(m_data, &MultiDataModel::messageChanged, this, [this](int context, int message) {
+        updateCounter();
+        if (context == m_messageModel->context() && message == currentMessage())
+            updateWarnings();
+    });
+    connect(m_data, &MultiDataModel::checksChanged, this, &MainWindow::updateWarnings);
     connect(m_data, &MultiDataModel::modifiedChanged, this, [this] {
         updateTitle();
         updateActions();
     });
     connect(m_editor, &MessageEditor::editorChanged, this, &MainWindow::updateActions);
     connect(m_editor, &MessageEditor::currentModelChanged, this, &MainWindow::updateActions);
+    connect(m_editor, &MessageEditor::currentModelChanged, this, &MainWindow::updateGuesses);
     connect(qApp, &QApplication::focusChanged, this, [this] { updateActions(); });
 
     QSettings settings;
@@ -251,7 +261,7 @@ void MainWindow::createActions() {
         action(QString::fromLatin1(name))->setChecked(true);
     }
     action(QStringLiteral("actionLengthVariants"))->setCheckable(true);
-    // What the next steps of the port bring (validation, phrase books, find, printing, previews) is not there yet.
+    // What the next steps of the port bring (phrase books, find, printing, previews) is not there yet.
     for (const char *name : {"actionPrint",
                              "actionFind",
                              "actionFindPrev",
@@ -259,24 +269,16 @@ void MainWindow::createActions() {
                              "actionSearchAndTranslate",
                              "actionBatchTranslation",
                              "actionTranslationFileSettings",
-                             "actionAccelerators",
-                             "actionSurroundingWhitespace",
-                             "actionEndingPunctuation",
                              "actionPhraseMatches",
-                             "actionPlaceMarkerMatches",
                              "actionNewPhraseBook",
                              "actionOpenPhraseBook",
                              "actionAddToPhraseBook",
-                             "actionDisplayGuesses",
                              "actionQmlPreview",
                              "actionLengthVariants",
                              "actionVisualizeWhitespace",
                              "actionIncreaseZoom",
                              "actionDecreaseZoom",
                              "actionResetZoomToDefault",
-                             "actionShowMoreGuesses",
-                             "actionShowFewerGuesses",
-                             "actionResetGuessesToDefault",
                              "actionStatistics",
                              "actionManual",
                              "actionWhatsThis"})
@@ -312,6 +314,28 @@ void MainWindow::createActions() {
     connect(action(QStringLiteral("actionDone")), &QAction::triggered, this, [this] { done(false); });
     connect(action(QStringLiteral("actionDoneAndNext")), &QAction::triggered, this, [this] { done(true); });
     connect(action(QStringLiteral("actionBeginFromSource")), &QAction::triggered, this, &MainWindow::copyFromSource);
+    for (const char *name :
+         {"actionAccelerators", "actionSurroundingWhitespace", "actionEndingPunctuation", "actionPlaceMarkerMatches"})
+        connect(action(QString::fromLatin1(name)), &QAction::toggled, this, &MainWindow::updateChecks);
+    connect(action(QStringLiteral("actionDisplayGuesses")), &QAction::toggled, this, &MainWindow::updateGuesses);
+    const auto setLimit = [this](int limit) {
+        m_guessLimit = std::clamp(limit, 1, 9);
+        updateGuesses();
+    };
+    connect(action(QStringLiteral("actionShowMoreGuesses")), &QAction::triggered, this,
+            [this, setLimit] { setLimit(m_guessLimit + 1); });
+    connect(action(QStringLiteral("actionShowFewerGuesses")), &QAction::triggered, this,
+            [this, setLimit] { setLimit(m_guessLimit - 1); });
+    connect(action(QStringLiteral("actionResetGuessesToDefault")), &QAction::triggered, this,
+            [setLimit] { setLimit(kDefaultGuesses); });
+    // Ctrl+1 to Ctrl+9 take the guesses.
+    for (int i = 0; i < 9; ++i) {
+        auto *a = new QAction(this);
+        a->setObjectName(QStringLiteral("actionGuess%1").arg(i + 1));
+        a->setShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(i + 1)));
+        connect(a, &QAction::triggered, this, [this, i] { useGuess(i); });
+        addAction(a);
+    }
     connect(action(QStringLiteral("actionResetSorting")), &QAction::triggered, this, [this] {
         m_contextProxy->sort(-1);
         m_messageProxy->sort(-1);
@@ -435,12 +459,22 @@ void MainWindow::createDocks() {
     sources->setMargin(4);
     sources->setAutoFillBackground(true);
     sources->setBackgroundRole(QPalette::Base);
-    auto *phrases = new QTreeView(this);
-    phrases->setObjectName(QStringLiteral("phrase list view"));
-    phrases->setRootIsDecorated(false);
-    auto *warnings = new QTreeView(this);
-    warnings->setRootIsDecorated(false);
-    warnings->setHeaderHidden(true);
+    m_phrases = new QTreeView(this);
+    m_phrases->setObjectName(QStringLiteral("phrase list view"));
+    m_phrases->setRootIsDecorated(false);
+    m_phrases->setUniformRowHeights(true);
+    m_phrases->setAlternatingRowColors(true);
+    m_phrases->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_phraseModel = new QStandardItemModel(0, 3, this);
+    m_phraseModel->setHorizontalHeaderLabels(
+        {QStringLiteral("Source phrase"), QStringLiteral("Translation"), QStringLiteral("Definition")});
+    m_phrases->setModel(m_phraseModel);
+    connect(m_phrases, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex &i) { useGuess(i.row()); });
+    QWidget *phrases = m_phrases;
+    m_warnings = new QListWidget(this);
+    m_warnings->setObjectName(QStringLiteral("ErrorsView"));
+    m_warnings->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    QWidget *warnings = m_warnings;
 
     QDockWidget *context = dock("Context", "ContextDockWidget", m_contextView);
     QDockWidget *strings = dock("Strings", "StringsDockWidget", m_messageView);
@@ -486,11 +520,78 @@ void MainWindow::contextChanged() {
         m_messageView->setCurrentIndex(m_messageProxy->index(0, m_data->modelCount()));
     else
         m_editor->showMessage(-1, -1);
+    updateWarnings();
+    updateGuesses();
 }
 
 void MainWindow::messageChanged() {
     m_editor->showMessage(m_messageModel->context(), currentMessage());
+    updateWarnings();
+    updateGuesses();
     updateActions();
+}
+
+void MainWindow::updateGuesses() {
+    m_phraseModel->removeRows(0, m_phraseModel->rowCount());
+    m_guesses.clear();
+    const int context = m_messageModel->context();
+    const int message = currentMessage();
+    const int model = currentModel();
+    if (context < 0 || message < 0 || model < 0 || !action(QStringLiteral("actionDisplayGuesses"))->isChecked())
+        return;
+    m_guesses = m_data->guesses(context, message, model, m_guessLimit);
+    for (qsizetype i = 0; i < m_guesses.size(); ++i) {
+        const MultiDataModel::Guess &g = m_guesses.at(i);
+        const QString definition =
+            QStringLiteral("Guess from '%1' (Ctrl+%2)").arg(m_data->contexts().at(g.context).name).arg(i + 1);
+        QList<QStandardItem *> row;
+        for (const QString &text : {g.source, g.translation, definition}) {
+            auto *item = new QStandardItem(text);
+            item->setToolTip(text);
+            row.append(item);
+        }
+        m_phraseModel->appendRow(row);
+    }
+}
+
+void MainWindow::useGuess(int index) {
+    const int model = currentModel();
+    if (index < 0 || index >= m_guesses.size() || model < 0 || m_data->model(model)->isReadOnly())
+        return;
+    if (m_editor->currentForm() < 0)
+        m_editor->focusTranslation(model);
+    m_editor->setCurrentTranslation(m_guesses.at(index).translation);
+}
+
+void MainWindow::updateChecks() {
+    Checks checks;
+    checks.accelerators = action(QStringLiteral("actionAccelerators"))->isChecked();
+    checks.surroundingWhitespace = action(QStringLiteral("actionSurroundingWhitespace"))->isChecked();
+    checks.endingPunctuation = action(QStringLiteral("actionEndingPunctuation"))->isChecked();
+    checks.placeMarkers = action(QStringLiteral("actionPlaceMarkerMatches"))->isChecked();
+    m_data->setChecks(checks);
+}
+
+void MainWindow::updateWarnings() {
+    m_warnings->clear();
+    const int context = m_messageModel->context();
+    const int message = currentMessage();
+    QStringList all;
+    if (context >= 0 && message >= 0) {
+        const int n = m_data->modelCount();
+        for (int model = 0; model < n; ++model) {
+            const QString prefix = n > 1 ? m_data->model(model)->languageName() + QStringLiteral(": ") : QString();
+            for (const QString &w : m_data->warnings(context, message, model))
+                all.append(prefix + w);
+        }
+    }
+    const QIcon icon = stateIcon(State::Unfinished, true);
+    for (const QString &w : all)
+        m_warnings->addItem(new QListWidgetItem(icon, w));
+    if (all.isEmpty())
+        statusBar()->clearMessage();
+    else
+        statusBar()->showMessage(all.first());
 }
 
 void MainWindow::setCurrentMessage(int context, int message) {

@@ -431,6 +431,20 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   and guesses (guesses from the other contexts, `Ctrl+1`...); phrase books (new, open, close, edit, print, add to);
   batch translation; search and translate; find; translation file settings; statistics; release, release as,
   release all; print.
+  Status (validations and guesses done): `tools/ntlinguist/validator.cpp` makes the four checks of the Validation menu
+  as `linguist` 6.10 makes them, recorded from 56 cases (`~/.cache/nt-linguist/gui/v3`, `v4`): an accelerator is a
+  `&` before anything but `&`, and only whether there is one counts; the ending punctuation is `.`, `:`, `!` or `?`
+  (one class, with their full-width forms) or an ellipsis (`...`, `…`), after trailing whitespace; the leading and
+  trailing whitespace must be equal (a tab is not a space, NBSP counts); place markers `%1` to `%99` are compared with
+  their counts, `%01` is `%1`, `%L1` is not; each non-empty plural form needs `%n` or `%Ln`, unless a single count
+  takes it (the German singular). Unfinished translations are checked, empty, obsolete and vanished ones are not.
+  The warnings show in the Warnings dock (prefixed with the language's name when several files are open), the status
+  bar and the state icons (an orange check, a red `!`), and in the context's icon. Phrase matches waits for phrase
+  books. Guesses: every translation of the file that is not unfinished (the message's own, vanished ones too), whose
+  source text has a bigram Dice coefficient of at least 0.3 with the message's (case and whitespace ignored), the
+  likest first, five by default (Show more, Show fewer); `linguist`'s measure is not public, and this one gives its
+  lists for 17 of 26 recorded messages. Writing it showed that the range operator of the numerus rules skipped its
+  upper bound when the count was below the range, in `QTranslator` too (Arabic 100 took form 4); fixed in both.
 * 7c. Sources and Forms: the source file with the message's line highlighted; the form preview of `.ui` files
   through `QUiLoader`, with the widget of the text highlighted; the QML preview as far as Nt Qml goes. The editors'
   highlighting (place markers, accelerators, tags; visualized whitespace, NCR mode, length variants, zoom), which needs

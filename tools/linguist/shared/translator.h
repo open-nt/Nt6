@@ -250,6 +250,10 @@ QString languageFromFileName(const QString &fileName, bool wholeName = false);
 // The number of plural forms of `language`: one more than its numerus rules, 1 if it has none.
 int numerusFormCount(const QString &language);
 
+// The plural form a count of `n` takes under the numerus rules `rules` (as numerusRules() gives them): the first rule
+// that matches, or the one after the last; 0 if there are none.
+int numerusForm(const QByteArray &rules, int n);
+
 // The names of the plural forms of `language`, as Qt Linguist shows them ("Singular", "Paucal", "Plural"); none for
 // a language with a single form.
 QStringList numerusFormNames(const QString &language);

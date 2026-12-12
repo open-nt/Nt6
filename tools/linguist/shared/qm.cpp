@@ -176,6 +176,77 @@ int numerusFormCount(const QString &language) {
     return rules.isEmpty() ? 1 : static_cast<int>(rules.count('\xff')) + 2; // rules are separated by 0xff
 }
 
+int numerusForm(const QByteArray &rules, int n) {
+    // A rule is a list of conditions joined by "and" (0xfd), lists joined by "or" (0xfe); "and" binds more tightly.
+    // Rules are separated by 0xff. Each condition is an operator byte and one operand, two for a range.
+    const auto *r = reinterpret_cast<const uchar *>(rules.constData());
+    const qsizetype size = rules.size();
+    qsizetype i = 0;
+    int form = 0;
+    const auto condition = [&](bool *value) {
+        if (i + 1 >= size)
+            return false;
+        const uchar op = r[i++];
+        int left = n;
+        if (op & 0x10)
+            left %= 10;
+        else if (op & 0x20)
+            left %= 100;
+        else if (op & 0x40)
+            while (left >= 1000)
+                left /= 1000;
+        const int right = r[i++];
+        bool v = false;
+        switch (op & 0x07) {
+        case 1:
+            v = left == right;
+            break;
+        case 2:
+            v = left < right;
+            break;
+        case 3:
+            v = left <= right;
+            break;
+        case 4:
+            if (i >= size)
+                return false;
+            v = left >= right;
+            v = left <= r[i++] && v; // the upper bound is read whatever the lower gives
+            break;
+        default:
+            return false;
+        }
+        *value = (op & 0x08) ? !v : v;
+        return true;
+    };
+    while (i < size) {
+        bool any = false;
+        for (;;) {
+            bool all = true;
+            for (;;) {
+                bool v = false;
+                if (!condition(&v))
+                    return form;
+                all = all && v;
+                if (i >= size || r[i] != 0xfd)
+                    break;
+                ++i;
+            }
+            any = any || all;
+            if (i >= size || r[i] != 0xfe)
+                break;
+            ++i;
+        }
+        if (any)
+            return form;
+        ++form;
+        if (i >= size || r[i] != 0xff)
+            return form;
+        ++i;
+    }
+    return form;
+}
+
 QByteArray writeQm(const Translator &translator, const QmOptions &options, QmStats *stats) {
     QmStats local;
     QmStats &st = stats ? *stats : local;

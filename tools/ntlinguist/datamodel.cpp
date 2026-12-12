@@ -1,14 +1,14 @@
 // MIT License - see LICENSE
 #include "datamodel.h"
 
-#include <algorithm>
-
 #include <QtCore/qdir.h>
 #include <QtCore/qfile.h>
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qhash.h>
 #include <QtCore/qlocale.h>
 #include <QtCore/qset.h>
+
+#include <algorithm>
 
 namespace NtLinguistApp {
 
@@ -80,6 +80,7 @@ void DataModel::setLanguages(const QString &language, const QString &sourceLangu
 
 void DataModel::languageChanged() {
     m_forms = NtLinguist::numerusFormCount(language());
+    m_singleForms = singleNumberForms(language());
     m_formNames = NtLinguist::numerusFormNames(language());
 }
 
@@ -245,6 +246,60 @@ State MultiDataModel::contextState(int context, int model) const {
     if (allObsolete)
         return State::Obsolete;
     return unfinished ? State::Unfinished : State::Finished;
+}
+
+void MultiDataModel::setChecks(const Checks &checks) {
+    m_checks = checks;
+    emit checksChanged();
+}
+
+QStringList MultiDataModel::warnings(int context, int message, int model) const {
+    const Message *m = this->message(context, message, model);
+    return m ? validate(*m, m_checks, m_models.at(model)->singleForms()) : QStringList();
+}
+
+bool MultiDataModel::hasWarnings(int context, int message, int model) const {
+    return !warnings(context, message, model).isEmpty();
+}
+
+bool MultiDataModel::contextHasWarnings(int context, int model) const {
+    for (int i = 0; i < m_contexts.at(context).messages.size(); ++i)
+        if (hasWarnings(context, i, model))
+            return true;
+    return false;
+}
+
+QList<MultiDataModel::Guess> MultiDataModel::guesses(int context, int message, int model, int limit) const {
+    const Message *target = anyMessage(context, message);
+    const State own = state(context, message, model);
+    if (!target || own == State::Obsolete || limit <= 0)
+        return {};
+    struct Scored {
+        double score;
+        Guess guess;
+    };
+    QList<Scored> found;
+    for (int c = 0; c < m_contexts.size(); ++c) {
+        for (int i = 0; i < m_contexts.at(c).messages.size(); ++i) {
+            const Message *m = this->message(c, i, model);
+            if (!m || m->type == Message::Type::Unfinished || m->translations.isEmpty() ||
+                m->translations.first().isEmpty())
+                continue;
+            const double score = similarity(target->sourceText, m->sourceText);
+            if (score < kGuessThreshold)
+                continue;
+            const QString translation = m->translations.first().section(QChar(NtLinguist::kVariantSeparator), 0, 0);
+            found.append({score, {c, i, m->sourceText.simplified(), translation}});
+        }
+    }
+    std::stable_sort(found.begin(), found.end(), [](const Scored &a, const Scored &b) { return a.score > b.score; });
+    QList<Guess> result;
+    for (const Scored &s : found) {
+        if (result.size() >= limit)
+            break;
+        result.append(s.guess);
+    }
+    return result;
 }
 
 bool MultiDataModel::isObsolete(int context, int message) const {

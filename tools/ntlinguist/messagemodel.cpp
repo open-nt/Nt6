@@ -88,6 +88,10 @@ ContextModel::ContextModel(MultiDataModel *data, QObject *parent) : QAbstractTab
     });
     connect(data, &MultiDataModel::messageChanged, this,
             [this](int context, int) { emit dataChanged(index(context, 0), index(context, columnCount() - 1)); });
+    connect(data, &MultiDataModel::checksChanged, this, [this] {
+        if (rowCount())
+            emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
+    });
 }
 
 int ContextModel::rowCount(const QModelIndex &parent) const {
@@ -105,8 +109,12 @@ QVariant ContextModel::data(const QModelIndex &index, int role) const {
     const int column = index.column();
     const int n = m_data->modelCount();
     if (column < n) {
-        if (role == Qt::DecorationRole)
-            return stateIcon(m_data->contextState(c, column));
+        if (role == Qt::DecorationRole) {
+            const State s = m_data->contextState(c, column);
+            return stateIcon(s, s != State::Obsolete && m_data->contextHasWarnings(c, column));
+        }
+        if (role == Qt::ToolTipRole)
+            return QStringLiteral("Completion status for %1").arg(m_data->model(column)->languageName());
         if (role == Qt::UserRole) // for sorting: the state
             return int(m_data->contextState(c, column));
         return {};
@@ -125,6 +133,8 @@ QVariant ContextModel::data(const QModelIndex &index, int role) const {
         return QStringLiteral("%1/%2").arg(m_data->finishedCount(c)).arg(m_data->messageCount(c));
     } else if (role == Qt::UserRole) {
         return m_data->finishedCount(c);
+    } else if (role == Qt::ToolTipRole) {
+        return QStringLiteral("%1 unfinished message(s) left.").arg(m_data->messageCount(c) - m_data->finishedCount(c));
     }
     if (role == Qt::ForegroundRole && obsolete)
         return QColor(Qt::gray);
@@ -158,6 +168,10 @@ MessageModel::MessageModel(MultiDataModel *data, QObject *parent) : QAbstractTab
         if (context == m_context)
             emit dataChanged(index(message, 0), index(message, columnCount() - 1));
     });
+    connect(data, &MultiDataModel::checksChanged, this, [this] {
+        if (rowCount())
+            emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
+    });
 }
 
 void MessageModel::setContext(int context) {
@@ -186,7 +200,7 @@ QVariant MessageModel::data(const QModelIndex &index, int role) const {
     const int n = m_data->modelCount();
     if (column < n) {
         if (role == Qt::DecorationRole)
-            return stateIcon(m_data->state(m_context, m, column));
+            return stateIcon(m_data->state(m_context, m, column), m_data->hasWarnings(m_context, m, column));
         if (role == Qt::UserRole)
             return int(m_data->state(m_context, m, column));
         return {};

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "translator.h"
+#include "validator.h"
 
 #include <QtCore/qlist.h>
 #include <QtCore/qobject.h>
@@ -49,6 +50,8 @@ public:
     // The plural forms of the language, at least one, and their names ("Singular", "Plural"); none if it has one.
     int formCount() const { return m_forms; }
     QStringList formNames() const { return m_formNames; }
+    // For each plural form, whether a single count takes it (see singleNumberForms()).
+    const QList<bool> &singleForms() const { return m_singleForms; }
 
     NtLinguist::Translator &translator() { return m_translator; }
     const NtLinguist::Translator &translator() const { return m_translator; }
@@ -65,6 +68,7 @@ private:
     bool m_modified = false;
     int m_forms = 1;
     QStringList m_formNames;
+    QList<bool> m_singleForms;
 };
 
 // The files side by side: the contexts of all of them, in the order they first come, each with the messages of all of
@@ -114,6 +118,27 @@ public:
     int finishedCount() const;
     int messageCount() const;
 
+    // The validations that are on; setChecks() emits checksChanged().
+    Checks checks() const { return m_checks; }
+    void setChecks(const Checks &checks);
+    // The warnings for a message in `model` (see validate()), and whether there are any; for a context, whether any of
+    // its messages has one.
+    QStringList warnings(int context, int message, int model) const;
+    bool hasWarnings(int context, int message, int model) const;
+    bool contextHasWarnings(int context, int model) const;
+
+    // A translation of `model` whose source text is like that of the message: its context and message, the source
+    // text simplified, and the translation (its first form).
+    struct Guess {
+        int context;
+        int message;
+        QString source;
+        QString translation;
+    };
+    // The guesses for a message in `model`, the likest first, at most `limit`: every message of the file that is not
+    // unfinished and has a translation, the message itself too; none for an obsolete message.
+    QList<Guess> guesses(int context, int message, int model, int limit) const;
+
     // Sets the translation form `form` of a message in `model` (making it unfinished if it was finished), its
     // translator comment, or its type.
     void setTranslation(int context, int message, int model, int form, const QString &text);
@@ -127,6 +152,7 @@ signals:
     void modelsChanged();
     void messageChanged(int context, int message);
     void modifiedChanged();
+    void checksChanged();
 
 private:
     void rebuild();
@@ -134,6 +160,7 @@ private:
 
     QList<DataModel *> m_models;
     QList<MultiContext> m_contexts;
+    Checks m_checks;
 };
 
 } // namespace NtLinguistApp

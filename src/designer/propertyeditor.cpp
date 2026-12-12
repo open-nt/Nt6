@@ -437,8 +437,19 @@ void PropertyEditor::rebuild() {
         QTreeWidgetItem *group = nullptr;
         QString groupName;
         const QPalette pal = QApplication::palette();
+        // Each class has its own tint, as in Qt Designer: Nut Teal and Nut Neon over the base colour in turn,
+        // strong on the group's header and faint on its rows.
+        auto tint = [&pal](int index, qreal amount) {
+            const QColor accent = index % 2 ? QColor(0x3F, 0xD9, 0xB4) : QColor(0x13, 0x97, 0x7F);
+            const QColor base = pal.color(QPalette::Base);
+            return QColor::fromRgbF(base.redF() + (accent.redF() - base.redF()) * amount,
+                                    base.greenF() + (accent.greenF() - base.greenF()) * amount,
+                                    base.blueF() + (accent.blueF() - base.blueF()) * amount);
+        };
+        int groupIndex = -1;
         for (const PropertyInfo &info : propertiesOf(w)) {
             if (info.group != groupName) {
+                ++groupIndex;
                 groupName = info.group;
                 group = new QTreeWidgetItem(m_tree);
                 group->setText(0, groupName);
@@ -448,14 +459,16 @@ void PropertyEditor::rebuild() {
                 QFont f = group->font(0);
                 f.setBold(true);
                 group->setFont(0, f);
-                group->setBackground(0, pal.color(QPalette::Mid).lighter(130));
-                group->setBackground(1, pal.color(QPalette::Mid).lighter(130));
+                group->setBackground(0, tint(groupIndex, 0.45));
+                group->setBackground(1, tint(groupIndex, 0.45));
                 group->setExpanded(true);
             }
             auto *item = new QTreeWidgetItem(group);
             item->setText(0, info.name);
             item->setData(0, PropertyRole, info.name);
             fill(item, info.meta.read(w), info.meta, info.editable);
+            item->setBackground(0, tint(groupIndex, 0.18));
+            item->setBackground(1, tint(groupIndex, 0.18));
             QFont f = item->font(0);
             f.setBold(m_form->isPropertyChanged(w, info.name));
             item->setFont(0, f);

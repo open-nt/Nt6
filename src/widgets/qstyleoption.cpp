@@ -1502,6 +1502,15 @@ void QStyleOption::initFrom(const QWidget *widget) {
 */
 
 /*!
+    \variable QStyleOptionHeader::icon
+
+    The icon of the section, drawn in the small icon size before the text; empty if it has none. QHeaderView takes
+    it from the Qt::DecorationRole of the model's header data.
+
+    \since 6.2
+*/
+
+/*!
     \variable QStyleOptionHeader::iconAlignment
 
     How the icon of the section is aligned.

@@ -31,6 +31,7 @@
 #include <QtWidgets/qplaintextedit.h>
 #include <QtWidgets/qsizegrip.h>
 #include <QtWidgets/qstatusbar.h>
+#include <QtWidgets/qstyle.h>
 #include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtoolbutton.h>
 
@@ -452,26 +453,32 @@ void testMainWindow() {
     window.addDockWidget(Qt::RightDockWidgetArea, right);
     window.addDockWidget(Qt::BottomDockWidgetArea, bottom, Qt::Horizontal);
     settle(&window);
+    // A gap of the separator extent lies between a dock area and the centre, and between the docks of an area: the
+    // user drags it to resize them.
+    const int gap = window.style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, &window);
+    CHECK(gap == 6); // Fusion's, as in Qt
     CHECK(locations == QList<int>({Qt::LeftDockWidgetArea}) && left->parentWidget() == &window);
     CHECK(window.dockWidgetArea(left) == Qt::LeftDockWidgetArea &&
           window.dockWidgetArea(bottom) == Qt::BottomDockWidgetArea);
     CHECK(left->geometry().left() == side->geometry().right() + 1 &&
-          central->geometry().left() == left->geometry().right() + 1);
-    CHECK(right->geometry().left() == central->geometry().right() + 1 && right->geometry().right() == 599);
+          central->geometry().left() == left->geometry().right() + 1 + gap);
+    CHECK(window.isSeparator(QPoint(left->geometry().right() + 3, left->geometry().center().y())));
+    CHECK(!window.isSeparator(left->geometry().center()) && !window.isSeparator(central->geometry().center()));
+    CHECK(right->geometry().left() == central->geometry().right() + 1 + gap && right->geometry().right() == 599);
     CHECK(bottom->geometry().left() == side->geometry().right() + 1 && bottom->geometry().right() == 599 &&
           bottom->geometry().bottom() == low->geometry().top() - 1);
-    CHECK(left->geometry().bottom() == bottom->geometry().top() - 1);
+    CHECK(left->geometry().bottom() == bottom->geometry().top() - 1 - gap);
     // Two docks in one area share it
     auto *left2 = new QDockWidget("Left 2");
     window.addDockWidget(Qt::LeftDockWidgetArea, left2);
     settle(&window);
-    CHECK(left2->geometry().top() == left->geometry().bottom() + 1 &&
+    CHECK(left2->geometry().top() == left->geometry().bottom() + 1 + gap &&
           left2->geometry().left() == left->geometry().left());
     // A dock area is no wider than the maximum width of its dock: the central widget takes the rest
     right->setWidget(new QLabel("a right side with a long text that wants a wide dock"));
     right->setMaximumWidth(60);
     settle(&window);
-    CHECK(right->geometry().width() == 60 && central->geometry().right() == right->geometry().left() - 1);
+    CHECK(right->geometry().width() == 60 && central->geometry().right() == right->geometry().left() - 1 - gap);
     right->setMaximumWidth(QWIDGETSIZE_MAX);
     // Moving a dock to another area
     window.addDockWidget(Qt::TopDockWidgetArea, left2);
@@ -997,6 +1004,113 @@ void testMdiArea() {
 }
 } // namespace
 
+// The corners: by default the top and bottom dock areas span the width; a corner given to a side area lets that area
+// run into it, and the area above or below it starts beside it.
+static void testDockCorners() {
+    QMainWindow window;
+    window.setCentralWidget(new QLabel(QStringLiteral("central")));
+    auto *top = new QDockWidget(QStringLiteral("Top"));
+    auto *bottom = new QDockWidget(QStringLiteral("Bottom"));
+    auto *left = new QDockWidget(QStringLiteral("Left"));
+    auto *right = new QDockWidget(QStringLiteral("Right"));
+    for (QDockWidget *d : {top, bottom, left, right})
+        d->setWidget(new QLabel(d->windowTitle()));
+    window.addDockWidget(Qt::TopDockWidgetArea, top);
+    window.addDockWidget(Qt::BottomDockWidgetArea, bottom);
+    window.addDockWidget(Qt::LeftDockWidgetArea, left);
+    window.addDockWidget(Qt::RightDockWidgetArea, right);
+    window.resize(800, 600);
+    window.show();
+    QCoreApplication::processEvents();
+    const int gap = window.style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, &window);
+    CHECK(top->x() == 0 && top->width() == 800);
+    CHECK(bottom->x() == 0 && bottom->width() == 800);
+    CHECK(left->y() == top->geometry().bottom() + 1 + gap && left->geometry().bottom() + 1 + gap == bottom->y());
+
+    window.setCorner(Qt::TopLeftCorner, Qt::LeftDockWidgetArea);
+    window.setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
+    window.setCorner(Qt::TopRightCorner, Qt::RightDockWidgetArea);
+    window.resize(801, 600); // lays the window out again
+    QCoreApplication::processEvents();
+    CHECK(left->y() == 0 && left->geometry().bottom() == window.height() - 1);
+    CHECK(top->x() == left->geometry().right() + 1 + gap && top->geometry().right() + 1 + gap == right->x());
+    CHECK(bottom->x() == left->geometry().right() + 1 + gap && bottom->geometry().right() == window.width() - 1);
+    CHECK(right->y() == 0 && right->geometry().bottom() + 1 + gap == bottom->y());
+    QWidget *central = window.centralWidget();
+    CHECK(central->x() == left->geometry().right() + 1 + gap && central->geometry().right() + 1 + gap == right->x());
+    CHECK(central->y() == top->geometry().bottom() + 1 + gap && central->geometry().bottom() + 1 + gap == bottom->y());
+}
+
+// Dragging the separators: the edge of an area makes it wider, the line between two docks of an area moves.
+static void testDockSeparators() {
+    QMainWindow window;
+    window.setCentralWidget(new QLabel(QStringLiteral("central")));
+    auto *upper = new QDockWidget(QStringLiteral("Upper"));
+    auto *lower = new QDockWidget(QStringLiteral("Lower"));
+    upper->setObjectName(QStringLiteral("upper"));
+    lower->setObjectName(QStringLiteral("lower"));
+    upper->setWidget(new QLabel(QStringLiteral("upper")));
+    lower->setWidget(new QLabel(QStringLiteral("lower")));
+    window.addDockWidget(Qt::RightDockWidgetArea, upper);
+    window.addDockWidget(Qt::RightDockWidgetArea, lower);
+    window.resize(800, 600);
+    window.show();
+    QCoreApplication::processEvents();
+    const auto send = [&](QEvent::Type type, QPoint at, Qt::MouseButtons buttons) {
+        QMouseEvent e(type, QPointF(at), QPointF(window.mapToGlobal(at)),
+                      type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &e);
+    };
+    // The edge between the right area and the centre: dragged 100 px to the left, the area is 100 px wider.
+    const int width = upper->width();
+    const QPoint edge(upper->x() - 3, upper->geometry().center().y());
+    CHECK(window.isSeparator(edge));
+    send(QEvent::MouseMove, edge, Qt::NoButton);
+    CHECK(window.cursor().shape() == Qt::SplitHCursor);
+    send(QEvent::MouseButtonPress, edge, Qt::LeftButton);
+    send(QEvent::MouseMove, edge - QPoint(100, 0), Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, edge - QPoint(100, 0), Qt::NoButton);
+    CHECK(upper->width() == width + 100 && lower->width() == width + 100);
+    CHECK(window.centralWidget()->geometry().right() + 7 == upper->x());
+    // The line between the two docks: dragged 80 px down, the upper one is 80 px taller and the lower one shorter.
+    const int upperHeight = upper->height();
+    const int lowerHeight = lower->height();
+    const QPoint between(upper->geometry().center().x(), upper->geometry().bottom() + 3);
+    CHECK(window.isSeparator(between));
+    send(QEvent::MouseMove, between, Qt::NoButton);
+    CHECK(window.cursor().shape() == Qt::SplitVCursor);
+    send(QEvent::MouseButtonPress, between, Qt::LeftButton);
+    send(QEvent::MouseMove, between + QPoint(0, 80), Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, between + QPoint(0, 80), Qt::NoButton);
+    CHECK(upper->height() == upperHeight + 80 && lower->height() == lowerHeight - 80);
+    // The sizes are in the state: another window of the same docks gets them back.
+    const QByteArray state = window.saveState(1);
+    QMainWindow other;
+    other.setCentralWidget(new QLabel(QStringLiteral("central")));
+    auto *upper2 = new QDockWidget(QStringLiteral("Upper"));
+    auto *lower2 = new QDockWidget(QStringLiteral("Lower"));
+    upper2->setObjectName(QStringLiteral("upper"));
+    lower2->setObjectName(QStringLiteral("lower"));
+    upper2->setWidget(new QLabel(QStringLiteral("upper")));
+    lower2->setWidget(new QLabel(QStringLiteral("lower")));
+    other.addDockWidget(Qt::RightDockWidgetArea, upper2);
+    other.addDockWidget(Qt::RightDockWidgetArea, lower2);
+    other.resize(800, 600);
+    other.show();
+    QCoreApplication::processEvents();
+    CHECK(upper2->height() == lower2->height() && upper2->width() == width);
+    CHECK(other.restoreState(state, 1));
+    QCoreApplication::processEvents();
+    CHECK(upper2->width() == width + 100 && upper2->height() == upper->height() && lower2->height() == lower->height());
+    // A state saved before the shares were in it is still read.
+    const QByteArray older = state.left(state.size() - 4 - 2 * 8);
+    CHECK(other.restoreState(older, 1));
+    // The split is kept, in proportion, when the window grows.
+    window.resize(800, 900);
+    QCoreApplication::processEvents();
+    CHECK(upper->height() > lower->height());
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     ::setenv("QT_SCALE_FACTOR", "1", 1);
@@ -1009,6 +1123,8 @@ int main(int argc, char **argv) {
     testToolBarExpansion();
     testMainWindow();
     testDockWidget();
+    testDockCorners();
+    testDockSeparators();
     testSizeGrip();
     testEventFiltersAndPixmaps();
     testSmallDisplayWidgets();

@@ -177,6 +177,25 @@ static void testNumerusRules() {
     CHECK(elfHash("Open") == 0x000566beu && elfHash("") == 1u);
 }
 
+static void testNumerusFormNames() {
+    CHECK(numerusFormNames(QStringLiteral("de_DE")) ==
+          (QStringList{QStringLiteral("Singular"), QStringLiteral("Plural")}));
+    CHECK(numerusFormNames(QStringLiteral("pl")) ==
+          (QStringList{QStringLiteral("Singular"), QStringLiteral("Paucal"), QStringLiteral("Plural")}));
+    CHECK(numerusFormNames(QStringLiteral("ar")).first() == QLatin1String("Nullar") &&
+          numerusFormNames(QStringLiteral("ar")).last() == QLatin1String("Plural (100-102, ...)"));
+    CHECK(numerusFormNames(QStringLiteral("ja")).isEmpty() && numerusFormNames(QStringLiteral("xx")).isEmpty());
+    // As many names as forms, for every language that has plural rules.
+    const QString languages = QStringLiteral(
+        "aa ab af am ar as ay az ba be bg bn br bs ca co cs cy da de dv el en eo es et eu fi fil fo fr fur fy "
+        "ga gd gl gu gv ha he hi hr hy ia ie ik is it iu ka kk kl km kn ks ku kw ky la lb lg ln lo lt lv mg "
+        "mi mk ml mn mr mt nb ne nl nn nso oc or pa pl ps pt pt_AO pt_CH pt_CV pt_GQ pt_GW pt_LU pt_MO pt_MZ "
+        "pt_PT pt_ST pt_TL qu rm rn ro ru rw sa sd se si sk sl sm sn so sq sr ss st sv sw ta te tg ti tk tn "
+        "to ts ug uk ur uz vo wa wo xh yi zu");
+    for (const QString &language : languages.split(u' '))
+        CHECK(numerusFormNames(language).size() == numerusFormCount(language));
+}
+
 static QString run(const QStringList &args, int *exitCode, QString *errors = nullptr) {
     QProcess p;
     p.start(QStringLiteral(NT_LRELEASE), args);
@@ -298,6 +317,7 @@ int main(int argc, char **argv) {
     testDuplicates();
     testRoundTrip();
     testNumerusRules();
+    testNumerusFormNames();
     testCommandLine();
     testExtractUi();
     if (g_failures == 0)

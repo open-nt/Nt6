@@ -1348,7 +1348,8 @@ static void testPromotedClasses() {
     load(form, kBlank);
     form.resize(form.sizeHint());
     form.show();
-    QWidget *button = addAt(form, "QPushButton", 20, 20);
+    // By name: adding a promoted class builds the form's widgets again, so a pointer to one would dangle.
+    const QString button = addAt(form, "QPushButton", 20, 20)->objectName();
     CHECK(form.promotedClassList().isEmpty());
     CHECK(
         form.addPromotedClass(QStringLiteral("QPushButton"), QStringLiteral("FancyButton"), QStringLiteral("fancy.h")));
@@ -1364,7 +1365,7 @@ static void testPromotedClasses() {
           list.at(0).users == 0);
     CHECK(form.contents().contains(QLatin1String("<header location=\"global\">glass/label.h</header>")));
     CHECK(
-        form.promote(form.widgetNamed(button->objectName()), QStringLiteral("FancyButton"), QStringLiteral("fancy.h")));
+        form.promote(form.widgetNamed(button), QStringLiteral("FancyButton"), QStringLiteral("fancy.h")));
     CHECK(form.promotedClassList().at(0).users == 1);
     CHECK(!form.removePromotedClass(QStringLiteral("FancyButton"))); // a widget uses it
     CHECK(form.removePromotedClass(QStringLiteral("GlassLabel")) && form.promotedClassList().size() == 1);

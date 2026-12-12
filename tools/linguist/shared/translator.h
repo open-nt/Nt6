@@ -250,6 +250,10 @@ QString languageFromFileName(const QString &fileName, bool wholeName = false);
 // The number of plural forms of `language`: one more than its numerus rules, 1 if it has none.
 int numerusFormCount(const QString &language);
 
+// The names of the plural forms of `language`, as Qt Linguist shows them ("Singular", "Paucal", "Plural"); none for
+// a language with a single form.
+QStringList numerusFormNames(const QString &language);
+
 // The ELF hash of `bytes` that .qm files index their messages with, never 0.
 quint32 elfHash(const QByteArray &bytes);
 

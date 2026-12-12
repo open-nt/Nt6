@@ -15,6 +15,7 @@
 #include <QtWidgets/qstatusbar.h>
 #include <QtWidgets/qtabbar.h>
 #include <QtWidgets/qtoolbar.h>
+#include <QtGui/qevent.h>
 
 #include <algorithm>
 
@@ -190,14 +191,18 @@ private:
         const QSize status =
             shown(m_window->m_status) && !m_window->floatingStatus() ? hintOf(m_window->m_status) : QSize(0, 0);
 
-        int width = left + leftDocks + central.width() + rightDocks + right;
+        // The gaps between the dock areas and the centre, which the user drags.
+        const int sep =
+            std::max(0, m_window->style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, m_window));
+        const auto band = [sep](int thick) { return thick > 0 ? thick + sep : 0; };
+        int width = left + band(leftDocks) + central.width() + band(rightDocks) + right;
         width = std::max({width, topDocksWidth, bottomDocksWidth});
         if (!minimum)
             width = std::max({width, menu.width(), status.width(), topLength, bottomLength});
         int middle = std::max({central.height(), leftDocksHeight, rightDocksHeight});
         if (!minimum)
             middle = std::max({middle, leftLength, rightLength});
-        const int height = menu.height() + top + topDocks + middle + bottomDocks + bottom + status.height();
+        const int height = menu.height() + top + band(topDocks) + middle + band(bottomDocks) + bottom + status.height();
         return QSize(width, height);
     }
 
@@ -285,71 +290,119 @@ private:
         placeLines(Qt::BottomToolBarArea);
         placeLines(Qt::LeftToolBarArea);
         placeLines(Qt::RightToolBarArea);
-        // Dock widgets: the top and bottom areas span the width, the left and right ones what is between them.
-        const auto placeDocks = [&](Qt::DockWidgetArea area) {
-            const std::vector<QDockWidget *> list = docks(area);
-            if (list.empty())
-                return;
+        // Dock widgets: first how thick each area is, then where it lies. Each corner belongs to one of the two areas
+        // that meet there (setCorner()); by default the top and bottom areas take all four and span the width. A gap
+        // of the style's separator extent lies between an area and the centre and between the dock widgets of an
+        // area: the user drags it to resize them.
+        const int sep =
+            std::max(0, m_window->style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, m_window));
+        m_window->m_separators.clear();
+        const auto thicknessOf = [&](Qt::DockWidgetArea area, int room) {
             const bool horizontal = area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea;
             int thick = 0;
-            for (const QDockWidget *dock : list) {
+            bool set = false;
+            for (const QDockWidget *dock : docks(area)) {
                 QSize s = hintOf(dock);
-                // A size that resizeDocks() set takes the place of the hint.
-                for (const auto &entry : m_window->m_docks) {
-                    if (entry.dock == dock) {
-                        if (entry.width >= 0)
-                            s.setWidth(entry.width);
-                        if (entry.height >= 0)
-                            s.setHeight(entry.height);
-                    }
+                // A size that resizeDocks() or the user set takes the place of the hint.
+                if (const QMainWindow::DockEntry *entry = m_window->entryOf(dock)) {
+                    if (entry->width >= 0)
+                        s.setWidth(entry->width);
+                    if (entry->height >= 0)
+                        s.setHeight(entry->height);
+                    set = set || (horizontal ? entry->height : entry->width) >= 0;
                 }
                 // The area is no thicker than the dock may be, so that the central widget gets the rest.
                 s = s.boundedTo(dock->maximumSize()).expandedTo(dock->minimumSize());
                 thick = std::max(thick, horizontal ? s.height() : s.width());
             }
-            // A dock area takes at most half of the room that is left.
-            thick = std::min(thick, horizontal ? (y1 - y0) / 2 : (x1 - x0) / 2);
-            const int start = horizontal ? x0 : y0;
-            const int room = horizontal ? x1 - x0 : y1 - y0;
+            // A dock area takes at most half of the room that is left, or what a size set leaves the centre.
+            return std::max(0, std::min(thick, set ? room - sep - 40 : room / 2));
+        };
+        const int topThick = thicknessOf(Qt::TopDockWidgetArea, y1 - y0);
+        const int bottomThick = thicknessOf(Qt::BottomDockWidgetArea, y1 - y0 - topThick);
+        const int leftThick = thicknessOf(Qt::LeftDockWidgetArea, x1 - x0);
+        const int rightThick = thicknessOf(Qt::RightDockWidgetArea, x1 - x0 - leftThick);
+        // The room that an area takes from the centre: its thickness and the gap after it.
+        const auto band = [sep](int thick) { return thick > 0 ? thick + sep : 0; };
+        const auto owns = [this](Qt::Corner corner, Qt::DockWidgetArea area) {
+            return m_window->corner(corner) == area;
+        };
+        const int topLeft = owns(Qt::TopLeftCorner, Qt::LeftDockWidgetArea) ? band(leftThick) : 0;
+        const int topRight = owns(Qt::TopRightCorner, Qt::RightDockWidgetArea) ? band(rightThick) : 0;
+        const int bottomLeft = owns(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea) ? band(leftThick) : 0;
+        const int bottomRight = owns(Qt::BottomRightCorner, Qt::RightDockWidgetArea) ? band(rightThick) : 0;
+        const int leftTop = owns(Qt::TopLeftCorner, Qt::TopDockWidgetArea) ? band(topThick) : 0;
+        const int rightTop = owns(Qt::TopRightCorner, Qt::TopDockWidgetArea) ? band(topThick) : 0;
+        const int leftBottom = owns(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea) ? band(bottomThick) : 0;
+        const int rightBottom = owns(Qt::BottomRightCorner, Qt::BottomDockWidgetArea) ? band(bottomThick) : 0;
+        // Lays the docks of `area` along `rect`, each with its share (its weight), a gap between them; and records the
+        // gaps, and the one between the area and the centre, as separators.
+        const auto placeDocks = [&](Qt::DockWidgetArea area, const QRect &rect) {
+            const std::vector<QDockWidget *> list = docks(area);
+            if (list.empty() || rect.isEmpty())
+                return;
+            const bool horizontal = area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea;
             const int n = static_cast<int>(list.size());
-            for (int i = 0; i < n; ++i) {
-                const int a = start + room * i / n;
-                const int b = start + room * (i + 1) / n;
-                QDockWidget *dock = list[static_cast<std::size_t>(i)];
-                switch (area) {
-                case Qt::TopDockWidgetArea:
-                    placeDock(dock, QRect(a, y0, b - a, thick));
-                    break;
-                case Qt::BottomDockWidgetArea:
-                    placeDock(dock, QRect(a, y1 - thick, b - a, thick));
-                    break;
-                case Qt::LeftDockWidgetArea:
-                    placeDock(dock, QRect(x0, a, thick, b - a));
-                    break;
-                default:
-                    placeDock(dock, QRect(x1 - thick, a, thick, b - a));
-                    break;
-                }
+            const int start = horizontal ? rect.left() : rect.top();
+            const int room = std::max(0, (horizontal ? rect.width() : rect.height()) - sep * (n - 1));
+            double total = 0;
+            for (const QDockWidget *dock : list) {
+                const QMainWindow::DockEntry *entry = m_window->entryOf(dock);
+                total += entry && entry->weight > 0 ? entry->weight : 1.0;
             }
+            double before = 0;
+            int previous = -1; // where the dock before ends
+            for (int i = 0; i < n; ++i) {
+                QDockWidget *dock = list[static_cast<std::size_t>(i)];
+                QMainWindow::DockEntry *entry = m_window->entryOf(dock);
+                const double weight = entry && entry->weight > 0 ? entry->weight : 1.0;
+                const int a = start + i * sep + int(room * before / total);
+                before += weight;
+                const int b = i == n - 1 ? start + i * sep + room : start + i * sep + int(room * before / total);
+                if (entry)
+                    entry->span = b - a;
+                placeDock(dock, horizontal ? QRect(a, rect.top(), b - a, rect.height())
+                                           : QRect(rect.left(), a, rect.width(), b - a));
+                if (i > 0 && sep > 0) {
+                    QDockWidget *prev = list[static_cast<std::size_t>(i - 1)];
+                    const QMainWindow::DockEntry *pe = m_window->entryOf(prev);
+                    m_window->m_separators.push_back({horizontal
+                                                          ? QRect(previous, rect.top(), a - previous, rect.height())
+                                                          : QRect(rect.left(), previous, rect.width(), a - previous),
+                                                      area, prev, dock, pe ? pe->span : 0, b - a});
+                }
+                previous = b;
+            }
+            if (sep <= 0)
+                return;
+            QRect gap;
             switch (area) {
             case Qt::TopDockWidgetArea:
-                y0 += thick;
+                gap = QRect(rect.left(), rect.bottom() + 1, rect.width(), sep);
                 break;
             case Qt::BottomDockWidgetArea:
-                y1 -= thick;
+                gap = QRect(rect.left(), rect.top() - sep, rect.width(), sep);
                 break;
             case Qt::LeftDockWidgetArea:
-                x0 += thick;
+                gap = QRect(rect.right() + 1, rect.top(), sep, rect.height());
                 break;
             default:
-                x1 -= thick;
+                gap = QRect(rect.left() - sep, rect.top(), sep, rect.height());
                 break;
             }
+            m_window->m_separators.push_back(
+                {gap, area, list.front(), nullptr, horizontal ? rect.height() : rect.width(), 0});
         };
-        placeDocks(Qt::TopDockWidgetArea);
-        placeDocks(Qt::BottomDockWidgetArea);
-        placeDocks(Qt::LeftDockWidgetArea);
-        placeDocks(Qt::RightDockWidgetArea);
+        placeDocks(Qt::TopDockWidgetArea, QRect(x0 + topLeft, y0, x1 - x0 - topLeft - topRight, topThick));
+        placeDocks(Qt::BottomDockWidgetArea,
+                   QRect(x0 + bottomLeft, y1 - bottomThick, x1 - x0 - bottomLeft - bottomRight, bottomThick));
+        placeDocks(Qt::LeftDockWidgetArea, QRect(x0, y0 + leftTop, leftThick, y1 - y0 - leftTop - leftBottom));
+        placeDocks(Qt::RightDockWidgetArea,
+                   QRect(x1 - rightThick, y0 + rightTop, rightThick, y1 - y0 - rightTop - rightBottom));
+        x0 += band(leftThick);
+        x1 -= band(rightThick);
+        y0 += band(topThick);
+        y1 -= band(bottomThick);
         if (QWidget *central = m_window->m_central; shown(central))
             central->setGeometry(x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0));
         if (snackbar) // above what is at the bottom
@@ -402,8 +455,7 @@ private:
     \differences
     The user cannot drag tool bars or dock widgets to other areas or resize the dock areas. Several dock widgets in
     one area share it equally, side by side or one above the other, whatever the orientation of splitDockWidget().
-    The corners (setCorner()) are kept but do not change the layout, and there is no animation. The tabs of tabbed
-    dock widgets are below them, or above for QTabWidget::North. The state that saveState() writes is Nt's own and
+    There is no animation. The tabs of tabbed dock widgets are below them, or above for QTabWidget::North. The state that saveState() writes is Nt's own and
     is not read by Qt. The main window does not show createPopupMenu() on a right click.
     \enddifferences
 
@@ -430,7 +482,9 @@ private:
     with a parent.
 */
 QMainWindow::QMainWindow(QWidget *parent, Qt::WindowFlags flags)
-    : QWidget(parent, flags | Qt::Window), m_layout(new QMainWindowLayout(this)) {}
+    : QWidget(parent, flags | Qt::Window), m_layout(new QMainWindowLayout(this)) {
+    setMouseTracking(true); // for the cursor over the separators of the dock areas
+}
 
 /*!
     Destroys the main window and its bars and widgets.
@@ -1163,13 +1217,19 @@ QByteArray QMainWindow::saveState(int version) const {
         out << e.dock->objectName() << static_cast<qint32>(e.area) << static_cast<qint32>(e.width)
             << static_cast<qint32>(e.height) << e.dock->isHidden() << static_cast<qint32>(e.group) << current;
     }
+    // How the dock widgets of an area share it, which the user set by dragging the separators between them; after
+    // the rest, so that a state without it is still read.
+    out << static_cast<quint32>(m_docks.size());
+    for (const DockEntry &e : m_docks)
+        out << e.weight;
     return state;
 }
 
 /*!
     \since 6.0
 
-    Restores the state of the tool bars and dock widgets that saveState() returned as \a state under \a version.
+    Restores the state of the tool bars and dock widgets that saveState() returned as \a state under \a version,
+    with the sizes that the user gave the dock areas and the dock widgets by dragging the separators.
     Returns \c false, changing nothing, if \a state is not such a state or has another version. Tool bars and
     dock widgets that are not in \a state keep their place, after the others.
 */
@@ -1194,6 +1254,7 @@ bool QMainWindow::restoreState(const QByteArray &state, int version) {
         bool hidden = false;
         qint32 group = 0;
         bool current = false;
+        double weight = 1;
     };
     quint32 bars = 0;
     in >> bars;
@@ -1213,6 +1274,18 @@ bool QMainWindow::restoreState(const QByteArray &state, int version) {
     }
     if (in.status() != QDataStream::Ok)
         return false;
+    if (!in.atEnd()) { // the shares of the dock widgets, which an older state does not have
+        quint32 weights = 0;
+        in >> weights;
+        for (quint32 i = 0; i < weights && in.status() == QDataStream::Ok; ++i) {
+            double weight = 1;
+            in >> weight;
+            if (i < savedDocks.size() && weight > 0)
+                savedDocks[i].weight = weight;
+        }
+        if (in.status() != QDataStream::Ok)
+            return false;
+    }
     prune();
     // Tool bars: those in the state first, in its order.
     std::vector<ToolBarEntry> toolBars;
@@ -1247,6 +1320,7 @@ bool QMainWindow::restoreState(const QByteArray &state, int version) {
         e.area = static_cast<Qt::DockWidgetArea>(d.area);
         e.width = d.width;
         e.height = d.height;
+        e.weight = d.weight;
         e.group = 0;
         if (d.group != 0) {
             auto known = std::find_if(groupIds.begin(), groupIds.end(), [&](const auto &p) { return p.first == d.group; });
@@ -1326,8 +1400,8 @@ Qt::DockWidgetArea QMainWindow::corner(Qt::Corner corner) const { return m_corne
 /*!
     \since 6.0
 
-    Gives the \a corner of the window to the dock \a area. Nt keeps the value; the top and bottom areas always
-    take the corners.
+    Gives the \a corner of the window to the dock \a area, which then runs into it, beside the area that meets it
+    there. By default the top and bottom areas take the corners.
 */
 void QMainWindow::setCorner(Qt::Corner corner, Qt::DockWidgetArea area) {
     m_corners[static_cast<int>(corner) & 3] = area;
@@ -1427,12 +1501,130 @@ void QMainWindow::setTabPosition(Qt::DockWidgetAreas areas, QTabWidget::TabPosit
 /*!
     \since 6.0
 
-    Returns \c true if \a pos is on a separator that resizes a dock area. Nt has no such separators, so this
-    returns \c false.
+    Returns \c true if \a pos is on a separator that resizes a dock area: the gap between a dock area and the
+    central widget, or between two dock widgets of an area. The user drags it to resize them.
 */
-bool QMainWindow::isSeparator(const QPoint &pos) const {
-    (void)pos;
-    return false;
+bool QMainWindow::isSeparator(const QPoint &pos) const { return separatorAt(pos) >= 0; }
+
+// The index of the separator at `pos` in m_separators; -1 if none.
+int QMainWindow::separatorAt(const QPoint &pos) const {
+    for (std::size_t i = 0; i < m_separators.size(); ++i)
+        if (m_separators[i].rect.contains(pos))
+            return static_cast<int>(i);
+    return -1;
+}
+
+// Resizes what the separator being dragged lies between, for the mouse at `pos`.
+void QMainWindow::dragSeparator(const QPoint &pos) {
+    const Separator &s = m_dragStart;
+    const bool horizontalArea = s.area == Qt::TopDockWidgetArea || s.area == Qt::BottomDockWidgetArea;
+    const QPoint delta = pos - m_dragFrom;
+    const auto minimumAlong = [](const QWidget *w, bool vertical) {
+        return w ? (vertical ? w->minimumSizeHint().height() : w->minimumSizeHint().width()) : 0;
+    };
+    if (!s.second) {
+        // The edge of an area: its thickness follows the mouse, toward the centre or away from it.
+        int d = horizontalArea ? delta.y() : delta.x();
+        if (s.area == Qt::BottomDockWidgetArea || s.area == Qt::RightDockWidgetArea)
+            d = -d;
+        int thick = s.firstSize + d;
+        int least = 0;
+        for (const DockEntry &e : m_docks)
+            if (e.area == s.area && e.dock && !e.dock->isHidden())
+                least = std::max(least, minimumAlong(e.dock, horizontalArea));
+        thick = std::max({thick, least, 1});
+        for (DockEntry &e : m_docks) {
+            if (e.area != s.area)
+                continue;
+            if (horizontalArea)
+                e.height = thick;
+            else
+                e.width = thick;
+        }
+    } else {
+        // Between two dock widgets: the line between them follows the mouse; their weights become their lengths.
+        const int d = horizontalArea ? delta.x() : delta.y();
+        const int total = s.firstSize + s.secondSize;
+        const int firstLeast = minimumAlong(s.first, !horizontalArea);
+        const int secondLeast = minimumAlong(s.second, !horizontalArea);
+        const int first = std::clamp(s.firstSize + d, std::min(firstLeast, total), std::max(0, total - secondLeast));
+        DockEntry *a = entryOf(s.first);
+        DockEntry *b = entryOf(s.second);
+        if (!a || !b)
+            return;
+        for (DockEntry &e : m_docks)
+            if (e.area == s.area && e.span > 0)
+                e.weight = e.span;
+        const auto setWeight = [this](const DockEntry *entry, double weight) {
+            for (DockEntry &e : m_docks)
+                if (&e == entry || (entry->group != 0 && e.group == entry->group))
+                    e.weight = std::max(1.0, weight);
+        };
+        setWeight(a, first);
+        setWeight(b, total - first);
+    }
+    relayout();
+}
+
+/*!
+    \reimp
+
+    Resizes the dock areas and the dock widgets when the user drags the separators between them, and shows a split
+    cursor over them.
+*/
+bool QMainWindow::event(QEvent *event) {
+    switch (event->type()) {
+    case QEvent::MouseButtonPress: {
+        auto *e = static_cast<QMouseEvent *>(event);
+        const int i = e->button() == Qt::LeftButton ? separatorAt(e->position().toPoint()) : -1;
+        if (i >= 0) {
+            m_dragged = i;
+            m_dragStart = m_separators[static_cast<std::size_t>(i)];
+            m_dragFrom = e->position().toPoint();
+            e->accept();
+            return true;
+        }
+        break;
+    }
+    case QEvent::MouseMove: {
+        auto *e = static_cast<QMouseEvent *>(event);
+        const QPoint pos = e->position().toPoint();
+        if (m_dragged >= 0) {
+            dragSeparator(pos);
+            e->accept();
+            return true;
+        }
+        const int i = separatorAt(pos);
+        if (i >= 0) {
+            const Qt::DockWidgetArea area = m_separators[static_cast<std::size_t>(i)].area;
+            const bool horizontalArea = area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea;
+            // The edge of a side area moves sideways; the line between two docks of it moves up and down.
+            const bool sideways = m_separators[static_cast<std::size_t>(i)].second ? horizontalArea : !horizontalArea;
+            setCursor(sideways ? Qt::SplitHCursor : Qt::SplitVCursor);
+            m_separatorCursor = true;
+        } else if (m_separatorCursor) {
+            unsetCursor();
+            m_separatorCursor = false;
+        }
+        break;
+    }
+    case QEvent::MouseButtonRelease:
+        if (m_dragged >= 0 && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
+            m_dragged = -1;
+            event->accept();
+            return true;
+        }
+        break;
+    case QEvent::Leave:
+        if (m_separatorCursor && m_dragged < 0) {
+            unsetCursor();
+            m_separatorCursor = false;
+        }
+        break;
+    default:
+        break;
+    }
+    return QWidget::event(event);
 }
 
 /*!

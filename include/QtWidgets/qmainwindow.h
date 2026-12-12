@@ -96,6 +96,9 @@ public:
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
 
+protected:
+    bool event(QEvent *event) override;
+
 public slots:
     void setToolButtonStyle(Qt::ToolButtonStyle toolButtonStyle);
     QSize iconSize() const;
@@ -137,6 +140,18 @@ private:
         int width = -1; // set by resizeDocks(); -1: the size hint
         int height = -1;
         int group = 0; // the tabs it shares the place of with other dock widgets; 0: none
+        double weight = 1;    // its share of the length of its area, beside the other dock widgets there
+        mutable int span = 0; // its length along its area, as last laid out
+    };
+    // A gap that the user drags to resize: between a dock area and the centre (`second` null; `firstSize` is the
+    // thickness of the area), or between two dock widgets of an area.
+    struct Separator {
+        QRect rect;
+        Qt::DockWidgetArea area;
+        QPointer<QWidget> first;
+        QPointer<QWidget> second;
+        int firstSize = 0;
+        int secondSize = 0;
     };
     struct DockGroup {
         int id = 0;
@@ -151,6 +166,8 @@ private:
     void manage(QWidget *widget);
     void unmanage(QWidget *widget);
     void relayout();
+    int separatorAt(const QPoint &pos) const;
+    void dragSeparator(const QPoint &pos);
     // The status bar if it is a snackbar of the Material style, which floats over the rest and takes no room; and
     // where that goes in `room`.
     QStatusBar *floatingStatus() const;
@@ -163,6 +180,11 @@ private:
     QPointer<QWidget> m_central;
     mutable std::vector<ToolBarEntry> m_toolBars;
     mutable std::vector<DockEntry> m_docks;
+    mutable std::vector<Separator> m_separators; // set by the layout
+    int m_dragged = -1;                          // the separator being dragged
+    Separator m_dragStart;                       // it, when the drag began
+    QPoint m_dragFrom;
+    bool m_separatorCursor = false; // the window shows a split cursor over a separator
     Qt::ToolButtonStyle m_toolButtonStyle = Qt::ToolButtonIconOnly;
     QSize m_iconSize;                 // invalid until set: the tool bars use the size of the style
     mutable std::vector<DockGroup> m_groups;

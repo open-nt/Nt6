@@ -318,18 +318,18 @@ void DesignerMainWindow::createDocks() {
     dock(tr("Object Inspector"), QStringLiteral("objectInspector"), m_inspector, Qt::RightDockWidgetArea);
     dock(tr("Property Editor"), QStringLiteral("propertyEditor"), m_properties, Qt::RightDockWidgetArea);
     m_signalSlots = new SignalSlotEditor(this);
-    dock(tr("Signal/Slot Editor"), QStringLiteral("signalSlotEditor"), m_signalSlots, Qt::BottomDockWidgetArea);
+    dock(tr("Signal/Slot Editor"), QStringLiteral("signalSlotEditor"), m_signalSlots, Qt::RightDockWidgetArea);
     m_actions = new ActionEditor(this);
-    dock(tr("Action Editor"), QStringLiteral("actionEditor"), m_actions, Qt::BottomDockWidgetArea);
+    dock(tr("Action Editor"), QStringLiteral("actionEditor"), m_actions, Qt::RightDockWidgetArea);
     m_resources = new ResourceBrowser(this);
     QDockWidget *resourceDock =
-        dock(tr("Resource Browser"), QStringLiteral("resourceBrowser"), m_resources, Qt::BottomDockWidgetArea);
-    // The three editors share the bottom area as tabs, as in Qt's Designer, the first one in front.
+        dock(tr("Resource Browser"), QStringLiteral("resourceBrowser"), m_resources, Qt::RightDockWidgetArea);
+    // As in Qt's Designer: the three editors are tabs under the Property Editor, the Resource Browser in front.
     QDockWidget *signalDock = findChild<QDockWidget *>(QStringLiteral("signalSlotEditor"));
     QDockWidget *actionDock = findChild<QDockWidget *>(QStringLiteral("actionEditor"));
     tabifyDockWidget(signalDock, actionDock);
     tabifyDockWidget(actionDock, resourceDock);
-    QTimer::singleShot(0, signalDock, [signalDock] { signalDock->raise(); });
+    QTimer::singleShot(0, resourceDock, [resourceDock] { resourceDock->raise(); });
     connect(m_widgetBox, &WidgetBox::widgetActivated, this, &DesignerMainWindow::insertFromBox);
 }
 
@@ -946,8 +946,9 @@ void DesignerMainWindow::loadSettings() {
     m_gridAction->setChecked(s.value(QStringLiteral("showGrid"), true).toBool());
     m_snapAction->setChecked(s.value(QStringLiteral("snapToGrid"), true).toBool());
     restoreGeometry(s.value(QStringLiteral("windowGeometry")).toByteArray());
-    // Version 2: the bottom editors are tabs. A state saved with the editors side by side is not restored.
-    restoreState(s.value(QStringLiteral("windowState")).toByteArray(), 2);
+    // Version 3: the editors are tabs on the right, under the Property Editor, as in Qt's Designer. A state saved
+    // with them at the bottom (version 2) or side by side is not restored.
+    restoreState(s.value(QStringLiteral("windowState")).toByteArray(), 3);
 }
 
 void DesignerMainWindow::saveSettings() {
@@ -957,7 +958,7 @@ void DesignerMainWindow::saveSettings() {
     s.setValue(QStringLiteral("showGrid"), m_gridAction->isChecked());
     s.setValue(QStringLiteral("snapToGrid"), m_snapAction->isChecked());
     s.setValue(QStringLiteral("windowGeometry"), saveGeometry());
-    s.setValue(QStringLiteral("windowState"), saveState(2));
+    s.setValue(QStringLiteral("windowState"), saveState(3));
     s.sync();
 }
 

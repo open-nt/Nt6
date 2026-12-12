@@ -865,6 +865,18 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
                       option->palette.color(group, QPalette::ButtonText));
             text.setRight(center.x() - 8);
         }
+        if (!header->icon.isNull()) {
+            // The icon in the small icon size, aligned in the section as it asks; the text follows it.
+            const int size = proxy()->pixelMetric(PM_SmallIconSize, option, widget);
+            const QRect icon =
+                alignedRect(option->direction, header->iconAlignment | Qt::AlignVCenter, QSize(size, size), text);
+            const QIcon::Mode mode = option->state & State_Enabled ? QIcon::Normal : QIcon::Disabled;
+            header->icon.paint(painter, icon, Qt::AlignCenter, mode);
+            if (header->iconAlignment & Qt::AlignRight)
+                text.setRight(icon.left() - margin);
+            else
+                text.setLeft(icon.right() + 1 + margin);
+        }
         painter->setPen(option->palette.color(group, QPalette::ButtonText));
         painter->drawText(text, int(header->textAlignment) | Qt::AlignVCenter | Qt::TextSingleLine,
                           header->fontMetrics.elidedText(header->text, Qt::ElideRight, text.width()));
@@ -1248,9 +1260,9 @@ int QFusionStyle::pixelMetric(PixelMetric metric, const QStyleOption *option, co
     case PM_DialogButtonsSeparator:
     case PM_ToolBarSeparatorExtent:
     case PM_RadioButtonLabelSpacing:
+    case PM_DockWidgetSeparatorExtent: // as Qt's: the gap that resizes dock areas
         return 6;
     case PM_DefaultFrameWidth:
-    case PM_DockWidgetSeparatorExtent:
     case PM_DockWidgetFrameWidth:
     case PM_MenuPanelWidth:
     case PM_ToolBarFrameWidth:

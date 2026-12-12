@@ -2217,6 +2217,7 @@ nt_moc_library(NtUiTools include/QtUiTools)
 nt_moc_library(NtDesigner include/QtDesigner)
 nt_enable_automoc(NtDesigner)
 nt_enable_automoc(ntdesigner)
+
 # The widgets of Nt's other modules go into the widget box when this build has the module
 foreach(_nt_dw SVG:NtSvgWidgets CHARTS:NtCharts MULTIMEDIA:NtMultimediaWidgets LOCATION:NtLocationWidgets
         OPENGL:NtOpenGLWidgets)
@@ -2287,6 +2288,7 @@ endif()
 if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
     add_library(NtLinguistPrivate STATIC
         tools/linguist/shared/cpp.cpp
+        tools/linguist/shared/formnames.cpp
         tools/linguist/shared/js.cpp
         tools/linguist/shared/locales.cpp
         tools/linguist/shared/plurals.cpp
@@ -2320,6 +2322,26 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
     add_executable(Qt6::lupdate ALIAS ntlupdate)
     add_executable(Nt::lconvert ALIAS ntlconvert)
     add_executable(Qt6::lconvert ALIAS ntlconvert)
+    # ntlinguist: the translator's window, Qt Linguist's counterpart (Widgets). Its window is tested too.
+    if(TARGET NtWidgets AND NOT NT_ZEPHYR)
+        set(NT_LINGUIST_APP_SOURCES tools/ntlinguist/datamodel.cpp tools/ntlinguist/mainwindow.cpp
+            tools/ntlinguist/messageeditor.cpp tools/ntlinguist/messagemodel.cpp)
+        add_executable(ntlinguist tools/ntlinguist/main.cpp ${NT_LINGUIST_APP_SOURCES})
+        target_include_directories(ntlinguist PRIVATE tools/ntlinguist)
+        target_compile_definitions(ntlinguist PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+        target_link_libraries(ntlinguist PRIVATE NtLinguistPrivate NtWidgets NtIcons)
+        nt_set_compile_options(ntlinguist)
+        nt_enable_automoc(ntlinguist)
+
+        add_executable(nt_linguist_app_tests tests/test_linguist_app.cpp ${NT_LINGUIST_APP_SOURCES})
+        target_include_directories(nt_linguist_app_tests PRIVATE tools/ntlinguist)
+        target_compile_definitions(nt_linguist_app_tests PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+        target_link_libraries(nt_linguist_app_tests PRIVATE NtLinguistPrivate NtWidgets NtIcons)
+        add_test(NAME nt_linguist_app_tests COMMAND nt_linguist_app_tests)
+        set_tests_properties(nt_linguist_app_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_linguist_app_tests)
+        nt_enable_automoc(nt_linguist_app_tests)
+    endif()
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtLinguist.cmake)
 endif()
 

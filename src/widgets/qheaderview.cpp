@@ -9,6 +9,7 @@
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
+#include <QtWidgets/qabstractitemview.h>
 #include <QtWidgets/qstyle.h>
 #include <QtWidgets/qstyleoption.h>
 
@@ -624,8 +625,31 @@ void QHeaderView::setLabels(const QStringList &labels) {
 QString QHeaderView::labelAt(int logicalIndex) const {
     if (logicalIndex < m_labels.size() && !m_labels.at(logicalIndex).isEmpty())
         return m_labels.at(logicalIndex);
-    return QString::number(logicalIndex + 1);
+    return m_numberSections ? QString::number(logicalIndex + 1) : QString();
 }
+
+QVariant QHeaderView::modelData(int logicalIndex, int role) const {
+    const QAbstractItemModel *model = m_model.data();
+    if (!model)
+        if (const auto *view = qobject_cast<const QAbstractItemView *>(parentWidget()))
+            model = view->model();
+    if (!model || logicalIndex < 0)
+        return {};
+    if (logicalIndex >= (m_orientation == Qt::Horizontal ? model->columnCount() : model->rowCount()))
+        return {};
+    return model->headerData(logicalIndex, m_orientation, role);
+}
+
+namespace {
+// The icon of a section from the Qt::DecorationRole of the model: an icon or a pixmap.
+QIcon iconOf(const QVariant &value) {
+    if (value.typeId() == QMetaType::QIcon)
+        return value.value<QIcon>();
+    if (value.typeId() == QMetaType::QPixmap)
+        return QIcon(value.value<QPixmap>());
+    return {};
+}
+} // namespace
 
 /*!
     \reimp
@@ -853,7 +877,7 @@ void QHeaderView::resizeEvent(QResizeEvent *event) {
     \since 6.0
 
     Shows the tool tip of the section under the mouse for a QEvent::ToolTip \a event: the tool tip of the header
-    item of a QTableWidget. Other events go to the base class.
+    item of a QTableWidget, or the Qt::ToolTipRole of the model's header data. Other events go to the base class.
 */
 bool QHeaderView::event(QEvent *event) {
     if (event->type() == QEvent::ToolTip) {
@@ -861,6 +885,11 @@ bool QHeaderView::event(QEvent *event) {
         const int section = logicalIndexAt(m_orientation == Qt::Horizontal ? help->pos().x() : help->pos().y());
         if (section >= 0 && section < m_toolTips.size() && !m_toolTips.at(section).isEmpty()) {
             QToolTip::showText(help->globalPos(), m_toolTips.at(section), this);
+            return true;
+        }
+        const QString tip = modelData(section, Qt::ToolTipRole).toString();
+        if (!tip.isEmpty()) {
+            QToolTip::showText(help->globalPos(), tip, this);
             return true;
         }
         QToolTip::hideText();
@@ -893,6 +922,7 @@ void QHeaderView::initStyleOptionForIndex(QStyleOptionHeader *option, int logica
         return;
     option->section = logicalIndex;
     option->text = labelAt(logicalIndex);
+    option->icon = iconOf(modelData(logicalIndex, Qt::DecorationRole));
     option->textAlignment = m_alignment;
     option->lastSection = false;
     const int v = visualIndex(logicalIndex);
@@ -930,6 +960,8 @@ QSize QHeaderView::sectionSizeFromContents(int logicalIndex) const {
     const QFontMetrics fm = fontMetrics();
     const int margin = style()->pixelMetric(QStyle::PM_HeaderMargin, nullptr, this);
     int width = fm.horizontalAdvance(labelAt(logicalIndex)) + 2 * margin;
+    if (!iconOf(modelData(logicalIndex, Qt::DecorationRole)).isNull())
+        width += style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, this) + margin;
     if (m_sortShown)
         width += style()->pixelMetric(QStyle::PM_HeaderMarkSize, nullptr, this) + margin;
     const int height = fm.height() + (QtPrivate::materialStyle(style()) ? 2 : 1) * margin;

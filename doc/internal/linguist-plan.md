@@ -405,3 +405,36 @@ them. What `lupdate` does, as observed:
   `UnicodeUTF8` (alone or after `QCoreApplication::` or `QApplication::`) does not make the message plural; one that
   starts with `Latin1`, `DefaultCodec` or `CodecForTr` warns "Unsupported encoding Latin1/DefaultCodec/CodecForTr" at
   its line, with four arguments or more. `ntlupdate` made every fourth argument a count and said nothing.
+
+Milestone 7 is begun, in four steps, each tested and checked on its own. The reference is `linguist` 6.10 itself,
+observed through Qt's public API: a generic plugin of Nt's own (loaded into it with `QT_QPA_GENERIC_PLUGINS`, on the
+offscreen platform, in `~/.cache/nt-linguist/ui-probe`, not in the repository) dumps its menus, actions, shortcuts,
+tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictures with `QWidget::grab()`.
+
+* 7a. The window and the editing: `tools/ntlinguist/` with the menus, actions, shortcuts, tool bars and docks of
+  `linguist` (same texts, object names and places); several TS files open at once, one column of states and one
+  editor per language (`app_{de,pl}.ts` in the title); the Context and Strings views with their state icons, tints,
+  counts and sorting; the message editor (source text and its plural, developer comments, per language the
+  translation or its plural forms and the translator comment); navigation (next, previous, unfinished), Done, Done and
+  Next, Copy from source text; open, open read-only, recent files, save, save as, save all, close; the counter in the
+  status bar. Test: a driven session on the offscreen platform (open, translate, mark done, save, diff the TS file
+  against what `linguist` saves after the same steps).
+  Status (7a done, not yet packaged): `tools/ntlinguist/` builds `ntlinguist`; `nt_linguist_app_tests` opens the
+  German file of the `~/.cache/nt-linguist/gui/f1` session, finishes "Save changes?" with Done and Next, types and
+  finishes "Copy %1 to %2", saves, and compares with what `linguist` saved after the same steps (two lines change; the
+  test builds the expected file from its input rather than keep `linguist`'s). The pictures match `linguist`'s
+  layout after three fixes in Nt Widgets that it showed: `QMainWindow::setCorner()` now changes the layout (the
+  Context dock runs down the left side), `QTreeView` headers are left aligned (Qt's tree headers are, its table
+  headers are centered) and leave a section with no text blank, and `QHeaderView` draws the `Qt::DecorationRole`
+  icon of the model's header data (the state columns) and shows its tool tip.
+* 7b. Checking and helping: the five validations with the Warnings dock and the state icons that show them; Phrases
+  and guesses (guesses from the other contexts, `Ctrl+1`...); phrase books (new, open, close, edit, print, add to);
+  batch translation; search and translate; find; translation file settings; statistics; release, release as,
+  release all; print.
+* 7c. Sources and Forms: the source file with the message's line highlighted; the form preview of `.ui` files
+  through `QUiLoader`, with the widget of the text highlighted; the QML preview as far as Nt Qml goes. The editors'
+  highlighting (place markers, accelerators, tags; visualized whitespace, NCR mode, length variants, zoom), which needs
+  `QSyntaxHighlighter` in Nt Gui.
+* 7d. Help (the manual opens Nt's page), About, What's This, the settings (`open-nt/ntlinguist`), the pictures beside
+  `linguist`'s with Fusion in both, and `ntlinguist` in the `nt6-linguist` package, the installer, a `.desktop` file and
+  the TS MIME type.

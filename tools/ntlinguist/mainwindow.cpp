@@ -1,0 +1,787 @@
+// MIT License - see LICENSE
+#include "mainwindow.h"
+
+#include "messageeditor.h"
+#include "messagemodel.h"
+
+#include <QIconFont>
+#include <QtCore/qdir.h>
+#include <QtCore/qfileinfo.h>
+#include <QtCore/qsettings.h>
+#include <QtCore/qsortfilterproxymodel.h>
+#include <QtGui/qaction.h>
+#include <QtGui/qevent.h>
+#include <QtGui/qpainter.h>
+#include <QtWidgets/qapplication.h>
+#include <QtWidgets/qdockwidget.h>
+#include <QtWidgets/qfiledialog.h>
+#include <QtWidgets/qheaderview.h>
+#include <QtWidgets/qlabel.h>
+#include <QtWidgets/qmenu.h>
+#include <QtWidgets/qmenubar.h>
+#include <QtWidgets/qmessagebox.h>
+#include <QtWidgets/qstatusbar.h>
+#include <QtWidgets/qstyleditemdelegate.h>
+#include <QtWidgets/qtoolbar.h>
+#include <QtWidgets/qtreeview.h>
+
+namespace NtLinguistApp {
+
+namespace {
+
+const char *const kTitle = "Nt Linguist";
+constexpr int kMaxRecentFiles = 10;
+
+// Paints the language columns in their tints, darker on alternate rows, under the state icon.
+class TintDelegate : public QStyledItemDelegate {
+public:
+    TintDelegate(const MultiDataModel *data, QObject *parent) : QStyledItemDelegate(parent), m_data(data) {}
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
+        if (index.column() < m_data->modelCount() && !(option.state & QStyle::State_Selected)) {
+            QColor tint = languageTint(index.column());
+            if (option.features & QStyleOptionViewItem::Alternate)
+                tint = tint.darker(108);
+            painter->fillRect(option.rect, tint);
+        }
+        QStyleOptionViewItem o = option;
+        o.decorationAlignment = Qt::AlignCenter;
+        QStyledItemDelegate::paint(painter, o, index);
+    }
+
+private:
+    const MultiDataModel *m_data;
+};
+
+// Sorts by the state (language columns), by count (Items, Index) or by text.
+class SortProxy : public QSortFilterProxyModel {
+public:
+    SortProxy(int textColumn, QObject *parent) : QSortFilterProxyModel(parent), m_textColumn(textColumn) {}
+    void setTextColumn(int column) { m_textColumn = column; }
+
+protected:
+    bool lessThan(const QModelIndex &left, const QModelIndex &right) const override {
+        if (left.column() == m_textColumn)
+            return QString::localeAwareCompare(left.data().toString(), right.data().toString()) < 0;
+        return left.data(Qt::UserRole).toInt() < right.data(Qt::UserRole).toInt();
+    }
+
+private:
+    int m_textColumn;
+};
+
+QIcon themeIcon(const char *name) {
+    const QString n = QString::fromLatin1(name);
+    return QIconFont::hasIcon(n) ? QIconFont::icon(n, QApplication::palette().color(QPalette::WindowText)) : QIcon();
+}
+
+QTreeView *makeView(QWidget *parent) {
+    auto *view = new QTreeView(parent);
+    view->setRootIsDecorated(false);
+    view->setItemsExpandable(false);
+    view->setUniformRowHeights(true);
+    view->setAlternatingRowColors(true);
+    view->setSortingEnabled(true);
+    view->setSelectionBehavior(QAbstractItemView::SelectRows);
+    view->setSelectionMode(QAbstractItemView::SingleSelection);
+    view->header()->setSortIndicatorShown(false);
+    view->header()->setStretchLastSection(false);
+    view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    return view;
+}
+
+} // namespace
+
+MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_data(new MultiDataModel(this)) {
+    setObjectName(QStringLiteral("MainWindow"));
+    m_contextModel = new ContextModel(m_data, this);
+    m_messageModel = new MessageModel(m_data, this);
+    m_contextProxy = new SortProxy(0, this);
+    m_contextProxy->setSourceModel(m_contextModel);
+    m_messageProxy = new SortProxy(0, this);
+    m_messageProxy->setSourceModel(m_messageModel);
+    m_editor = new MessageEditor(m_data, this);
+    setCentralWidget(m_editor);
+    centralWidget()->setObjectName(QStringLiteral("centralwidget"));
+
+    createActions();
+    createMenus();
+    createToolBars();
+    createDocks();
+    m_counter = new QLabel(this);
+    m_modified = new QLabel(QStringLiteral(" MOD "), this);
+    m_modified->hide();
+    statusBar()->addPermanentWidget(m_modified);
+    statusBar()->addPermanentWidget(m_counter);
+    statusBar()->setObjectName(QStringLiteral("statusbar"));
+    menuBar()->setObjectName(QStringLiteral("menubar"));
+
+    connect(m_data, &MultiDataModel::modelsChanged, this, [this] {
+        const int column = m_data->modelCount();
+        static_cast<SortProxy *>(m_contextProxy)->setTextColumn(column);
+        static_cast<SortProxy *>(m_messageProxy)->setTextColumn(column);
+        for (QTreeView *v : {m_contextView, m_messageView}) {
+            for (int i = 0; i < column; ++i) {
+                v->header()->setSectionResizeMode(i, QHeaderView::Fixed);
+                v->header()->resizeSection(i, 38);
+            }
+            v->header()->setSectionResizeMode(column, QHeaderView::Stretch);
+        }
+        // Only the last column, the index, is hidden; the column it was in before this file is a language now.
+        for (int i = 0; i < m_messageProxy->columnCount(); ++i)
+            m_messageView->setColumnHidden(i, i == column + 1);
+        m_contextView->header()->setSectionResizeMode(column + 1, QHeaderView::ResizeToContents);
+        if (m_data->modelCount() && m_contextProxy->rowCount())
+            m_contextView->setCurrentIndex(m_contextProxy->index(0, column));
+        updateTitle();
+        updateCounter();
+        updateActions();
+    });
+    connect(m_data, &MultiDataModel::messageChanged, this, [this] { updateCounter(); });
+    connect(m_data, &MultiDataModel::modifiedChanged, this, [this] {
+        updateTitle();
+        updateActions();
+    });
+    connect(m_editor, &MessageEditor::editorChanged, this, &MainWindow::updateActions);
+    connect(m_editor, &MessageEditor::currentModelChanged, this, &MainWindow::updateActions);
+    connect(qApp, &QApplication::focusChanged, this, [this] { updateActions(); });
+
+    QSettings settings;
+    if (!restoreGeometry(settings.value(QStringLiteral("Geometry/WindowGeometry")).toByteArray()))
+        resize(1100, 800);
+    restoreState(settings.value(QStringLiteral("Geometry/WindowState")).toByteArray());
+    updateRecentFiles();
+    updateTitle();
+    updateCounter();
+    updateActions();
+}
+
+MainWindow::~MainWindow() = default;
+
+void MainWindow::createActions() {
+    struct Def {
+        const char *name;
+        const char *text;
+        const char *keys; // separated by '|'
+        const char *icon;
+        const char *tip;
+    };
+    // The actions of Qt Linguist, with its texts, shortcuts and object names.
+    static const Def defs[] = {
+        {"actionOpen", "&Open...", "Ctrl+O", "folder-open", nullptr},
+        {"actionOpenAux", "Open Read-O&nly...", nullptr, "folder-open", nullptr},
+        {"actionSaveAll", "&Save All", "Ctrl+S", "document-save", nullptr},
+        {"actionSave", "Save", nullptr, "document-save", nullptr},
+        {"actionSaveAs", "Save &As...", nullptr, nullptr, nullptr},
+        {"actionReleaseAll", "&Release All", nullptr, nullptr, nullptr},
+        {"actionRelease", "Release", nullptr, nullptr, nullptr},
+        {"actionReleaseAs", "Release As...", nullptr, nullptr, nullptr},
+        {"actionPrint", "&Print...", "Ctrl+P", "document-print", nullptr},
+        {"actionCloseAll", "&Close All", "Ctrl+W", nullptr, nullptr},
+        {"actionClose", "Close", nullptr, nullptr, nullptr},
+        {"actionExit", "E&xit", "Ctrl+Q", nullptr, nullptr},
+        {"actionUndo", "&Undo", "Ctrl+Z", "edit-undo", nullptr},
+        {"actionRedo", "&Redo", "Ctrl+Y", "edit-redo", nullptr},
+        {"actionCut", "Cu&t", "Ctrl+X", "edit-cut", nullptr},
+        {"actionCopy", "&Copy", "Ctrl+C", "edit-copy", nullptr},
+        {"actionPaste", "&Paste", "Ctrl+V", "edit-paste", nullptr},
+        {"actionSelectAll", "Select &All", "Ctrl+A", nullptr, nullptr},
+        {"actionFind", "&Find...", "Ctrl+F", "edit-find", nullptr},
+        {"actionFindPrev", "Find P&revious", "Shift+F3", nullptr, nullptr},
+        {"actionFindNext", "Find &Next", "F3", nullptr, nullptr},
+        {"actionSearchAndTranslate", "&Search And Translate...", nullptr, nullptr, nullptr},
+        {"actionBatchTranslation", "&Batch Translation...", nullptr, nullptr, nullptr},
+        {"actionTranslationFileSettings", "Translation File &Settings...", nullptr, nullptr, nullptr},
+        {"actionPrevUnfinished", "&Prev Unfinished", "Ctrl+K", "go-previous", "Previous unfinished item"},
+        {"actionNextUnfinished", "&Next Unfinished", "Ctrl+J", "go-next", "Next unfinished item"},
+        {"actionPrev", "P&rev", "Ctrl+Shift+K", "go-up", "Move to previous item"},
+        {"actionNext", "Ne&xt", "Ctrl+Shift+J", "go-down", "Next item"},
+        {"actionDone", "D&one", "Alt+Return|Alt+Enter", "object-select", "Mark item as done"},
+        {"actionDoneAndNext", "&Done and Next", "Ctrl+Return|Ctrl+Enter", "check-double",
+         "Mark item as done and move to the next unfinished item"},
+        {"actionBeginFromSource", "Copy from source text", "Ctrl+B", nullptr, nullptr},
+        {"actionAccelerators", "&Accelerators", nullptr, "input-keyboard",
+         "Toggles the validity check of accelerators"},
+        {"actionSurroundingWhitespace", "Surrounding &Whitespace", nullptr, "format-justify-center",
+         "Toggles the validity check of surrounding whitespace."},
+        {"actionEndingPunctuation", "&Ending Punctuation", nullptr, "text-x-generic",
+         "Toggles the validity check of ending punctuation"},
+        {"actionPhraseMatches", "&Phrase matches", nullptr, "swatchbook",
+         "Toggles checking that phrase suggestions are used"},
+        {"actionPlaceMarkerMatches", "Place &Marker Matches", nullptr, "percent",
+         "Toggles the validity check of place markers"},
+        {"actionNewPhraseBook", "&New Phrase Book...", "Ctrl+N", nullptr, nullptr},
+        {"actionOpenPhraseBook", "&Open Phrase Book...", "Ctrl+H", "book", nullptr},
+        {"actionAddToPhraseBook", "&Add to Phrase Book", "Ctrl+T", nullptr, nullptr},
+        {"actionResetSorting", "&Reset Sorting", nullptr, nullptr, nullptr},
+        {"actionDisplayGuesses", "&Display guesses", nullptr, nullptr, nullptr},
+        {"actionQmlPreview", "&QML preview", nullptr, nullptr, nullptr},
+        {"actionLengthVariants", "Length Variants", nullptr, nullptr, nullptr},
+        {"actionVisualizeWhitespace", "Visualize whitespace", nullptr, nullptr, nullptr},
+        {"actionIncreaseZoom", "Increase", "Ctrl++", nullptr, nullptr},
+        {"actionDecreaseZoom", "Decrease", "Ctrl+-", nullptr, nullptr},
+        {"actionResetZoomToDefault", "Reset to default", "Ctrl+0", nullptr, nullptr},
+        {"actionShowMoreGuesses", "Show more", "Alt++", nullptr, nullptr},
+        {"actionShowFewerGuesses", "Show fewer", "Alt+-", nullptr, nullptr},
+        {"actionResetGuessesToDefault", "Reset to default", "Alt+0", nullptr, nullptr},
+        {"actionStatistics", "&Statistics", nullptr, nullptr, nullptr},
+        {"actionManual", "&Manual", "F1", nullptr, nullptr},
+        {"actionAbout", "About Nt Linguist", nullptr, nullptr, nullptr},
+        {"actionAboutQt", "About Qt", nullptr, nullptr, nullptr},
+        {"actionWhatsThis", "&What's This?", "Shift+F1", "help-about", nullptr},
+    };
+    for (const Def &d : defs) {
+        auto *a = new QAction(QString::fromUtf8(d.text), this);
+        a->setObjectName(QString::fromLatin1(d.name));
+        if (d.keys) {
+            QList<QKeySequence> keys;
+            for (const QString &k : QString::fromLatin1(d.keys).split(QLatin1Char('|')))
+                keys.append(QKeySequence(k));
+            a->setShortcuts(keys);
+        }
+        if (d.icon)
+            a->setIcon(themeIcon(d.icon));
+        if (d.tip)
+            a->setToolTip(QString::fromUtf8(d.tip));
+    }
+    for (const char *name :
+         {"actionAccelerators", "actionSurroundingWhitespace", "actionEndingPunctuation", "actionPhraseMatches",
+          "actionPlaceMarkerMatches", "actionDisplayGuesses", "actionQmlPreview", "actionVisualizeWhitespace"}) {
+        action(QString::fromLatin1(name))->setCheckable(true);
+        action(QString::fromLatin1(name))->setChecked(true);
+    }
+    action(QStringLiteral("actionLengthVariants"))->setCheckable(true);
+    // What the next steps of the port bring (validation, phrase books, find, printing, previews) is not there yet.
+    for (const char *name : {"actionPrint",
+                             "actionFind",
+                             "actionFindPrev",
+                             "actionFindNext",
+                             "actionSearchAndTranslate",
+                             "actionBatchTranslation",
+                             "actionTranslationFileSettings",
+                             "actionAccelerators",
+                             "actionSurroundingWhitespace",
+                             "actionEndingPunctuation",
+                             "actionPhraseMatches",
+                             "actionPlaceMarkerMatches",
+                             "actionNewPhraseBook",
+                             "actionOpenPhraseBook",
+                             "actionAddToPhraseBook",
+                             "actionDisplayGuesses",
+                             "actionQmlPreview",
+                             "actionLengthVariants",
+                             "actionVisualizeWhitespace",
+                             "actionIncreaseZoom",
+                             "actionDecreaseZoom",
+                             "actionResetZoomToDefault",
+                             "actionShowMoreGuesses",
+                             "actionShowFewerGuesses",
+                             "actionResetGuessesToDefault",
+                             "actionStatistics",
+                             "actionManual",
+                             "actionWhatsThis"})
+        action(QString::fromLatin1(name))->setEnabled(false);
+
+    connect(action(QStringLiteral("actionOpen")), &QAction::triggered, this, [this] { open(false); });
+    connect(action(QStringLiteral("actionOpenAux")), &QAction::triggered, this, [this] { open(true); });
+    connect(action(QStringLiteral("actionSaveAll")), &QAction::triggered, this, [this] { saveAll(); });
+    connect(action(QStringLiteral("actionSave")), &QAction::triggered, this, [this] { save(); });
+    connect(action(QStringLiteral("actionSaveAs")), &QAction::triggered, this, &MainWindow::saveAs);
+    connect(action(QStringLiteral("actionReleaseAll")), &QAction::triggered, this, &MainWindow::releaseAll);
+    connect(action(QStringLiteral("actionRelease")), &QAction::triggered, this, [this] { release(currentModel()); });
+    connect(action(QStringLiteral("actionReleaseAs")), &QAction::triggered, this, &MainWindow::releaseAs);
+    connect(action(QStringLiteral("actionCloseAll")), &QAction::triggered, this, &MainWindow::closeAll);
+    connect(action(QStringLiteral("actionClose")), &QAction::triggered, this, &MainWindow::closeCurrent);
+    connect(action(QStringLiteral("actionExit")), &QAction::triggered, this, &QWidget::close);
+    const auto onEditor = [this](void (QTextEdit::*f)()) {
+        return [this, f] {
+            if (auto *e = qobject_cast<QTextEdit *>(QApplication::focusWidget()))
+                (e->*f)();
+        };
+    };
+    connect(action(QStringLiteral("actionUndo")), &QAction::triggered, this, onEditor(&QTextEdit::undo));
+    connect(action(QStringLiteral("actionRedo")), &QAction::triggered, this, onEditor(&QTextEdit::redo));
+    connect(action(QStringLiteral("actionCut")), &QAction::triggered, this, onEditor(&QTextEdit::cut));
+    connect(action(QStringLiteral("actionCopy")), &QAction::triggered, this, onEditor(&QTextEdit::copy));
+    connect(action(QStringLiteral("actionPaste")), &QAction::triggered, this, onEditor(&QTextEdit::paste));
+    connect(action(QStringLiteral("actionSelectAll")), &QAction::triggered, this, onEditor(&QTextEdit::selectAll));
+    connect(action(QStringLiteral("actionPrevUnfinished")), &QAction::triggered, this, [this] { move(false, true); });
+    connect(action(QStringLiteral("actionNextUnfinished")), &QAction::triggered, this, [this] { move(true, true); });
+    connect(action(QStringLiteral("actionPrev")), &QAction::triggered, this, [this] { move(false, false); });
+    connect(action(QStringLiteral("actionNext")), &QAction::triggered, this, [this] { move(true, false); });
+    connect(action(QStringLiteral("actionDone")), &QAction::triggered, this, [this] { done(false); });
+    connect(action(QStringLiteral("actionDoneAndNext")), &QAction::triggered, this, [this] { done(true); });
+    connect(action(QStringLiteral("actionBeginFromSource")), &QAction::triggered, this, &MainWindow::copyFromSource);
+    connect(action(QStringLiteral("actionResetSorting")), &QAction::triggered, this, [this] {
+        m_contextProxy->sort(-1);
+        m_messageProxy->sort(-1);
+        m_contextView->header()->setSortIndicatorShown(false);
+        m_messageView->header()->setSortIndicatorShown(false);
+    });
+    connect(action(QStringLiteral("actionAbout")), &QAction::triggered, this, [this] {
+        QMessageBox::about(this, QStringLiteral("About Nt Linguist"),
+                           QStringLiteral("<h3>Nt Linguist %1</h3><p>Nt Linguist is a tool for adding translations to "
+                                          "Qt and Nt applications.</p><p>Part of Nt, MIT License.</p>")
+                               .arg(QApplication::applicationVersion()));
+    });
+    connect(action(QStringLiteral("actionAboutQt")), &QAction::triggered, this, [] { QApplication::aboutQt(); });
+}
+
+QAction *MainWindow::action(const QString &name) const { return findChild<QAction *>(name); }
+
+void MainWindow::createMenus() {
+    const auto add = [this](QMenu *menu, std::initializer_list<const char *> names) {
+        for (const char *n : names) {
+            if (!n)
+                menu->addSeparator();
+            else
+                menu->addAction(action(QString::fromLatin1(n)));
+        }
+    };
+    QMenu *file = menuBar()->addMenu(QStringLiteral("&File"));
+    add(file, {"actionOpen", "actionOpenAux"});
+    m_recentMenu = file->addMenu(QStringLiteral("Recently Opened &Files"));
+    add(file,
+        {nullptr, "actionSaveAll", "actionSave", "actionSaveAs", "actionReleaseAll", "actionRelease", "actionReleaseAs",
+         nullptr, "actionPrint", nullptr, "actionCloseAll", "actionClose", nullptr, "actionExit"});
+    QMenu *edit = menuBar()->addMenu(QStringLiteral("&Edit"));
+    add(edit, {"actionUndo", "actionRedo", nullptr, "actionCut", "actionCopy", "actionPaste", "actionSelectAll",
+               nullptr, "actionFind", "actionFindPrev", "actionFindNext", "actionSearchAndTranslate",
+               "actionBatchTranslation", "actionTranslationFileSettings"});
+    QMenu *translation = menuBar()->addMenu(QStringLiteral("&Translation"));
+    add(translation, {"actionPrevUnfinished", "actionNextUnfinished", "actionPrev", "actionNext", "actionDone",
+                      "actionDoneAndNext", "actionBeginFromSource"});
+    QMenu *validation = menuBar()->addMenu(QStringLiteral("V&alidation"));
+    add(validation, {"actionAccelerators", "actionSurroundingWhitespace", "actionEndingPunctuation",
+                     "actionPhraseMatches", "actionPlaceMarkerMatches"});
+    QMenu *phrases = menuBar()->addMenu(QStringLiteral("&Phrases"));
+    add(phrases, {"actionNewPhraseBook", "actionOpenPhraseBook"});
+    phrases->addMenu(QStringLiteral("&Close Phrase Book"))->setEnabled(false);
+    phrases->addSeparator();
+    phrases->addMenu(QStringLiteral("&Edit Phrase Book"))->setEnabled(false);
+    phrases->addMenu(QStringLiteral("&Print Phrase Book"))->setEnabled(false);
+    add(phrases, {"actionAddToPhraseBook"});
+    QMenu *view = menuBar()->addMenu(QStringLiteral("&View"));
+    add(view, {"actionResetSorting", "actionDisplayGuesses", "actionQmlPreview", "actionLengthVariants",
+               "actionVisualizeWhitespace", nullptr});
+    QMenu *zoom = view->addMenu(QStringLiteral("&Zoom"));
+    add(zoom, {"actionIncreaseZoom", "actionDecreaseZoom", nullptr, "actionResetZoomToDefault"});
+    QMenu *guesses = view->addMenu(QStringLiteral("Guesses"));
+    add(guesses, {"actionShowMoreGuesses", "actionShowFewerGuesses", nullptr, "actionResetGuessesToDefault"});
+    view->addSeparator();
+    QMenu *toolbars = view->addMenu(QStringLiteral("&Toolbars"));
+    QMenu *views = view->addMenu(QStringLiteral("Vie&ws"));
+    add(view, {"actionStatistics"});
+    // Filled once the tool bars and docks exist.
+    connect(toolbars, &QMenu::aboutToShow, this, [this, toolbars] {
+        toolbars->clear();
+        for (QToolBar *t : std::as_const(m_toolBars))
+            toolbars->addAction(t->toggleViewAction());
+    });
+    connect(views, &QMenu::aboutToShow, this, [this, views] {
+        views->clear();
+        for (QDockWidget *d : std::as_const(m_docks))
+            views->addAction(d->toggleViewAction());
+    });
+    QMenu *help = menuBar()->addMenu(QStringLiteral("&Help"));
+    add(help, {"actionManual", "actionAbout", "actionAboutQt", "actionWhatsThis"});
+}
+
+void MainWindow::createToolBars() {
+    const auto add = [this](const char *title, const char *name, std::initializer_list<const char *> actions,
+                            bool visible) {
+        QToolBar *t = addToolBar(QString::fromLatin1(title));
+        t->setObjectName(QString::fromLatin1(name));
+        for (const char *a : actions) {
+            if (!a)
+                t->addSeparator();
+            else
+                t->addAction(action(QString::fromLatin1(a)));
+        }
+        t->setVisible(visible);
+        m_toolBars.append(t);
+    };
+    add("File", "FileToolbar", {"actionOpen", "actionSaveAll", "actionPrint", nullptr, "actionOpenPhraseBook"}, true);
+    add("Edit", "EditToolbar",
+        {"actionUndo", "actionRedo", nullptr, "actionCut", "actionCopy", "actionPaste", nullptr, "actionFind"}, false);
+    add("Translation", "TranslationToolbar",
+        {"actionPrev", "actionNext", "actionPrevUnfinished", "actionNextUnfinished", "actionDone", "actionDoneAndNext"},
+        true);
+    add("Validation", "ValidationToolbar",
+        {"actionAccelerators", "actionSurroundingWhitespace", "actionEndingPunctuation", "actionPhraseMatches",
+         "actionPlaceMarkerMatches"},
+        true);
+    add("Help", "HelpToolbar", {"actionWhatsThis"}, false);
+}
+
+void MainWindow::createDocks() {
+    const auto dock = [this](const char *title, const char *name, QWidget *content) {
+        auto *d = new QDockWidget(QString::fromLatin1(title), this);
+        d->setObjectName(QString::fromLatin1(name));
+        d->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable |
+                       QDockWidget::DockWidgetFloatable);
+        d->setWidget(content);
+        m_docks.append(d);
+        return d;
+    };
+    m_contextView = makeView(this);
+    m_contextView->setModel(m_contextProxy);
+    m_contextView->setItemDelegate(new TintDelegate(m_data, m_contextView));
+    m_messageView = makeView(this);
+    m_messageView->setModel(m_messageProxy);
+    m_messageView->setItemDelegate(new TintDelegate(m_data, m_messageView));
+    auto *sources = new QLabel(QStringLiteral("<i>Source code not available</i>"), this);
+    sources->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    sources->setMargin(4);
+    sources->setAutoFillBackground(true);
+    sources->setBackgroundRole(QPalette::Base);
+    auto *phrases = new QTreeView(this);
+    phrases->setObjectName(QStringLiteral("phrase list view"));
+    phrases->setRootIsDecorated(false);
+    auto *warnings = new QTreeView(this);
+    warnings->setRootIsDecorated(false);
+    warnings->setHeaderHidden(true);
+
+    QDockWidget *context = dock("Context", "ContextDockWidget", m_contextView);
+    QDockWidget *strings = dock("Strings", "StringsDockWidget", m_messageView);
+    QDockWidget *phrase = dock("Phrases and guesses", "PhrasesDockwidget", phrases);
+    QDockWidget *source = dock("Sources and Forms", "SourceAndFormDock", sources);
+    QDockWidget *errors = dock("Warnings", "ErrorsDockWidget", warnings);
+    // The Context dock runs down the whole left side, beside the docks above and under the editor.
+    setCorner(Qt::TopLeftCorner, Qt::LeftDockWidgetArea);
+    setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
+    addDockWidget(Qt::LeftDockWidgetArea, context);
+    addDockWidget(Qt::TopDockWidgetArea, strings);
+    splitDockWidget(strings, source, Qt::Horizontal);
+    addDockWidget(Qt::BottomDockWidgetArea, phrase);
+    splitDockWidget(phrase, errors, Qt::Horizontal);
+    // The order of the Views menu.
+    m_docks = {context, strings, phrase, source, errors};
+
+    connect(m_contextView->selectionModel(), &QItemSelectionModel::currentChanged, this, &MainWindow::contextChanged);
+    connect(m_messageView->selectionModel(), &QItemSelectionModel::currentChanged, this, &MainWindow::messageChanged);
+}
+
+int MainWindow::currentContext() const {
+    const QModelIndex i = m_contextView->currentIndex();
+    return i.isValid() ? m_contextProxy->mapToSource(i).row() : -1;
+}
+
+int MainWindow::currentMessage() const {
+    const QModelIndex i = m_messageView->currentIndex();
+    return i.isValid() ? m_messageProxy->mapToSource(i).row() : -1;
+}
+
+int MainWindow::currentModel() const {
+    const int m = m_editor->currentModel();
+    return m >= 0 && m < m_data->modelCount() ? m : (m_data->modelCount() ? 0 : -1);
+}
+
+void MainWindow::contextChanged() {
+    const int context = currentContext();
+    if (context == m_messageModel->context())
+        return;
+    m_messageModel->setContext(context);
+    if (m_messageProxy->rowCount())
+        m_messageView->setCurrentIndex(m_messageProxy->index(0, m_data->modelCount()));
+    else
+        m_editor->showMessage(-1, -1);
+}
+
+void MainWindow::messageChanged() {
+    m_editor->showMessage(m_messageModel->context(), currentMessage());
+    updateActions();
+}
+
+void MainWindow::setCurrentMessage(int context, int message) {
+    const QModelIndex c = m_contextProxy->mapFromSource(m_contextModel->index(context, m_data->modelCount()));
+    m_contextView->setCurrentIndex(c);
+    m_contextView->scrollTo(c);
+    m_messageModel->setContext(context);
+    const QModelIndex m = m_messageProxy->mapFromSource(m_messageModel->index(message, m_data->modelCount()));
+    m_messageView->setCurrentIndex(m);
+    m_messageView->scrollTo(m);
+    m_editor->showMessage(context, message);
+}
+
+bool MainWindow::openFiles(const QStringList &files, bool readOnly) {
+    bool ok = true;
+    for (const QString &f : files) {
+        QString error;
+        if (m_data->open(f, readOnly, &error)) {
+            addRecentFile(QFileInfo(f).absoluteFilePath());
+        } else {
+            QMessageBox::warning(this, QString::fromLatin1(kTitle), error);
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+void MainWindow::open(bool readOnly) {
+    const QStringList files = QFileDialog::getOpenFileNames(
+        this, readOnly ? QStringLiteral("Open Translation Files") : QStringLiteral("Open Translation Files"),
+        QSettings().value(QStringLiteral("RecentlyOpenedDirectory"), QDir::currentPath()).toString(),
+        QStringLiteral("Qt translation sources (*.ts);;All files (*)"));
+    if (files.isEmpty())
+        return;
+    QSettings().setValue(QStringLiteral("RecentlyOpenedDirectory"), QFileInfo(files.first()).absolutePath());
+    openFiles(files, readOnly);
+}
+
+bool MainWindow::save(int model) {
+    if (model < 0)
+        model = currentModel();
+    if (model < 0 || m_data->model(model)->isReadOnly())
+        return true;
+    QString error;
+    if (!m_data->model(model)->save(QString(), &error)) {
+        QMessageBox::warning(this, QString::fromLatin1(kTitle), error);
+        return false;
+    }
+    statusBar()->showMessage(QStringLiteral("File saved."), 2000);
+    emit m_data->modifiedChanged();
+    return true;
+}
+
+bool MainWindow::saveAll() {
+    bool ok = true;
+    for (int i = 0; i < m_data->modelCount(); ++i)
+        if (m_data->isModified(i))
+            ok = save(i) && ok;
+    return ok;
+}
+
+void MainWindow::saveAs() {
+    const int model = currentModel();
+    if (model < 0)
+        return;
+    const QString name = QFileDialog::getSaveFileName(this, QString(), m_data->model(model)->fileName(),
+                                                      QStringLiteral("Qt translation sources (*.ts);;All files (*)"));
+    if (name.isEmpty())
+        return;
+    QString error;
+    if (!m_data->model(model)->save(name, &error))
+        QMessageBox::warning(this, QString::fromLatin1(kTitle), error);
+    else
+        addRecentFile(QFileInfo(name).absoluteFilePath());
+    emit m_data->modifiedChanged();
+}
+
+void MainWindow::release(int model, const QString &fileName) {
+    if (model < 0)
+        return;
+    const DataModel *m = m_data->model(model);
+    QString target = fileName;
+    if (target.isEmpty()) {
+        const QFileInfo info(m->fileName());
+        target = info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".qm");
+    }
+    QString error;
+    if (!m->release(target, &error))
+        QMessageBox::warning(this, QString::fromLatin1(kTitle), error);
+    else
+        statusBar()->showMessage(QStringLiteral("File created."), 2000);
+}
+
+void MainWindow::releaseAll() {
+    for (int i = 0; i < m_data->modelCount(); ++i)
+        release(i);
+}
+
+void MainWindow::releaseAs() {
+    const int model = currentModel();
+    if (model < 0)
+        return;
+    const QFileInfo info(m_data->model(model)->fileName());
+    const QString name = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Release"),
+        info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral(".qm"),
+        QStringLiteral("Qt message files for released applications (*.qm)\nAll files (*)"));
+    if (!name.isEmpty())
+        release(model, name);
+}
+
+bool MainWindow::maybeSave() {
+    if (!m_data->isModified())
+        return true;
+    const auto answer = QMessageBox::information(this, QString::fromLatin1(kTitle),
+                                                 QStringLiteral("Do you want to save the modified files?"),
+                                                 QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+    if (answer == QMessageBox::Cancel)
+        return false;
+    return answer == QMessageBox::No || saveAll();
+}
+
+void MainWindow::closeCurrent() {
+    const int model = currentModel();
+    if (model < 0)
+        return;
+    if (m_data->isModified(model)) {
+        const auto answer = QMessageBox::information(
+            this, QString::fromLatin1(kTitle),
+            QStringLiteral("Do you want to save '%1'?").arg(QDir::toNativeSeparators(m_data->model(model)->fileName())),
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+        if (answer == QMessageBox::Cancel || (answer == QMessageBox::Yes && !save(model)))
+            return;
+    }
+    m_data->close(model);
+}
+
+void MainWindow::closeAll() {
+    if (maybeSave())
+        m_data->closeAll();
+}
+
+void MainWindow::closeEvent(QCloseEvent *event) {
+    if (!maybeSave()) {
+        event->ignore();
+        return;
+    }
+    QSettings settings;
+    settings.setValue(QStringLiteral("Geometry/WindowGeometry"), saveGeometry());
+    settings.setValue(QStringLiteral("Geometry/WindowState"), saveState());
+    event->accept();
+}
+
+void MainWindow::addRecentFile(const QString &fileName) {
+    QSettings settings;
+    QStringList files = settings.value(QStringLiteral("RecentlyOpenedFiles")).toStringList();
+    files.removeAll(fileName);
+    files.prepend(fileName);
+    while (files.size() > kMaxRecentFiles)
+        files.removeLast();
+    settings.setValue(QStringLiteral("RecentlyOpenedFiles"), files);
+    updateRecentFiles();
+}
+
+void MainWindow::updateRecentFiles() {
+    m_recentMenu->clear();
+    const QStringList files = QSettings().value(QStringLiteral("RecentlyOpenedFiles")).toStringList();
+    for (const QString &f : files) {
+        QAction *a = m_recentMenu->addAction(QDir::toNativeSeparators(f));
+        connect(a, &QAction::triggered, this, [this, f] { openFiles({f}); });
+    }
+    m_recentMenu->setEnabled(!files.isEmpty());
+}
+
+void MainWindow::updateTitle() {
+    const QString title = m_data->title();
+    setWindowTitle(title.isEmpty() ? QString::fromLatin1(kTitle) + QStringLiteral("[*]")
+                                   : title + QStringLiteral("[*] - ") + QString::fromLatin1(kTitle));
+    setWindowModified(m_data->isModified());
+    m_modified->setVisible(m_data->isModified());
+}
+
+void MainWindow::updateCounter() {
+    if (!m_data->modelCount()) {
+        m_counter->clear();
+        m_counter->setToolTip(QString());
+        return;
+    }
+    const int finished = m_data->finishedCount();
+    const int all = m_data->messageCount();
+    m_counter->setText(QStringLiteral(" %1/%2 ").arg(finished).arg(all));
+    m_counter->setToolTip(QStringLiteral("%1 unfinished message(s) left.").arg(all - finished));
+}
+
+void MainWindow::updateActions() {
+    const bool files = m_data->modelCount() > 0;
+    const int model = currentModel();
+    const bool writable = model >= 0 && !m_data->model(model)->isReadOnly();
+    for (const char *name : {"actionSaveAll", "actionReleaseAll", "actionCloseAll", "actionPrev", "actionNext",
+                             "actionPrevUnfinished", "actionNextUnfinished"})
+        action(QString::fromLatin1(name))->setEnabled(files);
+    action(QStringLiteral("actionSaveAll"))->setEnabled(m_data->isModified());
+    action(QStringLiteral("actionSave"))->setEnabled(model >= 0 && writable && m_data->isModified(model));
+    for (const char *name : {"actionSaveAs", "actionRelease", "actionReleaseAs", "actionClose"})
+        action(QString::fromLatin1(name))->setEnabled(model >= 0);
+    const bool message = currentMessage() >= 0 && writable;
+    for (const char *name : {"actionDone", "actionDoneAndNext", "actionBeginFromSource"})
+        action(QString::fromLatin1(name))->setEnabled(message);
+    auto *edit = qobject_cast<QTextEdit *>(QApplication::focusWidget());
+    auto *format = qobject_cast<FormatTextEdit *>(edit);
+    const bool editable = edit && !edit->isReadOnly();
+    action(QStringLiteral("actionUndo"))->setEnabled(editable && format && format->canUndo());
+    action(QStringLiteral("actionRedo"))->setEnabled(editable && format && format->canRedo());
+    const bool selection = edit && edit->textCursor().hasSelection();
+    action(QStringLiteral("actionCut"))->setEnabled(editable && selection);
+    action(QStringLiteral("actionCopy"))->setEnabled(selection);
+    action(QStringLiteral("actionPaste"))->setEnabled(editable);
+}
+
+QList<int> MainWindow::messageOrder(int context) const {
+    // The order of the Strings view, also for the contexts it does not show.
+    const int column = m_messageProxy->sortColumn();
+    QList<int> order;
+    const int n = int(m_data->contexts().at(context).messages.size());
+    for (int i = 0; i < n; ++i)
+        order.append(i);
+    if (column < 0)
+        return order;
+    MessageModel model(m_data);
+    model.setContext(context);
+    SortProxy proxy(m_data->modelCount(), nullptr);
+    proxy.setSourceModel(&model);
+    proxy.sort(column, m_messageProxy->sortOrder());
+    order.clear();
+    for (int r = 0; r < proxy.rowCount(); ++r)
+        order.append(proxy.mapToSource(proxy.index(r, 0)).row());
+    return order;
+}
+
+void MainWindow::move(bool forward, bool unfinishedOnly) {
+    if (m_data->contexts().isEmpty())
+        return;
+    // Every message in the order of the views, obsolete ones left out.
+    QList<std::pair<int, int>> all;
+    for (int r = 0; r < m_contextProxy->rowCount(); ++r) {
+        const int c = m_contextProxy->mapToSource(m_contextProxy->index(r, 0)).row();
+        for (int m : messageOrder(c))
+            if (!m_data->isObsolete(c, m))
+                all.append({c, m});
+    }
+    if (all.isEmpty())
+        return;
+    const std::pair<int, int> current{m_messageModel->context(), currentMessage()};
+    qsizetype at = all.indexOf(current);
+    const qsizetype count = all.size();
+    if (at < 0)
+        at = forward ? -1 : 0;
+    for (qsizetype step = 1; step <= count; ++step) {
+        const qsizetype i = ((at + (forward ? step : -step)) % count + count) % count;
+        const auto [c, m] = all.at(i);
+        if (unfinishedOnly && m_data->isFinished(c, m))
+            continue;
+        setCurrentMessage(c, m);
+        m_editor->focusTranslation(m_editor->currentModel());
+        return;
+    }
+}
+
+void MainWindow::done(bool andNext) {
+    const int context = m_messageModel->context();
+    const int message = currentMessage();
+    const int model = currentModel();
+    if (context < 0 || message < 0 || model < 0)
+        return;
+    if (andNext) {
+        m_data->setFinished(context, message, model, true);
+        move(true, true);
+    } else {
+        m_data->setFinished(context, message, model, m_data->state(context, message, model) != State::Finished);
+    }
+}
+
+void MainWindow::copyFromSource() {
+    const int context = m_messageModel->context();
+    const int message = currentMessage();
+    if (context < 0 || message < 0)
+        return;
+    if (m_editor->currentForm() < 0)
+        m_editor->focusTranslation(currentModel());
+    if (const Message *m = m_data->anyMessage(context, message))
+        m_editor->setCurrentTranslation(m->sourceText);
+}
+
+} // namespace NtLinguistApp

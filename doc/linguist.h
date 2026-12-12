@@ -169,8 +169,10 @@
     \section1 Differences from Qt Linguist
 
     \list
-    \li There is no Linguist window yet (\c ntlinguist is planned): edit TS files with Qt's Linguist, or convert them
-        with \c ntlconvert for another tool.
+    \li The Linguist window, \c ntlinguist, is being written: it opens several TS files at once, edits and finishes
+        translations and saves them as Qt's Linguist does, but it is not installed yet and has no validations,
+        phrase books or source view. Until then edit TS files with Qt's Linguist, or convert them with
+        \c ntlconvert for another tool.
     \li On a QML or JavaScript file with a syntax error, \c ntlupdate prints the first error only; \c lupdate may
         print several, and its message can name another token. Neither reads anything from such a file.
     \li Nt has no translations of Qt's own texts, so \c MERGE_QT_TRANSLATIONS merges nothing and says so.

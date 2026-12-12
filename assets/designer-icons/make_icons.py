@@ -567,7 +567,7 @@ def flip(body):
 
 def undo_body():
     # An arc over the top, counter-clockwise, ending in a head: the ribbon pale, the head neon.
-    cx, cy, rad = 17, 17, 9
+    cx, cy, rad = 17.8, 17.5, 10.2
     t0, t1 = math.radians(40), math.radians(-198)
     p0 = (cx + rad * math.cos(t0), cy + rad * math.sin(t0))
     p1 = (cx + rad * math.cos(t1), cy + rad * math.sin(t1))
@@ -575,11 +575,11 @@ def undo_body():
     # the head points along the motion at the end of the arc
     ux, uy = math.sin(t1), -math.cos(t1)
     nx, ny = -uy, ux
-    tip = (p1[0] + ux * 6.5, p1[1] + uy * 6.5)
-    b1 = (p1[0] + nx * 5.2, p1[1] + ny * 5.2)
-    b2 = (p1[0] - nx * 5.2, p1[1] - ny * 5.2)
+    tip = (p1[0] + ux * 8, p1[1] + uy * 6.5)
+    b1 = (p1[0] + nx * 6.4, p1[1] + ny * 5.2)
+    b2 = (p1[0] - nx * 6.4, p1[1] - ny * 5.2)
     head = poly([tip, b1, b2], 'url(#n)') + path(f'M{tip[0]:.2f} {tip[1]:.2f} L{b1[0]:.2f} {b1[1]:.2f} L{b2[0]:.2f} {b2[1]:.2f} Z', DT, 1.3)
-    return thick(d, 'url(#w)', 3.4) + head
+    return thick(d, 'url(#w)', 4.2) + head
 
 
 @icon('Action_Undo')

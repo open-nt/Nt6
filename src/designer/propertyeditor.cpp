@@ -216,11 +216,6 @@ QString policyText(int v) {
     return QString::number(v);
 }
 
-// The arrow column of a class header is a shade apart from the rest of the header, as in Qt Designer.
-QColor groupArrowShade(const QColor &header) {
-    return header.lightness() < 128 ? header.lighter(170) : header.darker(106);
-}
-
 // An enumeration row picks from a list.
 class PropertyDelegate : public QStyledItemDelegate {
 public:
@@ -230,7 +225,6 @@ public:
         if (index.data(KindRole).toInt() == Group && index.column() == 0) {
             const QColor header = index.data(Qt::BackgroundRole).value<QBrush>().color();
             painter->fillRect(option.rect, header);
-            painter->fillRect(option.rect.x(), option.rect.y(), 20, option.rect.height(), groupArrowShade(header));
             QStyleOptionViewItem shifted = option;
             shifted.rect.adjust(20, 0, 0, 0);
             QStyledItemDelegate::paint(painter, shifted, index);
@@ -280,6 +274,7 @@ protected:
         painter->setPen(QColor(0, 0, 0, dark ? 170 : 90));
         const int bottom = options.rect.bottom() - 1;
         painter->drawLine(0, bottom, viewport()->width(), bottom);
+        painter->drawLine(0, bottom + 1, viewport()->width(), bottom + 1); // the last pixel row is part of the line
         if (index.data(KindRole).toInt() != Group) {
             const int x = columnViewportPosition(1);
             painter->drawLine(x, options.rect.top(), x, bottom);
@@ -289,8 +284,7 @@ protected:
     void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override {
         const QVariant tint = index.siblingAtColumn(0).data(Qt::BackgroundRole);
         if (tint.isValid())
-            painter->fillRect(rect, index.parent().isValid() ? tint.value<QBrush>()
-                                                             : QBrush(groupArrowShade(tint.value<QBrush>().color())));
+            painter->fillRect(rect, tint.value<QBrush>());
         // The arrow of a property that opens (geometry, sizePolicy) sits in the column of the class arrows, as in
         // Qt Designer, and the names of properties line up with the names of the classes.
         QRect arrow = rect;

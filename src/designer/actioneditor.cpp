@@ -2,6 +2,7 @@
 #include "actioneditor_p.h"
 
 #include "formwindow_p.h"
+#include "widgetbox_p.h"
 
 #include <QtCore/qmimedata.h>
 #include <QtGui/qaction.h>
@@ -36,6 +37,14 @@ ActionEditor::ActionEditor(QWidget *parent) : QWidget(parent), m_table(new QTabl
     m_changeButton = new QPushButton(tr("Edit..."), this);
     m_removeButton = new QPushButton(tr("Delete"), this);
     m_useButton = new QPushButton(tr("Add to..."), this);
+    m_addButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_New")));
+    m_addButton->setIconSize(QSize(20, 20));
+    m_changeButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_Edit")));
+    m_changeButton->setIconSize(QSize(20, 20));
+    m_removeButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_Delete")));
+    m_removeButton->setIconSize(QSize(20, 20));
+    m_useButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_AddTo")));
+    m_useButton->setIconSize(QSize(20, 20));
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(m_addButton);
     buttons->addWidget(m_changeButton);

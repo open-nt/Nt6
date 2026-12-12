@@ -1,4 +1,5 @@
 // MIT License - see LICENSE
+#include "widgetbox_p.h"
 #include "resourcebrowser_p.h"
 
 #include "qrcfile_p.h"
@@ -28,6 +29,14 @@ ResourceBrowser::ResourceBrowser(QWidget *parent) : QWidget(parent), m_tree(new 
     m_newButton = new QPushButton(tr("New..."), this);
     m_editButton = new QPushButton(tr("Edit..."), this);
     m_removeButton = new QPushButton(tr("Remove"), this);
+    m_addButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_Open")));
+    m_addButton->setIconSize(QSize(20, 20));
+    m_newButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_New")));
+    m_newButton->setIconSize(QSize(20, 20));
+    m_editButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_Edit")));
+    m_editButton->setIconSize(QSize(20, 20));
+    m_removeButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_Delete")));
+    m_removeButton->setIconSize(QSize(20, 20));
     auto *buttons = new QHBoxLayout;
     for (QPushButton *b : {m_addButton, m_newButton, m_editButton, m_removeButton})
         buttons->addWidget(b);

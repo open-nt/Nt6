@@ -740,6 +740,22 @@ def _():
     return out + circ(16, 16, 9.5, 'url(#c)', BRICK, 1.4) + path('M10.5 16 H21.5', W, 3.2)
 
 
+@icon('Action_Edit')
+def _():
+    # A pencil on a slant, with a line under its tip.
+    return (poly([(6, 26), (7.5, 19), (21, 5.5), (26.5, 11), (13, 24.5)], 'url(#w)') + path('M6 26 L7.5 19 L21 5.5 L26.5 11 L13 24.5 Z', DT, 1.4) +
+            poly([(21, 5.5), (24, 2.5), (29.5, 8), (26.5, 11)], 'url(#n)') + path('M21 5.5 L24 2.5 L29.5 8 L26.5 11 Z', DT, 1.2) +
+            poly([(6, 26), (7.5, 19), (13, 24.5)], 'url(#t)') + line(15, 28.5, 28, 28.5, N, 2))
+
+
+@icon('Action_AddTo')
+def _():
+    # An arrow dropping into a tray.
+    return (path('M5 19 V27 H27 V19', 'url(#t)', 3.4) + path('M5 19 V27 H27 V19', DT, 0.9) +
+            poly([(16, 22), (8.5, 12.5), (13.2, 12.5), (13.2, 3), (18.8, 3), (18.8, 12.5), (23.5, 12.5)], 'url(#n)') +
+            path('M16 22 L8.5 12.5 H13.2 V3 H18.8 V12.5 H23.5 Z', DT, 1.1))
+
+
 def svg(name):
     body = ICONS[name]()
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">{DEFS}{body}</svg>\n'

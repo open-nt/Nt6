@@ -273,8 +273,8 @@ void QDesignerFormEditorInterface::setExtensionManager(QExtensionManager *manage
     those for every interface.
 
     \differences
-    The four extension interfaces of Qt are not all there: QDesignerTaskMenuExtension and
-    QDesignerContainerExtension are consulted; the property sheet and member sheet extensions are not declared.
+    The four extension interfaces of Qt are not all there: QDesignerTaskMenuExtension, QDesignerContainerExtension and
+    QDesignerPropertySheetExtension are consulted; the member sheet extension is not declared.
     \enddifferences
 */
 
@@ -411,6 +411,118 @@ void QDesignerFormEditorInterface::setExtensionManager(QExtensionManager *manage
     \fn bool QDesignerContainerExtension::canRemove(int index) const
 
     Returns whether the page at \a index can be removed. The default returns \c true.
+*/
+
+/*!
+    \class QDesignerPropertySheetExtension
+    \inmodule NtDesigner
+    \brief The QDesignerPropertySheetExtension class decides which properties of a widget the property editor lists.
+    \since 6.0
+
+    The extension object is made by a factory for the interface id \c QDesignerPropertySheetExtension_iid. The
+    property editor asks it about the properties that the widget's meta-object declares: the ones with
+    \c isVisible() false are left out, and the group of the others is \c propertyGroup().
+
+    \differences
+    Only isVisible() and propertyGroup() are used. A property that exists only in the extension (not declared by the
+    meta-object) is not listed, and the values are kept in the form by the meta-object properties alone.
+    \enddifferences
+*/
+
+/*!
+    \fn QDesignerPropertySheetExtension::~QDesignerPropertySheetExtension()
+
+    Destroys the extension.
+*/
+
+/*!
+    \fn int QDesignerPropertySheetExtension::count() const
+
+    Returns the number of properties the extension describes.
+*/
+
+/*!
+    \fn int QDesignerPropertySheetExtension::indexOf(const QString &name) const
+
+    Returns the index of the property \a name, or -1 if the extension does not describe it.
+*/
+
+/*!
+    \fn QString QDesignerPropertySheetExtension::propertyName(int index) const
+
+    Returns the name of the property at \a index.
+*/
+
+/*!
+    \fn QString QDesignerPropertySheetExtension::propertyGroup(int index) const
+
+    Returns the group that the property editor lists the property at \a index in; empty keeps the class that declares it.
+*/
+
+/*!
+    \fn void QDesignerPropertySheetExtension::setPropertyGroup(int index, const QString &group)
+
+    Sets the group of the property at \a index to \a group. The property editor does not call it.
+*/
+
+/*!
+    \fn bool QDesignerPropertySheetExtension::hasReset(int index) const
+
+    Returns whether the property at \a index has a reset. The property editor does not call it.
+*/
+
+/*!
+    \fn bool QDesignerPropertySheetExtension::reset(int index)
+
+    Resets the property at \a index. The property editor does not call it.
+*/
+
+/*!
+    \fn bool QDesignerPropertySheetExtension::isVisible(int index) const
+
+    Returns whether the property editor lists the property at \a index. \c objectName is always listed.
+*/
+
+/*!
+    \fn void QDesignerPropertySheetExtension::setVisible(int index, bool visible)
+
+    Shows or hides the property at \a index, according to \a visible. The property editor does not call it.
+*/
+
+/*!
+    \fn bool QDesignerPropertySheetExtension::isAttribute(int index) const
+
+    Returns whether the property at \a index is an attribute. The property editor does not call it.
+*/
+
+/*!
+    \fn void QDesignerPropertySheetExtension::setAttribute(int index, bool attribute)
+
+    Sets whether the property at \a index is an \a attribute. The property editor does not call it.
+*/
+
+/*!
+    \fn QVariant QDesignerPropertySheetExtension::property(int index) const
+
+    Returns the value of the property at \a index. The property editor does not call it.
+*/
+
+/*!
+    \fn void QDesignerPropertySheetExtension::setProperty(int index, const QVariant &value)
+
+    Sets the property at \a index to \a value. The property editor does not call it.
+*/
+
+/*!
+    \fn bool QDesignerPropertySheetExtension::isChanged(int index) const
+
+    Returns whether the property at \a index has a value other than the default. The property editor does not call it.
+*/
+
+/*!
+    \fn void QDesignerPropertySheetExtension::setChanged(int index, bool changed)
+
+    Sets whether the property at \a index is \a changed. The property editor does not call it.
 */
 
 /*!

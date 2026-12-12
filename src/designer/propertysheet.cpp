@@ -1,10 +1,12 @@
 // MIT License - see LICENSE
 #include "propertysheet_p.h"
 
+#include "formwindow_p.h"
 #include "uibuilder_p.h"
 #include "uilocale_p.h"
 
 #include <QtCore/qcoreapplication.h>
+#include <QtDesigner/extension.h>
 #include <QtCore/qset.h>
 #include <QtGui/qcolor.h>
 #include <QtGui/qcursor.h>
@@ -124,6 +126,17 @@ QList<PropertyInfo> propertiesOf(const QObject *object) {
             info.editable = isEditableType(p);
             result.append(info);
         }
+    }
+    // A property sheet extension of the widget's class hides properties and gives their groups. objectName stays.
+    if (auto *sheet = qt_extension<QDesignerPropertySheetExtension>(FormWindow::extensionManager(),
+                                                                    const_cast<QObject *>(object))) {
+        result.removeIf([&](const PropertyInfo &info) {
+            const int at = sheet->indexOf(info.name);
+            return at >= 0 && info.name != QLatin1String("objectName") && !sheet->isVisible(at);
+        });
+        for (PropertyInfo &info : result)
+            if (const int at = sheet->indexOf(info.name); at >= 0 && !sheet->propertyGroup(at).isEmpty())
+                info.group = sheet->propertyGroup(at);
     }
     return result;
 }

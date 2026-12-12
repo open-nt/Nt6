@@ -440,3 +440,8 @@ needs fonts in the Wine prefix). Two changes came from it: the location and mult
 (no Nt Network), and `QFileSystemWatcher` now exists there as a polling engine (`QT_NO_FILESYSTEMWATCHER` is no longer
 defined; `tests/windows/core.cpp` tests it under Wine). Milestone 9 has nothing left but packages for Windows (the
 installer) and the `--grab` check against real Windows.
+
+Milestone 8, property sheet extension: `QDesignerPropertySheetExtension` with Qt's members. `propertiesOf()` asks it: the
+properties with `isVisible()` false are left out of the editor (`objectName` stays) and `propertyGroup()` gives the
+group. Properties that only the extension has are not listed (the editor and the model work on meta-object
+properties). Left in milestone 8: the member sheet extension, which only the code view of Qt's Designer used.

@@ -18,6 +18,8 @@
     distributions (\c{sudo apt install nt6-designer} or \c{sudo dnf install nt6-designer}; see
     \l{install.html}{Installing Nt}).
 
+    \image ntdesigner-dark.png ntdesigner on a dark GNOME desktop: a settings dialog open in the form window, with the widget box, the object inspector, the property editor and the signal/slot editor around it
+
     \section1 Starting
 
     \code
@@ -98,8 +100,8 @@
 
     The widget drops with the properties and the size of its \c domXml(). A QExtensionManager lets a plugin add actions
     to the context menu of a widget with a QDesignerTaskMenuExtension, and give it pages with a
-    QDesignerContainerExtension. See QDesignerCustomWidgetInterface and
-    QExtensionManager.
+    QDesignerContainerExtension and hide or regroup properties with a
+    QDesignerPropertySheetExtension. See QDesignerCustomWidgetInterface and QExtensionManager.
 
     In CMake, link the plugin with \c Qt6::UiPlugin (or \c Nt::UiPlugin): it gives the include directory of the plugin
     headers and links Nt Widgets. The target comes with the \c UiTools component of \c find_package(Nt6).
@@ -119,7 +121,7 @@
 
     \section1 What is missing
 
-    Compared with Qt's Designer: the property sheet and member sheet extensions, "Go to slot" (it belongs to an IDE).
+    Compared with Qt's Designer: the member sheet extension, "Go to slot" (it belongs to an IDE).
 
     \sa QDesignerCustomWidgetInterface, QExtensionManager, {Using Nt Installer}
 */

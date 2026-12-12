@@ -1474,6 +1474,65 @@ protected:
 };
 } // namespace
 
+namespace {
+// Hides the property "flat" and puts "checkable" in a group of its own.
+class FlatHidingSheet : public QObject, public QDesignerPropertySheetExtension {
+public:
+    using QObject::QObject;
+    int count() const override { return 2; }
+    int indexOf(const QString &name) const override {
+        return name == QLatin1String("flat") ? 0 : name == QLatin1String("checkable") ? 1 : -1;
+    }
+    QString propertyName(int i) const override { return i == 0 ? QStringLiteral("flat") : QStringLiteral("checkable"); }
+    QString propertyGroup(int i) const override { return i == 1 ? QStringLiteral("Mine") : QString(); }
+    void setPropertyGroup(int, const QString &) override {}
+    bool hasReset(int) const override { return false; }
+    bool reset(int) override { return false; }
+    bool isVisible(int i) const override { return i != 0; }
+    void setVisible(int, bool) override {}
+    bool isAttribute(int) const override { return false; }
+    void setAttribute(int, bool) override {}
+    QVariant property(int) const override { return QVariant(); }
+    void setProperty(int, const QVariant &) override {}
+    bool isChanged(int) const override { return false; }
+    void setChanged(int, bool) override {}
+};
+
+class SheetFactory : public QExtensionFactory {
+public:
+    using QExtensionFactory::QExtensionFactory;
+
+protected:
+    QObject *createExtension(QObject *object, const QString &iid, QObject *parent) const override {
+        if (iid == QLatin1String(QDesignerPropertySheetExtension_iid) && object->inherits("QPushButton"))
+            return new FlatHidingSheet(parent);
+        return nullptr;
+    }
+};
+} // namespace
+
+static void testPropertySheetExtension() {
+    QDesignerFormEditorInterface core;
+    auto *manager = new QExtensionManager(&core);
+    core.setExtensionManager(manager);
+    QPushButton button;
+    auto names = [](const QList<PropertyInfo> &list) {
+        QStringList n;
+        for (const PropertyInfo &p : list)
+            n << p.name;
+        return n;
+    };
+    CHECK(names(propertiesOf(&button)).contains(QStringLiteral("flat")));
+    manager->registerExtensions(new SheetFactory(manager), QStringLiteral(QDesignerPropertySheetExtension_iid));
+    const QList<PropertyInfo> props = propertiesOf(&button);
+    CHECK(!names(props).contains(QStringLiteral("flat")) && names(props).contains(QStringLiteral("objectName")));
+    for (const PropertyInfo &p : props)
+        if (p.name == QLatin1String("checkable"))
+            CHECK(p.group == QLatin1String("Mine"));
+    QLabel label;
+    CHECK(names(propertiesOf(&label)).contains(QStringLiteral("text"))); // other classes are left alone
+}
+
 static void testContainerExtension() {
     QDesignerFormEditorInterface core;
     auto *manager = new QExtensionManager(&core);
@@ -1649,6 +1708,7 @@ int main(int argc, char **argv) {
     testWizardPages();
     testMdiPages();
     testContainerExtension();
+    testPropertySheetExtension();
     testTreeAndTableItems();
     testPromotedClasses();
     testFormSettings();

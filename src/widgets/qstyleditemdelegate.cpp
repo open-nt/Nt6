@@ -608,6 +608,10 @@ bool QStyledItemDelegate::eventFilter(QObject *object, QEvent *event) {
         // The popup of a combo box or of a date editor takes the focus to a window of its own: the editor
         // is still in use then.
         QWidget *now = QApplication::focusWidget();
+        // The list of a combo box is a widget of the window: the editor is still in use while it is open.
+        const auto *combo = qobject_cast<QComboBox *>(editor);
+        if (combo && combo->isPopupVisible())
+            now = nullptr;
         if (now && now != editor && now->window() == editor->window()) {
             bool inside = false;
             for (QWidget *w = now; w && !inside; w = w->parentWidget())

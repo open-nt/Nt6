@@ -413,6 +413,17 @@ static void testPanels() {
             CHECK(button->focusPolicy() == Qt::StrongFocus);
         }
         delete box;
+
+        // Clicking the value opens the list by itself.
+        editor.show();
+        QTreeWidgetItem *again = editor.itemFor(QStringLiteral("focusPolicy"));
+        editor.tree()->scrollToItem(again);
+        editor.tree()->editItem(again, 1);
+        QTest::qWait(250);
+        auto *open = editor.tree()->viewport()->findChild<QComboBox *>();
+        CHECK(open);
+        if (open)
+            CHECK(open->isPopupVisible());
     }
 
     // Drag moves update the geometry row.

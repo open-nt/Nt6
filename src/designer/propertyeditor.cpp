@@ -263,7 +263,11 @@ public:
                 emit self->commitData(box);
                 emit self->closeEditor(box);
             });
-            QTimer::singleShot(0, box, &QComboBox::showPopup);
+            // After the click that started the edit is over, or its release closes the list again.
+            QTimer::singleShot(80, box, [box] {
+                if (box->isVisible() && !box->view()->isVisible())
+                    box->showPopup();
+            });
             return box;
         }
         QWidget *editor = QStyledItemDelegate::createEditor(parent, option, index);

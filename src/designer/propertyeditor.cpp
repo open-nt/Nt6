@@ -217,6 +217,12 @@ QString policyText(int v) {
     return QString::number(v);
 }
 
+// A value that is picked from a list: an enumeration, or a part of a size policy. The kind is kept in the first column.
+bool isChoice(const QModelIndex &index) {
+    const int kind = index.siblingAtColumn(0).data(KindRole).toInt();
+    return kind == Enum || kind == PolicyPart;
+}
+
 // An enumeration row picks from a list.
 class PropertyDelegate : public QStyledItemDelegate {
 public:
@@ -232,15 +238,32 @@ public:
             return;
         }
         QStyledItemDelegate::paint(painter, option, index);
+        // A value that is chosen from a list shows the arrow of a drop down.
+        if (index.column() == 1 && isChoice(index) && (index.flags() & Qt::ItemIsEditable)) {
+            QStyleOption arrow;
+            arrow.initFrom(option.widget);
+            const int size = qMin(option.rect.height(), 16);
+            arrow.rect = QRect(option.rect.right() - size - 2, option.rect.top() + (option.rect.height() - size) / 2,
+                               size, size);
+            arrow.palette.setColor(QPalette::ButtonText, option.palette.color(QPalette::Text));
+            option.widget->style()->drawPrimitive(QStyle::PE_IndicatorArrowDown, &arrow, painter, option.widget);
+        }
     }
     QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &option,
                           const QModelIndex &index) const override {
-        if (index.data(KindRole).toInt() == Enum || index.data(KindRole).toInt() == PolicyPart) {
+        if (isChoice(index)) {
             auto *box = new QComboBox(parent);
-            const QStringList keys = index.data(KeysRole).toStringList();
-            const QList<QVariant> values = index.data(ValuesRole).toList();
+            const QStringList keys = index.siblingAtColumn(0).data(KeysRole).toStringList();
+            const QList<QVariant> values = index.siblingAtColumn(0).data(ValuesRole).toList();
             for (int i = 0; i < keys.size(); ++i)
                 box->addItem(keys.at(i), values.at(i));
+            // A choice is applied at once, and the list opens as soon as the value is clicked.
+            auto *self = const_cast<PropertyDelegate *>(this);
+            connect(box, &QComboBox::activated, self, [self, box] {
+                emit self->commitData(box);
+                emit self->closeEditor(box);
+            });
+            QTimer::singleShot(0, box, &QComboBox::showPopup);
             return box;
         }
         QWidget *editor = QStyledItemDelegate::createEditor(parent, option, index);
@@ -253,14 +276,16 @@ public:
     }
     void setEditorData(QWidget *editor, const QModelIndex &index) const override {
         if (auto *box = qobject_cast<QComboBox *>(editor)) {
-            box->setCurrentIndex(box->findData(index.data(ValueRole)));
+            box->setCurrentIndex(box->findData(index.siblingAtColumn(0).data(ValueRole)));
             return;
         }
         QStyledItemDelegate::setEditorData(editor, index);
     }
     void setModelData(QWidget *editor, QAbstractItemModel *model, const QModelIndex &index) const override {
         if (auto *box = qobject_cast<QComboBox *>(editor)) {
-            model->setData(index, box->currentData(), ValueRole);
+            // The number is kept in the first column, the text shown is the value column, whose change is the signal.
+            model->setData(index.siblingAtColumn(0), box->currentData(), ValueRole);
+            model->setData(index, box->currentText(), Qt::EditRole);
             return;
         }
         QStyledItemDelegate::setModelData(editor, model, index);

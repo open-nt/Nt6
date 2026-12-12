@@ -395,6 +395,26 @@ static void testPanels() {
     form.commandHistory()->undo();
     CHECK(button->width() != 200);
 
+    // A value picked from a list is edited in a drop down, made by the delegate for the value cell.
+    QTreeWidgetItem *focus = editor.itemFor(QStringLiteral("focusPolicy"));
+    CHECK(focus);
+    if (focus) {
+        const QModelIndex cell = editor.tree()->indexFromItem(focus, 1);
+        QAbstractItemDelegate *delegate = editor.tree()->itemDelegate();
+        QStyleOptionViewItem option;
+        QWidget *box = delegate->createEditor(editor.tree()->viewport(), option, cell);
+        auto *combo = qobject_cast<QComboBox *>(box);
+        CHECK(combo && combo->count() > 2);
+        if (combo) {
+            delegate->setEditorData(combo, cell);
+            const int wanted = combo->findText(QStringLiteral("StrongFocus"));
+            combo->setCurrentIndex(wanted);
+            delegate->setModelData(combo, editor.tree()->model(), cell);
+            CHECK(button->focusPolicy() == Qt::StrongFocus);
+        }
+        delete box;
+    }
+
     // Drag moves update the geometry row.
     form.moveSelection(QPoint(10, 10), false);
     CHECK(editor.itemFor(QStringLiteral("geometry"))->text(1).startsWith(QStringLiteral("[(30, 30)")));

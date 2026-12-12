@@ -99,6 +99,9 @@
     to the context menu of a widget with a QDesignerTaskMenuExtension. See QDesignerCustomWidgetInterface and
     QExtensionManager.
 
+    In CMake, link the plugin with \c Qt6::UiPlugin (or \c Nt::UiPlugin): it gives the include directory of the plugin
+    headers and links Nt Widgets. The target comes with the \c UiTools component of \c find_package(Nt6).
+
     \section1 From a program
 
     \code

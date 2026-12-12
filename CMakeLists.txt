@@ -1495,6 +1495,17 @@ target_include_directories(NtUiTools
 target_link_libraries(NtUiTools PUBLIC NtWidgets)
 nt_set_compile_options(NtUiTools)
 
+# Qt6::UiPlugin: the interfaces of custom widget plugins of Designer (QtUiPlugin), for a plugin project to link with.
+add_library(NtUiPlugin INTERFACE)
+add_library(Nt::UiPlugin ALIAS NtUiPlugin)
+add_library(Qt6::UiPlugin ALIAS NtUiPlugin)
+target_include_directories(NtUiPlugin
+    INTERFACE
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtUiPlugin>
+        $<INSTALL_INTERFACE:include/nt6/QtUiPlugin>
+)
+target_link_libraries(NtUiPlugin INTERFACE NtWidgets)
+
 # Nt Designer: the form editor of Qt Widgets Designer, as a library (the form window, the property sheet, the widget box,
 # the object inspector and the property editor) and the program ntdesigner around it.
 add_library(NtDesigner

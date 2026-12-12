@@ -421,3 +421,8 @@ Milestone 8, Nt's own classes: `tools/ntdesigner/ntwidgets.cpp` gives the widget
 that this build has (`PluginManager::addBuiltIn`). They are linked into the program, not into `NtDesigner`, which
 keeps its dependencies. Left in milestone 8: the container, property sheet and member sheet extensions and the
 `Qt6::UiPlugin` CMake target.
+
+Milestone 8, `Qt6::UiPlugin`: an interface target (`NtUiPlugin`, aliases `Nt::UiPlugin` and `Qt6::UiPlugin`) with the
+include directory of `QtUiPlugin` and a link to `NtWidgets`; it is exported with the `UiTools` component
+(`cmake --install --component NtUiTools` writes `Nt6::UiPlugin` into `Nt6UiToolsTargets.cmake`). Left in milestone 8:
+the container, property sheet and member sheet extensions.

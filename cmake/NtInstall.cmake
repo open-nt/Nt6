@@ -76,6 +76,11 @@ endwhile()
 foreach(module IN LISTS NT_INSTALL_MODULES)
     set_target_properties(Nt${module} PROPERTIES EXPORT_NAME ${module})
     set(_nt_targets Nt${module})
+    if(module STREQUAL "UiTools" AND TARGET NtUiPlugin)
+        # Qt6::UiPlugin is exported with Nt UI Tools, whose component ships the headers.
+        set_target_properties(NtUiPlugin PROPERTIES EXPORT_NAME UiPlugin)
+        list(APPEND _nt_targets NtUiPlugin)
+    endif()
     if(module STREQUAL "Gui" AND TARGET freetype)
         # Nt GUI for Android is built with a FreeType of its own, which the static library needs when it is linked.
         set_target_properties(freetype PROPERTIES EXPORT_NAME freetype)

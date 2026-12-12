@@ -38,6 +38,8 @@ public:
     static QStringList defaultPaths();
     // Loads the plugins of the folders; returns how many widgets were added.
     int load(const QStringList &folders);
+    // Adds widgets that the program links itself, as if a plugin had given them; the classes that are known are skipped.
+    int addBuiltIn(const QList<QDesignerCustomWidgetInterface *> &widgets);
     QList<PluginInfo> plugins() const { return m_plugins; }
     // What went wrong while loading: one line for each library.
     QStringList errors() const { return m_errors; }
@@ -49,6 +51,7 @@ signals:
     void pluginsChanged();
 
 private:
+    bool add(const QString &fileName, QDesignerCustomWidgetInterface *widget);
     QDesignerFormEditorInterface *m_core;
     std::unique_ptr<QtUiPrivate::UiPluginScanner> m_scanner;
     QList<PluginInfo> m_plugins;

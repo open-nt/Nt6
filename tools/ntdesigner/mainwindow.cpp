@@ -3,6 +3,7 @@
 
 #include "actioneditor_p.h"
 #include "formwindow_p.h"
+#include "ntwidgets.h"
 #include "objectinspector_p.h"
 #include "pluginmanager_p.h"
 #include "propertyeditor_p.h"
@@ -303,6 +304,7 @@ void DesignerMainWindow::createDocks() {
     m_core->setExtensionManager(new QExtensionManager(m_core));
     m_plugins = new PluginManager(m_core, this);
     m_plugins->load(PluginManager::defaultPaths());
+    m_plugins->addBuiltIn(ntDesignerWidgets());
     m_widgetBox = new WidgetBox(this);
     {
         QList<WidgetBoxCategory> categories = defaultWidgetBox();

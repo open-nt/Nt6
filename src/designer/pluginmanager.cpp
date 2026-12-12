@@ -38,29 +38,43 @@ QStringList PluginManager::defaultPaths() {
     return paths;
 }
 
+bool PluginManager::add(const QString &fileName, QDesignerCustomWidgetInterface *w) {
+    const QString name = w->name();
+    if (name.isEmpty() || QtUiPrivate::UiBuilder::widgetClasses().contains(name)) {
+        m_errors << QStringLiteral("%1: the class %2 is already known").arg(fileName, name);
+        return false;
+    }
+    if (!w->isInitialized())
+        w->initialize(m_core);
+    QtUiPrivate::UiBuilder::registerWidgetClass(name, [w](QWidget *parent) { return w->createWidget(parent); });
+    m_plugins.append({fileName, name, w->group().isEmpty() ? tr("Custom Widgets") : w->group(), w->toolTip(), w->icon(),
+                      w->isContainer()});
+    if (!w->domXml().isEmpty())
+        pluginDomXml().insert(name, w->domXml());
+    if (w->isContainer())
+        m_containers.insert(name);
+    return true;
+}
+
 int PluginManager::load(const QStringList &folders) {
     int added = 0;
     for (const QString &folder : folders) {
         const auto found = m_scanner->scan(folder, &m_errors);
-        for (const QtUiPrivate::UiPluginEntry &e : found) {
-            QDesignerCustomWidgetInterface *w = e.widget;
-            const QString name = w->name();
-            if (name.isEmpty() || QtUiPrivate::UiBuilder::widgetClasses().contains(name)) {
-                m_errors << QStringLiteral("%1: the class %2 is already known").arg(e.fileName, name);
-                continue;
-            }
-            if (!w->isInitialized())
-                w->initialize(m_core);
-            QtUiPrivate::UiBuilder::registerWidgetClass(name, [w](QWidget *parent) { return w->createWidget(parent); });
-            m_plugins.append({e.fileName, name, w->group().isEmpty() ? tr("Custom Widgets") : w->group(), w->toolTip(),
-                              w->icon(), w->isContainer()});
-            if (!w->domXml().isEmpty())
-                pluginDomXml().insert(name, w->domXml());
-            if (w->isContainer())
-                m_containers.insert(name);
-            ++added;
-        }
+        for (const QtUiPrivate::UiPluginEntry &e : found)
+            if (add(e.fileName, e.widget))
+                ++added;
     }
+    FormWindow::setPluginContainerClasses(m_containers);
+    if (added)
+        emit pluginsChanged();
+    return added;
+}
+
+int PluginManager::addBuiltIn(const QList<QDesignerCustomWidgetInterface *> &widgets) {
+    int added = 0;
+    for (QDesignerCustomWidgetInterface *w : widgets)
+        if (w && !QtUiPrivate::UiBuilder::widgetClasses().contains(w->name()) && add(tr("(built in)"), w))
+            ++added;
     FormWindow::setPluginContainerClasses(m_containers);
     if (added)
         emit pluginsChanged();

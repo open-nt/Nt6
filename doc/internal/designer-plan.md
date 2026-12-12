@@ -415,3 +415,9 @@ Milestone 5, rich text: the property editor edits `toolTip`, `whatsThis` and `st
 italic, underline, colour and alignment tools over a `QTextEdit`, and a Source tab with the HTML). Not covered by a
 test: the dialog is modal and the editor has no hook for it. Left from milestone 5: "detect from widget" in the palette
 editor.
+
+Milestone 8, Nt's own classes: `tools/ntdesigner/ntwidgets.cpp` gives the widget box `QSvgWidget`, `QChartView`,
+`QVideoWidget`, `QGeoMapWidget` and `QOpenGLWidget` (group "Nt Widgets") as built-in custom widgets, for the modules
+that this build has (`PluginManager::addBuiltIn`). They are linked into the program, not into `NtDesigner`, which
+keeps its dependencies. Left in milestone 8: the container, property sheet and member sheet extensions and the
+`Qt6::UiPlugin` CMake target.

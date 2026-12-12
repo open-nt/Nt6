@@ -1201,6 +1201,22 @@ static void testPlugins() {
     CHECK(box.classNames().contains(QStringLiteral("TestGauge")));
     // The same plugin again is refused: the class is known.
     CHECK(plugins.load({QStringLiteral(NT_TEST_DESIGNER_PLUGIN_DIR)}) == 0 && !plugins.errors().isEmpty());
+    // Built-in widgets are added like plugin ones, unless the class is known.
+    {
+        struct Known : QDesignerCustomWidgetInterface {
+            QString name() const override { return QStringLiteral("TestPanel"); }
+            QString group() const override { return QString(); }
+            QString toolTip() const override { return QString(); }
+            QString whatsThis() const override { return QString(); }
+            QString includeFile() const override { return QString(); }
+            QIcon icon() const override { return QIcon(); }
+            bool isContainer() const override { return false; }
+            QWidget *createWidget(QWidget *parent) override { return new QWidget(parent); }
+        } known;
+        const int errorsBefore = int(plugins.errors().size());
+        CHECK(plugins.addBuiltIn({&known}) == 0 && plugins.errors().size() == errorsBefore);
+        CHECK(plugins.plugins().size() == 2);
+    }
     // Forms use the widgets: a gauge, a panel that takes other widgets, a property that the class declares.
     FormWindow form;
     load(form, kBlank);

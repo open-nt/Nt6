@@ -1527,7 +1527,8 @@ target_link_libraries(NtDesigner PUBLIC NtWidgets NtUiTools NtIcons)
 nt_set_compile_options(NtDesigner)
 
 # ntdesigner: the form editor, a main window of form windows around NtDesigner. Its window is tested too.
-set(NT_DESIGNER_APP_SOURCES tools/ntdesigner/mainwindow.cpp tools/ntdesigner/templates.cpp)
+set(NT_DESIGNER_APP_SOURCES tools/ntdesigner/mainwindow.cpp tools/ntdesigner/templates.cpp
+    tools/ntdesigner/ntwidgets.cpp)
 add_executable(ntdesigner
     tools/ntdesigner/main.cpp
     ${NT_DESIGNER_APP_SOURCES}
@@ -2202,6 +2203,17 @@ nt_moc_library(NtUiTools include/QtUiTools)
 nt_moc_library(NtDesigner include/QtDesigner)
 nt_enable_automoc(NtDesigner)
 nt_enable_automoc(ntdesigner)
+# The widgets of Nt's other modules go into the widget box when this build has the module
+foreach(_nt_dw SVG:NtSvgWidgets CHARTS:NtCharts MULTIMEDIA:NtMultimediaWidgets LOCATION:NtLocationWidgets
+        OPENGL:NtOpenGLWidgets)
+    string(REPLACE ":" ";" _nt_dw_parts "${_nt_dw}")
+    list(GET _nt_dw_parts 0 _nt_dw_name)
+    list(GET _nt_dw_parts 1 _nt_dw_target)
+    if(TARGET ${_nt_dw_target})
+        target_link_libraries(ntdesigner PRIVATE ${_nt_dw_target})
+        target_compile_definitions(ntdesigner PRIVATE NT_DESIGNER_${_nt_dw_name})
+    endif()
+endforeach()
 if(TARGET NtLocation)
     nt_moc_library(NtLocation include/QtLocation)
 endif()

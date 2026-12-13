@@ -74,10 +74,12 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *event) override;
 
 private:
+    friend class QPlainTextEdit; // draws the formats of the document
     friend class QTextBrowser;
     friend class QTextCursor;
     bool showsRichText() const { return m_rich; }
     void adoptDocument();
+    void plainTextChanged(); // called by QPlainTextEdit
     void layoutRichText();
     void mergeFormat(const QTextCharFormat &modifier);
 

@@ -13,6 +13,7 @@
 #include <QtGui/qtextobject.h>
 #include <QtGui/qtexttable.h>
 
+#include "qtextdocument_p.h"
 #include "qtextmarkdown_p.h"
 
 #include <algorithm>
@@ -95,7 +96,8 @@
     QAbstractTextDocumentLayout is a small class that answers questions
     about it. The HTML that toHtml() writes is simpler than that of Qt.
     Lists do not nest by structure: a nested list is a list with a deeper
-    indentation.
+    indentation. contentsChange() takes the whole text as changed whenever
+    the text changes, and setDefaultTextOption() emits it too.
     \enddifferences
 
     \sa QTextLayout, QTextCharFormat, QTextBlock
@@ -119,8 +121,9 @@
 
     \differences
     A block gives its formats as a list of format ranges as well as by its
-    fragments (begin()); there are no user data or states, no revisions, and blocks
-    cannot be hidden. \c end() of a document is an invalid block. A fragment
+    fragments (begin()); there are no revisions, and blocks cannot be hidden.
+    The user state and data go when the document's text is replaced, which an
+    edit through an editor does. \c end() of a document is an invalid block. A fragment
     ends where the format changes, and each image is a fragment of its own.
     \enddifferences
 
@@ -160,6 +163,9 @@ struct Block {
     bool collapsed = false; // while reading HTML: the text ends with a space that stands for white space
     int table = -1;         // the table that the block is a row of
     std::unique_ptr<QTextLayout> layout;
+    QList<QTextLayout::FormatRange> extraFormats; // a QSyntaxHighlighter's, drawn over `formats`
+    int userState = -1;
+    std::unique_ptr<QTextBlockUserData> userData;
     qreal y = 0;
     qreal left = 0;
     qreal height = 0;
@@ -230,7 +236,14 @@ public:
     QHash<QString, QVariant> cachedResources; // loaded with loadResource(), by URL
     QUrl baseUrl;
 
+    int characters() const {
+        int count = 0;
+        for (const Block &block : blocks)
+            count += static_cast<int>(block.text.size()) + 1;
+        return count;
+    }
     void setBlocks(std::vector<Block> &&fresh) {
+        const int removed = characters();
         blocks = std::move(fresh);
         if (blocks.empty())
             blocks.emplace_back(); // a document always has a block
@@ -238,6 +251,8 @@ public:
         parsedTables.clear();
         rebuildFrames();
         laidOut = false;
+        // The whole text is taken as changed.
+        emit q->contentsChange(0, removed, characters());
         emit q->contentsChanged();
     }
     QTextFrame *rootFrame() {
@@ -483,9 +498,9 @@ void QTextDocumentPrivate::ensureLayout() {
                 range.format.setProperty(QTextFormat::ImageWidth, size.width());
                 range.format.setProperty(QTextFormat::ImageHeight, size.height());
             }
-            layout.setFormats(formats);
+            layout.setFormats(formats + block.extraFormats);
         } else {
-            layout.setFormats(block.formats);
+            layout.setFormats(block.formats + block.extraFormats);
         }
         QTextOption blockOption = option;
         blockOption.setAlignment(format.alignment());
@@ -1857,7 +1872,104 @@ QTextLayout *QTextBlock::layout() const {
     return block.layout.get();
 }
 
+/*!
+    \since 6.0
+    Returns the state of the block that a QSyntaxHighlighter left, or -1 if none was set.
+
+    \sa setUserState()
+*/
+int QTextBlock::userState() const {
+    NT_BLOCK(-1);
+    return block.userState;
+}
+
+/*!
+    \since 6.0
+    Sets the state of the block to \a state; QSyntaxHighlighter keeps the state of each block there.
+
+    \sa userState()
+*/
+void QTextBlock::setUserState(int state) {
+    NT_BLOCK(void());
+    const_cast<Block &>(block).userState = state; // NOLINT(cppcoreguidelines-pro-type-const-cast): the document's
+}
+
+/*!
+    \since 6.0
+    Returns the data set with setUserData(), or \c nullptr.
+*/
+QTextBlockUserData *QTextBlock::userData() const {
+    NT_BLOCK(nullptr);
+    return block.userData.get();
+}
+
+/*!
+    \since 6.0
+    Gives the block \a data, which it owns from then on; the data it had is deleted. The data goes with the block:
+    when the document's text is replaced, it is deleted.
+
+    \sa userData()
+*/
+void QTextBlock::setUserData(QTextBlockUserData *data) {
+    NT_BLOCK(void());
+    Block &own = const_cast<Block &>(block); // NOLINT(cppcoreguidelines-pro-type-const-cast): the document's
+    if (own.userData.get() != data)
+        own.userData.reset(data);
+}
+
 #undef NT_BLOCK
+
+/*!
+    \class QTextBlockUserData
+    \inmodule QtGui
+    \since 6.0
+    \brief The QTextBlockUserData class is the base of data that an application keeps with a block of text.
+
+    Derive from it and give a block an object with QTextBlock::setUserData(); a QSyntaxHighlighter does so with
+    setCurrentBlockUserData(). The block deletes it.
+
+    \differences
+    None.
+    \enddifferences
+*/
+
+/*!
+    Destroys the data.
+*/
+QTextBlockUserData::~QTextBlockUserData() = default;
+
+/*!
+    \since 6.0
+    Marks the characters from \a position on, \a length of them, as changed, so that the document is laid out
+    again and contentsChange() is emitted. QSyntaxHighlighter calls it when it changes the formats of a block.
+*/
+void QTextDocument::markContentsDirty(int position, int length) {
+    d->laidOut = false;
+    emit contentsChange(position, length, length);
+}
+
+namespace QtPrivate {
+
+QList<QTextLayout::FormatRange> additionalFormats(const QTextDocument *document, int block) {
+    const QTextDocumentPrivate *d = QTextDocumentPrivate::get(document);
+    if (block < 0 || block >= static_cast<int>(d->blocks.size()))
+        return {};
+    return d->blocks[static_cast<std::size_t>(block)].extraFormats;
+}
+
+void setAdditionalFormats(QTextDocument *document, int block, const QList<QTextLayout::FormatRange> &formats) {
+    QTextDocumentPrivate *d = QTextDocumentPrivate::get(document);
+    if (block < 0 || block >= static_cast<int>(d->blocks.size()))
+        return;
+    d->blocks[static_cast<std::size_t>(block)].extraFormats = formats;
+}
+
+bool hasAdditionalFormats(const QTextDocument *document) {
+    const QTextDocumentPrivate *d = QTextDocumentPrivate::get(document);
+    return std::any_of(d->blocks.begin(), d->blocks.end(), [](const Block &b) { return !b.extraFormats.isEmpty(); });
+}
+
+} // namespace QtPrivate
 
 /*!
     \fn const QTextDocument *QTextBlock::document() const
@@ -2425,13 +2537,14 @@ QFont QTextDocument::defaultFont() const { return d->font; }
 /*!
     Sets how the lines of the document are broken to what \a option says.
     The alignment of a paragraph comes from its block format, not from
-    \a option.
+    \a option. Its flags (QTextOption::ShowTabsAndSpaces) are drawn by the
+    editors that show the document, which contentsChange() tells.
 
     \sa defaultTextOption()
 */
 void QTextDocument::setDefaultTextOption(const QTextOption &option) {
     d->option = option;
-    d->laidOut = false;
+    markContentsDirty(0, characterCount());
 }
 
 /*!

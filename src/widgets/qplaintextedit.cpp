@@ -1,5 +1,8 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qplaintextedit.h>
+#include <QtWidgets/qtextedit.h>
+
+#include "gui/qtextdocument_p.h"
 #include "qmaterialstyle_p.h"
 
 #include <QtCore/qmimedata.h>
@@ -46,7 +49,10 @@ bool isWordChar(QChar c) { return c.isLetterOrNumber() || c == QChar('_'); }
 
     \differences
     The text has no formatting: the current character format is kept but typed text does not take it, and extra
-    selections draw only their background. The text is one string, and positions are the number of characters from
+    selections draw only their background. The formats of a QSyntaxHighlighter on document() are drawn: the font's
+    families, size, weight, italics and underline, and the colours. Of the flags of the document's default text option,
+    QTextOption::ShowTabsAndSpaces, QTextOption::ShowLineAndParagraphSeparators and QTextOption::SuppressColors are
+    followed. The text is one string, and positions are the number of characters from
     its start, a new line counting as one. There is no drag and drop, and the cursor does not blink and is not drawn
     as a block in overwrite mode. A selection that has several lines returns them separated by a new line from
     QTextCursor::selectedText(), where Qt uses the paragraph separator. centerOnScroll() and backgroundVisible() are
@@ -135,7 +141,7 @@ void QPlainTextEdit::setPlainText(const QString &text) {
     m_undo.clear();
     m_redo.clear();
     trimBlocks();
-    m_documentStale = true;
+    textReplaced();
     setModifiedFlag(false);
     layoutText();
     horizontalScrollBar()->setValue(0);
@@ -510,20 +516,129 @@ int QPlainTextEdit::lineHeight() const { return std::max(1, fontMetrics().height
 // The width of the text from `start` of `length` characters, when it begins `x0` pixels from the start of its line. A run of
 // text is measured as it is drawn, in one piece, so that this agrees with the painting.
 int QPlainTextEdit::advance(int start, int length, int x0) const {
+    refreshRuns();
     const QFontMetrics fm = fontMetrics();
     const int stop = std::max(1, static_cast<int>(m_tabStop));
     int x = x0, segment = start;
-    for (int i = start; i < start + length; ++i) {
-        if (m_text.at(i) != QChar('\t'))
-            continue;
-        if (i > segment)
-            x += fm.horizontalAdvance(m_text.mid(segment, i - segment));
-        x += (x / stop + 1) * stop - x;
-        segment = i + 1;
+    if (m_runs.empty()) {
+        for (int i = start; i < start + length; ++i) {
+            if (m_text.at(i) != QChar('\t'))
+                continue;
+            if (i > segment)
+                x += fm.horizontalAdvance(m_text.mid(segment, i - segment));
+            x += (x / stop + 1) * stop - x;
+            segment = i + 1;
+        }
+        if (start + length > segment)
+            x += fm.horizontalAdvance(m_text.mid(segment, start + length - segment));
+        return x - x0;
     }
-    if (start + length > segment)
-        x += fm.horizontalAdvance(m_text.mid(segment, start + length - segment));
+    // With a highlighter's formats, each run is measured in its font.
+    const int end = start + length;
+    for (int i = start; i < end;) {
+        if (m_text.at(i) == QChar('\t')) {
+            x += (x / stop + 1) * stop - x;
+            ++i;
+            continue;
+        }
+        const Run *run = runAt(i);
+        int pieceEnd = end;
+        if (run) {
+            pieceEnd = std::min(end, run->start + run->length);
+        } else {
+            for (const Run &r : m_runs)
+                if (r.start > i) {
+                    pieceEnd = std::min(end, r.start);
+                    break;
+                }
+        }
+        int t = i;
+        while (t < pieceEnd && m_text.at(t) != QChar('\t'))
+            ++t;
+        const QString piece = m_text.mid(i, t - i);
+        x += run ? QFontMetrics(runFont(run->format)).horizontalAdvance(piece) : fm.horizontalAdvance(piece);
+        i = t;
+    }
     return x - x0;
+}
+
+// Gathers the formats of the highlighter, if the document has one; the document is brought up to date first, which
+// highlights it again.
+void QPlainTextEdit::refreshRuns() const {
+    if (!m_runsStale)
+        return;
+    m_runsStale = false;
+    m_runs.clear();
+    const QTextDocument *source = formatDocument(false);
+    if (!source || !QtPrivate::hasAdditionalFormats(source))
+        return;
+    m_gatheringRuns = true;
+    QTextDocument *doc = formatDocument(true);
+    m_gatheringRuns = false;
+    const int size = static_cast<int>(m_text.size());
+    for (QTextBlock block = doc->firstBlock(); block.isValid(); block = block.next()) {
+        const int position = block.position();
+        const int blockLength = static_cast<int>(block.text().size());
+        for (const QTextLayout::FormatRange &range : QtPrivate::additionalFormats(doc, block.blockNumber())) {
+            const int from = std::clamp(range.start, 0, blockLength),
+                      to = std::clamp(range.start + range.length, 0, blockLength);
+            if (to > from && position + to <= size)
+                m_runs.push_back(Run{position + from, to - from, range.format});
+        }
+    }
+}
+
+const QPlainTextEdit::Run *QPlainTextEdit::runAt(int position) const {
+    const auto it =
+        std::upper_bound(m_runs.begin(), m_runs.end(), position, [](int p, const Run &r) { return p < r.start; });
+    if (it == m_runs.begin())
+        return nullptr;
+    const Run &run = *(it - 1);
+    return position < run.start + run.length ? &run : nullptr;
+}
+
+// The editor's font with the font properties of `format`.
+QFont QPlainTextEdit::runFont(const QTextCharFormat &format) const {
+    QFont f = font();
+    if (format.hasProperty(QTextFormat::FontFamilies))
+        f.setFamilies(format.property(QTextFormat::FontFamilies).toStringList());
+    if (format.hasProperty(QTextFormat::FontPointSize) && format.doubleProperty(QTextFormat::FontPointSize) > 0)
+        f.setPointSizeF(format.doubleProperty(QTextFormat::FontPointSize));
+    if (format.hasProperty(QTextFormat::FontWeight))
+        f.setWeight(static_cast<QFont::Weight>(format.fontWeight()));
+    if (format.hasProperty(QTextFormat::FontItalic))
+        f.setItalic(format.fontItalic());
+    if (format.hasProperty(QTextFormat::FontUnderline))
+        f.setUnderline(format.fontUnderline());
+    return f;
+}
+
+QTextOption::Flags QPlainTextEdit::whitespaceFlags() const {
+    const QTextDocument *doc = formatDocument(false);
+    return doc ? doc->defaultTextOption().flags() : QTextOption::Flags();
+}
+
+void QPlainTextEdit::textReplaced() {
+    m_documentStale = true;
+    m_runsStale = true;
+    if (auto *edit = qobject_cast<QTextEdit *>(this))
+        edit->plainTextChanged();
+}
+
+QTextDocument *QPlainTextEdit::formatDocument(bool sync) const {
+    if (const auto *edit = qobject_cast<const QTextEdit *>(this))
+        return sync ? edit->document() : edit->m_document.get();
+    return sync ? document() : m_plainDocument;
+}
+
+void QPlainTextEdit::formatsChanged() {
+    if (m_gatheringRuns)
+        return;
+    m_runsStale = true;
+    if (!m_syncing) {
+        layoutText();
+        viewport()->update();
+    }
 }
 
 // Breaks the text into the lines that are shown, and sets the scroll bars from their number and width. A scroll bar that
@@ -844,7 +959,7 @@ void QPlainTextEdit::applyEdit(int from, int to, const QString &text, bool typin
         m_undo.clear(); // the history does not reach the blocks that went
         m_redo.clear();
     }
-    m_documentStale = true;
+    textReplaced();
     m_goalX = -1;
     layoutText();
     viewport()->update();
@@ -893,7 +1008,7 @@ void QPlainTextEdit::restore(const Snapshot &snapshot) {
     m_anchor = snapshot.anchor;
     m_lastTypingEnd = -1;
     m_goalX = -1;
-    m_documentStale = true;
+    textReplaced();
     layoutText();
     viewport()->update();
     if (changedText) {
@@ -1054,25 +1169,74 @@ void QPlainTextEdit::paintEvent(QPaintEvent *event) {
         painter.drawText(QRect(offsetX, offsetY, all.width() - 2 * margin(), lh),
                          Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, m_placeholder);
     }
-    auto drawText = [&](int x, int y, int start, int length, const QColor &color) {
-        painter.setPen(color);
-        int cursor = x, segment = start;
-        auto flush = [&](int end) {
-            if (end > segment) {
-                const QString piece = m_text.mid(segment, end - segment);
-                painter.drawText(QRect(cursor, y, fm.horizontalAdvance(piece) + 2, lh),
-                                 Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine | Qt::TextDontClip, piece);
-                cursor += fm.horizontalAdvance(piece);
-            }
-        };
-        for (int i = start; i < start + length; ++i)
+    refreshRuns();
+    const QTextOption::Flags marks = whitespaceFlags();
+    const bool showSpaces = marks.testFlag(QTextOption::ShowTabsAndSpaces);
+    // Draws a line's text from `start`, `length` characters, at x: each run of a highlighter's formats in its font,
+    // color and background (a selected text in `color`, without them); spaces and tabs marked if the document's text
+    // option asks for it.
+    auto drawText = [&](int x, int y, int start, int length, const QColor &color, bool selected) {
+        int cursor = x;
+        const int end = start + length;
+        for (int i = start; i < end;) {
             if (m_text.at(i) == QChar('\t')) {
-                flush(i);
                 const int rel = cursor - x;
-                cursor += (rel / stop + 1) * stop - rel;
-                segment = i + 1;
+                const int next = cursor + (rel / stop + 1) * stop - rel;
+                if (showSpaces) {
+                    painter.setFont(font());
+                    painter.setPen(color);
+                    painter.drawText(QRect(cursor, y, next - cursor, lh),
+                                     Qt::AlignHCenter | Qt::AlignVCenter | Qt::TextSingleLine, QString(QChar(0x2192)));
+                }
+                cursor = next;
+                ++i;
+                continue;
             }
-        flush(start + length);
+            const Run *run = runAt(i);
+            int pieceEnd = end;
+            if (run) {
+                pieceEnd = std::min(end, run->start + run->length);
+            } else {
+                for (const Run &r : m_runs)
+                    if (r.start > i) {
+                        pieceEnd = std::min(end, r.start);
+                        break;
+                    }
+            }
+            int t = i;
+            while (t < pieceEnd && m_text.at(t) != QChar('\t'))
+                ++t;
+            const QString piece = m_text.mid(i, t - i);
+            const QFont pieceFont = run ? runFont(run->format) : font();
+            const QFontMetrics metrics(pieceFont);
+            const int width = metrics.horizontalAdvance(piece);
+            QColor pen = color;
+            if (run && !selected) {
+                const QBrush background = run->format.background();
+                if (background.style() != Qt::NoBrush)
+                    painter.fillRect(QRect(cursor, y, width, lh), background);
+                const QBrush foreground = run->format.foreground();
+                if (foreground.style() != Qt::NoBrush && !marks.testFlag(QTextOption::SuppressColors))
+                    pen = foreground.color();
+            }
+            painter.setFont(pieceFont);
+            painter.setPen(pen);
+            painter.drawText(QRect(cursor, y, width + 2, lh),
+                             Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine | Qt::TextDontClip, piece);
+            if (showSpaces)
+                for (int k = 0; k < piece.size(); ++k)
+                    if (piece.at(k) == QChar(' ')) {
+                        const int left = cursor + metrics.horizontalAdvance(piece.left(k));
+                        const int spaceWidth = metrics.horizontalAdvance(QChar(' '));
+                        painter.drawText(QRect(left, y, spaceWidth, lh),
+                                         Qt::AlignHCenter | Qt::AlignVCenter | Qt::TextSingleLine,
+                                         QString(QChar(0x00b7)));
+                    }
+            cursor += width;
+            i = t;
+        }
+        painter.setFont(font());
+        return cursor;
     };
     const int from = std::min(m_position, m_anchor), to = std::max(m_position, m_anchor);
     const int first = std::max(0, (-offsetY) / lh);
@@ -1095,11 +1259,19 @@ void QPlainTextEdit::paintEvent(QPaintEvent *event) {
             selected = QRect(xa, y, std::max(0, xb - xa) + (newline ? spaceWidth : 0), lh);
             painter.fillRect(selected, pal.color(group, QPalette::Highlight));
         }
-        drawText(offsetX, y, line.start, line.length, pal.color(group, QPalette::Text));
+        const int lineRight = drawText(offsetX, y, line.start, line.length, pal.color(group, QPalette::Text), false);
         if (!selected.isNull()) {
             painter.setClipRect(selected);
-            drawText(offsetX, y, line.start, line.length, pal.color(group, QPalette::HighlightedText));
+            drawText(offsetX, y, line.start, line.length, pal.color(group, QPalette::HighlightedText), true);
             painter.setClipping(false);
+        }
+        // The end of a paragraph that another follows, if the document's text option shows it.
+        if (marks.testFlag(QTextOption::ShowLineAndParagraphSeparators) && lastOfBlock &&
+            lineEnd < static_cast<int>(m_text.size())) {
+            painter.setPen(pal.color(group, QPalette::Text));
+            painter.drawText(QRect(lineRight, y, fm.horizontalAdvance(QChar(0x00b6)) + 2, lh),
+                             Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine | Qt::TextDontClip,
+                             QString(QChar(0x00b6)));
         }
     }
     if (hasFocus() && !m_readOnly && isEnabled()) {
@@ -1368,7 +1540,7 @@ void QPlainTextEdit::setMaximumBlockCount(int maximum) {
     if (trimBlocks()) {
         m_undo.clear();
         m_redo.clear();
-        m_documentStale = true;
+        textReplaced();
         layoutText();
         viewport()->update();
         emit textChanged();
@@ -1399,6 +1571,9 @@ QTextDocument *QPlainTextEdit::document() const {
         });
         QObject::connect(m_plainDocument, &QTextDocument::modificationChanged, self,
                          [self](bool changed) { self->setModifiedFlag(changed); });
+        // A highlighter's new formats: measured and drawn again.
+        QObject::connect(m_plainDocument, &QTextDocument::contentsChange, self,
+                         [self](int, int, int) { self->formatsChanged(); });
     }
     if (m_documentStale) {
         self->m_syncing = true;

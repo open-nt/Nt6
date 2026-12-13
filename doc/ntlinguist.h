@@ -71,6 +71,8 @@
 
     \section1 Differences from Qt Linguist
 
-    There is no source view yet, and no QML preview. Printouts use the interface font. Its
+    A QML document shows in the source view, as in Qt Linguist with QML preview off: Nt has no Qt Quick to draw it
+    with. The editors highlight accelerators, place markers, tags and entities and show white space as Qt Linguist
+    does, but have no NCR mode, length variants or zoom yet. Printouts use the interface font. Its
     guesses are ranked differently; see \l{Using Nt Linguist}.
 */

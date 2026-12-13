@@ -1068,6 +1068,7 @@ add_library(NtGui
     src/gui/qstylehints.cpp
     src/gui/qsurface.cpp
     src/gui/qsurfaceformat.cpp
+    src/gui/qsyntaxhighlighter.cpp
     src/gui/qtestsupport_gui.cpp
     src/gui/qtextdocument.cpp
     src/gui/qtextformat.cpp
@@ -2602,12 +2603,13 @@ target_compile_definitions(ntpaths PRIVATE NT_VERSION_STRING="${NT_VERSION}"
 target_link_libraries(ntpaths PRIVATE Nt::Core)
 nt_set_compile_options(ntpaths)
 add_executable(Nt::paths ALIAS ntpaths)
-# ntgltfview: shows a glTF 2.0 scene with hardware ray tracing in a QVulkanWindow, to check what Nt glTF loaded. The
+# ntgltfview: shows a glTF 2.0 scene with hardware ray tracing in a QVulkanWindow (in a main window with menus and an
+# animations sidebar, or alone for --snapshot), to check what Nt glTF loaded. The
 # SPIR-V shaders are checked in (tools/ntgltfview/shaders/compile.sh rebuilds them with glslc).
 if(NT_HAVE_VULKAN)
     nt_add_resources(ntgltfview_resources tools/ntgltfview/shaders/ntgltfview.qrc)
     add_executable(ntgltfview tools/ntgltfview/main.cpp tools/ntgltfview/dlss.cpp ${ntgltfview_resources})
-    target_link_libraries(ntgltfview PRIVATE Nt::Gltf Nt::Gui Nt::Gamepad)
+    target_link_libraries(ntgltfview PRIVATE Nt::Gltf Nt::Gui Nt::Widgets Nt::Gamepad)
     nt_set_compile_options(ntgltfview)
     # DLSS Super Resolution is opt-in: NVIDIA's SDK is proprietary (its licence applies, and its libraries must not be
     # redistributed), so Nt neither bundles nor finds it. Pass a checkout of github.com/NVIDIA/DLSS to build it in.
@@ -3095,6 +3097,13 @@ if(NT_BUILD_TESTS)
     endif()
 
     # The widget tests run on the offscreen platform too, and play the window system with the private headers.
+    # QSyntaxHighlighter, the block states and data it keeps, and QPlainTextEdit drawing its formats.
+    add_executable(nt_syntaxhighlighter_tests tests/test_syntaxhighlighter.cpp)
+    target_link_libraries(nt_syntaxhighlighter_tests PRIVATE Nt::Widgets)
+    add_test(NAME nt_syntaxhighlighter_tests COMMAND nt_syntaxhighlighter_tests)
+    set_tests_properties(nt_syntaxhighlighter_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_syntaxhighlighter_tests)
+
     add_executable(nt_widgets_tests tests/test_widgets.cpp)
     target_include_directories(nt_widgets_tests PRIVATE src/gui src/widgets)
     target_link_libraries(nt_widgets_tests PRIVATE Nt::Widgets)

@@ -1137,6 +1137,188 @@ static void testSourceView(const QString &dir) {
     CHECK(view->highlightedLine() == 2 && view->verticalScrollBar()->value() == 0);
     window.setCurrentMessage(0, 5);
     CHECK(view->toPlainText() == QStringLiteral("Source code not available") && view->toolTip().isEmpty());
+
+    // A QML document shows in the source view, as Qt Linguist shows it with QML preview off: Nt has no Qt Quick.
+    QAction *qmlPreview = window.action(QStringLiteral("actionQmlPreview"));
+    CHECK(qmlPreview->isCheckable() && !qmlPreview->isChecked() && !qmlPreview->isEnabled());
+    const QByteArray qml("import QtQuick\n\nRectangle {\n    Text { text: qsTr(\"Hello\") }\n    Button { text: "
+                         "qsTr(\"Press me\") }\n}\n");
+    writeFile(dir + QStringLiteral("/sv/Main.qml"), qml);
+    const QString qmlTs =
+        writeFile(dir + QStringLiteral("/sv/qml_fr.ts"),
+                  QByteArray("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\" "
+                             "language=\"fr_FR\">\n<context>\n<name>Main</name>\n") +
+                      message("Press me", "<location filename=\"Main.qml\" line=\"5\"/>") + "</context>\n</TS>\n");
+    MainWindow qmlWindow;
+    qmlWindow.show();
+    CHECK(qmlWindow.openFiles({qmlTs}));
+    qmlWindow.setCurrentMessage(0, 0);
+    CHECK(qmlWindow.sourceView()->isVisible() && !qmlWindow.formView()->isVisible());
+    CHECK(qmlWindow.sourceView()->toPlainText() == QString::fromUtf8(qml));
+    CHECK(qmlWindow.sourceView()->highlightedLine() == 5);
+}
+
+// The editors' highlighting and visualized white space, as Qt Linguist 6.10 shows them: the character after an
+// accelerator '&' underlined, place markers dark green (of "%L1" the '%' only), tags dark magenta with italic attribute
+// names and dark green values, entities red; '·', '→' and '¶' for spaces, tabs and the ends of lines.
+static void testHighlighting(const QString &dir) {
+    const QString ts = writeFile(
+        dir + QStringLiteral("/hl_de.ts"),
+        QByteArray("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\" "
+                   "language=\"de_DE\">\n<context>\n<name>Main</name>\n<message><source>&amp;Open %1 "
+                   "&lt;b&gt;file&lt;/b&gt; &amp;amp; %n now\ttab\nnext line</source><translation "
+                   "type=\"unfinished\"></translation></message>\n<message><source>&lt;a href=\"x\"&gt;Link&lt;/a&gt; "
+                   "%L1 %2 &amp;&amp; &amp;x &amp;nbsp;</source><translation type=\"unfinished\"></translation>"
+                   "</message>\n</context>\n</TS>\n"));
+    MainWindow window;
+    window.resize(1000, 700);
+    window.show();
+    CHECK(window.openFiles({ts}));
+    window.setCurrentMessage(0, 0);
+    QApplication::processEvents();
+    FormatTextEdit *source = window.messageEditor()->sourceEditor();
+    // The ranges of a block, as "start:length:kind" with kind u(nderline), g(reen), m(agenta), r(ed) or i(talic).
+    const auto ranges = [source](int block) {
+        QStringList out;
+        for (const QTextLayout::FormatRange &r : source->document()->findBlockByNumber(block).layout()->formats()) {
+            const QColor c = r.format.foreground().color();
+            const QString kind = r.format.fontUnderline()       ? QStringLiteral("u")
+                                 : r.format.fontItalic()        ? QStringLiteral("i")
+                                 : c == QColor(Qt::darkGreen)   ? QStringLiteral("g")
+                                 : c == QColor(Qt::darkMagenta) ? QStringLiteral("m")
+                                 : c == QColor(Qt::red)         ? QStringLiteral("r")
+                                                                : QStringLiteral("?");
+            out.append(QStringLiteral("%1:%2:%3").arg(r.start).arg(r.length).arg(kind));
+        }
+        return out.join(QLatin1Char(' '));
+    };
+    // "&Open %1 <b>file</b> &amp; %n now\ttab"
+    CHECK(ranges(0) == QStringLiteral("1:1:u 6:2:g 9:3:m 16:4:m 21:5:r 27:2:g"));
+    window.setCurrentMessage(0, 1);
+    QApplication::processEvents();
+    // "<a href=\"x\">Link</a> %L1 %2 && &x &nbsp;"
+    CHECK(ranges(0) == QStringLiteral("0:2:m 3:4:i 8:3:g 11:1:m 16:4:m 21:1:g 25:2:g 32:1:u 34:6:r"));
+    // White space is shown at first; View > Visualize whitespace turns it off for every field.
+    QAction *visualize = window.action(QStringLiteral("actionVisualizeWhitespace"));
+    const auto shown = [source] {
+        return source->document()->defaultTextOption().flags().testFlag(QTextOption::ShowTabsAndSpaces);
+    };
+    CHECK(visualize->isEnabled() && visualize->isChecked() && shown());
+    visualize->setChecked(false);
+    CHECK(!shown());
+    visualize->setChecked(true);
+    CHECK(shown());
+    // Pictures to compare with Qt Linguist's.
+    if (qEnvironmentVariableIsSet("NT_LINGUIST_TEST_GRABS")) {
+        window.messageEditor()->grab().save(qEnvironmentVariable("NT_LINGUIST_TEST_GRABS") +
+                                            QStringLiteral("/highlighting-2.png"));
+        window.setCurrentMessage(0, 0);
+        QApplication::processEvents();
+        window.messageEditor()->grab().save(qEnvironmentVariable("NT_LINGUIST_TEST_GRABS") +
+                                            QStringLiteral("/highlighting-1.png"));
+    }
+}
+
+// Length variants, as Qt Linguist 6.10 shows them: a field for each variant of a translation, also with View > Length
+// Variants off; with it on, a "+" before, between and after the fields (inserting an empty variant there, with the
+// focus) and a "-" beside each (removing it; the only one is emptied), the fields indented by 30 pixels on each side.
+// Saving writes the fields as <lengthvariant>s.
+static void testLengthVariants(const QString &dir) {
+    const QString ts = writeFile(
+        dir + QStringLiteral("/lv_de.ts"),
+        QByteArray("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\" "
+                   "language=\"de_DE\">\n<context>\n    <name>Main</name>\n    <message>\n        <source>Open"
+                   "</source>\n        <translation type=\"unfinished\">Öffnen</translation>\n    </message>\n"
+                   "    <message>\n        <source>Plain</source>\n        <translation type=\"unfinished\" "
+                   "variants=\"yes\">\n            <lengthvariant>Eins</lengthvariant>\n            "
+                   "<lengthvariant>Zwei</lengthvariant>\n            <lengthvariant>Drei</lengthvariant>\n"
+                   "        </translation>\n    </message>\n</context>\n</TS>\n"));
+    MainWindow window;
+    window.resize(900, 1100);
+    window.show();
+    CHECK(window.openFiles({ts}));
+    MessageEditor *editor = window.messageEditor();
+    FormMultiWidget *form = editor->translationForm(0, 0);
+    CHECK(form);
+    if (!form)
+        return;
+    const auto texts = [form] { return form->variants().join(QLatin1Char('|')); };
+    // The visible "+" (at the left) and "-" (at the right) buttons, from the top.
+    const auto buttons = [form](bool plus) {
+        QList<QToolButton *> found;
+        for (QToolButton *b : form->findChildren<QToolButton *>())
+            if (b->isVisible() && (b->x() == 0) == plus)
+                found.append(b);
+        std::sort(found.begin(), found.end(), [](QToolButton *a, QToolButton *b) { return a->y() < b->y(); });
+        return found;
+    };
+    window.setCurrentMessage(0, 1);
+    QApplication::processEvents();
+    QAction *lengthVariants = window.action(QStringLiteral("actionLengthVariants"));
+    CHECK(lengthVariants->isEnabled() && lengthVariants->isCheckable() && !lengthVariants->isChecked());
+    CHECK(texts() == QStringLiteral("Eins|Zwei|Drei") && buttons(true).isEmpty() && buttons(false).isEmpty());
+    CHECK(form->editors().first()->x() == 0 && form->editors().first()->width() == form->width());
+
+    lengthVariants->setChecked(true);
+    QApplication::processEvents();
+    CHECK(buttons(true).size() == 4 && buttons(false).size() == 3);
+    const QList<FormatTextEdit *> fields = form->editors();
+    CHECK(fields.first()->x() == 30 && fields.first()->width() == form->width() - 60);
+    CHECK(fields.at(1)->y() == fields.at(0)->geometry().bottom() + 1 + 6);
+    if (buttons(true).size() == 4 && buttons(false).size() == 3) {
+        // Each "+" is centred on the gap above its field; each "-" beside its field.
+        CHECK(buttons(true).at(1)->geometry().center().y() == fields.at(1)->y() - 3 - 1);
+        CHECK(std::abs(buttons(false).at(2)->geometry().center().y() - fields.at(2)->geometry().center().y()) <= 1);
+        CHECK(buttons(false).first()->x() == form->width() - 24);
+        // "+" between Zwei and Drei.
+        buttons(true).at(2)->click();
+        CHECK(texts() == QStringLiteral("Eins|Zwei||Drei"));
+        QApplication::processEvents();
+        CHECK(form->height() == form->sizeHint().height() &&
+              form->editors().last()->geometry().bottom() < form->height()); // the block grows with it
+        CHECK(form->editors().at(2)->hasFocus() || !window.isActiveWindow());
+        CHECK(window.dataModel()->message(0, 1, 0)->translations.value(0) ==
+              QStringList({QStringLiteral("Eins"), QStringLiteral("Zwei"), QString(), QStringLiteral("Drei")})
+                  .join(QChar(0x9c)));
+        form->editors().at(2)->insertPlainText(QStringLiteral("Neu"));
+        CHECK(
+            window.dataModel()->message(0, 1, 0)->translations.value(0) ==
+            QStringList({QStringLiteral("Eins"), QStringLiteral("Zwei"), QStringLiteral("Neu"), QStringLiteral("Drei")})
+                .join(QChar(0x9c)));
+        // The "-" of the field with the focus has Alt+Delete.
+        emit form->editors().at(2)->focused();
+        CHECK(buttons(false).at(2)->shortcut() == QKeySequence(Qt::ALT | Qt::Key_Delete));
+        CHECK(buttons(false).at(2)->toolTip() == QStringLiteral("Alt+Delete") &&
+              buttons(false).at(0)->toolTip().isEmpty());
+        // "-" of Eins.
+        buttons(false).first()->click();
+        CHECK(texts() == QStringLiteral("Zwei|Neu|Drei") && buttons(true).size() == 4);
+    }
+    CHECK(window.save());
+    CHECK(
+        readFile(ts).contains("variants=\"yes\">\n            <lengthvariant>Zwei</lengthvariant>\n            "
+                              "<lengthvariant>Neu</lengthvariant>\n            <lengthvariant>Drei</lengthvariant>\n"));
+
+    // One field: "-" empties it; "+" before it makes two.
+    window.setCurrentMessage(0, 0);
+    QApplication::processEvents();
+    CHECK(texts() == QStringLiteral("Öffnen") && buttons(true).size() == 2 && buttons(false).size() == 1);
+    if (buttons(false).size() == 1) {
+        buttons(false).first()->click();
+        CHECK(texts().isEmpty() && form->editors().size() == 1);
+        buttons(true).first()->click();
+        CHECK(form->editors().size() == 2 &&
+              window.dataModel()->message(0, 0, 0)->translations.value(0) == QString(QChar(0x9c)));
+    }
+    // Off again: the fields stay, the buttons go.
+    lengthVariants->setChecked(false);
+    CHECK(form->editors().size() == 2 && buttons(true).isEmpty() && form->editors().first()->x() == 0);
+    if (qEnvironmentVariableIsSet("NT_LINGUIST_TEST_GRABS")) {
+        window.setCurrentMessage(0, 1);
+        lengthVariants->setChecked(true);
+        QApplication::processEvents();
+        editor->grab().save(qEnvironmentVariable("NT_LINGUIST_TEST_GRABS") + QStringLiteral("/length-variants.png"));
+    }
 }
 
 // The form preview, as Qt Linguist 6.10 shows it: the form of a .ui location with its texts translated ("#" and the
@@ -1589,6 +1771,8 @@ int main(int argc, char **argv) {
     testPrint(dir.path());
     testSourceView(dir.path());
     testFormPreview(dir.path());
+    testHighlighting(dir.path());
+    testLengthVariants(dir.path());
 
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);

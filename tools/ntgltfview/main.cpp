@@ -12,6 +12,12 @@
 //   ntgltfview Sponza.gltf --view inside --device 1
 //   ntgltfview DamagedHelmet.glb --grab helmet.png --frames 120
 //   ntgltfview GlassHurricaneCandleHolder.gltf --environment farm_road_2k.hdr --dlss quality
+//   ntgltfview InterpolationTest.glb --headless --snapshot t.png --time 0.8 --orbit 0,10,0.9
+//
+// The view sits in a main window with a menu bar of view options and a sidebar of the file's animations, a play
+// button and a time slider for each; the animations move nodes, and the top-level structure is refitted each frame
+// they do. --snapshot renders the view alone at a pose (--orbit, or --eye and --look-at; P prints the current one)
+// and saves it; --headless does so on the offscreen platform, without a display.
 //
 // With --raytrace on (the default) the key light casts shadows, smooth surfaces mirror what is around them, and glass
 // (KHR_materials_transmission, _volume and _ior, and blended alpha) lets the rays through: they bend into a volume that
@@ -33,18 +39,47 @@
 // stick looks (or orbits), the triggers rise and sink (or zoom), A is faster, the shoulder buttons change the speed,
 // Y switches modes, X resets, Start stops and starts the automatic motion, the left stick's click is T, the right
 // stick's click is N and Select quits.
+#include <QActionGroup>
+#include <QApplication>
+#include <QClipboard>
+#include <QComboBox>
 #include <QCommandLineParser>
+#include <QDateTime>
+#include <QDir>
+#include <QDockWidget>
 #include <QElapsedTimer>
 #include <QGamepad>
 #include <QGamepadManager>
+#include <QGridLayout>
 #include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QGroupBox>
 #include <QGuiApplication>
+#include <QHBoxLayout>
 #include <QImage>
 #include <QKeyEvent>
+#include <QLabel>
+#include <QMainWindow>
 #include <QMatrix4x4>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
 #include <QMouseEvent>
+#include <QPixmap>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSlider>
+#include <QStackedWidget>
+#include <QStandardPaths>
+#include <QStatusBar>
 #include <QString>
 #include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
 #include <QVector2D>
 #include <QVector3D>
 #include <QVulkanDeviceFunctions>
@@ -52,6 +87,7 @@
 #include <QVulkanInstance>
 #include <QVulkanWindow>
 #include <QWheelEvent>
+#include <QtMath>
 #include <QtGltf>
 
 #include "dlss.h"
@@ -66,6 +102,7 @@
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -232,6 +269,28 @@ struct Camera {
     }
 };
 
+// The animations of the file: where each one is and whether it plays. The sidebar and the command line set them, the
+// renderer advances the ones that play and poses the scene; all on the GUI thread.
+// A part that turns about an axis, from a rig file next to the model (see loadRig()): a turret, a gun, a sight.
+struct Joint {
+    QString name;
+    int node = -1;
+    QVector3D pivot; // in the node's space
+    QVector3D axis;  // in the node's space, normalized
+    float minDegrees = -180.0f;
+    float maxDegrees = 180.0f;
+    QString hint; // what a positive angle does
+    float degrees = 0.0f;
+};
+
+struct AnimationState {
+    QList<float> times; // seconds, one per animation
+    QList<bool> playing;
+    float speed = 1.0f;
+    QList<Joint> joints; // turned on top of the animations
+    bool changed = true; // the scene must be posed again
+};
+
 // What the user chose to see, shared by the window that changes it and the renderer that obeys it.
 struct RenderOptions {
     bool rayTracing = true; // shadows and reflections, traced; off leaves the plain lit surfaces
@@ -248,7 +307,9 @@ struct RenderOptions {
     bool dlssActive = false;
     QSize renderSize;
     QSize displaySize;
-    std::function<void()> changed; // the renderer calls it when it has changed the options or what they gave
+    AnimationState animation;
+    std::function<void()> changed;   // the renderer calls it when it has changed the options or what they gave
+    std::function<void()> frameDone; // and this after each frame
 
     void notify() const {
         if (changed)
@@ -504,6 +565,12 @@ public:
         destroyBuffer(m_sbt);
         destroyAccelerationStructure(m_tlas);
         destroyBuffer(m_instanceBuffer);
+        destroyBuffer(m_tlasScratch);
+        for (Buffer &b : m_posedInstances)
+            destroyBuffer(b);
+        m_posedInstances.clear();
+        m_lastAnimationFrame = -1.0f;
+        m_options->animation.changed = true;
         destroyBuffer(m_recordBuffer);
         for (TextureData &t : m_textures) {
             m_df->vkDestroySampler(m_dev, t.sampler, nullptr);
@@ -559,6 +626,7 @@ public:
                              VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR);
             if (m_hasWater)
                 runOcean(cmd, static_cast<float>(m_clock.elapsed()) * 0.001f);
+            animate(cmd);
             m_df->vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, m_pipeline);
             m_df->vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, m_pipelineLayout, 0, 1,
                                           &m_descriptorSet, 0, nullptr);
@@ -1318,7 +1386,10 @@ private:
     // One top-level instance per mesh instance of the default scene, built once: the scene does not move.
     void createTopLevel() {
         std::vector<VkAccelerationStructureInstanceKHR> instances;
-        for (const QtGltf::Instance &instance : m_document.instances()) {
+        const QList<QtGltf::Instance> sceneInstances = m_document.instances();
+        m_tlasSlots.clear();
+        for (qsizetype slot = 0; slot < sceneInstances.size(); ++slot) {
+            const QtGltf::Instance &instance = sceneInstances.at(slot);
             const QtGltf::Node &node = m_document.nodes().at(instance.node);
             if (node.mesh < 0 || node.mesh >= static_cast<int>(m_meshes.size()))
                 continue;
@@ -1334,7 +1405,9 @@ private:
             vk.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
             vk.accelerationStructureReference = mesh.blas.address;
             instances.push_back(vk);
+            m_tlasSlots.push_back(slot);
         }
+        m_tlasInstances = instances;
         m_instanceCount = static_cast<qsizetype>(instances.size());
         if (instances.empty()) {
             m_records.clear();
@@ -1355,6 +1428,10 @@ private:
             VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR);
         build.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
         build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+        // An animated scene refits the top level each frame the animations move it.
+        m_animated = !m_document.animations().isEmpty() || !m_options->animation.joints.isEmpty();
+        if (m_animated)
+            build.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
         build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
         build.geometryCount = 1;
         build.pGeometries = &geometry;
@@ -1372,6 +1449,99 @@ private:
         const VkAccelerationStructureBuildRangeInfoKHR *ranges = &range;
         submitAndWait([&](VkCommandBuffer cmd) { m_cmdBuildAS(cmd, 1, &build, &ranges); });
         destroyBuffer(scratch);
+        if (m_animated)
+            m_tlasScratch = createScratch(sizes.updateScratchSize);
+    }
+
+    // Advances the animations that play and, when the scene moved, poses it and refits the top level in `cmd`, before
+    // the rays are traced. Each swapchain image has an instance buffer: before this frame, QVulkanWindow waited for the
+    // command buffer that last rendered to the image, and so last read its buffer.
+    void animate(VkCommandBuffer cmd) {
+        AnimationState &state = m_options->animation;
+        const QList<QtGltf::Animation> &animations = m_document.animations();
+        const float now = static_cast<float>(m_clock.elapsed()) * 0.001f;
+        const float dt = m_lastAnimationFrame < 0.0f ? 0.0f : std::min(now - m_lastAnimationFrame, 0.1f);
+        m_lastAnimationFrame = now;
+        if (state.times.size() != animations.size()) {
+            state.times.resize(animations.size(), 0.0f);
+            state.playing.resize(animations.size(), false);
+        }
+        for (qsizetype i = 0; i < animations.size(); ++i) {
+            if (!state.playing.at(i))
+                continue;
+            const float duration = animations.at(i).duration();
+            state.times[i] = duration > 0.0f ? std::fmod(state.times.at(i) + dt * state.speed, duration) : 0.0f;
+            state.changed = true;
+        }
+        if (!m_animated || !state.changed || m_tlasInstances.empty())
+            return;
+        state.changed = false;
+        QList<QtGltf::Node> nodes = m_document.nodes();
+        for (qsizetype i = 0; i < animations.size(); ++i)
+            animations.at(i).apply(state.times.at(i), &nodes);
+        // The joints turn their nodes about their pivots, after the animations; the children turn with them.
+        for (const Joint &joint : std::as_const(state.joints)) {
+            if (joint.degrees == 0.0f || joint.node < 0 || joint.node >= nodes.size())
+                continue;
+            QMatrix4x4 turn;
+            turn.translate(joint.pivot);
+            turn.rotate(joint.degrees, joint.axis);
+            turn.translate(-joint.pivot);
+            nodes[joint.node].transform = nodes.at(joint.node).transform * turn;
+        }
+        const QList<QtGltf::Instance> posed = m_document.instances(nodes);
+        for (std::size_t i = 0; i < m_tlasInstances.size(); ++i) {
+            const QMatrix4x4 &m = posed.at(m_tlasSlots.at(i)).transform;
+            for (int row = 0; row < 3; ++row)
+                for (int column = 0; column < 4; ++column)
+                    m_tlasInstances[i].transform.matrix[row][column] = m(row, column);
+        }
+        const auto image = static_cast<std::size_t>(m_window->currentSwapChainImageIndex());
+        if (m_posedInstances.size() <= image)
+            m_posedInstances.resize(image + 1);
+        Buffer &buffer = m_posedInstances[image];
+        if (!buffer.buffer)
+            buffer = createBuffer(m_tlasInstances.size() * sizeof(VkAccelerationStructureInstanceKHR),
+                                  VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+                                      VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        upload(buffer, m_tlasInstances.data(), m_tlasInstances.size() * sizeof(VkAccelerationStructureInstanceKHR));
+
+        auto geometry = make<VkAccelerationStructureGeometryKHR>(VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR);
+        geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+        geometry.geometry.instances = make<VkAccelerationStructureGeometryInstancesDataKHR>(
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR);
+        geometry.geometry.instances.data.deviceAddress = buffer.address;
+        auto build = make<VkAccelerationStructureBuildGeometryInfoKHR>(
+            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR);
+        build.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+        build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
+                      VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
+        build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+        build.srcAccelerationStructure = m_tlas.handle;
+        build.dstAccelerationStructure = m_tlas.handle;
+        build.geometryCount = 1;
+        build.pGeometries = &geometry;
+        build.scratchData.deviceAddress = scratchAddress(m_tlasScratch);
+        VkAccelerationStructureBuildRangeInfoKHR range{};
+        range.primitiveCount = static_cast<uint32_t>(m_tlasInstances.size());
+        const VkAccelerationStructureBuildRangeInfoKHR *ranges = &range;
+
+        // The frames before traced through the top level and refitted it: wait for both, then let this frame's rays
+        // wait for the refit.
+        auto before = make<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
+        before.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        before.dstAccessMask =
+            VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        m_df->vkCmdPipelineBarrier(
+            cmd, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+            VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1, &before, 0, nullptr, 0, nullptr);
+        m_cmdBuildAS(cmd, 1, &build, &ranges);
+        auto after = make<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
+        after.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        after.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+        m_df->vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                                   VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR, 0, 1, &after, 0, nullptr, 0, nullptr);
     }
 
     VkShaderModule loadShader(const QString &path) {
@@ -1795,6 +1965,8 @@ private:
         }
         if (m_frameLimit > 0 && m_frames >= m_frameLimit)
             QCoreApplication::quit();
+        if (m_options->frameDone)
+            m_options->frameDone();
     }
 
     QVulkanWindow *m_window;
@@ -1853,6 +2025,13 @@ private:
     Buffer m_recordBuffer;
     Buffer m_instanceBuffer;
     AccelerationStructure m_tlas;
+    // Animation: the top level's instances, the instance of instances() each one is, and what refitting needs.
+    std::vector<VkAccelerationStructureInstanceKHR> m_tlasInstances;
+    std::vector<qsizetype> m_tlasSlots;
+    bool m_animated = false;
+    Buffer m_tlasScratch;
+    std::vector<Buffer> m_posedInstances; // one per swapchain image, made when first needed
+    float m_lastAnimationFrame = -1.0f;
     VkDescriptorSetLayout m_descriptorSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
     VkPipeline m_pipeline = VK_NULL_HANDLE;
@@ -1887,25 +2066,157 @@ private:
     int m_framesThisSecond = 0;
 };
 
+// Where the camera is put by --orbit, or by --eye and --look-at, and with what field of view.
+struct Pose {
+    bool orbit = false;
+    float azimuth = 0.0f;   // degrees
+    float elevation = 0.0f; // degrees
+    float distance = 1.0f;  // times the distance that fits the scene
+    bool eye = false;
+    QVector3D position;
+    QVector3D target;
+    float fovDegrees = 0.0f; // vertical; 0 keeps the view's own
+};
+
 // The window owns the camera and moves it with the mouse and keyboard; the renderer reads it each frame.
 class ViewerWindow : public QVulkanWindow {
 public:
     ViewerWindow(const QtGltf::Document &document, View view, int frameLimit, const RenderOptions &options,
-                 const QString &name)
-        : m_document(document), m_view(view), m_frameLimit(frameLimit), m_options(options), m_name(name) {
+                 const QString &name, const Pose &pose)
+        : m_document(document), m_view(view), m_frameLimit(frameLimit), m_options(options), m_name(name), m_pose(pose) {
         m_options.changed = [this] { updateTitle(); };
         setUpGamepad();
         updateTitle();
     }
     QVulkanWindowRenderer *createRenderer() override {
         m_renderer = new SceneRenderer(this, m_document, m_view, &m_camera, &m_options, m_frameLimit);
+        applyPose();
         return m_renderer;
+    }
+
+    const QtGltf::Document &document() const { return m_document; }
+    RenderOptions &options() { return m_options; }
+    Camera &camera() { return m_camera; }
+    View startView() const { return m_view; }
+    QString titleText() const { return m_title; }
+    // Called when the title, the camera mode or the motion changed, for the menus to follow.
+    std::function<void()> stateChanged;
+    // F11 and Alt+Return; by default the window itself goes full screen.
+    std::function<void()> fullScreenRequested;
+    // F12: a quick screenshot.
+    std::function<void()> screenshotRequested;
+
+    // Back to the start: the view of --view, then the pose of the command line.
+    void resetCamera() {
+        if (m_renderer)
+            m_renderer->resetCamera(m_view);
+        applyPose();
+        notify();
+    }
+    void setStartView(View view) {
+        m_view = view;
+        m_pose = Pose();
+        resetCamera();
+    }
+    void setAutomatic(bool on) {
+        m_camera.automatic = on;
+        notify();
+    }
+    void setFieldOfView(float degrees) {
+        m_camera.fovY = qDegreesToRadians(degrees);
+        notify();
+    }
+    void setRayTracing(bool on) {
+        if (m_options.rayTracing == on)
+            return;
+        toggleRayTracing();
+    }
+    void setDlss(bool on, Dlss::Quality quality) {
+        if (on && !Dlss::builtIn()) {
+            std::puts("ntgltfview: built without the DLSS SDK (-DNT_DLSS_SDK_DIR)");
+            return;
+        }
+        m_options.dlss = on;
+        m_options.quality = quality;
+        std::printf("ntgltfview: DLSS %s\n", on ? Dlss::qualityName(quality) : "off");
+        notify();
+    }
+    void setMode(Camera::Mode mode) {
+        if (m_camera.mode != mode)
+            toggleMode();
+    }
+
+    // The options that put the camera (and the animations) where they are now, for --snapshot.
+    QString poseArguments() const {
+        QStringList args;
+        const Camera &c = m_camera;
+        if (c.mode == Camera::Mode::Orbit) {
+            args << QStringLiteral("--orbit %1,%2,%3")
+                        .arg(qRadiansToDegrees(c.azimuth), 0, 'f', 2)
+                        .arg(qRadiansToDegrees(c.elevation), 0, 'f', 2)
+                        .arg(c.distanceFactor, 0, 'f', 3);
+        } else {
+            const QVector3D target = c.position + Camera::direction(c.yaw, c.pitch);
+            args << QStringLiteral("--eye %1,%2,%3").arg(c.position.x()).arg(c.position.y()).arg(c.position.z())
+                 << QStringLiteral("--look-at %1,%2,%3").arg(target.x()).arg(target.y()).arg(target.z());
+        }
+        args << QStringLiteral("--fov %1").arg(qRadiansToDegrees(c.fovY), 0, 'f', 1);
+        for (const Joint &joint : m_options.animation.joints) {
+            if (joint.degrees != 0.0f)
+                args << QStringLiteral("--joint %1=%2")
+                            .arg(joint.name)
+                            .arg(static_cast<double>(joint.degrees), 0, 'f', 1);
+        }
+        if (!m_options.animation.times.isEmpty()) {
+            QStringList times;
+            for (const float t : m_options.animation.times)
+                times << QString::number(t, 'f', 3);
+            args << QStringLiteral("--time %1").arg(times.join(QLatin1Char(',')));
+        }
+        return args.join(QLatin1Char(' '));
+    }
+
+    void toggleRayTracing() {
+        if (!m_options.effectsSupported) {
+            std::puts("ntgltfview: this device cannot trace shadows and reflections");
+            return;
+        }
+        m_options.rayTracing = !m_options.rayTracing;
+        std::printf("ntgltfview: ray traced shadows and reflections %s\n", m_options.rayTracing ? "on" : "off");
+        updateTitle();
+    }
+
+    // DLSS off, then quality, balanced, performance and DLAA, and off again.
+    void cycleDlss() {
+        if (!m_options.dlss)
+            setDlss(true, Dlss::Quality::Quality);
+        else if (m_options.quality == Dlss::Quality::Quality)
+            setDlss(true, Dlss::Quality::Balanced);
+        else if (m_options.quality == Dlss::Quality::Balanced)
+            setDlss(true, Dlss::Quality::Performance);
+        else if (m_options.quality == Dlss::Quality::Performance)
+            setDlss(true, Dlss::Quality::Dlaa);
+        else
+            setDlss(false, m_options.quality);
+    }
+
+    // Switches modes from where the camera is now.
+    void toggleMode() {
+        if (m_camera.mode == Camera::Mode::Orbit)
+            startFlying();
+        else
+            m_camera.mode = Camera::Mode::Orbit;
+        m_camera.automatic = false;
+        notify();
     }
 
 protected:
     void mousePressEvent(QMouseEvent *event) override {
         m_lastMouse = event->position();
-        m_camera.automatic = false;
+        if (m_camera.automatic) {
+            m_camera.automatic = false;
+            notify();
+        }
     }
 
     void mouseMoveEvent(QMouseEvent *event) override {
@@ -1930,7 +2241,10 @@ protected:
             m_camera.distanceFactor = std::clamp(m_camera.distanceFactor * std::pow(0.9f, steps), 0.02f, 20.0f);
         else
             m_camera.speed *= std::pow(1.25f, steps);
-        m_camera.automatic = false;
+        if (m_camera.automatic) {
+            m_camera.automatic = false;
+            notify();
+        }
     }
 
     void keyPressEvent(QKeyEvent *event) override {
@@ -1941,7 +2255,11 @@ protected:
             QCoreApplication::quit();
             break;
         case Qt::Key_F11:
-            toggleFullScreen();
+            requestFullScreen();
+            break;
+        case Qt::Key_F12:
+            if (screenshotRequested)
+                screenshotRequested();
             break;
         case Qt::Key_T:
             toggleRayTracing();
@@ -1949,17 +2267,19 @@ protected:
         case Qt::Key_N:
             cycleDlss();
             break;
+        case Qt::Key_P:
+            std::printf("ntgltfview: %s\n", poseArguments().toUtf8().constData());
+            break;
         case Qt::Key_Return:
         case Qt::Key_Enter:
             if (event->modifiers() & Qt::AltModifier)
-                toggleFullScreen();
+                requestFullScreen();
             break;
         case Qt::Key_Space:
-            m_camera.automatic = !m_camera.automatic;
+            setAutomatic(!m_camera.automatic);
             break;
         case Qt::Key_R:
-            if (m_renderer)
-                m_renderer->resetCamera(m_view);
+            resetCamera();
             break;
         case Qt::Key_F:
             toggleMode();
@@ -1983,6 +2303,32 @@ protected:
     }
 
 private:
+    void notify() {
+        if (stateChanged)
+            stateChanged();
+    }
+
+    // The pose of the command line, over the view the renderer has just reset the camera to.
+    void applyPose() {
+        Camera &c = m_camera;
+        if (m_pose.orbit) {
+            c.mode = Camera::Mode::Orbit;
+            c.azimuth = qDegreesToRadians(m_pose.azimuth);
+            c.elevation = std::clamp(qDegreesToRadians(m_pose.elevation), -1.5f, 1.5f);
+            c.distanceFactor = std::clamp(m_pose.distance, 0.02f, 20.0f);
+            c.automatic = false;
+        } else if (m_pose.eye) {
+            c.mode = Camera::Mode::Fly;
+            c.position = m_pose.position;
+            const QVector3D along = m_pose.target - m_pose.position;
+            if (!along.isNull())
+                c.lookAlong(along.normalized());
+            c.automatic = false;
+        }
+        if (m_pose.fovDegrees > 0.0f)
+            c.fovY = qDegreesToRadians(m_pose.fovDegrees);
+    }
+
     // Moving means flying: leave the orbit from where the camera is.
     void startFlying() {
         if (m_camera.mode != Camera::Mode::Orbit)
@@ -1990,6 +2336,7 @@ private:
         m_camera.mode = Camera::Mode::Fly;
         m_camera.position = m_camera.eye;
         m_camera.lookAlong(m_camera.forward);
+        notify();
     }
 
     // The title says what is on: the ray traced effects, and DLSS with the sizes it works between.
@@ -2005,54 +2352,19 @@ private:
                          .arg(m_options.renderSize.height())
                          .arg(m_options.displaySize.width())
                          .arg(m_options.displaySize.height());
-        setTitle(title + QLatin1Char(']'));
+        m_title = title + QLatin1Char(']');
+        setTitle(m_title);
+        notify();
     }
 
-    void toggleRayTracing() {
-        if (!m_options.effectsSupported) {
-            std::puts("ntgltfview: this device cannot trace shadows and reflections");
-            return;
-        }
-        m_options.rayTracing = !m_options.rayTracing;
-        std::printf("ntgltfview: ray traced shadows and reflections %s\n", m_options.rayTracing ? "on" : "off");
-        updateTitle();
-    }
-
-    // DLSS off, then quality, balanced, performance and DLAA, and off again.
-    void cycleDlss() {
-        if (!Dlss::builtIn()) {
-            std::puts("ntgltfview: built without the DLSS SDK (-DNT_DLSS_SDK_DIR)");
-            return;
-        }
-        if (!m_options.dlss) {
-            m_options.dlss = true;
-            m_options.quality = Dlss::Quality::Quality;
-        } else if (m_options.quality == Dlss::Quality::Quality) {
-            m_options.quality = Dlss::Quality::Balanced;
-        } else if (m_options.quality == Dlss::Quality::Balanced) {
-            m_options.quality = Dlss::Quality::Performance;
-        } else if (m_options.quality == Dlss::Quality::Performance) {
-            m_options.quality = Dlss::Quality::Dlaa;
-        } else {
-            m_options.dlss = false;
-        }
-        std::printf("ntgltfview: DLSS %s\n", m_options.dlss ? Dlss::qualityName(m_options.quality) : "off");
-    }
-
-    void toggleFullScreen() {
-        if (isFullScreen())
+    void requestFullScreen() {
+        if (fullScreenRequested) {
+            fullScreenRequested();
+        } else if (isFullScreen()) {
             showNormal();
-        else
+        } else {
             showFullScreen();
-    }
-
-    // Switches modes from where the camera is now.
-    void toggleMode() {
-        if (m_camera.mode == Camera::Mode::Orbit)
-            startFlying();
-        else
-            m_camera.mode = Camera::Mode::Orbit;
-        m_camera.automatic = false;
+        }
     }
 
     // The pad with id 0 (plugging one in later works too): the sticks and triggers are read every frame, the
@@ -2067,12 +2379,12 @@ private:
                 toggleMode();
         });
         connect(m_pad, &QGamepad::buttonXChanged, this, [this](bool down) {
-            if (down && m_renderer)
-                m_renderer->resetCamera(m_view);
+            if (down)
+                resetCamera();
         });
         connect(m_pad, &QGamepad::buttonStartChanged, this, [this](bool down) {
             if (down)
-                m_camera.automatic = !m_camera.automatic;
+                setAutomatic(!m_camera.automatic);
         });
         connect(m_pad, &QGamepad::buttonL3Changed, this, [this](bool down) {
             if (down)
@@ -2129,8 +2441,10 @@ private:
         if (down)
             startFlying();
         m_camera.moving[index] = down;
-        if (down)
+        if (down && m_camera.automatic) {
             m_camera.automatic = false;
+            notify();
+        }
     }
 
     QtGltf::Document m_document;
@@ -2138,23 +2452,612 @@ private:
     int m_frameLimit;
     RenderOptions m_options;
     QString m_name;
+    Pose m_pose;
+    QString m_title;
     Camera m_camera;
     SceneRenderer *m_renderer = nullptr;
     QGamepad *m_pad = nullptr;
     QPointF m_lastMouse;
 };
 
+// The sidebar: one slider per animation of the file, which scrubs it, a button that plays and pauses it, and what it
+// moves. The renderer advances the animations that play; a timer brings the sliders along.
+class AnimationPanel : public QWidget {
+public:
+    explicit AnimationPanel(ViewerWindow *viewer, QWidget *parent = nullptr) : QWidget(parent), m_viewer(viewer) {
+        auto *layout = new QVBoxLayout(this);
+        const QList<QtGltf::Animation> &animations = viewer->document().animations();
+        if (animations.isEmpty() && viewer->options().animation.joints.isEmpty()) {
+            auto *none = new QLabel(QStringLiteral("This file has no animations, and there is no rig file with joints "
+                                                   "next to it."),
+                                    this);
+            none->setWordWrap(true);
+            layout->addWidget(none);
+            layout->addStretch();
+            return;
+        }
+        addJoints(layout);
+        if (animations.isEmpty()) {
+            layout->addStretch();
+            return;
+        }
+
+        auto *all = new QHBoxLayout;
+        auto *playAll = new QPushButton(QStringLiteral("Play All"), this);
+        auto *pauseAll = new QPushButton(QStringLiteral("Pause All"), this);
+        all->addWidget(playAll);
+        all->addWidget(pauseAll);
+        layout->addLayout(all);
+        connect(playAll, &QPushButton::clicked, this, [this] { setAllPlaying(true); });
+        connect(pauseAll, &QPushButton::clicked, this, [this] { setAllPlaying(false); });
+
+        auto *speedRow = new QHBoxLayout;
+        speedRow->addWidget(new QLabel(QStringLiteral("Speed"), this));
+        auto *speed = new QComboBox(this);
+        const float speeds[] = {0.1f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f};
+        for (const float s : speeds)
+            speed->addItem(QStringLiteral("%1x").arg(static_cast<double>(s)), static_cast<double>(s));
+        speed->setCurrentIndex(3);
+        speedRow->addWidget(speed, 1);
+        layout->addLayout(speedRow);
+        connect(speed, &QComboBox::currentIndexChanged, this, [this, speed](int index) {
+            m_viewer->options().animation.speed = static_cast<float>(speed->itemData(index).toDouble());
+        });
+
+        for (qsizetype i = 0; i < animations.size(); ++i) {
+            const QtGltf::Animation &animation = animations.at(i);
+            const QString name = animation.name.isEmpty() ? QStringLiteral("Animation %1").arg(i) : animation.name;
+            auto *box = new QGroupBox(name, this);
+            auto *boxLayout = new QVBoxLayout(box);
+            Row row;
+            row.duration = animation.duration();
+            auto *line = new QHBoxLayout;
+            row.play = new QToolButton(box);
+            row.play->setCheckable(true);
+            row.play->setToolTip(QStringLiteral("Play or pause %1").arg(name));
+            row.slider = new QSlider(Qt::Horizontal, box);
+            row.slider->setRange(0, kSteps);
+            row.slider->setEnabled(row.duration > 0.0f);
+            row.slider->setToolTip(QStringLiteral("Move %1 to a time").arg(name));
+            line->addWidget(row.play);
+            line->addWidget(row.slider, 1);
+            boxLayout->addLayout(line);
+            row.time = new QLabel(box);
+            boxLayout->addWidget(row.time);
+            auto *moves = new QLabel(QStringLiteral("Moves: %1").arg(movedNodes(animation)), box);
+            moves->setWordWrap(true);
+            boxLayout->addWidget(moves);
+            layout->addWidget(box);
+            m_rows.push_back(row);
+
+            connect(row.play, &QToolButton::toggled, this, [this, i](bool on) {
+                if (m_updating)
+                    return;
+                m_viewer->options().animation.playing[i] = on;
+                refresh();
+            });
+            // Dragging pauses the animation, so that it stays where it is put.
+            connect(row.slider, &QSlider::sliderPressed, this, [this, i] {
+                m_viewer->options().animation.playing[i] = false;
+                refresh();
+            });
+            connect(row.slider, &QSlider::valueChanged, this, [this, i](int value) {
+                if (m_updating)
+                    return;
+                AnimationState &state = m_viewer->options().animation;
+                const Row &r = m_rows.at(static_cast<std::size_t>(i));
+                state.times[i] = r.duration * static_cast<float>(value) / static_cast<float>(kSteps);
+                state.changed = true;
+                refresh();
+            });
+        }
+        layout->addStretch();
+
+        auto *timer = new QTimer(this);
+        connect(timer, &QTimer::timeout, this, [this] { refresh(); });
+        timer->start(50);
+        refresh();
+    }
+
+    // One slider per joint of the rig, in degrees, and a button that puts them all back.
+    void addJoints(QVBoxLayout *layout) {
+        QList<Joint> &joints = m_viewer->options().animation.joints;
+        if (joints.isEmpty())
+            return;
+        auto *box = new QGroupBox(QStringLiteral("Joints"), this);
+        auto *grid = new QGridLayout(box);
+        for (qsizetype i = 0; i < joints.size(); ++i) {
+            const Joint &joint = joints.at(i);
+            const auto row = static_cast<int>(i);
+            auto *name = new QLabel(joint.name, box);
+            auto *slider = new QSlider(Qt::Horizontal, box);
+            slider->setRange(static_cast<int>(joint.minDegrees), static_cast<int>(joint.maxDegrees));
+            slider->setValue(static_cast<int>(std::lround(joint.degrees)));
+            slider->setToolTip(joint.hint.isEmpty() ? joint.name
+                                                    : QStringLiteral("%1: positive is %2").arg(joint.name, joint.hint));
+            auto *value = new QLabel(QStringLiteral("%1°").arg(slider->value()), box);
+            value->setMinimumWidth(value->fontMetrics().horizontalAdvance(QStringLiteral("-180°")));
+            grid->addWidget(name, row, 0);
+            grid->addWidget(slider, row, 1);
+            grid->addWidget(value, row, 2);
+            m_jointSliders.push_back(slider);
+            connect(slider, &QSlider::valueChanged, this, [this, i, value](int degrees) {
+                AnimationState &state = m_viewer->options().animation;
+                state.joints[i].degrees = static_cast<float>(degrees);
+                state.changed = true;
+                value->setText(QStringLiteral("%1°").arg(degrees));
+            });
+        }
+        grid->setColumnStretch(1, 1);
+        auto *rest = new QPushButton(QStringLiteral("Rest Pose"), box);
+        connect(rest, &QPushButton::clicked, this, [this] {
+            for (QSlider *slider : m_jointSliders)
+                slider->setValue(0);
+        });
+        grid->addWidget(rest, static_cast<int>(joints.size()), 0, 1, 3);
+        layout->addWidget(box);
+    }
+
+    void setAllPlaying(bool on) {
+        AnimationState &state = m_viewer->options().animation;
+        for (qsizetype i = 0; i < state.playing.size(); ++i)
+            state.playing[i] = on;
+        refresh();
+    }
+
+private:
+    static constexpr int kSteps = 1000;
+    struct Row {
+        QToolButton *play = nullptr;
+        QSlider *slider = nullptr;
+        QLabel *time = nullptr;
+        float duration = 0.0f;
+    };
+
+    // The names of the nodes the animation moves, the first few.
+    QString movedNodes(const QtGltf::Animation &animation) const {
+        QStringList names;
+        QList<int> seen;
+        for (const QtGltf::AnimationChannel &channel : animation.channels) {
+            if (channel.node < 0 || seen.contains(channel.node))
+                continue;
+            seen.append(channel.node);
+            const QString name = m_viewer->document().nodes().at(channel.node).name;
+            names << (name.isEmpty() ? QStringLiteral("node %1").arg(channel.node) : name);
+        }
+        if (names.isEmpty())
+            return QStringLiteral("nothing");
+        if (names.size() > 4)
+            return names.mid(0, 4).join(QStringLiteral(", ")) + QStringLiteral(" and %1 more").arg(names.size() - 4);
+        return names.join(QStringLiteral(", "));
+    }
+
+    void refresh() {
+        const AnimationState &state = m_viewer->options().animation;
+        m_updating = true;
+        for (std::size_t i = 0; i < m_rows.size() && static_cast<qsizetype>(i) < state.times.size(); ++i) {
+            const Row &row = m_rows[i];
+            const auto index = static_cast<qsizetype>(i);
+            const bool playing = state.playing.at(index);
+            row.play->setChecked(playing);
+            row.play->setText(playing ? QStringLiteral("Pause") : QStringLiteral("Play"));
+            const float t = state.times.at(index);
+            if (!row.slider->isSliderDown() && row.duration > 0.0f)
+                row.slider->setValue(static_cast<int>(std::lround(t / row.duration * kSteps)));
+            row.time->setText(QStringLiteral("%1 / %2 s")
+                                  .arg(static_cast<double>(t), 0, 'f', 2)
+                                  .arg(static_cast<double>(row.duration), 0, 'f', 2));
+        }
+        m_updating = false;
+    }
+
+    ViewerWindow *m_viewer;
+    std::vector<Row> m_rows;
+    std::vector<QSlider *> m_jointSliders;
+    bool m_updating = false;
+};
+
+// The main window: the view, a menu bar with what can be seen and how, and the animations in a sidebar.
+class MainWindow : public QMainWindow {
+public:
+    explicit MainWindow(ViewerWindow *viewer) : m_viewer(viewer) {
+        // The view is a native window above the widgets, and Nt draws a menu inside its window: while a popup is
+        // open, a still of the last frame stands in for the view, so that the popup shows and gets the clicks.
+        viewer->setFlags(QVulkanWindow::PersistentResources); // hiding the view keeps the scene
+        m_view = QWidget::createWindowContainer(viewer, this);
+        m_view->setMinimumSize(320, 200);
+        m_view->setFocusPolicy(Qt::StrongFocus);
+        m_still = new QLabel(this);
+        m_still->setScaledContents(true);
+        m_stack = new QStackedWidget(this);
+        m_stack->addWidget(m_view);
+        m_stack->addWidget(m_still);
+        setCentralWidget(m_stack);
+        m_view->setFocus();
+        qApp->installEventFilter(this);
+
+        m_dock = new QDockWidget(QStringLiteral("Animations"), this);
+        m_dock->setObjectName(QStringLiteral("animations"));
+        auto *scroll = new QScrollArea(m_dock);
+        scroll->setWidgetResizable(true);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_panel = new AnimationPanel(viewer, scroll);
+        scroll->setWidget(m_panel);
+        m_dock->setWidget(scroll);
+        m_dock->setMinimumWidth(260);
+        addDockWidget(Qt::RightDockWidgetArea, m_dock);
+        if (viewer->document().animations().isEmpty() && viewer->options().animation.joints.isEmpty())
+            m_dock->hide();
+
+        createMenus();
+        viewer->stateChanged = [this] { sync(); };
+        viewer->fullScreenRequested = [this] { m_fullScreen->trigger(); };
+        viewer->screenshotRequested = [this] { quickScreenshot(); };
+        sync();
+    }
+
+protected:
+    // Popups open and close by showing and hiding: look at the open popup once the event is through.
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if ((event->type() == QEvent::Show || event->type() == QEvent::Hide) && watched->isWidgetType() &&
+            !m_popupCheckQueued) {
+            m_popupCheckQueued = true;
+            QTimer::singleShot(0, this, [this] { followPopup(); });
+        }
+        return QMainWindow::eventFilter(watched, event);
+    }
+
+private:
+    void followPopup() {
+        m_popupCheckQueued = false;
+        const bool popup = QApplication::activePopupWidget() != nullptr;
+        if (popup && m_stack->currentWidget() == m_view) {
+            const QImage frame = m_viewer->grab();
+            m_still->setPixmap(QPixmap::fromImage(frame));
+            m_stack->setCurrentWidget(m_still);
+        } else if (!popup && m_stack->currentWidget() == m_still) {
+            m_stack->setCurrentWidget(m_view);
+            m_view->setFocus();
+        }
+    }
+
+    // An action of the window. Keys the view handles itself (when it has the focus) are window shortcuts, so that
+    // they work from the sidebar too and never twice; the others are application shortcuts.
+    QAction *action(QMenu *menu, const QString &text, const QKeySequence &key = QKeySequence(),
+                    Qt::ShortcutContext context = Qt::WindowShortcut) {
+        QAction *a = menu->addAction(text);
+        if (!key.isEmpty()) {
+            a->setShortcut(key);
+            a->setShortcutContext(context);
+        }
+        return a;
+    }
+
+    QAction *radio(QMenu *menu, QActionGroup *group, const QString &text) {
+        QAction *a = menu->addAction(text);
+        a->setCheckable(true);
+        group->addAction(a);
+        return a;
+    }
+
+    void createMenus() {
+        QMenu *file = menuBar()->addMenu(QStringLiteral("&File"));
+        connect(action(file, QStringLiteral("&Save Screenshot..."), QKeySequence(Qt::CTRL | Qt::Key_S),
+                       Qt::ApplicationShortcut),
+                &QAction::triggered, this, [this] { saveScreenshot(); });
+        connect(action(file, QStringLiteral("&Quick Screenshot"), QKeySequence(Qt::Key_F12)), &QAction::triggered, this,
+                [this] { quickScreenshot(); });
+        connect(action(file, QStringLiteral("&Copy Camera Pose"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C),
+                       Qt::ApplicationShortcut),
+                &QAction::triggered, this, [this] { copyPose(); });
+        file->addSeparator();
+        connect(action(file, QStringLiteral("&Quit"), QKeySequence(Qt::CTRL | Qt::Key_Q), Qt::ApplicationShortcut),
+                &QAction::triggered, this, [] { QCoreApplication::quit(); });
+
+        QMenu *viewMenu = menuBar()->addMenu(QStringLiteral("&View"));
+        viewMenu->addSection(QStringLiteral("Rendering"));
+        m_rayTracing = action(viewMenu, QStringLiteral("Ray Traced &Shadows and Reflections"), QKeySequence(Qt::Key_T));
+        m_rayTracing->setCheckable(true);
+        connect(m_rayTracing, &QAction::triggered, this, [this](bool on) { m_viewer->setRayTracing(on); });
+
+        QMenu *dlss = viewMenu->addMenu(QStringLiteral("&DLSS"));
+        auto *dlssGroup = new QActionGroup(this);
+        m_dlssOff = radio(dlss, dlssGroup, QStringLiteral("Off"));
+        connect(m_dlssOff, &QAction::triggered, this,
+                [this] { m_viewer->setDlss(false, m_viewer->options().quality); });
+        const std::pair<const char *, Dlss::Quality> qualities[] = {{"Quality", Dlss::Quality::Quality},
+                                                                    {"Balanced", Dlss::Quality::Balanced},
+                                                                    {"Performance", Dlss::Quality::Performance},
+                                                                    {"DLAA", Dlss::Quality::Dlaa}};
+        for (const auto &[name, quality] : qualities) {
+            QAction *a = radio(dlss, dlssGroup, QString::fromLatin1(name));
+            const Dlss::Quality q = quality;
+            connect(a, &QAction::triggered, this, [this, q] { m_viewer->setDlss(true, q); });
+            m_dlssModes.push_back({a, q});
+        }
+        dlss->addSeparator();
+        connect(action(dlss, QStringLiteral("&Next Mode"), QKeySequence(Qt::Key_N)), &QAction::triggered, this,
+                [this] { m_viewer->cycleDlss(); });
+        dlss->setEnabled(Dlss::builtIn());
+
+        QMenu *sun = viewMenu->addMenu(QStringLiteral("S&un"));
+        auto *sunGroup = new QActionGroup(this);
+        for (int degrees = -1; degrees < 360; degrees += degrees < 0 ? 1 : 45) {
+            QAction *a =
+                radio(sun, sunGroup,
+                      degrees < 0 ? QStringLiteral("Built-in Key Light") : QStringLiteral("From %1°").arg(degrees));
+            a->setChecked(m_viewer->options().sunAzimuth == degrees);
+            connect(a, &QAction::triggered, this, [this, degrees] { m_viewer->options().sunAzimuth = degrees; });
+            if (degrees < 0)
+                sun->addSeparator();
+        }
+
+        viewMenu->addSection(QStringLiteral("Camera"));
+        auto *modeGroup = new QActionGroup(this);
+        m_orbit = radio(viewMenu, modeGroup, QStringLiteral("&Orbit"));
+        m_fly = radio(viewMenu, modeGroup, QStringLiteral("F&ly"));
+        connect(m_orbit, &QAction::triggered, this, [this] { m_viewer->setMode(Camera::Mode::Orbit); });
+        connect(m_fly, &QAction::triggered, this, [this] { m_viewer->setMode(Camera::Mode::Fly); });
+        connect(action(viewMenu, QStringLiteral("Switch Orbit and Fly"), QKeySequence(Qt::Key_F)), &QAction::triggered,
+                this, [this] { m_viewer->toggleMode(); });
+
+        QMenu *start = viewMenu->addMenu(QStringLiteral("Start &View"));
+        auto *startGroup = new QActionGroup(this);
+        const std::pair<const char *, View> views[] = {{"Orbit the Scene", View::Orbit},
+                                                       {"Inside, Along the Scene", View::Inside},
+                                                       {"The File's Camera", View::FileCamera}};
+        for (const auto &[name, view] : views) {
+            QAction *a = radio(start, startGroup, QString::fromLatin1(name));
+            const View v = view;
+            a->setChecked(m_viewer->startView() == v);
+            if (v == View::FileCamera)
+                a->setEnabled(!m_viewer->document().cameras().isEmpty());
+            connect(a, &QAction::triggered, this, [this, v] { m_viewer->setStartView(v); });
+        }
+        connect(action(viewMenu, QStringLiteral("&Reset Camera"), QKeySequence(Qt::Key_R)), &QAction::triggered, this,
+                [this] { m_viewer->resetCamera(); });
+        m_automatic = action(viewMenu, QStringLiteral("&Automatic Motion"), QKeySequence(Qt::Key_Space));
+        m_automatic->setCheckable(true);
+        connect(m_automatic, &QAction::triggered, this, [this](bool on) { m_viewer->setAutomatic(on); });
+
+        QMenu *speed = viewMenu->addMenu(QStringLiteral("Motion S&peed"));
+        auto *speedGroup = new QActionGroup(this);
+        const float speeds[] = {0.25f, 0.5f, 1.0f, 2.0f, 4.0f};
+        for (const float s : speeds) {
+            QAction *a = radio(speed, speedGroup, QStringLiteral("%1x").arg(static_cast<double>(s)));
+            a->setChecked(qFuzzyCompare(m_viewer->options().rotateSpeed, s));
+            connect(a, &QAction::triggered, this, [this, s] { m_viewer->options().rotateSpeed = s; });
+        }
+
+        QMenu *fov = viewMenu->addMenu(QStringLiteral("&Field of View"));
+        auto *fovGroup = new QActionGroup(this);
+        const int fovs[] = {20, 30, 43, 60, 75, 90};
+        for (const int degrees : fovs) {
+            QAction *a = radio(fov, fovGroup, QStringLiteral("%1°").arg(degrees));
+            connect(a, &QAction::triggered, this,
+                    [this, degrees] { m_viewer->setFieldOfView(static_cast<float>(degrees)); });
+            m_fovs.push_back({a, degrees});
+        }
+
+        viewMenu->addSection(QStringLiteral("Window"));
+        QAction *sidebar = m_dock->toggleViewAction();
+        sidebar->setText(QStringLiteral("&Animations Sidebar"));
+        viewMenu->addAction(sidebar);
+        m_fullScreen = action(viewMenu, QStringLiteral("F&ull Screen"), QKeySequence(Qt::Key_F11));
+        m_fullScreen->setCheckable(true);
+        connect(m_fullScreen, &QAction::triggered, this, [this](bool on) {
+            if (on)
+                showFullScreen();
+            else
+                showNormal();
+        });
+
+        if (!m_viewer->document().animations().isEmpty()) {
+            QMenu *animations = menuBar()->addMenu(QStringLiteral("&Animations"));
+            connect(action(animations, QStringLiteral("&Play All")), &QAction::triggered, this,
+                    [this] { m_panel->setAllPlaying(true); });
+            connect(action(animations, QStringLiteral("P&ause All")), &QAction::triggered, this,
+                    [this] { m_panel->setAllPlaying(false); });
+            connect(action(animations, QStringLiteral("&Rewind")), &QAction::triggered, this, [this] {
+                AnimationState &state = m_viewer->options().animation;
+                std::fill(state.times.begin(), state.times.end(), 0.0f);
+                state.changed = true;
+            });
+        }
+
+        QMenu *help = menuBar()->addMenu(QStringLiteral("&Help"));
+        connect(action(help, QStringLiteral("&Controls")), &QAction::triggered, this, [this] {
+            QMessageBox::information(this, QStringLiteral("ntgltfview Controls"), QString::fromLatin1(kControls));
+        });
+        connect(action(help, QStringLiteral("&About ntgltfview")), &QAction::triggered, this, [this] {
+            QMessageBox::about(this, QStringLiteral("About ntgltfview"),
+                               QStringLiteral("ntgltfview shows a glTF 2.0 scene with hardware ray tracing, with Nt "
+                                              "glTF and Nt GUI's Vulkan classes."));
+        });
+    }
+
+    // The menus follow the view: what the keys, the gamepad and the renderer changed.
+    void sync() {
+        setWindowTitle(m_viewer->titleText());
+        const RenderOptions &options = m_viewer->options();
+        m_rayTracing->setChecked(options.rayTracing && options.effectsSupported);
+        m_rayTracing->setEnabled(options.effectsSupported);
+        m_dlssOff->setChecked(!options.dlss);
+        for (const auto &[a, quality] : m_dlssModes)
+            a->setChecked(options.dlss && options.quality == quality);
+        const Camera &camera = m_viewer->camera();
+        m_orbit->setChecked(camera.mode == Camera::Mode::Orbit);
+        m_fly->setChecked(camera.mode == Camera::Mode::Fly);
+        m_automatic->setChecked(camera.automatic);
+        const int fov = static_cast<int>(std::lround(qRadiansToDegrees(camera.fovY)));
+        for (const auto &[a, degrees] : m_fovs)
+            a->setChecked(degrees == fov);
+    }
+
+    QImage grabView() {
+        const QImage image = m_viewer->grab();
+        if (image.isNull())
+            statusBar()->showMessage(QStringLiteral("Could not grab the view"), 4000);
+        return image;
+    }
+
+    void saveScreenshot() {
+        const QImage image = grabView();
+        if (image.isNull())
+            return;
+        const QString path = QFileDialog::getSaveFileName(
+            this, QStringLiteral("Save Screenshot"), defaultScreenshotPath(), QStringLiteral("Images (*.png *.jpg)"));
+        if (!path.isEmpty())
+            save(image, path);
+    }
+
+    void quickScreenshot() {
+        const QImage image = grabView();
+        if (!image.isNull())
+            save(image, defaultScreenshotPath());
+    }
+
+    void save(const QImage &image, const QString &path) {
+        if (image.save(path)) {
+            statusBar()->showMessage(QStringLiteral("Saved %1").arg(path), 4000);
+            std::printf("ntgltfview: saved %s (%dx%d)\n", path.toUtf8().constData(), image.width(), image.height());
+        } else {
+            statusBar()->showMessage(QStringLiteral("Could not save %1").arg(path), 4000);
+        }
+    }
+
+    static QString defaultScreenshotPath() {
+        QString dir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+        if (dir.isEmpty() || !QDir(dir).exists())
+            dir = QDir::currentPath();
+        return QDir(dir).filePath(QStringLiteral("ntgltfview-%1.png")
+                                      .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
+    }
+
+    void copyPose() {
+        const QString pose = m_viewer->poseArguments();
+        QGuiApplication::clipboard()->setText(pose);
+        statusBar()->showMessage(QStringLiteral("Copied: %1").arg(pose), 6000);
+        std::printf("ntgltfview: %s\n", pose.toUtf8().constData());
+    }
+
+    static constexpr const char *kControls =
+        "Drag to orbit or look around; the wheel zooms, or changes the speed when flying.\n"
+        "W A S D Q E (or the arrows) fly, with Shift faster; F switches between orbiting and flying.\n"
+        "Space stops and starts the automatic motion; R resets the camera.\n"
+        "T turns the ray traced shadows and reflections on and off; N steps through DLSS.\n"
+        "F11 or Alt+Return toggles full screen; F12 saves a screenshot to Pictures; P prints the camera pose.\n"
+        "Escape quits.";
+
+    ViewerWindow *m_viewer;
+    QWidget *m_view = nullptr;
+    QLabel *m_still = nullptr;
+    QStackedWidget *m_stack = nullptr;
+    bool m_popupCheckQueued = false;
+    QDockWidget *m_dock = nullptr;
+    AnimationPanel *m_panel = nullptr;
+    QAction *m_rayTracing = nullptr;
+    QAction *m_dlssOff = nullptr;
+    std::vector<std::pair<QAction *, Dlss::Quality>> m_dlssModes;
+    QAction *m_orbit = nullptr;
+    QAction *m_fly = nullptr;
+    QAction *m_automatic = nullptr;
+    std::vector<std::pair<QAction *, int>> m_fovs;
+    QAction *m_fullScreen = nullptr;
+};
+
+namespace {
+
+// "x,y,z" as a vector.
+bool parseVector(const QString &text, QVector3D *out) {
+    const QStringList parts = text.split(QLatin1Char(','));
+    if (parts.size() != 3)
+        return false;
+    float v[3] = {};
+    for (int i = 0; i < 3; ++i) {
+        bool ok = false;
+        v[i] = parts.at(i).trimmed().toFloat(&ok);
+        if (!ok)
+            return false;
+    }
+    *out = QVector3D(v[0], v[1], v[2]);
+    return true;
+}
+
+// The joints of a rig file: a JSON object whose "joints" map names to {"node": name, "pivot": [x, y, z], "axis":
+// [x, y, z], "positive": what a positive angle does}, the pivot and axis in model space at rest, as the vehicle models
+// of 3d-models describe their turrets and sights. An axis near the vertical turns all the way round; another tilts by
+// up to 60 degrees each way.
+QList<Joint> loadRig(const QString &path, const QtGltf::Document &document) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        fail(QStringLiteral("cannot read the rig %1").arg(path));
+    QJsonParseError error;
+    const QJsonDocument json = QJsonDocument::fromJson(file.readAll(), &error);
+    if (error.error != QJsonParseError::NoError)
+        fail(QStringLiteral("the rig %1 is not JSON: %2").arg(path, error.errorString()));
+    const QJsonObject joints = json.object().value(QStringLiteral("joints")).toObject();
+    QList<Joint> out;
+    for (auto it = joints.begin(); it != joints.end(); ++it) {
+        const QJsonObject o = it.value().toObject();
+        const QString nodeName = o.value(QStringLiteral("node")).toString();
+        int node = -1;
+        for (qsizetype i = 0; i < document.nodes().size() && node < 0; ++i) {
+            if (document.nodes().at(i).name == nodeName)
+                node = static_cast<int>(i);
+        }
+        const QJsonArray pivot = o.value(QStringLiteral("pivot")).toArray();
+        const QJsonArray axis = o.value(QStringLiteral("axis")).toArray();
+        if (node < 0 || pivot.size() != 3 || axis.size() != 3) {
+            std::printf("ntgltfview: rig joint %s left out: no node %s, or no pivot and axis\n", qPrintable(it.key()),
+                        qPrintable(nodeName));
+            continue;
+        }
+        const auto vec = [](const QJsonArray &a) {
+            return QVector3D(static_cast<float>(a.at(0).toDouble()), static_cast<float>(a.at(1).toDouble()),
+                             static_cast<float>(a.at(2).toDouble()));
+        };
+        const QMatrix4x4 toNode = document.worldTransform(node).inverted();
+        Joint joint;
+        joint.name = it.key();
+        joint.node = node;
+        joint.pivot = toNode.map(vec(pivot));
+        joint.axis = toNode.mapVector(vec(axis)).normalized();
+        if (std::abs(vec(axis).normalized().y()) < 0.9f) {
+            joint.minDegrees = -60.0f;
+            joint.maxDegrees = 60.0f;
+        }
+        joint.hint = o.value(QStringLiteral("positive")).toString();
+        out.append(joint);
+    }
+    std::printf("ntgltfview: rig %s, %lld joints\n", qPrintable(path), static_cast<long long>(out.size()));
+    return out;
+}
+
+} // namespace
+
 int main(int argc, char *argv[]) {
-    QGuiApplication app(argc, argv);
+    // Headless: the offscreen platform, where a Vulkan window renders into images of its own on any device. It is
+    // chosen before the application is made.
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--headless") == 0)
+            qputenv("QT_QPA_PLATFORM", "offscreen");
+    }
+    QApplication app(argc, argv);
     QCommandLineParser parser;
     parser.setApplicationDescription(
         QStringLiteral("Shows a glTF 2.0 scene with hardware ray tracing.\n\n"
                        "Drag to orbit or look around, wheel to zoom or change the speed; W A S D Q E (or the arrows) "
                        "fly, with Shift faster; F switches between orbiting and flying; Space stops and starts the "
-                       "automatic motion; R resets; F11 or Alt+Return toggles full screen; Escape quits.\n\n"
+                       "automatic motion; R resets; F11 or Alt+Return toggles full screen; F12 saves a screenshot; "
+                       "P prints the camera pose as options; Escape quits. The menus hold the view options, and the "
+                       "sidebar the file's animations.\n\n"
                        "Gamepad: left stick flies, right stick looks or orbits, triggers rise and sink (or zoom), "
                        "A faster, shoulder buttons change the speed, Y switches modes, X resets, Start stops and "
-                       "starts the automatic motion, Select quits."));
+                       "starts the automatic motion, Select quits.\n\n"
+                       "Snapshots: --snapshot FILE renders the pose of --orbit or --eye and --look-at (P or "
+                       "File > Copy Camera Pose gives them), saves the frame and quits; with --headless no display "
+                       "is needed."));
     parser.addHelpOption();
     parser.addPositionalArgument(QStringLiteral("file"), QStringLiteral("The .gltf or .glb file."));
     const QCommandLineOption deviceOption(
@@ -2165,8 +3068,41 @@ int main(int argc, char *argv[]) {
                                           QStringLiteral("N"));
     const QCommandLineOption grabOption(
         QStringLiteral("grab"), QStringLiteral("Save the frame after one second to FILE."), QStringLiteral("FILE"));
+    const QCommandLineOption snapshotOption(
+        QStringLiteral("snapshot"),
+        QStringLiteral("Render the pose, save the frame to FILE and quit, without menus or sidebar."),
+        QStringLiteral("FILE"));
+    const QCommandLineOption snapshotFramesOption(
+        QStringLiteral("snapshot-frames"),
+        QStringLiteral("Frames to render before the snapshot, for DLSS and the ocean to settle (default 30)."),
+        QStringLiteral("N"), QStringLiteral("30"));
+    const QCommandLineOption headlessOption(
+        QStringLiteral("headless"),
+        QStringLiteral("Render without a display, on the offscreen platform (with --snapshot or --grab)."));
+    const QCommandLineOption orbitOption(
+        QStringLiteral("orbit"),
+        QStringLiteral("Orbit pose: azimuth and elevation in degrees, and distance as a factor of the distance that "
+                       "fits the scene."),
+        QStringLiteral("AZ,EL,DIST"));
+    const QCommandLineOption eyeOption(QStringLiteral("eye"), QStringLiteral("Fly pose: the camera's position."),
+                                       QStringLiteral("X,Y,Z"));
+    const QCommandLineOption lookAtOption(
+        QStringLiteral("look-at"), QStringLiteral("Fly pose: the point the camera looks at."), QStringLiteral("X,Y,Z"));
+    const QCommandLineOption fovOption(QStringLiteral("fov"), QStringLiteral("The vertical field of view in degrees."),
+                                       QStringLiteral("DEGREES"));
+    const QCommandLineOption timeOption(
+        QStringLiteral("time"),
+        QStringLiteral("Hold the animations at SECONDS: one time for all, or one per animation separated by commas."),
+        QStringLiteral("SECONDS"));
+    const QCommandLineOption rigOption(
+        QStringLiteral("rig"),
+        QStringLiteral("A rig file whose joints get sliders (default: <model>.rig.json next to the model, if there)."),
+        QStringLiteral("FILE"));
+    const QCommandLineOption jointOption(QStringLiteral("joint"),
+                                         QStringLiteral("Turn a joint of the rig, as NAME=DEGREES; can be repeated."),
+                                         QStringLiteral("NAME=DEGREES"));
     const QCommandLineOption sizeOption(
-        QStringLiteral("size"), QStringLiteral("The window size, WxH (default 1280x800)."), QStringLiteral("WxH"));
+        QStringLiteral("size"), QStringLiteral("The view's size, WxH (default 1280x800)."), QStringLiteral("WxH"));
     const QCommandLineOption viewOption(
         QStringLiteral("view"),
         QStringLiteral("The camera: orbit (default), inside (looking along the scene) or camera (the file's own)."),
@@ -2200,10 +3136,17 @@ int main(int argc, char *argv[]) {
     const QCommandLineOption dlssPathOption(QStringLiteral("dlss-path"),
                                             QStringLiteral("The directory with NVIDIA's libnvidia-ngx-dlss.so."),
                                             QStringLiteral("DIR"));
-    parser.addOptions({deviceOption, devicesOption, framesOption, grabOption, sizeOption, viewOption, noVsyncOption,
-                       validateOption, rayTraceOption, dlssOption, dlssPathOption, environmentOption, sunOption,
-                       noAutoOption, rotateSpeedOption});
+    parser.addOptions(
+        {deviceOption,     devicesOption, framesOption,   grabOption,        snapshotOption, snapshotFramesOption,
+         headlessOption,   orbitOption,   eyeOption,      lookAtOption,      fovOption,      timeOption,
+         rigOption,        jointOption,   sizeOption,     viewOption,        noVsyncOption,  validateOption,
+         rayTraceOption,   dlssOption,    dlssPathOption, environmentOption, sunOption,      noAutoOption,
+         rotateSpeedOption});
     parser.process(app);
+
+    const bool snapshot = parser.isSet(snapshotOption);
+    if (parser.isSet(headlessOption) && !snapshot && !parser.isSet(grabOption) && !parser.isSet(devicesOption))
+        fail(QStringLiteral("--headless shows nothing: give --snapshot FILE"));
 
     RenderOptions options;
     const QString rayTrace = parser.value(rayTraceOption);
@@ -2217,7 +3160,8 @@ int main(int argc, char *argv[]) {
             fail(QStringLiteral("--sun takes degrees, not %1").arg(parser.value(sunOption)));
         options.sunAzimuth = static_cast<int>(std::lround(std::fmod(std::fmod(sun, 360.0) + 360.0, 360.0))) % 360;
     }
-    options.autoRotate = !parser.isSet(noAutoOption);
+    // A snapshot is of one moment: the camera stands still.
+    options.autoRotate = !parser.isSet(noAutoOption) && !snapshot;
     options.rotateSpeed = static_cast<float>(std::max(0.0, parser.value(rotateSpeedOption).toDouble()));
     const QString dlssMode = parser.value(dlssOption);
     if (dlssMode == QStringLiteral("quality"))
@@ -2234,6 +3178,32 @@ int main(int argc, char *argv[]) {
     options.environment = parser.value(environmentOption);
     options.dlssLibrary =
         parser.isSet(dlssPathOption) ? parser.value(dlssPathOption) : QStringLiteral(NT_DLSS_LIBRARY_DIR);
+
+    Pose pose;
+    if (parser.isSet(orbitOption)) {
+        QVector3D v;
+        if (!parseVector(parser.value(orbitOption), &v) || v.z() <= 0.0f)
+            fail(QStringLiteral("--orbit takes AZ,EL,DIST with a positive distance, not %1")
+                     .arg(parser.value(orbitOption)));
+        pose.orbit = true;
+        pose.azimuth = v.x();
+        pose.elevation = v.y();
+        pose.distance = v.z();
+    }
+    if (parser.isSet(eyeOption) || parser.isSet(lookAtOption)) {
+        if (pose.orbit)
+            fail(QStringLiteral("--orbit and --eye are two poses; give one"));
+        if (!parseVector(parser.value(eyeOption), &pose.position) ||
+            !parseVector(parser.value(lookAtOption), &pose.target) || pose.position == pose.target)
+            fail(QStringLiteral("--eye X,Y,Z and --look-at X,Y,Z go together, at two different points"));
+        pose.eye = true;
+    }
+    if (parser.isSet(fovOption)) {
+        bool ok = false;
+        pose.fovDegrees = parser.value(fovOption).toFloat(&ok);
+        if (!ok || pose.fovDegrees <= 1.0f || pose.fovDegrees >= 179.0f)
+            fail(QStringLiteral("--fov takes degrees between 1 and 179, not %1").arg(parser.value(fovOption)));
+    }
 
     QVulkanInstance inst;
     inst.setApiVersion(QVersionNumber(1, 2));
@@ -2275,6 +3245,44 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    // The animations play from the start, unless --time holds them (a snapshot holds them at 0).
+    const qsizetype animationCount = document.animations().size();
+    options.animation.times.fill(0.0f, animationCount);
+    options.animation.playing.fill(!snapshot && !parser.isSet(timeOption), animationCount);
+    if (parser.isSet(timeOption)) {
+        const QStringList times = parser.value(timeOption).split(QLatin1Char(','));
+        if (times.size() != 1 && times.size() != animationCount)
+            fail(QStringLiteral("--time takes one time or %1, one per animation").arg(animationCount));
+        for (qsizetype i = 0; i < animationCount; ++i) {
+            bool ok = false;
+            const float t = times.at(times.size() == 1 ? 0 : i).toFloat(&ok);
+            if (!ok || t < 0.0f)
+                fail(QStringLiteral("--time takes seconds, not %1").arg(parser.value(timeOption)));
+            options.animation.times[i] = t;
+        }
+    }
+
+    // The rig: given, or next to the model with the same base name.
+    QString rigPath = parser.value(rigOption);
+    if (rigPath.isEmpty()) {
+        const QFileInfo model(parser.positionalArguments().first());
+        const QString beside = model.dir().filePath(model.completeBaseName() + QStringLiteral(".rig.json"));
+        if (QFileInfo::exists(beside))
+            rigPath = beside;
+    }
+    if (!rigPath.isEmpty())
+        options.animation.joints = loadRig(rigPath, document);
+    for (const QString &setting : parser.values(jointOption)) {
+        const qsizetype equals = setting.indexOf(QLatin1Char('='));
+        bool ok = false;
+        const float degrees = equals > 0 ? setting.mid(equals + 1).toFloat(&ok) : 0.0f;
+        auto joint = std::find_if(options.animation.joints.begin(), options.animation.joints.end(),
+                                  [&](const Joint &j) { return j.name == setting.left(equals); });
+        if (!ok || joint == options.animation.joints.end())
+            fail(QStringLiteral("--joint takes NAME=DEGREES with a joint of the rig, not %1").arg(setting));
+        joint->degrees = std::clamp(degrees, joint->minDegrees, joint->maxDegrees);
+    }
+
     const QString viewName = parser.value(viewOption);
     View view = View::Orbit;
     if (viewName == QStringLiteral("inside"))
@@ -2283,15 +3291,16 @@ int main(int argc, char *argv[]) {
         view = View::FileCamera;
     else if (viewName != QStringLiteral("orbit"))
         fail(QStringLiteral("unknown view %1; use orbit, inside or camera").arg(viewName));
-    ViewerWindow window(document, view, parser.value(framesOption).toInt(), options,
-                        parser.positionalArguments().first());
-    window.setVulkanInstance(&inst);
+    // The main window owns the view through its container; a snapshot shows the view alone, at exactly its size.
+    auto *window = new ViewerWindow(document, view, parser.value(framesOption).toInt(), options,
+                                    parser.positionalArguments().first(), pose);
+    window->setVulkanInstance(&inst);
     if (parser.isSet(deviceOption)) {
-        window.setPhysicalDeviceIndex(parser.value(deviceOption).toInt());
+        window->setPhysicalDeviceIndex(parser.value(deviceOption).toInt());
     } else {
         // DLSS runs on NVIDIA's GPUs: take the first one. Otherwise a discrete GPU before an integrated one, which in a
         // laptop is usually listed first and is much slower at tracing rays.
-        const QList<VkPhysicalDeviceProperties> devices = window.availablePhysicalDevices();
+        const QList<VkPhysicalDeviceProperties> devices = window->availablePhysicalDevices();
         int chosen = -1;
         for (int i = 0; i < devices.size() && chosen < 0; ++i) {
             if (options.dlss ? devices.at(i).vendorID == 0x10de
@@ -2299,29 +3308,67 @@ int main(int argc, char *argv[]) {
                 chosen = i;
         }
         if (chosen >= 0)
-            window.setPhysicalDeviceIndex(chosen);
+            window->setPhysicalDeviceIndex(chosen);
     }
     QSurfaceFormat format;
     format.setSwapInterval(parser.isSet(noVsyncOption) ? 0 : 1);
-    window.setFormat(format);
+    window->setFormat(format);
     QSize size(1280, 800);
     if (parser.isSet(sizeOption)) {
         const QStringList parts = parser.value(sizeOption).split(QLatin1Char('x'));
         if (parts.size() == 2 && parts[0].toInt() > 0 && parts[1].toInt() > 0)
             size = QSize(parts[0].toInt(), parts[1].toInt());
     }
-    window.resize(size);
-    window.show();
 
-    if (parser.isSet(grabOption)) {
-        const QString path = parser.value(grabOption);
-        QTimer::singleShot(1000, &window, [&window, path] {
-            const QImage image = window.grab();
-            if (image.isNull() || !image.save(path))
-                std::fprintf(stderr, "ntgltfview: could not save %s\n", path.toUtf8().constData());
-            else
-                std::printf("ntgltfview: saved %s (%dx%d)\n", path.toUtf8().constData(), image.width(), image.height());
+    std::unique_ptr<MainWindow> mainWindow;
+    std::unique_ptr<ViewerWindow> bareWindow;
+    if (snapshot || parser.isSet(headlessOption)) {
+        bareWindow.reset(window);
+        window->resize(size);
+        window->show();
+    } else {
+        mainWindow = std::make_unique<MainWindow>(window);
+        // The view gets --size; the sidebar, when there is one, and the menu and status bars come on top of it.
+        const int sidebar = document.animations().isEmpty() && options.animation.joints.isEmpty() ? 0 : 280;
+        mainWindow->resize(size + QSize(sidebar, mainWindow->menuBar()->sizeHint().height() +
+                                                     mainWindow->statusBar()->sizeHint().height()));
+        mainWindow->show();
+    }
+
+    auto saveFrame = [window](const QString &path) {
+        const QImage image = window->grab();
+        if (image.isNull() || !image.save(path)) {
+            std::fprintf(stderr, "ntgltfview: could not save %s\n", path.toUtf8().constData());
+            return false;
+        }
+        std::printf("ntgltfview: saved %s (%dx%d)\n", path.toUtf8().constData(), image.width(), image.height());
+        return true;
+    };
+    int exitCode = 0;
+    if (snapshot) {
+        const QString path = parser.value(snapshotOption);
+        const int settle = std::max(1, parser.value(snapshotFramesOption).toInt());
+        auto frames = std::make_shared<int>(0);
+        window->options().frameDone = [frames, settle, path, saveFrame, &exitCode] {
+            if (++*frames != settle)
+                return;
+            // Out of the frame: grab() renders one of its own.
+            QTimer::singleShot(0, [path, saveFrame, &exitCode] {
+                exitCode = saveFrame(path) ? 0 : 1;
+                QCoreApplication::quit();
+            });
+        };
+        // A device that cannot render (or a scene that takes ages to build) must not leave a script waiting.
+        QTimer::singleShot(120000, [frames, &exitCode] {
+            std::fprintf(stderr, "ntgltfview: no snapshot after two minutes (%d frames rendered)\n", *frames);
+            exitCode = 1;
+            QCoreApplication::quit();
         });
     }
-    return app.exec();
+    if (parser.isSet(grabOption)) {
+        const QString path = parser.value(grabOption);
+        QTimer::singleShot(1000, window, [saveFrame, path] { saveFrame(path); });
+    }
+    const int result = app.exec();
+    return result != 0 ? result : exitCode;
 }

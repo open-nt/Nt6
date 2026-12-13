@@ -662,6 +662,32 @@ static void testScrollAreaWidget() {
     CHECK(small->pos() == QPoint(0, area.viewport()->height() - 40));
 }
 
+// A widget that grows deep inside nested layouts grows the widgets around it, up to the contents of a resizable scroll
+// area, as in Qt, where invalidating a layout invalidates those up to the window; deleting it all is safe.
+static void testNestedLayoutGrowth() {
+    auto *area = new QScrollArea;
+    area->setWidgetResizable(true);
+    area->resize(200, 150);
+    auto *contents = new QWidget;
+    auto *outer = new QVBoxLayout(contents);
+    auto *box = new QWidget;
+    outer->addWidget(box);
+    outer->addStretch(1);
+    auto *inner = new QVBoxLayout(box);
+    auto *field = new QWidget;
+    field->setFixedHeight(20);
+    inner->addWidget(field);
+    area->setWidget(contents);
+    area->show();
+    QCoreApplication::sendPostedEvents(); // the layouts of the widgets inside too
+    CHECK(field->height() == 20 && area->verticalScrollBar()->maximum() == 0);
+    field->setFixedHeight(400);
+    QCoreApplication::sendPostedEvents(); // the layouts of the widgets inside too
+    CHECK(field->height() == 400);
+    CHECK(box->height() >= 400 && contents->height() > 400);
+    CHECK(area->verticalScrollBar()->maximum() > 0);
+    delete area;
+}
 
 static void testHeaderView() {
     QWidget top;
@@ -2014,6 +2040,7 @@ int main(int argc, char **argv) {
     testScrollBar();
     testScrollArea();
     testScrollAreaWidget();
+    testNestedLayoutGrowth();
     testHeaderView();
     testTableWidget();
     testTableToolTips();

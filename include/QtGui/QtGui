@@ -50,6 +50,7 @@
 #include "qstylehints.h"
 #include "qsurface.h"
 #include "qsurfaceformat.h"
+#include "qsyntaxhighlighter.h"
 #include "qtextdocument.h"
 #include "qtextformat.h"
 #include "qtextobject.h"

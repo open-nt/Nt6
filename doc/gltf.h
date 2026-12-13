@@ -107,7 +107,8 @@
 
     \section1 Limits
 
-    Animations, skins and morph targets are not read, and \c KHR_draco_mesh_compression,
+    Animations of node transforms are read into QtGltf::Animation, which poses a copy of the nodes at a
+    time; QtGltf::Document::instances() then places them. Skins and morph targets are not read, and \c KHR_draco_mesh_compression,
     \c EXT_meshopt_compression and \c KHR_texture_transform are not supported. A file that lists an
     unsupported extension in \c extensionsRequired fails to load with
     QtGltf::Document::ExtensionError; one that only uses it loads without it.

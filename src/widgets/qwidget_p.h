@@ -76,6 +76,7 @@ struct QWidget::Data {
     std::bitset<Qt::WA_AttributeCount> attributes;
     // Called on a parent when a child widget is resized or its size hint changes: a scroll area follows its contents.
     std::function<void(QWidget *)> childChanged;
+    bool destroying = false; // in ~QWidget(): its layout and the widgets around it are left alone
     Qt::FocusPolicy focusPolicy = Qt::NoFocus;
     QLayout *layout = nullptr;
     // Only top-level widgets:

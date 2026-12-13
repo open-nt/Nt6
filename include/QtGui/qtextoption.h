@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #pragma once
 
+#include <QtCore/qflags.h>
 #include <QtCore/qglobal.h>
 #include <QtCore/qnamespace.h>
 
@@ -18,6 +19,34 @@ public:
         \value WrapAtWordBoundaryOrAnywhere Between words, and inside a word only if the word is longer than a line. This is the default.
     */
     enum WrapMode { NoWrap, WordWrap, ManualWrap, WrapAnywhere, WrapAtWordBoundaryOrAnywhere };
+
+    /*!
+        \enum QTextOption::Flag
+
+        What else a text shows, and how its white space counts.
+
+        \value IncludeTrailingSpaces The spaces at the end of a line count in its width.
+        \value ShowTabsAndSpaces Spaces show as a middle dot and tabs as an arrow. QPlainTextEdit and QTextEdit draw
+            them from the flags of their document's default text option.
+        \value ShowLineAndParagraphSeparators The end of each paragraph shows as a pilcrow, a line break inside one
+            as a return arrow.
+        \value ShowDocumentTerminator The end of the document shows as a degree sign.
+        \value AddSpaceForLineAndParagraphSeparators Room is left for the separators that would show.
+        \value SuppressColors The colors of the text's formats are not drawn.
+        \omitvalue ShowDefaultIgnorables
+
+        \since 6.0
+    */
+    enum Flag : unsigned {
+        ShowTabsAndSpaces = 0x1,
+        ShowLineAndParagraphSeparators = 0x2,
+        AddSpaceForLineAndParagraphSeparators = 0x4,
+        SuppressColors = 0x8,
+        ShowDocumentTerminator = 0x10,
+        ShowDefaultIgnorables = 0x20,
+        IncludeTrailingSpaces = 0x80000000,
+    };
+    Q_DECLARE_FLAGS(Flags, Flag)
 
     /*!
         Constructs a text option that aligns text to the left and wraps it
@@ -68,9 +97,26 @@ public:
         \sa setTabStopDistance()
     */
     qreal tabStopDistance() const { return m_tab; }
+    /*!
+        Sets the flags of the text option to \a flags.
+
+        \since 6.0
+        \sa flags()
+    */
+    void setFlags(Flags flags) { m_flags = flags; }
+    /*!
+        Returns the flags of the text option; none by default.
+
+        \since 6.0
+        \sa setFlags()
+    */
+    Flags flags() const { return m_flags; }
 
 private:
     Qt::Alignment m_alignment = Qt::AlignLeft;
     WrapMode m_wrap = WrapAtWordBoundaryOrAnywhere;
     qreal m_tab = -1;
+    Flags m_flags;
 };
+
+Q_DECLARE_OPERATORS_FOR_FLAGS(QTextOption::Flags)

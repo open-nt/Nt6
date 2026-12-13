@@ -556,6 +556,7 @@ QWidget::QWidget(QWidget *parent, Qt::WindowFlags f) : QObject(parent), m_d(std:
     Destroys the widget, its child widgets and its layout. A window is closed without a close event.
 */
 QWidget::~QWidget() {
+    m_d->destroying = true;
     // Deleting a child may delete other children, such as the popup of a combo box, so look at the list afresh each time.
     for (bool found = true; found;) {
         found = false;
@@ -1348,7 +1349,9 @@ void QWidget::adjustSize() {
 */
 void QWidget::updateGeometry() {
     QtPrivate::LayoutMemo::forget(); // a layout pass under way asked for hints that this changes
-    if (QWidget *p = WidgetAccess::up(this)) {
+    if (m_d->destroying)
+        return;
+    if (QWidget *p = WidgetAccess::up(this); p && !p->m_d->destroying) {
         if (p->m_d->layout)
             p->m_d->layout->invalidate();
         if (p->m_d->childChanged)

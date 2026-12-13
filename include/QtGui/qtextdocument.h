@@ -79,6 +79,11 @@ private:
     int m_length = 0;
 };
 
+class QTextBlockUserData {
+public:
+    virtual ~QTextBlockUserData();
+};
+
 class QTextBlock {
 public:
     class iterator {
@@ -150,6 +155,10 @@ public:
     QTextCharFormat charFormat() const;
     QList<QTextLayout::FormatRange> textFormats() const;
     QTextLayout *layout() const;
+    int userState() const;
+    void setUserState(int state);
+    QTextBlockUserData *userData() const;
+    void setUserData(QTextBlockUserData *data);
     const QTextDocument *document() const { return m_document; }
     QTextBlock next() const;
     QTextBlock previous() const;
@@ -310,6 +319,7 @@ public:
     QTextBlock lastBlock() const;
     QTextBlock findBlock(int pos) const;
     QTextBlock findBlockByNumber(int blockNumber) const;
+    void markContentsDirty(int position, int length);
 
     void drawContents(QPainter *painter, const QRectF &rect = QRectF());
     QAbstractTextDocumentLayout *documentLayout() const;
@@ -340,6 +350,16 @@ signals:
         modified.
     */
     void modificationChanged(bool changed) { emitSignal(&QTextDocument::modificationChanged, changed); }
+    /*!
+        \since 6.0
+        This signal is emitted when characters of the document change: from \a position, \a charsRemoved
+        characters gave way to \a charsAdded others. markContentsDirty() emits it with the same count for both.
+
+        \sa contentsChanged()
+    */
+    void contentsChange(int position, int charsRemoved, int charsAdded) {
+        emitSignal(&QTextDocument::contentsChange, position, charsRemoved, charsAdded);
+    }
 
 private:
     friend class QTextCursor;

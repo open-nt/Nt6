@@ -35,6 +35,7 @@ public:
     QList<Image> images;
     QList<Camera> cameras;
     QList<Light> lights;
+    QList<Animation> animations;
 };
 
 namespace {
@@ -199,6 +200,7 @@ private:
     bool readLights(const QJsonObject &root);
     bool readNodes(const QJsonArray &array);
     bool readScenes(const QJsonObject &root);
+    bool readAnimations(const QJsonArray &array);
 
     DocumentData &m_out;
     QString m_baseDirectory;
@@ -1007,9 +1009,12 @@ bool Parser::readNodes(const QJsonArray &array) {
                 rotation = rotation.normalized();
             else
                 rotation = QQuaternion();
-            node.transform.translate(t[0], t[1], t[2]);
+            node.translation = QVector3D(t[0], t[1], t[2]);
+            node.rotation = rotation;
+            node.scale = QVector3D(s[0], s[1], s[2]);
+            node.transform.translate(node.translation);
             node.transform.rotate(rotation);
-            node.transform.scale(s[0], s[1], s[2]);
+            node.transform.scale(node.scale);
         }
         m_out.nodes.append(std::move(node));
     }
@@ -1051,6 +1056,83 @@ bool Parser::readScenes(const QJsonObject &root) {
     return true;
 }
 
+bool Parser::readAnimations(const QJsonArray &array) {
+    for (qsizetype i = 0; i < array.size(); ++i) {
+        const QJsonObject o = array.at(i).toObject();
+        const QString what = QStringLiteral("animation %1").arg(i);
+        Animation animation;
+        animation.name = o.value("name").toString();
+        const QJsonArray samplers = o.value("samplers").toArray();
+        for (qsizetype j = 0; j < samplers.size(); ++j) {
+            const QJsonObject so = samplers.at(j).toObject();
+            const QString where = what + QStringLiteral(", sampler %1").arg(j);
+            AnimationSampler sampler;
+            int input = -1;
+            int output = -1;
+            if (!index(so, "input", m_accessors.size(), &input, where) ||
+                !index(so, "output", m_accessors.size(), &output, where))
+                return false;
+            if (input < 0 || output < 0)
+                return dataError(where, QStringLiteral("input or output is missing"));
+            const QString interpolation = so.value("interpolation").toString(QStringLiteral("LINEAR"));
+            if (interpolation == QLatin1StringView("STEP"))
+                sampler.interpolation = AnimationSampler::Step;
+            else if (interpolation == QLatin1StringView("CUBICSPLINE"))
+                sampler.interpolation = AnimationSampler::CubicSpline;
+            else if (interpolation != QLatin1StringView("LINEAR"))
+                return dataError(where, QStringLiteral("interpolation %1 is not valid").arg(interpolation));
+            if (m_accessors.at(input).components != 1)
+                return dataError(where, QStringLiteral("input is not a SCALAR accessor"));
+            if (!readAccessor(input, &sampler.input, where) || !readAccessor(output, &sampler.output, where))
+                return false;
+            for (qsizetype k = 1; k < sampler.input.size(); ++k) {
+                if (!(sampler.input.at(k) > sampler.input.at(k - 1)))
+                    return dataError(where, QStringLiteral("input times do not increase"));
+            }
+            // The values of one key: three for a vector, four for a rotation, one per morph target for weights.
+            const qsizetype perKey =
+                sampler.input.size() * (sampler.interpolation == AnimationSampler::CubicSpline ? 3 : 1);
+            if (sampler.output.isEmpty() || sampler.output.size() % perKey != 0)
+                return dataError(where, QStringLiteral("output does not have a value for each input"));
+            sampler.components = int(sampler.output.size() / perKey);
+            animation.samplers.append(std::move(sampler));
+        }
+        const QJsonArray channels = o.value("channels").toArray();
+        for (qsizetype j = 0; j < channels.size(); ++j) {
+            const QJsonObject co = channels.at(j).toObject();
+            const QJsonObject target = co.value("target").toObject();
+            const QString where = what + QStringLiteral(", channel %1").arg(j);
+            AnimationChannel channel;
+            if (!index(co, "sampler", animation.samplers.size(), &channel.sampler, where) ||
+                !index(target, "node", m_nodeCount, &channel.node, where))
+                return false;
+            if (channel.sampler < 0)
+                return dataError(where, QStringLiteral("sampler is missing"));
+            const QString path = target.value("path").toString();
+            int components = 0;
+            if (path == QLatin1StringView("translation")) {
+                channel.path = AnimationChannel::Translation;
+                components = 3;
+            } else if (path == QLatin1StringView("rotation")) {
+                channel.path = AnimationChannel::Rotation;
+                components = 4;
+            } else if (path == QLatin1StringView("scale")) {
+                channel.path = AnimationChannel::Scale;
+                components = 3;
+            } else if (path == QLatin1StringView("weights")) {
+                channel.path = AnimationChannel::Weights;
+            } else {
+                continue; // a path of an extension, such as KHR_animation_pointer's "pointer"
+            }
+            if (components && animation.samplers.at(channel.sampler).components != components)
+                return dataError(where, QStringLiteral("the sampler's output does not fit path %1").arg(path));
+            animation.channels.append(channel);
+        }
+        m_out.animations.append(std::move(animation));
+    }
+    return true;
+}
+
 bool Parser::parse(const QByteArray &data) {
     QByteArray json = data;
     if (data.size() >= 12 && readU32(data.constData()) == GlbMagic) {
@@ -1082,7 +1164,8 @@ bool Parser::parse(const QByteArray &data) {
            readImages(root.value("images").toArray()) && readTextures(root.value("textures").toArray()) &&
            readMaterials(root.value("materials").toArray()) && readMeshes(root.value("meshes").toArray()) &&
            readCameras(root.value("cameras").toArray()) && readLights(root) &&
-           readNodes(root.value("nodes").toArray()) && readScenes(root);
+           readNodes(root.value("nodes").toArray()) && readScenes(root) &&
+           readAnimations(root.value("animations").toArray());
 }
 
 } // namespace
@@ -1688,9 +1771,12 @@ QImage Image::toImage() const { return QImage::fromData(encodedData()); }
     \inmodule NtGltf
     \brief The Node struct holds one node of the scene hierarchy.
 
+    A node placed by \c translation, \c rotation and \c scale keeps them, and \c transform is their
+    product; a node placed by a \c matrix keeps only the matrix, as the specification lets
+    animations move only the former.
+
     \differences
-    The transform is kept only as a matrix, not as translation, rotation and scale, since
-    animations are not read. Skins and morph weights are not read.
+    Skins and morph weights are not read.
     \enddifferences
 */
 
@@ -1728,6 +1814,261 @@ QImage Image::toImage() const { return QImage::fromData(encodedData()); }
     \variable QtGltf::Node::transform
     The transform from the node's space to its parent's.
 */
+
+/*!
+    \variable QtGltf::Node::translation
+    \since 6.3
+    The node's translation; zero for a node placed by a matrix.
+*/
+
+/*!
+    \variable QtGltf::Node::rotation
+    \since 6.3
+    The node's rotation, normalized; the identity for a node placed by a matrix.
+*/
+
+/*!
+    \variable QtGltf::Node::scale
+    \since 6.3
+    The node's scale; (1, 1, 1) for a node placed by a matrix.
+*/
+
+// --- Animation -----------------------------------------------------------------------------------
+
+/*!
+    \class QtGltf::AnimationSampler
+    \inmodule NtGltf
+    \since 6.3
+    \brief The AnimationSampler struct holds the key frames of one animated property.
+
+    \differences
+    None.
+    \enddifferences
+
+    \sa QtGltf::Animation
+*/
+
+/*!
+    \enum QtGltf::AnimationSampler::Interpolation
+    How values between two key frames are found.
+    \value Linear Linearly; rotations by spherical linear interpolation.
+    \value Step The value of the key frame before.
+    \value CubicSpline A cubic Hermite spline through the key frames, with their tangents.
+*/
+
+/*!
+    \variable QtGltf::AnimationSampler::interpolation
+    How values between key frames are found.
+*/
+
+/*!
+    \variable QtGltf::AnimationSampler::input
+    The times of the key frames, in seconds, increasing.
+*/
+
+/*!
+    \variable QtGltf::AnimationSampler::output
+    The values of the key frames, \l components floats for each; for CubicSpline, three groups of
+    them for each key frame: the in-tangent, the value and the out-tangent.
+*/
+
+/*!
+    \variable QtGltf::AnimationSampler::components
+    The number of floats in one value: 3 for a translation or scale, 4 for a rotation quaternion
+    (x, y, z, w), one per morph target for weights.
+*/
+
+/*!
+    \class QtGltf::AnimationChannel
+    \inmodule NtGltf
+    \since 6.3
+    \brief The AnimationChannel struct connects a sampler to the property of a node it animates.
+
+    \differences
+    Channels of extensions, such as \c KHR_animation_pointer, are left out.
+    \enddifferences
+
+    \sa QtGltf::Animation
+*/
+
+/*!
+    \enum QtGltf::AnimationChannel::Path
+    The property that a channel animates.
+    \value Translation The node's translation.
+    \value Rotation The node's rotation.
+    \value Scale The node's scale.
+    \value Weights The morph weights of the node's mesh; Animation::apply() leaves them alone.
+*/
+
+/*!
+    \variable QtGltf::AnimationChannel::sampler
+    The index of the sampler in the animation's \l{QtGltf::Animation::samplers}{samplers}.
+*/
+
+/*!
+    \variable QtGltf::AnimationChannel::node
+    The index of the node it animates, or -1 if the file names none (the channel does nothing).
+*/
+
+/*!
+    \variable QtGltf::AnimationChannel::path
+    The property of the node it animates.
+*/
+
+/*!
+    \class QtGltf::Animation
+    \inmodule NtGltf
+    \since 6.3
+    \brief The Animation struct holds key-framed changes of node transforms.
+
+    An animation moves, turns and scales nodes over time. To show it at a time, apply() it to a copy
+    of the document's nodes, and place the nodes with Document::instances():
+
+    \code
+    QList<QtGltf::Node> nodes = document.nodes();
+    const QtGltf::Animation &animation = document.animations().first();
+    animation.apply(std::fmod(seconds, animation.duration()), &nodes);
+    for (const QtGltf::Instance &instance : document.instances(nodes)) {
+        // Update the transform of instance.node's top-level acceleration structure instance.
+    }
+    \endcode
+
+    \differences
+    Morph weights are read but not applied, and there are no skins.
+    \enddifferences
+
+    \sa QtGltf::Document::animations()
+*/
+
+/*!
+    \variable QtGltf::Animation::name
+    The name of the animation; empty if it has none.
+*/
+
+/*!
+    \variable QtGltf::Animation::channels
+    The properties it animates.
+*/
+
+/*!
+    \variable QtGltf::Animation::samplers
+    The key frames that its channels refer to.
+*/
+
+/*!
+    Returns the time of the last key frame of the animation, in seconds; 0 if it has none.
+*/
+float Animation::duration() const {
+    float end = 0.0f;
+    for (const AnimationSampler &sampler : samplers) {
+        if (!sampler.input.isEmpty())
+            end = std::max(end, sampler.input.last());
+    }
+    return end;
+}
+
+namespace {
+
+// The value of `sampler` at `time`, clamped to its key frames, into out[0..components).
+void sample(const AnimationSampler &sampler, float time, bool rotation, float *out) {
+    const QList<float> &in = sampler.input;
+    const int n = sampler.components;
+    const bool cubic = sampler.interpolation == AnimationSampler::CubicSpline;
+    // The value of key k: the middle of its three groups for a cubic spline.
+    auto value = [&](qsizetype k, int group) {
+        return sampler.output.constData() + (cubic ? (k * 3 + group) * n : k * n);
+    };
+    const qsizetype last = in.size() - 1;
+    if (time <= in.first() || last == 0) {
+        std::copy_n(value(0, 1), n, out);
+        return;
+    }
+    if (time >= in.last()) {
+        std::copy_n(value(last, 1), n, out);
+        return;
+    }
+    const qsizetype k = std::upper_bound(in.cbegin(), in.cend(), time) - in.cbegin() - 1;
+    const float dt = in.at(k + 1) - in.at(k);
+    const float t = (time - in.at(k)) / dt;
+    if (sampler.interpolation == AnimationSampler::Step) {
+        std::copy_n(value(k, 1), n, out);
+    } else if (cubic) {
+        const float t2 = t * t;
+        const float t3 = t2 * t;
+        const float h00 = 2 * t3 - 3 * t2 + 1;
+        const float h10 = t3 - 2 * t2 + t;
+        const float h01 = -2 * t3 + 3 * t2;
+        const float h11 = t3 - t2;
+        const float *p0 = value(k, 1);
+        const float *m0 = value(k, 2);
+        const float *p1 = value(k + 1, 1);
+        const float *m1 = value(k + 1, 0);
+        for (int c = 0; c < n; ++c)
+            out[c] = h00 * p0[c] + h10 * dt * m0[c] + h01 * p1[c] + h11 * dt * m1[c];
+    } else if (rotation) {
+        const float *a = value(k, 1);
+        const float *b = value(k + 1, 1);
+        const QQuaternion q =
+            QQuaternion::slerp(QQuaternion(a[3], a[0], a[1], a[2]), QQuaternion(b[3], b[0], b[1], b[2]), t);
+        out[0] = q.x();
+        out[1] = q.y();
+        out[2] = q.z();
+        out[3] = q.scalar();
+    } else {
+        const float *a = value(k, 1);
+        const float *b = value(k + 1, 1);
+        for (int c = 0; c < n; ++c)
+            out[c] = a[c] + (b[c] - a[c]) * t;
+    }
+}
+
+} // namespace
+
+/*!
+    Sets the translation, rotation and scale of the nodes in \a nodes that the animation moves to
+    their values at \a time, in seconds, and their transform to the product of the three. Before the
+    first key frame the first value holds, after the last the last.
+
+    Nodes the animation does not move are left as they are, so apply each animation to the
+    document's nodes, or to nodes another animation has been applied to, to play several together.
+    Channels whose node is not in \a nodes are skipped.
+
+    \sa duration(), QtGltf::Document::instances()
+*/
+void Animation::apply(float time, QList<Node> *nodes) const {
+    if (!nodes)
+        return;
+    QList<int> moved;
+    for (const AnimationChannel &channel : channels) {
+        if (channel.path == AnimationChannel::Weights || channel.node < 0 || channel.node >= nodes->size() ||
+            channel.sampler < 0 || channel.sampler >= samplers.size())
+            continue;
+        const AnimationSampler &sampler = samplers.at(channel.sampler);
+        const int expected = channel.path == AnimationChannel::Rotation ? 4 : 3;
+        if (sampler.components != expected || sampler.input.isEmpty())
+            continue;
+        float v[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        sample(sampler, time, channel.path == AnimationChannel::Rotation, v);
+        Node &node = (*nodes)[channel.node];
+        if (channel.path == AnimationChannel::Translation) {
+            node.translation = QVector3D(v[0], v[1], v[2]);
+        } else if (channel.path == AnimationChannel::Scale) {
+            node.scale = QVector3D(v[0], v[1], v[2]);
+        } else {
+            const QQuaternion q(v[3], v[0], v[1], v[2]);
+            node.rotation = q.length() > 0.0f ? q.normalized() : QQuaternion();
+        }
+        if (!moved.contains(channel.node))
+            moved.append(channel.node);
+    }
+    for (const int index : std::as_const(moved)) {
+        Node &node = (*nodes)[index];
+        node.transform.setToIdentity();
+        node.transform.translate(node.translation);
+        node.transform.rotate(node.rotation);
+        node.transform.scale(node.scale);
+    }
+}
 
 /*!
     \class QtGltf::Scene
@@ -1819,8 +2160,10 @@ QImage Image::toImage() const { return QImage::fromData(encodedData()); }
     a document that loaded can be used without further checks; on failure the document is empty and
     error() says why.
 
+    animations() move nodes over time; see QtGltf::Animation.
+
     \differences
-    Animations, skins, morph targets and \c KHR_draco_mesh_compression and
+    Skins, morph targets and \c KHR_draco_mesh_compression and
     \c EXT_meshopt_compression are not supported; a file that requires an unsupported extension
     fails with ExtensionError. Buffers are read when the document loads; images are read on demand.
     \enddifferences
@@ -1992,6 +2335,12 @@ const QList<Camera> &Document::cameras() const { return d->cameras; }
 const QList<Light> &Document::lights() const { return d->lights; }
 
 /*!
+    \since 6.3
+    Returns the animations.
+*/
+const QList<Animation> &Document::animations() const { return d->animations; }
+
+/*!
     Returns the index of the parent of \a node, or -1 if it is a root node or not a valid index.
 */
 int Document::parentNode(int node) const {
@@ -2023,7 +2372,21 @@ QMatrix4x4 Document::worldTransform(int node) const {
     A node that draws a mesh becomes one instance of the mesh; a node with a camera or light places
     it.
 */
-QList<Instance> Document::instances(int scene) const {
+QList<Instance> Document::instances(int scene) const { return instances(d->nodes, scene); }
+
+/*!
+    \since 6.3
+    \overload
+    Returns every node of \a scene with its transform to world space, as instances(int) does, with
+    the transforms of \a nodes in place of those of nodes(): nodes that an Animation has been
+    applied to. The hierarchy is the document's: the children of \a nodes are not read. Returns an empty
+    list if \a nodes does not have as many nodes as the document.
+
+    \sa QtGltf::Animation::apply()
+*/
+QList<Instance> Document::instances(const QList<Node> &nodes, int scene) const {
+    if (nodes.size() != d->nodes.size())
+        return {};
     QList<int> roots;
     if (scene < 0)
         scene = d->defaultScene;
@@ -2040,13 +2403,13 @@ QList<Instance> Document::instances(int scene) const {
     QList<Instance> result;
     QList<Instance> stack;
     for (auto it = roots.crbegin(); it != roots.crend(); ++it)
-        stack.append({*it, d->nodes.at(*it).transform});
+        stack.append({*it, nodes.at(*it).transform});
     while (!stack.isEmpty()) {
         const Instance instance = stack.takeLast();
         result.append(instance);
-        const QList<int> &children = d->nodes.at(instance.node).children;
+        const QList<int> &children = d->nodes.at(instance.node).children; // the hierarchy of the file
         for (auto it = children.crbegin(); it != children.crend(); ++it)
-            stack.append({*it, instance.transform * d->nodes.at(*it).transform});
+            stack.append({*it, instance.transform * nodes.at(*it).transform});
     }
     return result;
 }

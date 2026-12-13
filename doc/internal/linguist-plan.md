@@ -505,6 +505,32 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   through `QUiLoader`, with the widget of the text highlighted; the QML preview as far as Nt Qml goes. The editors'
   highlighting (place markers, accelerators, tags; visualized whitespace, NCR mode, length variants, zoom), which needs
   `QSyntaxHighlighter` in Nt Gui.
+  Status (source view and form preview done): `tools/ntlinguist/sourcecodeview.cpp` and `formpreviewview.cpp`,
+  recorded from `linguist` 6.10 (`~/.cache/nt-linguist/gui/sv1`, `fp1`-`fp3`). The dock shows the file of the
+  message's first location (the current file's message, else the first file's that has it), relative to the TS
+  file's folder; its tool tip is the absolute path. Source files: read only, in the interface font, the line across
+  the view in the highlight colour at a quarter (203,226,241 with Fusion) and centred; a line past the end highlights
+  the first; "File <path> not available" or "Source code not available" in italics. `.ui` files: the form in a window
+  of an MDI area, at the form's minimum size; each text shows its translation (whatever its state, obsolete too) or
+  "#" and its source; the widgets that show a text of the current message (context, source and disambiguation, not
+  the line: two buttons "OK" are both highlighted though the message names one line) get the palette's Dark colour
+  as background and Light as text; the window title highlights the whole form. A changed translation shows at once
+  (the form is loaded again). Known differences: the window is wider than Linguist's, since Nt's widgets have larger
+  minimum sizes (Qt lets "Remember me" be cut), and `QMdiSubWindow` draws its title bar without Qt's icon and
+  buttons; `QMdiSubWindow::minimumSizeHint()` leaves out its widget's minimum size (Qt's includes it).
+  Status (QML preview): `linguist` (`~/.cache/nt-linguist/gui/qp1`) draws a `.qml` location's document with Qt Quick,
+  without a highlight (offscreen, without its texts either); with View > QML preview off it shows the document in the
+  source view, its line highlighted. Nt has no Qt Quick, so `ntlinguist` does the latter: QML preview is unchecked and
+  off until Nt Quick (see the roadmap) can draw the document.
+  Status (highlighting): `linguist` (`~/.cache/nt-linguist/gui/hl1`) underlines the character after an accelerator
+  `&` ("&&" is an ampersand), draws place markers dark green (`%1`, `%n`; of `%L1` only the `%`), tags dark magenta with
+  attribute names in italics and values dark green, and entities (`&amp;`, `&nbsp;`) red; View > Visualize whitespace
+  (on at first) shows `·` for spaces, `→` centred in a tab's space and `¶` at the end of a line followed by another.
+  Colours from the picture with the white of the antialiasing taken out. `ntlinguist` does the same in every field
+  (`MessageHighlighter` in `messageeditor.cpp`; pictures in `~/.cache/nt-linguist/gui/hl2`, made by the app test with
+  `NT_LINGUIST_TEST_GRABS`), with the new `QSyntaxHighlighter`, `QTextBlockUserData`, `QTextOption::Flags` and
+  `QTextDocument::contentsChange()` in Nt Gui; `QPlainTextEdit` (and `QTextEdit` with plain text) measures and draws a
+  highlighter's formats. Left in 7c: NCR mode, length variants and zoom.
 * 7d. Help (the manual opens Nt's page), About, What's This, the settings (`open-nt/ntlinguist`), the pictures beside
   `linguist`'s with Fusion in both, and `ntlinguist` in the `nt6-linguist` package and the installer (done early, as an
   option of its own beside Nt Linguist, on request), a `.desktop` file and the TS MIME type.

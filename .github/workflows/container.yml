@@ -1,14 +1,15 @@
-# Builds the CI image ghcr.io/open-nt/nt6: Ubuntu with Nt 6 (libnt6-dev, nt6-tools), CMake, g++,
-# Ninja and Xvfb from packages.open-nt.org (packaging/container/Dockerfile), for amd64 and arm64.
+# Builds the CI image ghcr.io/open-nt/nt6: Ubuntu or AlmaLinux with Nt 6 (development files and
+# tools), CMake, the C++ compiler, Ninja and Xvfb from packages.open-nt.org
+# (packaging/container/Dockerfile), for amd64 and arm64.
 # Projects that build against Nt on GitHub's hosted runners then need no install step:
 #
 #   jobs:
 #     build:
 #       runs-on: ubuntu-latest
-#       container: ghcr.io/open-nt/nt6:latest      # or :6.2.1, :6.2, :6.2.1-26.04, :26.04
+#       container: ghcr.io/open-nt/nt6:latest      # or :6.2.1, :6.2, :26.04, :alma9, :6.2.1-alma10
 #
-# Tags: <version>-<ubuntu> and <ubuntu> for each Ubuntu release, and on 24.04 also <version>,
-# <major>.<minor> and latest. slsa.yml calls this after r2-repos.yml has put a final release on
+# Tags: <version>-<os> and <os> for each system (22.04, 24.04 and 26.04 for Ubuntu, alma9 and
+# alma10 for AlmaLinux 9 and 10), and on 24.04 also <version>, <major>.<minor> and latest. slsa.yml calls this after r2-repos.yml has put a final release on
 # packages.open-nt.org; run it by hand to rebuild, for example for a new Ubuntu base image.
 # After the first push, make the package public once (org Packages > nt6 > Package settings).
 name: CI image
@@ -26,7 +27,7 @@ permissions:
 
 jobs:
   image:
-    name: ghcr.io/open-nt/nt6 (Ubuntu ${{ matrix.ubuntu }})
+    name: ghcr.io/open-nt/nt6 (${{ matrix.os }})
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -34,20 +35,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ubuntu: ['22.04', '24.04', '26.04']
+        os: ['22.04', '24.04', '26.04', alma9, alma10]
     steps:
       - uses: actions/checkout@v4
       - name: Tags
         id: tags
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          UBUNTU: ${{ matrix.ubuntu }}
+          OS: ${{ matrix.os }}
         run: |
           ver=${INPUT_VERSION:-$(cat VERSION)}
           case "$ver" in *-*) echo "::error::$ver is a pre-release; packages.open-nt.org has final releases only"; exit 1;; esac
           img=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/nt6
-          tags="$img:$ver-$UBUNTU,$img:$UBUNTU"
-          [ "$UBUNTU" = 24.04 ] && tags="$tags,$img:$ver,$img:${ver%.*},$img:latest"
+          case "$OS" in alma*) base=almalinux:${OS#alma};; *) base=ubuntu:$OS;; esac
+          tags="$img:$ver-$OS,$img:$OS"
+          [ "$OS" = 24.04 ] && tags="$tags,$img:$ver,$img:${ver%.*},$img:latest"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v3
@@ -62,13 +65,13 @@ jobs:
           context: packaging/container
           platforms: linux/amd64,linux/arm64
           build-args: |
-            UBUNTU=${{ matrix.ubuntu }}
+            BASE=${{ steps.tags.outputs.base }}
             NT_VERSION=${{ steps.tags.outputs.version }}
           tags: ${{ steps.tags.outputs.tags }}
           push: true
 
   smoke:
-    name: Build packaging/consumer in the image (Ubuntu ${{ matrix.ubuntu }})
+    name: Build packaging/consumer in the image (${{ matrix.os }})
     needs: [image]
     runs-on: ubuntu-latest
     # Read access too, so that the image can be pulled while the package is still private.
@@ -78,9 +81,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ubuntu: ['22.04', '24.04', '26.04']
+        os: ['22.04', '24.04', '26.04', alma9, alma10]
     container:
-      image: ghcr.io/${{ github.repository_owner }}/nt6:${{ matrix.ubuntu }}
+      image: ghcr.io/${{ github.repository_owner }}/nt6:${{ matrix.os }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}

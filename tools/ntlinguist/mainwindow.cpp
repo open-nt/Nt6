@@ -377,15 +377,21 @@ void MainWindow::createActions() {
         action(QString::fromLatin1(name))->setChecked(true);
     }
     action(QStringLiteral("actionLengthVariants"))->setCheckable(true);
-    // What the next steps of the port bring (previews, highlighting) is not there yet.
-    for (const char *name :
-         {"actionQmlPreview", "actionLengthVariants", "actionVisualizeWhitespace", "actionIncreaseZoom",
-          "actionDecreaseZoom", "actionResetZoomToDefault", "actionManual", "actionWhatsThis"})
+    // Nt has no Qt Quick to draw a QML document with: a .qml file shows in the source view, as Qt Linguist shows it
+    // with QML preview off.
+    action(QStringLiteral("actionQmlPreview"))->setChecked(false);
+    // What the next steps of the port bring (zoom) is not there yet.
+    for (const char *name : {"actionQmlPreview", "actionIncreaseZoom", "actionDecreaseZoom", "actionResetZoomToDefault",
+                             "actionManual", "actionWhatsThis"})
         action(QString::fromLatin1(name))->setEnabled(false);
 
     connect(action(QStringLiteral("actionOpen")), &QAction::triggered, this, [this] { open(false); });
     connect(action(QStringLiteral("actionOpenAux")), &QAction::triggered, this, [this] { open(true); });
     connect(action(QStringLiteral("actionSaveAll")), &QAction::triggered, this, [this] { saveAll(); });
+    connect(action(QStringLiteral("actionVisualizeWhitespace")), &QAction::toggled, m_editor,
+            &MessageEditor::setVisualizeWhitespace);
+    connect(action(QStringLiteral("actionLengthVariants")), &QAction::toggled, m_editor,
+            &MessageEditor::setLengthVariants);
     connect(action(QStringLiteral("actionSave")), &QAction::triggered, this, [this] { save(); });
     connect(action(QStringLiteral("actionSaveAs")), &QAction::triggered, this, &MainWindow::saveAs);
     connect(action(QStringLiteral("actionReleaseAll")), &QAction::triggered, this, &MainWindow::releaseAll);

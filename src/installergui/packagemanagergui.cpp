@@ -813,6 +813,7 @@ public:
     PerformInstallationPage *perform = nullptr;
     FinishedPage *finished = nullptr;
     QPixmap logo;
+    QPixmap background;
     bool themed = true;
 };
 
@@ -960,7 +961,9 @@ void PackageManagerPage::leaving() {}
 
     The wizard has a look of its own, dark with the accent color of Nt, set as a style sheet;
     defaultStyleSheet() returns it. A \c{<StyleSheet>} in the configuration of the installer replaces it, a
-    \c{<Logo>} is shown at the top right, and \c{<WizardDefaultWidth>} and \c{<WizardDefaultHeight>} give the size.
+    \c{<Logo>} is shown at the top right (at its own size, up to 240 by 64 pixels), a \c{<Background>} picture covers
+    the whole wizard behind the pages (under a style sheet only; give the pages a transparent background to let it
+    show), and \c{<WizardDefaultWidth>} and \c{<WizardDefaultHeight>} give the size.
     Under such a style sheet the list of pages takes its colors from the palette, so the style sheet colors it with
     \c{QWidget#StepList \{ color: ... \}}; the pages still ahead are drawn fainter.
 
@@ -1019,6 +1022,9 @@ PackageManagerGui::PackageManagerGui(PackageManagerCore *core, QWidget *parent)
     const QByteArray logo = cd->configFile(settings.value(QStringLiteral("Logo")).toString());
     if (!logo.isEmpty())
         d->logo.loadFromData(logo);
+    const QByteArray background = cd->configFile(settings.value(QStringLiteral("Background")).toString());
+    if (!background.isEmpty())
+        d->background.loadFromData(background);
 
     const bool installer = core->isInstaller();
     setPage(PackageManagerCore::Introduction, new IntroductionPage(core));
@@ -1163,12 +1169,19 @@ QProgressBar::chunk { background-color: #3FD9B4; }
 */
 void PackageManagerGui::paintEvent(QPaintEvent *event) {
     if (!d->themed) {
-        // the style sheet draws the ground; the logo still goes at the top right
+        // the style sheet draws the ground, the background picture covers it, the logo goes at the top right
         QWizard::paintEvent(event);
-        if (!d->logo.isNull()) {
-            QPainter painter(this);
-            paintLogo(&painter);
+        if (d->logo.isNull() && d->background.isNull())
+            return;
+        QPainter painter(this);
+        if (!d->background.isNull()) {
+            const QSize size = d->background.size().scaled(this->size(), Qt::KeepAspectRatioByExpanding);
+            painter.setRenderHint(QPainter::SmoothPixmapTransform);
+            painter.drawPixmap(QRect(QPoint((width() - size.width()) / 2, (height() - size.height()) / 2), size),
+                               d->background);
         }
+        if (!d->logo.isNull())
+            paintLogo(&painter);
         return;
     }
     QPainter painter(this);
@@ -1192,11 +1205,16 @@ void PackageManagerGui::paintEvent(QPaintEvent *event) {
         paintLogo(&painter);
 }
 
-// 44 pixels high at most, 20 from the right and 12 from the top.
+// At its own size up to 240 by 64 pixels, 20 from the right, its middle level with the title: a 44 pixel high logo
+// sits 12 from the top.
 void PackageManagerGui::paintLogo(QPainter *painter) {
-    const QSize size = d->logo.size().scaled(160, 44, Qt::KeepAspectRatio);
+    QSize size = d->logo.size();
+    if (size.width() > 240 || size.height() > 64)
+        size = size.scaled(240, 64, Qt::KeepAspectRatio);
     painter->setRenderHint(QPainter::SmoothPixmapTransform);
-    painter->drawPixmap(QRect(width() - size.width() - 20, 12, size.width(), size.height()), d->logo);
+    painter->drawPixmap(QRect(width() - size.width() - 20, std::max(2, 34 - size.height() / 2), size.width(),
+                              size.height()),
+                        d->logo);
 }
 
 } // namespace QInstaller

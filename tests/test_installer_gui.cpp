@@ -135,7 +135,7 @@ int main(int argc, char **argv) {
         CHECK(gui.pageById(PackageManagerCore::StartMenuSelection) == nullptr);
         CHECK(gui.isButtonEnabled(QWizard::NextButton));
         shot(&gui, QStringLiteral("1-introduction"));
-        if (logo.isEmpty()) { // 44 pixels high, 20 from the right and 12 from the top
+        if (logo.isEmpty()) { // at its own size, 64 pixels, 20 from the right, its middle at 34
             const QImage picture = gui.grab().toImage();
             CHECK(picture.pixelColor(picture.width() - 42, 34) == QColor(0xFF, 0x40, 0x20));
             CHECK(picture.pixelColor(picture.width() - 10, 34) != QColor(0xFF, 0x40, 0x20));

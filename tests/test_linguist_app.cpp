@@ -10,12 +10,14 @@
 #include "messageeditor.h"
 #include "phrasebook.h"
 #include "phrasebookbox.h"
+#include "printout.h"
 #include "statisticsdialog.h"
 #include "translationsettingsdialog.h"
 #include "validator.h"
 
 #include <QtCore/QtCore>
 #include <QtGui/QtGui>
+#include <QtPrintSupport/qprinter.h>
 #include <QtWidgets/QtWidgets>
 
 #include <cstdio>
@@ -901,6 +903,181 @@ static void testStatistics(const QString &dir) {
     }
 }
 
+// Printing: the layout is checked against what Qt Linguist 6.10 prints on A4 (731 x 1096 units inside its margins),
+// read from its PDF; the window prints a file and a phrase book to PDF.
+static void testPrint(const QString &dir) {
+    // Every character 7 units wide, so that nothing wraps unless meant to.
+    const PrintLayout::Advance advance = [](PrintLayout::Font, const QString &text) { return int(text.size()) * 7; };
+    using Font = PrintLayout::Font;
+    const auto textAt = [](const PrintLayout::Page &page, const QString &text) {
+        for (const PrintLayout::Text &t : page.texts)
+            if (t.text == text)
+                return t;
+        return PrintLayout::Text{};
+    };
+    const auto rules = [](const PrintLayout::Page &page, bool thick) {
+        QList<int> out;
+        for (const PrintLayout::Rule &r : page.rules)
+            if (r.thick == thick)
+                out.append(r.y);
+        return out;
+    };
+    {
+        PrintLayout layout(731, 1096, advance);
+        layout.setHeader(QStringLiteral("app_de.ts"), QStringLiteral("Sun Dec 13 11:20:17 2026"));
+        layout.addContext(QStringLiteral("Main"));
+        layout.addMessage(QStringLiteral("Open"), QString(), {QStringLiteral("Öffnen")}, QStringLiteral("finished"));
+        layout.addMessage(QStringLiteral("Open "), QStringLiteral("adjective"), {QStringLiteral("Offen")},
+                          QStringLiteral("unfinished"));
+        layout.addMessage(QStringLiteral("Save"), QString(), {QStringLiteral("Speichern")}, QStringLiteral("finished"));
+        layout.addMessage(QStringLiteral("%n file(s)"), QString(),
+                          {QStringLiteral("%n Datei"), QStringLiteral("%n Dateien")}, QStringLiteral("finished"));
+        layout.addMessage(QStringLiteral("%n item(s)"), QString(), {QStringLiteral("%n Element"), QString()},
+                          QStringLiteral("unfinished"));
+        layout.addMessage(QStringLiteral("Old text"), QString(), {QStringLiteral("Alter Text")},
+                          QStringLiteral("obsolete"));
+        layout.addMessage(QStringLiteral("Line one\nLine two"), QString(), {QStringLiteral("Zeile eins\nZeile zwei")},
+                          QStringLiteral("finished"));
+        layout.addMessage(QStringLiteral("Last"), QString(), {QString()}, QStringLiteral("unfinished"));
+        layout.addContext(QStringLiteral("Second::Ctx"));
+        layout.addMessage(QStringLiteral("Item 0"), QString(), {QString()}, QStringLiteral("unfinished"));
+        layout.addMessage(QStringLiteral("Item 1"), QString(), {QStringLiteral("Eintrag 1")},
+                          QStringLiteral("finished"));
+        CHECK(layout.pages().size() == 1);
+        const PrintLayout::Page &page = layout.pages().first();
+        // The header: the name and the page number at the top, the date under them, a rule.
+        CHECK(textAt(page, QStringLiteral("app_de.ts")).rect.topLeft() == QPoint(0, 0));
+        const PrintLayout::Text number = textAt(page, QStringLiteral("1"));
+        CHECK(number.alignRight && number.rect.right() + 1 == 731 && number.rect.top() == 0);
+        const PrintLayout::Text date = textAt(page, QStringLiteral("Sun Dec 13 11:20:17 2026"));
+        CHECK(date.font == Font::Small && date.rect.top() == 15);
+        const PrintLayout::Text context = textAt(page, QStringLiteral("Context: Main"));
+        CHECK(context.font == Font::Bold && context.rect.topLeft() == QPoint(0, 48));
+        // The rows: the source at 0, the translation at 321, the state right aligned at 729.
+        const PrintLayout::Text open = textAt(page, QStringLiteral("Open"));
+        const PrintLayout::Text offnen = textAt(page, QStringLiteral("Öffnen"));
+        const PrintLayout::Text finished = textAt(page, QStringLiteral("finished"));
+        CHECK(open.rect.topLeft() == QPoint(0, 78) && offnen.rect.topLeft() == QPoint(321, 78));
+        CHECK(finished.alignRight && finished.rect.right() + 1 == 729 && finished.rect.top() == 78);
+        const PrintLayout::Text adjective = textAt(page, QStringLiteral("adjective"));
+        CHECK(adjective.font == Font::Italic && adjective.rect.topLeft() == QPoint(29, 118));
+        CHECK(textAt(page, QStringLiteral("%n Dateien")).rect.topLeft() == QPoint(321, 175));
+        CHECK(textAt(page, QStringLiteral("Old text")).rect.top() == 232);
+        CHECK(textAt(page, QStringLiteral("Line two")).rect.top() == 268);
+        CHECK(textAt(page, QStringLiteral("Last")).rect.top() == 289);
+        CHECK(textAt(page, QStringLiteral("Context: Second::Ctx")).rect.top() == 328);
+        CHECK(textAt(page, QStringLiteral("Item 0")).rect.top() == 358);
+        CHECK(textAt(page, QStringLiteral("Item 1")).rect.top() == 379);
+        CHECK(rules(page, true) == (QList<int>{34, 74, 324, 354}));
+        CHECK(rules(page, false) == (QList<int>{97, 137, 158, 194, 230, 251, 287, 377}));
+    }
+    // Where a page ends: a lead message of k + 1 lines, then one-line (and three-line) messages; the top of the last
+    // row on the first page, as Qt Linguist breaks them.
+    const auto lastTop = [&](int lead, int lines) {
+        PrintLayout layout(731, 1096, advance);
+        layout.addContext(QStringLiteral("C"));
+        QStringList leadLines;
+        for (int i = 0; i <= lead; ++i)
+            leadLines.append(QStringLiteral("Lead %1").arg(i));
+        layout.addMessage(leadLines.join(QLatin1Char('\n')), QString(), {QStringLiteral("x")},
+                          QStringLiteral("finished"));
+        for (int i = 0; i < 80; ++i)
+            layout.addMessage(QStringLiteral("Row %1").arg(i) + QString(QStringLiteral("\na")).repeated(lines - 1),
+                              QString(), {QStringLiteral("y")}, QStringLiteral("finished"));
+        int top = -1;
+        for (const PrintLayout::Text &t : layout.pages().first().texts)
+            if (t.text == QLatin1String("y"))
+                top = t.rect.top();
+        const bool nextAtTop =
+            layout.pages().size() > 1 && textAt(layout.pages().at(1), QStringLiteral("y")).rect.top() == 48;
+        return nextAtTop ? top : -1;
+    };
+    const int oneLine[] = {1023, 1017, 1011, 1005, 1020, 1014, 1008};
+    for (int k = 0; k < 7; ++k)
+        CHECK(lastTop(k, 1) == oneLine[k]);
+    const int threeLines[] = {981, 945, 960, 975, 990, 954, 969, 984, 948, 963};
+    for (int k = 1; k <= 10; ++k)
+        CHECK(lastTop(k, 3) == threeLines[k - 1]);
+    {
+        // A phrase book: three columns, no rules between the rows.
+        PrintLayout layout(731, 1096, advance);
+        layout.addPhrase(QStringLiteral("alpha"), QStringLiteral("A1"), QStringLiteral("first letter"));
+        layout.addPhrase(QStringLiteral("Save"), QStringLiteral("speichern"), QString());
+        layout.addPhrase(QStringLiteral("&Print"), QStringLiteral("&Drucken"), QStringLiteral("menu"));
+        layout.addPhrase(QStringLiteral("a\nb\nc"), QStringLiteral("t"), QString());
+        layout.addPhrase(QStringLiteral("Line one\nLine two"), QStringLiteral("Z"), QString());
+        const PrintLayout::Page &page = layout.pages().first();
+        CHECK(textAt(page, QStringLiteral("alpha")).rect.topLeft() == QPoint(0, 48));
+        CHECK(textAt(page, QStringLiteral("A1")).rect.topLeft() == QPoint(240, 48));
+        const PrintLayout::Text definition = textAt(page, QStringLiteral("first letter"));
+        CHECK(definition.font == Font::Italic && definition.rect.topLeft() == QPoint(480, 48));
+        CHECK(textAt(page, QStringLiteral("Save")).rect.top() == 67 &&
+              textAt(page, QStringLiteral("menu")).rect.top() == 86);
+        CHECK(textAt(page, QStringLiteral("Line one")).rect.top() == 154);
+        CHECK(rules(page, false).isEmpty() && rules(page, true) == QList<int>{34});
+    }
+    {
+        // Words wrap at the column's width; a word wider than it is broken.
+        PrintLayout layout(731, 1096, advance);
+        CHECK(layout.wrap(Font::Normal, QStringLiteral("aaa bbb ccc"), 7 * 7) ==
+              (QStringList{QStringLiteral("aaa bbb"), QStringLiteral("ccc")}));
+        CHECK(layout.wrap(Font::Normal, QStringLiteral("abcdefghij"), 7 * 4) ==
+              (QStringList{QStringLiteral("abcd"), QStringLiteral("efgh"), QStringLiteral("ij")}));
+        CHECK(layout.wrap(Font::Normal, QStringLiteral("a\n\nb"), 70) ==
+              (QStringList{QStringLiteral("a"), QString(), QStringLiteral("b")}));
+    }
+
+    // The window: File > Print is on once a file is open; it and the phrase book print to PDF.
+    MainWindow window;
+    CHECK(!window.action(QStringLiteral("actionPrint"))->isEnabled());
+    QString rows;
+    for (int i = 0; i < 70; ++i)
+        rows +=
+            QStringLiteral("<message><source>Row %1</source><translation>Zeile %1</translation></message>\n").arg(i);
+    const QString ts = writeFile(dir + QStringLiteral("/print_de.ts"),
+                                 QByteArray("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS "
+                                            "version=\"2.1\" language=\"de_DE\">\n<context>\n<name>M</name>\n") +
+                                     rows.toUtf8() + "</context>\n</TS>\n");
+    CHECK(window.openFiles({ts}));
+    CHECK(window.action(QStringLiteral("actionPrint"))->isEnabled());
+    const auto pdfPages = [](const QString &file) {
+        QFile f(file);
+        if (!f.open(QIODevice::ReadOnly))
+            return -1;
+        const QByteArray pdf = f.readAll();
+        if (!pdf.startsWith("%PDF"))
+            return -1;
+        return int(pdf.count("/Type /Page") - pdf.count("/Type /Pages"));
+    };
+    QPrinter printer;
+    printer.setOutputFormat(QPrinter::PdfFormat);
+    printer.setOutputFileName(dir + QStringLiteral("/print.pdf"));
+    CHECK(window.printMessages(&printer));
+    CHECK(printer.docName() == QStringLiteral("print_de.ts"));
+    CHECK(pdfPages(dir + QStringLiteral("/print.pdf")) == 2);
+
+    const QString qph = writeFile(dir + QStringLiteral("/print.qph"),
+                                  QByteArray("<!DOCTYPE QPH>\n<QPH language=\"de\">\n<phrase><source>alpha</source>"
+                                             "<target>A1</target><definition>first</definition></phrase>\n</QPH>\n"));
+    PhraseBook *book = window.openPhraseBook(qph);
+    CHECK(book);
+    if (book) {
+        QMenu *menu = nullptr;
+        for (QMenu *m : window.findChildren<QMenu *>())
+            if (m->title() == QLatin1String("&Print Phrase Book"))
+                menu = m;
+        CHECK(menu && menu->actions().size() == 1 && menu->actions().first()->isEnabled());
+        QPrinter bookPrinter;
+        bookPrinter.setOutputFormat(QPrinter::PdfFormat);
+        bookPrinter.setOutputFileName(dir + QStringLiteral("/book.pdf"));
+        CHECK(window.printPhraseBook(book, &bookPrinter));
+        CHECK(bookPrinter.docName() == qph);
+        CHECK(pdfPages(dir + QStringLiteral("/book.pdf")) == 1);
+        window.closePhraseBook(book);
+    }
+    window.dataModel()->model(0)->setModified(false);
+}
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testValidator();
@@ -1196,6 +1373,7 @@ int main(int argc, char **argv) {
     testFind(dir.path());
     testBatchTranslation(dir.path());
     testStatistics(dir.path());
+    testPrint(dir.path());
 
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);

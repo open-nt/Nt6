@@ -6,6 +6,7 @@
 #include "messagemodel.h"
 #include "phrasebook.h"
 #include "phrasebookbox.h"
+#include "printout.h"
 #include "statisticsdialog.h"
 #include "translationsettingsdialog.h"
 
@@ -21,6 +22,8 @@
 #include <QtGui/qpainter.h>
 #include <QtGui/qpolygon.h>
 #include <QtGui/qstandarditemmodel.h>
+#include <QtPrintSupport/qprintdialog.h>
+#include <QtPrintSupport/qprinter.h>
 #include <QtSvg/qsvgrenderer.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qdockwidget.h>
@@ -233,6 +236,41 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_data(new MultiD
 
 MainWindow::~MainWindow() = default;
 
+QPrinter *MainWindow::printer() {
+    if (!m_printer)
+        m_printer = std::make_unique<QPrinter>();
+    return m_printer.get();
+}
+
+bool MainWindow::printMessages(QPrinter *printer) {
+    const int model = currentModel();
+    if (model < 0)
+        return false;
+    // The header names the file without its folder, as Qt Linguist's does.
+    const QString title = QFileInfo(m_data->model(model)->fileName()).fileName();
+    printer->setDocName(title);
+    return paintPages(printer, title, [this, model](PrintLayout *layout) { layoutMessages(layout, *m_data, model); });
+}
+
+bool MainWindow::printPhraseBook(PhraseBook *book, QPrinter *printer) {
+    printer->setDocName(book->fileName());
+    return paintPages(printer, book->fileName(), [book](PrintLayout *layout) { layoutPhraseBook(layout, *book); });
+}
+
+void MainWindow::print() {
+    if (currentModel() < 0)
+        return;
+    QPrintDialog dialog(printer(), this);
+    const bool printed = dialog.exec() == QDialog::Accepted && printMessages(printer());
+    statusBar()->showMessage(printed ? tr("Printing completed") : tr("Printing aborted"), 2000);
+}
+
+void MainWindow::printPhraseBook(PhraseBook *book) {
+    QPrintDialog dialog(printer(), this);
+    const bool printed = dialog.exec() == QDialog::Accepted && printPhraseBook(book, printer());
+    statusBar()->showMessage(printed ? tr("Printing completed") : tr("Printing aborted"), 2000);
+}
+
 void MainWindow::createActions() {
     struct Def {
         const char *name;
@@ -328,9 +366,9 @@ void MainWindow::createActions() {
         action(QString::fromLatin1(name))->setChecked(true);
     }
     action(QStringLiteral("actionLengthVariants"))->setCheckable(true);
-    // What the next steps of the port bring (printing, previews) is not there yet.
+    // What the next steps of the port bring (previews, highlighting) is not there yet.
     for (const char *name :
-         {"actionPrint", "actionQmlPreview", "actionLengthVariants", "actionVisualizeWhitespace", "actionIncreaseZoom",
+         {"actionQmlPreview", "actionLengthVariants", "actionVisualizeWhitespace", "actionIncreaseZoom",
           "actionDecreaseZoom", "actionResetZoomToDefault", "actionManual", "actionWhatsThis"})
         action(QString::fromLatin1(name))->setEnabled(false);
 
@@ -931,6 +969,7 @@ void MainWindow::updateActions() {
     action(QStringLiteral("actionSearchAndTranslate"))->setEnabled(writable);
     action(QStringLiteral("actionBatchTranslation"))->setEnabled(writable);
     action(QStringLiteral("actionStatistics"))->setEnabled(files);
+    action(QStringLiteral("actionPrint"))->setEnabled(files);
     action(QStringLiteral("actionFindNext"))->setEnabled(files && !m_findOptions.text.isEmpty());
     action(QStringLiteral("actionFindPrev"))->setEnabled(files && !m_findOptions.text.isEmpty());
     action(QStringLiteral("actionAddToPhraseBook"))->setEnabled(!m_phraseBooks.isEmpty() && currentMessage() >= 0);
@@ -1186,8 +1225,7 @@ void MainWindow::phraseBooksChanged() {
         const QString name = b->friendlyName();
         connect(m_closeBookMenu->addAction(name), &QAction::triggered, this, [this, b] { closePhraseBook(b); });
         connect(m_editBookMenu->addAction(name), &QAction::triggered, this, [this, b] { editPhraseBook(b); });
-        // Printing comes with the Print step of the port.
-        m_printBookMenu->addAction(name)->setEnabled(false);
+        connect(m_printBookMenu->addAction(name), &QAction::triggered, this, [this, b] { printPhraseBook(b); });
     }
     updateGuesses();
     updateActions();

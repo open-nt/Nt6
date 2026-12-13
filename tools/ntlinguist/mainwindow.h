@@ -10,11 +10,14 @@
 
 #include <QtWidgets/qmainwindow.h>
 
+#include <memory>
+
 class QAction;
 class QDockWidget;
 class QLabel;
 class QListWidget;
 class QMenu;
+class QPrinter;
 class QSortFilterProxyModel;
 class QStandardItemModel;
 class QToolBar;
@@ -87,6 +90,16 @@ public:
 
     // The Statistics dialog (made when first asked for); it follows the files while it is open.
     StatisticsDialog *statisticsDialog();
+
+    // File > Print and Phrases > Print Phrase Book: ask with the print dialog, then print the current file's messages or
+    // `book`'s phrases ("Printing completed", or "Printing aborted", in the status bar). printMessages() and
+    // printPhraseBook() print on `printer` without asking; they return false if it cannot be painted on.
+    void print();
+    void printPhraseBook(PhraseBook *book);
+    bool printMessages(QPrinter *printer);
+    bool printPhraseBook(PhraseBook *book, QPrinter *printer);
+    // The printer the print dialog sets up; it keeps its settings between printouts.
+    QPrinter *printer();
 
     // The actions, by their object names in Qt Linguist ("actionDone").
     QAction *action(const QString &name) const;
@@ -167,6 +180,7 @@ private:
     QMenu *m_closeBookMenu = nullptr;
     QMenu *m_editBookMenu = nullptr;
     QMenu *m_printBookMenu = nullptr;
+    std::unique_ptr<QPrinter> m_printer;
     int m_guessLimit = kDefaultGuesses;
     static constexpr int kDefaultGuesses = 5;
     MessageEditor *m_editor;

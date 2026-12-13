@@ -2327,13 +2327,13 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
         set(NT_LINGUIST_APP_SOURCES tools/ntlinguist/batchtranslationdialog.cpp tools/ntlinguist/datamodel.cpp
             tools/ntlinguist/finddialog.cpp tools/ntlinguist/mainwindow.cpp tools/ntlinguist/messageeditor.cpp
             tools/ntlinguist/messagemodel.cpp
-            tools/ntlinguist/phrasebook.cpp tools/ntlinguist/phrasebookbox.cpp
+            tools/ntlinguist/phrasebook.cpp tools/ntlinguist/phrasebookbox.cpp tools/ntlinguist/printout.cpp
             tools/ntlinguist/statisticsdialog.cpp tools/ntlinguist/translationsettingsdialog.cpp
             tools/ntlinguist/validator.cpp)
         add_executable(ntlinguist tools/ntlinguist/main.cpp ${NT_LINGUIST_APP_SOURCES})
         target_include_directories(ntlinguist PRIVATE tools/ntlinguist)
         target_compile_definitions(ntlinguist PRIVATE NT_VERSION_STRING="${NT_VERSION}")
-        target_link_libraries(ntlinguist PRIVATE NtLinguistPrivate NtWidgets NtIcons NtSvg)
+        target_link_libraries(ntlinguist PRIVATE NtLinguistPrivate NtWidgets NtPrintSupport NtIcons NtSvg)
         # The tool bar icons, drawn by assets/linguist-icons/make_icons.py in the style of Nt Designer's.
         file(GLOB _nt_linguist_icons CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/linguist-icons/*.svg)
         nt_add_resources(ntlinguist ntlinguisticons PREFIX /nt/linguist-icons
@@ -2344,7 +2344,7 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
         add_executable(nt_linguist_app_tests tests/test_linguist_app.cpp ${NT_LINGUIST_APP_SOURCES})
         target_include_directories(nt_linguist_app_tests PRIVATE tools/ntlinguist)
         target_compile_definitions(nt_linguist_app_tests PRIVATE NT_VERSION_STRING="${NT_VERSION}")
-        target_link_libraries(nt_linguist_app_tests PRIVATE NtLinguistPrivate NtWidgets NtIcons NtSvg)
+        target_link_libraries(nt_linguist_app_tests PRIVATE NtLinguistPrivate NtWidgets NtPrintSupport NtIcons NtSvg)
         nt_add_resources(nt_linguist_app_tests ntlinguisticons PREFIX /nt/linguist-icons
             BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/linguist-icons FILES ${_nt_linguist_icons})
         add_test(NAME nt_linguist_app_tests COMMAND nt_linguist_app_tests)

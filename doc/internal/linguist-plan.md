@@ -460,7 +460,7 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   Written as `linguist` writes them: `sourcelanguage` before `language`, locale names as lupdate makes them ("en"
   gives "en_US"), unlike `lconvert`. The settings dialog (also Translation File Settings) lists POSIX and Nt's
   QLocale languages ("German (Deutsch)", English without its own name), and the territories Nt has for the
-  language, "Any Territory" first. Print Phrase Book waits for the Print step.
+  language, "Any Territory" first.
   Status (find and search and translate done): `tools/ntlinguist/finddialog.cpp`, recorded from `linguist` 6.10
   (`~/.cache/nt-linguist/gui/f2`). Find (not modal) looks in the source texts, comments (the disambiguation, the
   developer's and the translator's) and translations of every file, case ignored unless Match case, the `&` of
@@ -486,6 +486,21 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   runs of letters, digits, marks and '_'; the source column counts messages that are not obsolete, the translation
   columns the finished and unfinished translations; then the translatable messages, finished and unfinished, each
   with and without warnings, and the total with the obsolete ones.
+  Status (print done): `tools/ntlinguist/printout.cpp`, recorded from the PDF `linguist` 6.10 prints on A4
+  (`~/.cache/nt-linguist/gui/pr2`, `pr3` for page breaks, `pr4` for phrase books; the probe's `printpdf:` step, run
+  with no CUPS server so that no job can reach a real printer). File > Print (on when a file is open) prints the
+  current file, Phrases > Print Phrase Book the chosen book; "Printing completed" or "Printing aborted". Units are
+  1/96 inch inside the printer's margins plus 18 on each side; fonts 10 and 8 points (13 and 11 units). Each page:
+  the name (the TS file's without its folder, the phrase book's full path) and the page number right aligned at the
+  top, the date (`QDateTime::toString()`) under them, a black rule at 34, rows from 48. Messages: per context its
+  name in bold ("Context: <name>"), rules above (not at the top of a page) and below; the source text at 0, wrapped at
+  40 % of the width, its disambiguation in italics under it, 4 % in and 4 units lower; the translation (each plural
+  form on its line, empty ones too) at 44 %; the state ("finished", "unfinished", "obsolete" also for vanished) right
+  aligned 2 units from the edge; a dotted light grey rule 4 under each row, the next row 2 under it; 16 from the end
+  of a context to the next one's rule; a row goes to the next page unless it ends 53 above the bottom; the context's
+  name stays with its first row (not recorded). Extra and translator comments are not printed. Phrase books: source,
+  translation and definition (italics) at 0, 240/731 and 480/731 of the width, wrapped at 31 %, no rules. Linguist's
+  offscreen printout was in Liberation Sans; ntlinguist uses the interface font.
 * 7c. Sources and Forms: the source file with the message's line highlighted; the form preview of `.ui` files
   through `QUiLoader`, with the widget of the text highlighted; the QML preview as far as Nt Qml goes. The editors'
   highlighting (place markers, accelerators, tags; visualized whitespace, NCR mode, length variants, zoom), which needs

@@ -71,6 +71,6 @@
 
     \section1 Differences from Qt Linguist
 
-    There is no printing or source view yet, and no QML preview. Its
+    There is no source view yet, and no QML preview. Printouts use the interface font. Its
     guesses are ranked differently; see \l{Using Nt Linguist}.
 */

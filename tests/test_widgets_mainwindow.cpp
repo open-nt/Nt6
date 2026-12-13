@@ -9,6 +9,7 @@
 #include <QtGui/qstylehints.h>
 #include <QtGui/qwindow.h>
 #include <QtWidgets/qapplication.h>
+#include <QtWidgets/qboxlayout.h>
 #include <QtGui/qpainter.h>
 #include <QtGui/qpixmap.h>
 #include <QtWidgets/qcombobox.h>
@@ -623,6 +624,58 @@ void testDockWidget() {
     CHECK(dock->widget() == other && content->isHidden());
 }
 
+// Laying out tabbed dock widgets shows their tab bar, which is shown already: that must not ask for another layout,
+// or the window lays itself out and repaints without end (ntdesigner took half a core doing nothing).
+void testDockLayoutSettles() {
+    class Counter : public QObject {
+    public:
+        int layouts = 0;
+        bool eventFilter(QObject *, QEvent *e) override {
+            if (e->type() == QEvent::LayoutRequest)
+                ++layouts;
+            return false;
+        }
+    };
+    QMainWindow window;
+    window.setCentralWidget(new QWidget);
+    auto *first = new QDockWidget(QStringLiteral("First"), &window);
+    first->setWidget(new QWidget);
+    auto *second = new QDockWidget(QStringLiteral("Second"), &window);
+    second->setWidget(new QWidget);
+    window.addDockWidget(Qt::RightDockWidgetArea, first);
+    window.tabifyDockWidget(first, second);
+    window.resize(400, 300);
+    window.show();
+    settle(&window);
+    Counter counter;
+    window.installEventFilter(&counter);
+    for (int i = 0; i < 5; ++i)
+        settle(&window);
+    CHECK(counter.layouts == 0);
+
+    // Showing a shown widget, or hiding a hidden one, leaves the layout of its parent alone.
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    auto *child = new QLabel(QStringLiteral("child"));
+    layout->addWidget(child);
+    parent.show();
+    settle(&parent);
+    Counter parentCounter;
+    parent.installEventFilter(&parentCounter);
+    child->show();
+    settle(&parent);
+    CHECK(parentCounter.layouts == 0);
+    child->hide();
+    settle(&parent);
+    CHECK(parentCounter.layouts == 1 && child->isHidden());
+    child->hide();
+    settle(&parent);
+    CHECK(parentCounter.layouts == 1);
+    child->show();
+    settle(&parent);
+    CHECK(parentCounter.layouts == 2 && child->isVisible());
+}
+
 void testSizeGrip() {
     QWidget window;
     window.setGeometry(10, 10, 200, 150);
@@ -1125,6 +1178,7 @@ int main(int argc, char **argv) {
     testDockWidget();
     testDockCorners();
     testDockSeparators();
+    testDockLayoutSettles();
     testSizeGrip();
     testEventFiltersAndPixmaps();
     testSmallDisplayWidgets();

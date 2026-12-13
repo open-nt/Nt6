@@ -32,9 +32,7 @@ private:
 
     QTableWidget *m_table;
     QToolButton *m_addButton;
-    QToolButton *m_changeButton;
     QToolButton *m_removeButton;
-    QToolButton *m_slotsButton;
     QPointer<FormWindow> m_form;
 };
 

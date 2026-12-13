@@ -4,6 +4,7 @@
 #include "widgetbox_p.h"
 
 #include <QtCore/qmetaobject.h>
+#include <QtGui/qaction.h>
 #include <QtGui/qundostack.h>
 #include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qcheckbox.h>
@@ -12,6 +13,7 @@
 #include <QtWidgets/qdialogbuttonbox.h>
 #include <QtWidgets/qformlayout.h>
 #include <QtWidgets/qheaderview.h>
+#include <QtWidgets/qmenu.h>
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qtablewidget.h>
 #include <QtWidgets/qtoolbutton.h>
@@ -27,16 +29,11 @@ SignalSlotEditor::SignalSlotEditor(QWidget *parent) : QWidget(parent) {
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    // As in Qt Designer: a plus and a minus. A double click changes a connection, a context menu has the rest.
     m_addButton = new QToolButton(this);
-    m_changeButton = new QToolButton(this);
     m_removeButton = new QToolButton(this);
-    m_slotsButton = new QToolButton(this);
-    // A drawn icon on each button, as in the Resource Browser and the Action Editor.
-    const std::tuple<QToolButton *, const char *, QString> icons[] = {
-        {m_addButton, "Action_New", tr("Add")},
-        {m_changeButton, "Action_Edit", tr("Change...")},
-        {m_removeButton, "Action_Delete", tr("Delete")},
-        {m_slotsButton, "Action_ModeSignals", tr("Slots...")}};
+    const std::tuple<QToolButton *, const char *, QString> icons[] = {{m_addButton, "Action_Plus", tr("Add")},
+                                                                      {m_removeButton, "Action_Minus", tr("Delete")}};
     for (const auto &[button, icon, toolTip] : icons) {
         button->setIcon(QtDesignerPrivate::drawnDesignerIcon(QLatin1String(icon)));
         button->setIconSize(QSize(24, 24));
@@ -45,9 +42,7 @@ SignalSlotEditor::SignalSlotEditor(QWidget *parent) : QWidget(parent) {
     }
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(m_addButton);
-    buttons->addWidget(m_changeButton);
     buttons->addWidget(m_removeButton);
-    buttons->addWidget(m_slotsButton);
     buttons->addStretch();
     auto *layout = new QVBoxLayout(this);
     // The buttons get room around and between them.
@@ -57,10 +52,18 @@ SignalSlotEditor::SignalSlotEditor(QWidget *parent) : QWidget(parent) {
     layout->addLayout(buttons);
     layout->addWidget(m_table);
     connect(m_addButton, &QToolButton::clicked, this, &SignalSlotEditor::add);
-    connect(m_changeButton, &QToolButton::clicked, this, &SignalSlotEditor::change);
     connect(m_removeButton, &QToolButton::clicked, this, &SignalSlotEditor::remove);
-    connect(m_slotsButton, &QToolButton::clicked, this, [this] {
-        if (m_form)
+    m_table->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_table, &QTableWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        QMenu menu(this);
+        QAction *change = menu.addAction(tr("Change..."));
+        change->setEnabled(m_table->currentRow() >= 0);
+        QAction *editSlots = menu.addAction(tr("Slots..."));
+        editSlots->setEnabled(m_form != nullptr);
+        QAction *chosen = menu.exec(m_table->viewport()->mapToGlobal(pos));
+        if (chosen == change)
+            this->change();
+        else if (chosen == editSlots && m_form)
             m_form->editDeclared();
     });
     connect(m_table, &QTableWidget::itemSelectionChanged, this, &SignalSlotEditor::updateButtons);
@@ -99,9 +102,7 @@ void SignalSlotEditor::rebuild() {
 
 void SignalSlotEditor::updateButtons() {
     m_addButton->setEnabled(m_form != nullptr);
-    m_slotsButton->setEnabled(m_form != nullptr);
     const bool any = m_form && m_table->currentRow() >= 0;
-    m_changeButton->setEnabled(any);
     m_removeButton->setEnabled(any);
 }
 

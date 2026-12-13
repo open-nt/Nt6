@@ -739,6 +739,19 @@ def _():
     return circ(16, 16, 13.5, 'url(#c)', BRICK, 1.4) + path('M9 16 H23', W, 3.6)
 
 
+@icon('Action_Plus')
+def _():
+    # A teal plus with a neon highlight: add a row.
+    return (r(12, 3, 8, 26, 3, 'url(#t)', stroke=DT, sw=1.2) + r(3, 12, 26, 8, 3, 'url(#t)', stroke=DT, sw=1.2) +
+            r(12.6, 3.6, 6.8, 25, 2.4, 'url(#t)') + r(3.6, 12.6, 25, 6.8, 2.4, 'url(#t)') + bar(14, 5, 1.6, 8, W, 0.45))
+
+
+@icon('Action_Minus')
+def _():
+    # A coral minus: remove a row.
+    return r(3, 12, 26, 8, 3, 'url(#c)', stroke=BRICK, sw=1.2) + bar(6, 14, 14, 1.6, W, 0.5)
+
+
 @icon('Action_Edit')
 def _():
     # A pencil on a slant, with a line under its tip.

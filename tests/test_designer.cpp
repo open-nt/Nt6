@@ -1063,6 +1063,8 @@ static void testConnections() {
     form.commandHistory()->undo();
     CHECK(form.connections().size() == 1);
     // The Signal/Slot Editor lists them and follows the form.
+    // The plus and the minus of the editor are drawn icons.
+    CHECK(!drawnDesignerIcon(QStringLiteral("Action_Plus")).isNull() && !drawnDesignerIcon(QStringLiteral("Action_Minus")).isNull());
     SignalSlotEditor editor;
     editor.setFormWindow(&form);
     CHECK(editor.table()->rowCount() == 1 && editor.table()->item(0, 1)->text() == QLatin1String("clicked()"));

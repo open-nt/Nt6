@@ -166,7 +166,7 @@ public:
         \sa findChildren(), children()
     */
     template <typename T>
-    T findChild(const QString &name = QString(), Qt::FindChildOptions options = Qt::FindChildrenRecursively) const {
+    T findChild(const QString &name, Qt::FindChildOptions options = Qt::FindChildrenRecursively) const {
         for (QObject *c : children())
             if (T t = dynamic_cast<T>(c); t && (name.isEmpty() || c->objectName() == name))
                 return t;
@@ -184,8 +184,18 @@ public:
 
         \sa findChild(), children()
     */
+    /*!
+        \overload
+        \since 6.7
+
+        Returns the first child of this object that can be cast to \c T, whatever its name; \a options says whether
+        descendants are searched.
+    */
+    template <typename T> T findChild(Qt::FindChildOptions options = Qt::FindChildrenRecursively) const {
+        return findChild<T>(QString(), options);
+    }
     template <typename T>
-    QList<T> findChildren(const QString &name = QString(), Qt::FindChildOptions options = Qt::FindChildrenRecursively) const {
+    QList<T> findChildren(const QString &name, Qt::FindChildOptions options = Qt::FindChildrenRecursively) const {
         QList<T> r;
         for (QObject *c : children()) {
             if (!c)
@@ -196,6 +206,16 @@ public:
                 r.append(c->findChildren<T>(name, options));
         }
         return r;
+    }
+    /*!
+        \overload
+        \since 6.3
+
+        Returns all children of this object that can be cast to \c T, whatever their names; \a options says whether
+        descendants are included.
+    */
+    template <typename T> QList<T> findChildren(Qt::FindChildOptions options = Qt::FindChildrenRecursively) const {
+        return findChildren<T>(QString(), options);
     }
 
     bool signalsBlocked() const noexcept;
@@ -252,6 +272,24 @@ public:
                                            Qt::ConnectionType type = Qt::AutoConnection) {
         return connectHelper(sender, signal, static_cast<QObject *>(nullptr),
                              std::forward<Func>(slot), type);
+    }
+
+    // A sender held in a smart pointer that converts to a pointer to the sender, such as QPointer: as in Qt, where
+    // the type of the sender is taken from the signal, so the pointer converts.
+    template <typename SenderT, typename SignalClass, typename... SArgs, typename RecvT, typename Func,
+              typename = std::enable_if_t<!std::is_pointer_v<SenderT> && !std::is_null_pointer_v<SenderT> &&
+                                          std::is_convertible_v<const SenderT &, const SignalClass *>>>
+    static QMetaObject::Connection connect(const SenderT &sender, void (SignalClass::*signal)(SArgs...),
+                                           const RecvT *receiver, Func &&slot,
+                                           Qt::ConnectionType type = Qt::AutoConnection) {
+        return connect(static_cast<const SignalClass *>(sender), signal, receiver, std::forward<Func>(slot), type);
+    }
+    template <typename SenderT, typename SignalClass, typename... SArgs, typename Func,
+              typename = std::enable_if_t<!std::is_pointer_v<SenderT> && !std::is_null_pointer_v<SenderT> &&
+                                          std::is_convertible_v<const SenderT &, const SignalClass *>>>
+    static QMetaObject::Connection connect(const SenderT &sender, void (SignalClass::*signal)(SArgs...), Func &&slot,
+                                           Qt::ConnectionType type = Qt::AutoConnection) {
+        return connect(static_cast<const SignalClass *>(sender), signal, std::forward<Func>(slot), type);
     }
 
     static bool disconnect(const QMetaObject::Connection &connection);

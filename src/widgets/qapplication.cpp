@@ -284,6 +284,8 @@ QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv)
     g_app = this;
     QtPrivate::setShortcutContextMatcher(widgetShortcutMatcher);
     QtPrivate::setDesktopSettingsHandler(desktopSettingsChanged);
+    QtPrivate::setApplicationPaletteHandlers(
+        [] { return QApplication::palette(); }, [](const QPalette &palette) { QApplication::setPalette(palette); });
     // The options of QApplication leave the command line, as in Qt; -widgetcount does nothing.
     const QHash<QString, QString> taken = QtPrivate::takeApplicationOptions(
         argc, argv,
@@ -321,6 +323,7 @@ QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv)
 QApplication::~QApplication() {
     QtPrivate::setShortcutContextMatcher(nullptr);
     QtPrivate::setDesktopSettingsHandler(nullptr);
+    QtPrivate::setApplicationPaletteHandlers(nullptr, nullptr);
     g_app = nullptr;
     g_style.reset();
     g_userStyle.clear();

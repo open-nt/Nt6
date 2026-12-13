@@ -20,6 +20,7 @@ struct QEglNativePlatform {
 };
 class QPlatformClipboard;
 class QPlatformWindow;
+class QPalette;
 class QWindow;
 
 // The types of vkGetInstanceProcAddr without the Vulkan headers, which this header does not include: a platform casts
@@ -159,6 +160,11 @@ bool platformTransparencyEnabled();
 // installs one, which tells the widgets; null removes it.
 using DesktopSettingsHandler = void (*)(bool fontChanged);
 void setDesktopSettingsHandler(DesktopSettingsHandler handler);
+// QGuiApplication::palette() and setPalette() ask these when set: Nt Widgets installs QApplication's, so that both
+// classes give the same palette; null removes them.
+using PaletteGetter = QPalette (*)();
+using PaletteSetter = void (*)(const QPalette &palette);
+void setApplicationPaletteHandlers(PaletteGetter getter, PaletteSetter setter);
 // `text` as it reads: without the '&' that marks a mnemonic, and with "&&" as one '&'.
 QString withoutMnemonics(const QString &text);
 

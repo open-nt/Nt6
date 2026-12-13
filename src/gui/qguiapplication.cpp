@@ -440,6 +440,43 @@ QFont QGuiApplication::font() { return QtPrivate::applicationFont(); }
 */
 void QGuiApplication::setFont(const QFont &font) { QtPrivate::setApplicationFont(font); }
 
+namespace {
+QtPrivate::PaletteGetter g_paletteGetter = nullptr;
+QtPrivate::PaletteSetter g_paletteSetter = nullptr;
+QPalette *g_guiPalette = nullptr;
+} // namespace
+
+/*!
+    \since 6.0
+
+    Returns the default palette of the application: what setPalette() set, or the standard palette. In a
+    QApplication it is QApplication::palette(), the standard palette of the style.
+
+    \sa setPalette()
+*/
+QPalette QGuiApplication::palette() {
+    if (g_paletteGetter)
+        return g_paletteGetter();
+    return g_guiPalette ? *g_guiPalette : QPalette();
+}
+
+/*!
+    \since 6.0
+
+    Sets the default palette of the application to \a palette; a default-constructed QPalette restores the standard
+    one. In a QApplication it is QApplication::setPalette().
+
+    \sa palette()
+*/
+void QGuiApplication::setPalette(const QPalette &palette) {
+    if (g_paletteSetter) {
+        g_paletteSetter(palette);
+        return;
+    }
+    delete g_guiPalette;
+    g_guiPalette = palette == QPalette() ? nullptr : new QPalette(palette);
+}
+
 /*!
     Sets whether the application quits when its last visible window closes to
     \a quit. The default is \c true.
@@ -654,6 +691,11 @@ bool platformAnimationsEnabled() {
 }
 
 void setDesktopSettingsHandler(DesktopSettingsHandler handler) { g_desktopSettingsHandler = handler; }
+
+void setApplicationPaletteHandlers(PaletteGetter getter, PaletteSetter setter) {
+    g_paletteGetter = getter;
+    g_paletteSetter = setter;
+}
 
 QString withoutMnemonics(const QString &text) {
     QString plain;

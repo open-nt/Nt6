@@ -1917,6 +1917,68 @@ static void testFontFallback() {
         CHECK(found > 0);
 }
 
+// Found building the AstuteDDS Inspector and GVA ToolX on Nt.
+static void testAstuteToolGaps() {
+    // QGuiApplication::palette() is the palette of the QApplication, and setPalette() through it reaches it too
+    CHECK(QGuiApplication::palette() == QApplication::palette());
+    QPalette red = QApplication::palette();
+    red.setColor(QPalette::Window, QColor(0xAA, 0x10, 0x10));
+    QGuiApplication::setPalette(red);
+    CHECK(QApplication::palette().color(QPalette::Window) == QColor(0xAA, 0x10, 0x10));
+    CHECK(QGuiApplication::palette().color(QPalette::Window) == QColor(0xAA, 0x10, 0x10));
+    QGuiApplication::setPalette(QPalette());
+    CHECK(QGuiApplication::palette() == QApplication::palette());
+
+    // QTableWidget spans: a title over four columns, drawn and hit as one cell, moving with its row
+    QTableWidget table(3, 4);
+    table.resize(420, 200);
+    for (int c = 0; c < 4; ++c)
+        table.setColumnWidth(c, 80);
+    auto *title = new QTableWidgetItem("Title");
+    title->setBackground(QColor(0x20, 0xC0, 0x40));
+    table.setItem(0, 0, title);
+    table.setItem(1, 2, new QTableWidgetItem("cell"));
+    table.setSpan(0, 0, 1, 4);
+    CHECK(table.columnSpan(0, 0) == 4 && table.rowSpan(0, 0) == 1 && table.columnSpan(0, 1) == 1);
+    CHECK(table.visualItemRect(title).width() == 4 * 80);
+    table.show();
+    settle();
+    const QRect cell2 = table.visualItemRect(table.item(1, 2));
+    CHECK(table.itemAt(QPoint(cell2.center().x(), table.visualItemRect(title).center().y())) == title);
+    const QImage shown = table.viewport()->grab().toImage();
+    CHECK(shown.pixelColor(3 * 80 + 40, table.visualItemRect(title).center().y()) == QColor(0x20, 0xC0, 0x40));
+    table.insertRow(0);
+    CHECK(table.columnSpan(1, 0) == 4 && table.columnSpan(0, 0) == 1);
+    table.removeRow(1);
+    CHECK(table.columnSpan(0, 0) == 1 && table.item(0, 2) == nullptr);
+    table.setSpan(1, 1, 2, 2);
+    table.setRowCount(2); // the span is cut to the rows that are left
+    CHECK(table.rowSpan(1, 1) == 1 && table.columnSpan(1, 1) == 2);
+    table.setRowCount(0);
+    table.setRowCount(3);
+    CHECK(table.columnSpan(1, 1) == 1);
+    table.setSpan(0, 0, 2, 2);
+    table.clearSpans();
+    CHECK(table.rowSpan(0, 0) == 1);
+
+    // connect() with a sender in a QPointer, as Qt takes the sender type from the signal
+    QWidget parent;
+    QPointer<QPushButton> button = new QPushButton("Go", &parent);
+    int clicks = 0, contextClicks = 0;
+    QObject::connect(button, &QPushButton::clicked, &parent, [&] { ++clicks; });
+    QObject::connect(button, &QPushButton::clicked, [&] { ++contextClicks; });
+    button->click();
+    CHECK(clicks == 1 && contextClicks == 1);
+
+    // findChild() and findChildren() with options only
+    auto *inner = new QWidget(&parent);
+    new QPushButton("Deep", inner);
+    CHECK(parent.findChild<QPushButton *>(Qt::FindDirectChildrenOnly) == button.data());
+    CHECK(parent.findChildren<QPushButton *>(Qt::FindDirectChildrenOnly).size() == 1);
+    CHECK(parent.findChildren<QPushButton *>().size() == 2 && parent.findChild<QPushButton *>() != nullptr);
+    CHECK(parent.findChild<QPushButton *>("Go") == nullptr); // a name is an object name, not the text
+}
+
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     QTemporaryDir dir;
@@ -1946,6 +2008,7 @@ int main(int argc, char *argv[]) {
     testTextAndCoreTail();
     testReportedGaps();
     testFontFallback();
+    testAstuteToolGaps();
     std::printf("%s\n", g_failures ? "FAILED" : "PASSED");
     return g_failures ? 1 : 0;
 }

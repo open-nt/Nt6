@@ -580,8 +580,10 @@ void QTableWidget::setRowCount(int rows) {
             delete item;
         }
     m_cells.resize(static_cast<std::size_t>(rows), std::vector<QTableWidgetItem *>(static_cast<std::size_t>(m_columns)));
-    if (rows < m_rows)
+    if (rows < m_rows) {
         shiftCellWidgets(true, rows, -(m_rows - rows));
+        truncateSpans(true, rows);
+    }
     m_rows = rows;
     m_vheader->setCount(rows);
     if (m_currentRow >= rows)
@@ -608,8 +610,10 @@ void QTableWidget::setColumnCount(int columns) {
         }
         row.resize(static_cast<std::size_t>(columns), nullptr);
     }
-    if (columns < m_columns)
+    if (columns < m_columns) {
         shiftCellWidgets(false, columns, -(m_columns - columns));
+        truncateSpans(false, columns);
+    }
     m_columns = columns;
     m_hheader->setCount(columns);
     if (m_currentColumn >= columns)
@@ -630,6 +634,7 @@ void QTableWidget::insertRow(int row) {
     ++m_rows;
     m_vheader->insertSections(row, 1);
     shiftCellWidgets(true, row, 1);
+    shiftSpans(true, row, 1);
     if (static_cast<std::size_t>(row) < m_vItems.size())
         m_vItems.insert(m_vItems.begin() + row, nullptr);
     reindex();
@@ -658,6 +663,7 @@ void QTableWidget::removeRow(int row) {
     --m_rows;
     m_vheader->removeSections(row, 1);
     shiftCellWidgets(true, row, -1);
+    shiftSpans(true, row, -1);
     if (static_cast<std::size_t>(row) < m_vItems.size()) {
         delete m_vItems[static_cast<std::size_t>(row)];
         m_vItems.erase(m_vItems.begin() + row);
@@ -686,6 +692,7 @@ void QTableWidget::insertColumn(int column) {
     ++m_columns;
     m_hheader->insertSections(column, 1);
     shiftCellWidgets(false, column, 1);
+    shiftSpans(false, column, 1);
     if (static_cast<std::size_t>(column) < m_hItems.size())
         m_hItems.insert(m_hItems.begin() + column, nullptr);
     reindex();
@@ -715,6 +722,7 @@ void QTableWidget::removeColumn(int column) {
     --m_columns;
     m_hheader->removeSections(column, 1);
     shiftCellWidgets(false, column, -1);
+    shiftSpans(false, column, -1);
     if (static_cast<std::size_t>(column) < m_hItems.size()) {
         delete m_hItems[static_cast<std::size_t>(column)];
         m_hItems.erase(m_hItems.begin() + column);
@@ -1135,8 +1143,18 @@ void QTableWidget::selectColumn(int column) { setCurrentCell(std::max(0, m_curre
     Shows \a column.
 */
 
-// The rectangle of a cell in the viewport.
+// The rectangle of a cell in the viewport: that of its span, if it is in one.
 QRect QTableWidget::cellRect(int row, int column) const {
+    const Span *s = spanAt(row, column);
+    if (!s)
+        return plainCellRect(row, column);
+    const int lastRow = std::min(s->row + s->rowSpan, m_rows) - 1;
+    const int lastColumn = std::min(s->column + s->columnSpan, m_columns) - 1;
+    return plainCellRect(s->row, s->column).united(plainCellRect(lastRow, lastColumn));
+}
+
+// The rectangle of one cell in the viewport.
+QRect QTableWidget::plainCellRect(int row, int column) const {
     if (row < 0 || row >= m_rows || column < 0 || column >= m_columns)
         return QRect();
     return QRect(m_hheader->sectionPosition(column) - horizontalScrollBar()->value(),
@@ -1163,7 +1181,12 @@ int QTableWidget::columnAt(int x) const { return m_hheader->logicalIndexAt(x); }
 
     \sa visualItemRect()
 */
-QTableWidgetItem *QTableWidget::itemAt(const QPoint &pos) const { return item(rowAt(pos.y()), columnAt(pos.x())); }
+QTableWidgetItem *QTableWidget::itemAt(const QPoint &pos) const {
+    const int row = rowAt(pos.y()), column = columnAt(pos.x());
+    if (const Span *s = spanAt(row, column)) // a span shows the item of its top left cell
+        return item(s->row, s->column);
+    return item(row, column);
+}
 
 /*!
     \fn QTableWidgetItem *QTableWidget::itemAt(int x, int y) const
@@ -1418,6 +1441,105 @@ void QTableWidget::selectionModeChanged() {
 }
 
 /*!
+    \since 6.0
+
+    Makes the cell at \a row and \a column take \a rowSpan rows and \a columnSpan columns, drawn as one cell that
+    shows the item of that cell; a span of one row and one column removes it. Spans that it overlaps are removed.
+    Spans move with the rows and columns they are in when rows or columns are inserted or removed.
+
+    \code
+    table->setSpan(0, 0, 1, 3); // a title over three columns
+    \endcode
+
+    \sa rowSpan(), columnSpan(), clearSpans()
+*/
+void QTableWidget::setSpan(int row, int column, int rowSpan, int columnSpan) {
+    if (row < 0 || column < 0 || rowSpan < 1 || columnSpan < 1)
+        return;
+    const QRect wanted(column, row, columnSpan, rowSpan);
+    m_spans.erase(std::remove_if(m_spans.begin(), m_spans.end(),
+                                 [&](const Span &s) {
+                                     return QRect(s.column, s.row, s.columnSpan, s.rowSpan).intersects(wanted);
+                                 }),
+                  m_spans.end());
+    if (rowSpan > 1 || columnSpan > 1)
+        m_spans.push_back({row, column, rowSpan, columnSpan});
+    viewport()->update();
+}
+
+/*!
+    \since 6.0
+
+    Returns how many rows the cell at \a row and \a column spans: 1 unless it is the top left cell of a span.
+*/
+int QTableWidget::rowSpan(int row, int column) const {
+    const Span *s = spanAt(row, column);
+    return s && s->row == row && s->column == column ? s->rowSpan : 1;
+}
+
+/*!
+    \since 6.0
+
+    Returns how many columns the cell at \a row and \a column spans: 1 unless it is the top left cell of a span.
+*/
+int QTableWidget::columnSpan(int row, int column) const {
+    const Span *s = spanAt(row, column);
+    return s && s->row == row && s->column == column ? s->columnSpan : 1;
+}
+
+/*!
+    \since 6.0
+
+    Removes all spans.
+*/
+void QTableWidget::clearSpans() {
+    m_spans.clear();
+    viewport()->update();
+}
+
+const QTableWidget::Span *QTableWidget::spanAt(int row, int column) const {
+    for (const Span &s : m_spans)
+        if (row >= s.row && row < s.row + s.rowSpan && column >= s.column && column < s.column + s.columnSpan)
+            return &s;
+    return nullptr;
+}
+
+void QTableWidget::shiftSpans(bool rows, int at, int delta) {
+    for (Span &s : m_spans) {
+        int &start = rows ? s.row : s.column;
+        int &length = rows ? s.rowSpan : s.columnSpan;
+        if (delta > 0) {
+            if (start >= at)
+                ++start;
+            else if (at < start + length)
+                ++length; // inserted inside the span: it grows
+        } else if (start > at) {
+            --start;
+        } else if (at < start + length) {
+            --length; // one of its rows or columns went
+        }
+    }
+    m_spans.erase(std::remove_if(m_spans.begin(), m_spans.end(),
+                                 [](const Span &s) {
+                                     return s.rowSpan < 1 || s.columnSpan < 1 || (s.rowSpan == 1 && s.columnSpan == 1);
+                                 }),
+                  m_spans.end());
+}
+
+void QTableWidget::truncateSpans(bool rows, int count) {
+    for (Span &s : m_spans) {
+        const int start = rows ? s.row : s.column;
+        int &length = rows ? s.rowSpan : s.columnSpan;
+        length = std::min(length, count - start);
+    }
+    m_spans.erase(std::remove_if(m_spans.begin(), m_spans.end(),
+                                 [](const Span &s) {
+                                     return s.rowSpan < 1 || s.columnSpan < 1 || (s.rowSpan == 1 && s.columnSpan == 1);
+                                 }),
+                  m_spans.end());
+}
+
+/*!
     \reimp
 */
 void QTableWidget::paintEvent(QPaintEvent *event) {
@@ -1439,15 +1561,23 @@ void QTableWidget::paintEvent(QPaintEvent *event) {
                 : gridColor(base);
     QColor selectedText = pal.color(group, QPalette::HighlightedText);
     for (int r = firstRow; r < m_rows; ++r) {
-        const QRect rowRect = cellRect(r, firstColumn);
+        const QRect rowRect = plainCellRect(r, firstColumn);
         if (rowRect.top() >= all.bottom() + 1)
             break;
-        for (int c = firstColumn; c < m_columns; ++c) {
-            const QRect cell = cellRect(r, c);
-            if (cell.left() > all.right())
+        for (int column = firstColumn; column < m_columns; ++column) {
+            if (plainCellRect(r, column).left() > all.right())
                 break;
-            const QTableWidgetItem *it = item(r, c);
-            const bool isCurrent = r == m_currentRow && c == m_currentColumn;
+            // A span is drawn once, as its top left cell, from the first of its cells in view.
+            int row = r, c = column;
+            if (const Span *s = spanAt(r, column)) {
+                if (r != std::max(s->row, firstRow) || column != std::max(s->column, firstColumn))
+                    continue;
+                row = s->row;
+                c = s->column;
+            }
+            const QRect cell = cellRect(row, c);
+            const QTableWidgetItem *it = item(row, c);
+            const bool isCurrent = row == m_currentRow && c == m_currentColumn;
             const bool current = isCurrent && selectionMode() != NoSelection;
             if (current && adwaita)
                 selectedText = adwaita->drawSelectedRow(&painter, cell, pal, this);
@@ -1455,7 +1585,7 @@ void QTableWidget::paintEvent(QPaintEvent *event) {
                 painter.fillRect(cell, highlight);
             else if (it && it->background().style() != Qt::NoBrush)
                 painter.fillRect(cell, it->background().color());
-            else if (alternatingRowColors() && (r & 1))
+            else if (alternatingRowColors() && (row & 1))
                 painter.fillRect(cell, pal.color(group, QPalette::AlternateBase));
             if (m_showGrid) {
                 painter.setPen(lines);
@@ -1465,7 +1595,7 @@ void QTableWidget::paintEvent(QPaintEvent *event) {
             int checkWidth = 0;
             if (it && it->m_checkState >= 0) {
                 QStyleOptionButton box;
-                box.rect = checkRect(r, c);
+                box.rect = checkRect(row, c);
                 box.palette = pal;
                 box.state = QStyle::State_None;
                 if (isEnabled() && (it->flags() & Qt::ItemIsEnabled))

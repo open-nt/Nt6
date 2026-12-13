@@ -167,14 +167,22 @@ bool QChar::isSymbol(char32_t ucs4) noexcept { return U::isSymbol(ucs4); }
 
 /*!
     \overload
-    Returns \c true if \a ucs4 is printable: neither a control character nor
-    unassigned.
+    Returns \c true if \a ucs4 is printable: of no category Other_* (a control or format character, a surrogate, a
+    private-use character or one that is unassigned).
 */
 bool QChar::isPrint(char32_t ucs4) noexcept {
     if (ucs4 < 0x80)
         return ucs4 >= 0x20 && ucs4 != 0x7f;
-    const U::Category k = U::category(ucs4);
-    return k != U::Other_Control && k != U::Other_NotAssigned;
+    switch (U::category(ucs4)) {
+    case U::Other_Control:
+    case U::Other_Format:
+    case U::Other_Surrogate:
+    case U::Other_PrivateUse:
+    case U::Other_NotAssigned:
+        return false;
+    default:
+        return true;
+    }
 }
 
 /*!

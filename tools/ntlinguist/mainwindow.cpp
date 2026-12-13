@@ -380,9 +380,8 @@ void MainWindow::createActions() {
     // Nt has no Qt Quick to draw a QML document with: a .qml file shows in the source view, as Qt Linguist shows it
     // with QML preview off.
     action(QStringLiteral("actionQmlPreview"))->setChecked(false);
-    // What the next steps of the port bring (zoom) is not there yet.
-    for (const char *name : {"actionQmlPreview", "actionIncreaseZoom", "actionDecreaseZoom", "actionResetZoomToDefault",
-                             "actionManual", "actionWhatsThis"})
+    // What step 7d brings (help) is not there yet.
+    for (const char *name : {"actionQmlPreview", "actionManual", "actionWhatsThis"})
         action(QString::fromLatin1(name))->setEnabled(false);
 
     connect(action(QStringLiteral("actionOpen")), &QAction::triggered, this, [this] { open(false); });
@@ -392,6 +391,10 @@ void MainWindow::createActions() {
             &MessageEditor::setVisualizeWhitespace);
     connect(action(QStringLiteral("actionLengthVariants")), &QAction::toggled, m_editor,
             &MessageEditor::setLengthVariants);
+    connect(action(QStringLiteral("actionIncreaseZoom")), &QAction::triggered, m_editor, &MessageEditor::zoomIn);
+    connect(action(QStringLiteral("actionDecreaseZoom")), &QAction::triggered, m_editor, &MessageEditor::zoomOut);
+    connect(action(QStringLiteral("actionResetZoomToDefault")), &QAction::triggered, m_editor,
+            &MessageEditor::resetZoom);
     connect(action(QStringLiteral("actionSave")), &QAction::triggered, this, [this] { save(); });
     connect(action(QStringLiteral("actionSaveAs")), &QAction::triggered, this, &MainWindow::saveAs);
     connect(action(QStringLiteral("actionReleaseAll")), &QAction::triggered, this, &MainWindow::releaseAll);

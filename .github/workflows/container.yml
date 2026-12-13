@@ -1,6 +1,6 @@
-# Builds the CI image ghcr.io/open-nt/nt6: Ubuntu or AlmaLinux with Nt 6 (development files and
-# tools), CMake, the C++ compiler, Ninja and Xvfb from packages.open-nt.org
-# (packaging/container/Dockerfile), for amd64 and arm64.
+# Builds the CI image ghcr.io/open-nt/nt6: Ubuntu, AlmaLinux or Arch Linux with Nt 6 (development
+# files and tools), CMake, the C++ compiler, Ninja and Xvfb from packages.open-nt.org
+# (packaging/container/Dockerfile), for amd64 and arm64 (Arch Linux: amd64 only).
 # Projects that build against Nt on GitHub's hosted runners then need no install step:
 #
 #   jobs:
@@ -9,7 +9,8 @@
 #       container: ghcr.io/open-nt/nt6:latest      # or :6.2.1, :6.2, :26.04, :alma9, :6.2.1-alma10
 #
 # Tags: <version>-<os> and <os> for each system (22.04, 24.04 and 26.04 for Ubuntu, alma9 and
-# alma10 for AlmaLinux 9 and 10), and on 24.04 also <version>, <major>.<minor> and latest. slsa.yml calls this after r2-repos.yml has put a final release on
+# alma10 for AlmaLinux 9 and 10, arch for Arch Linux), and on 24.04 also <version>,
+# <major>.<minor> and latest. slsa.yml calls this after r2-repos.yml has put a final release on
 # packages.open-nt.org; run it by hand to rebuild, for example for a new Ubuntu base image.
 # After the first push, make the package public once (org Packages > nt6 > Package settings).
 name: CI image
@@ -35,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ['22.04', '24.04', '26.04', alma9, alma10]
+        os: ['22.04', '24.04', '26.04', alma9, alma10, arch]
     steps:
       - uses: actions/checkout@v4
       - name: Tags
@@ -47,7 +48,13 @@ jobs:
           ver=${INPUT_VERSION:-$(cat VERSION)}
           case "$ver" in *-*) echo "::error::$ver is a pre-release; packages.open-nt.org has final releases only"; exit 1;; esac
           img=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/nt6
-          case "$OS" in alma*) base=almalinux:${OS#alma};; *) base=ubuntu:$OS;; esac
+          platforms=linux/amd64,linux/arm64
+          case "$OS" in
+            alma*) base=almalinux:${OS#alma} ;;
+            arch) base=archlinux:latest; platforms=linux/amd64 ;;
+            *) base=ubuntu:$OS ;;
+          esac
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
           tags="$img:$ver-$OS,$img:$OS"
           [ "$OS" = 24.04 ] && tags="$tags,$img:$ver,$img:${ver%.*},$img:latest"
           echo "base=$base" >> "$GITHUB_OUTPUT"
@@ -63,7 +70,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: packaging/container
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ steps.tags.outputs.platforms }}
           build-args: |
             BASE=${{ steps.tags.outputs.base }}
             NT_VERSION=${{ steps.tags.outputs.version }}
@@ -81,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ['22.04', '24.04', '26.04', alma9, alma10]
+        os: ['22.04', '24.04', '26.04', alma9, alma10, arch]
     container:
       image: ghcr.io/${{ github.repository_owner }}/nt6:${{ matrix.os }}
       credentials:

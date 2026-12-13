@@ -530,7 +530,25 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   (`MessageHighlighter` in `messageeditor.cpp`; pictures in `~/.cache/nt-linguist/gui/hl2`, made by the app test with
   `NT_LINGUIST_TEST_GRABS`), with the new `QSyntaxHighlighter`, `QTextBlockUserData`, `QTextOption::Flags` and
   `QTextDocument::contentsChange()` in Nt Gui; `QPlainTextEdit` (and `QTextEdit` with plain text) measures and draws a
-  highlighter's formats. Left in 7c: NCR mode, length variants and zoom.
+  highlighter's formats.
+  Status (length variants): `linguist` (`~/.cache/nt-linguist/gui/ncr1`, fixtures `app_de.ts` and `lv.ts`) shows a field
+  for each variant of a translation (joined with U+009C in the model), also with View > Length Variants off; the
+  source keeps U+009C in its one field (drawn as a missing glyph). With it on, the fields are indented by 30 pixels on
+  each side, a 24-pixel "+" sits centred 3 pixels above each field and after the last (12 pixels more above the first
+  field, 18 below the last), and a "-" beside each field. "+" inserts an empty variant there and focuses it, "-" removes
+  its variant and empties the only one; the "-" of the focused field has Alt+Delete (its tool tip says so). Saving
+  writes `variants="yes"` with a `<lengthvariant>` per field, empty ones too. `ntlinguist` does the same
+  (`FormMultiWidget` in `messageeditor.cpp`, `testLengthVariants`, picture `gui/hl2/length-variants.png`). Nt Widgets
+  fix on the way: `QLayout::invalidate()` now invalidates the layouts up to the window (it stopped at the widget, so a
+  field that grew inside nested boxes did not grow the box), and `updateGeometry()` does nothing in a widget being
+  destroyed (test `testNestedLayoutGrowth`).
+  Observed for the next steps: NCR mode applies to the translation fields only; it shows each UTF-16 unit that is not
+  printable (`QChar::isPrint()`), other than tab and line feed, as `&#x<lowercase hex>;` (surrogate halves each);
+  the stored translation is always the editor's text with `&#x..;`/`&#..;` decoded (named entities stay), and with NCR
+  mode off the field shows the stored text decoded; changing message unchecks it. `linguist` crashes when NCR mode is
+  checked on a message with length variants, and hangs on `<byte value="x1"/>`. Zoom (View > Zoom) sets the text fields
+  (not the labels) to int(9 x 1.2^n) points, refusing a step outside 7 to 32 points; Reset to default goes back to 9.
+  Left in 7c: NCR mode and zoom.
 * 7d. Help (the manual opens Nt's page), About, What's This, the settings (`open-nt/ntlinguist`), the pictures beside
   `linguist`'s with Fusion in both, and `ntlinguist` in the `nt6-linguist` package and the installer (done early, as an
   option of its own beside Nt Linguist, on request), a `.desktop` file and the TS MIME type.

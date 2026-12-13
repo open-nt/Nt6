@@ -33,6 +33,8 @@ public:
     bool canRedo() const { return m_canRedo; }
     // Shows spaces as '·', tabs as '→' and the ends of lines as '¶' (View > Visualize whitespace).
     void setVisualizeWhitespace(bool on);
+    // Sets the font of the text (View > Zoom), and fits the height to it.
+    void setZoomFont(const QFont &font);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -102,6 +104,8 @@ private:
     bool m_editable;
     bool m_readOnly = false;
     bool m_lengthVariants = false;
+    int m_zoom = 0;            // the steps of View > Zoom
+    qreal m_basePointSize = 9; // of the text fields at no zoom
     bool m_setting = false;
     QLabel *m_label;
     QList<FormatTextEdit *> m_editors;
@@ -135,6 +139,19 @@ public:
     void setVisualizeWhitespace(bool on);
     // Shows the buttons that add and remove length variants (View > Length Variants).
     void setLengthVariants(bool on);
+    // NCR mode: the translation fields show the characters that are not printable as numeric character references.
+    bool ncrMode() const;
+    void setNcrMode(bool on);
+    // `text` with each UTF-16 unit that is not printable, other than tab and line feed, as "&#x<hex>;".
+    static QString toNcr(const QString &text);
+    // `text` with its numeric character references ("&#x41;", "&#65;") replaced by the characters.
+    static QString fromNcr(const QString &text);
+    // View > Zoom: the text fields grow or shrink by a fifth, from 7 to 32 points; resetZoom() goes back.
+    void zoomIn();
+    void zoomOut();
+    void resetZoom();
+    // The point size of the text fields.
+    int zoomedPointSize() const { return pointSizeAt(m_zoom); }
     // The fields of plural form `form` of language `model`, for the tests.
     FormMultiWidget *translationForm(int model, int form) const;
 
@@ -152,6 +169,9 @@ private:
     void rebuild();
     void refresh();
     void editorFocused(int model, int form, FormatTextEdit *editor);
+    int pointSizeAt(int zoom) const;
+    void applyZoom(FormatTextEdit *editor) const;
+    void applyZoomToAll();
 
     MultiDataModel *m_data;
     int m_context = -1;

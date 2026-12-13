@@ -3,9 +3,8 @@
 #
 # Installs Nt 6 from https://packages.open-nt.org (final releases only) with a C++ toolchain, on
 # Ubuntu (apt), on Enterprise Linux 9 and 10 such as AlmaLinux and Rocky Linux (dnf) and on Arch
-# Linux (pacman, x86_64). Used by
-# the CI image (packaging/container/Dockerfile) and the setup-nt6 action
-# (.github/actions/setup-nt6/action.yml). Runs as root, or with sudo otherwise.
+# Linux (pacman, x86_64). Used by the CI image (packaging/container/Dockerfile) and the setup-nt6
+# action (.github/actions/setup-nt6/action.yml). Runs as root, or with sudo otherwise.
 #
 #   NT_VERSION    a release such as 6.2.1, or latest (default)
 #   NT_PACKAGES   the Nt packages (default libnt6-dev nt6-tools; the Debian names libnt6-dev and

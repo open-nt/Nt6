@@ -15,12 +15,12 @@ l: function f() {}
    ^
 
 
-export-x10.js:1:1: error: Expected token `;'
-export default class K {}
-^
-
 export-x1.js:1:1: error: Expected token `;'
 export const k = 1;
+^
+
+export-x10.js:1:1: error: Expected token `;'
+export default class K {}
 ^
 
 export-x2.js:1:1: error: Expected token `;'

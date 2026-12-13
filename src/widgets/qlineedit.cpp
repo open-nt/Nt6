@@ -1163,7 +1163,7 @@ void QLineEdit::keyPressEvent(QKeyEvent *event) {
     default: {
         const QString text = event->text();
         const bool plain = !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
-        if (!m_readOnly && plain && !text.isEmpty() && text.at(0).isPrint()) {
+        if (!m_readOnly && plain && !text.isEmpty() && QChar::isPrint(text.toUcs4().value(0))) {
             insert(text);
             break;
         }

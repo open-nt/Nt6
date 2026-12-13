@@ -6,6 +6,9 @@
 # then a line "--- stderr" and standard error, then "--- exit" and the exit code, with the directory of the case left
 # out of file names). A third argument limits the cases to those whose names match it (an extended regular expression).
 set -uo pipefail
+# The globs of cases.txt expand in byte order (export-x1.js before export-x10.js) whatever the locale.
+unset LC_ALL
+export LC_COLLATE=C
 tool=$1
 out=$2
 only=${3:-.}
@@ -16,10 +19,10 @@ while read -r name source ts args; do
     [[ "$name" =~ $only ]] || continue
     work=$(mktemp -d)
     if [ "$source" = p ]; then
-        cp -r "$dir/probes/." "$work/"
+        cp -R "$dir/probes/." "$work/"
     else
-        cp -r "$dir/round1/." "$work/"
-        [ "$source" = 2 ] && cp -r "$dir/round2/." "$work/"
+        cp -R "$dir/round1/." "$work/"
+        [ "$source" = 2 ] && cp -R "$dir/round2/." "$work/"
     fi
     [ "$ts" != - ] && cp "$dir/$ts" "$work/app_de.ts"
     # shellcheck disable=SC2086 # the arguments are words, and globs to expand in the case's directory

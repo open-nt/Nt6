@@ -1487,7 +1487,7 @@ void QPlainTextEdit::keyPressEvent(QKeyEvent *event) {
         break;
     }
     if (!(mods & (Qt::ControlModifier | Qt::AltModifier)) && !event->text().isEmpty() &&
-        event->text().at(0).isPrint()) {
+        QChar::isPrint(event->text().toUcs4().value(0))) {
         const QString text = event->text();
         int replaceEnd = selEnd;
         // In overwrite mode the typed characters take the place of those after the cursor, up to the end of the line.

@@ -15,6 +15,7 @@
 #include <QtWidgets/qtoolbutton.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace NtLinguistApp {
 
@@ -105,6 +106,11 @@ void FormatTextEdit::setVisualizeWhitespace(bool on) {
     flags.setFlag(QTextOption::ShowLineAndParagraphSeparators, on);
     option.setFlags(flags);
     document()->setDefaultTextOption(option);
+}
+
+void FormatTextEdit::setZoomFont(const QFont &font) {
+    setFont(font);
+    fit();
 }
 
 QSize FormatTextEdit::sizeHint() const {
@@ -376,10 +382,12 @@ MessageEditor::MessageEditor(MultiDataModel *data, QWidget *parent) : QScrollAre
     auto *top = new QHBoxLayout;
     m_source = new FormWidget(QStringLiteral("Source text"), false);
     m_ncr = new QCheckBox(QStringLiteral("NCR mode"));
-    m_ncr->setEnabled(false); // numeric character references come with the editors' highlighting (step 7c)
+    connect(m_ncr, &QCheckBox::toggled, this, [this] { refresh(); });
     top->addWidget(m_source, 1);
     top->addWidget(m_ncr, 0, Qt::AlignTop);
     m_layout->addLayout(top);
+    if (const qreal size = m_source->editor()->font().pointSizeF(); size > 0)
+        m_basePointSize = size;
     m_pluralSource = new FormWidget(QStringLiteral("Source text (Plural)"), false);
     m_layout->addWidget(m_pluralSource);
     m_comments = new FormWidget(QStringLiteral("Developer comments"), false);
@@ -422,6 +430,7 @@ void MessageEditor::rebuild() {
             auto *w = new FormMultiWidget(!model->isReadOnly(), l.box);
             const auto hook = [this, i, f](FormatTextEdit *e) {
                 e->setVisualizeWhitespace(m_visualizeWhitespace);
+                applyZoom(e);
                 connect(e, &FormatTextEdit::focused, this, [this, i, f, e] { editorFocused(i, f, e); });
                 connect(e, &QTextEdit::undoAvailable, this, &MessageEditor::editorChanged);
                 connect(e, &QTextEdit::copyAvailable, this, &MessageEditor::editorChanged);
@@ -433,8 +442,11 @@ void MessageEditor::rebuild() {
                 if (m_updating || m_context < 0)
                     return;
                 m_updating = true;
-                m_data->setTranslation(m_context, m_message, i, f,
-                                       w->variants().join(QChar(NtLinguist::kVariantSeparator)));
+                // What is typed is kept with its character references decoded, in NCR mode or not.
+                QStringList variants = w->variants();
+                for (QString &v : variants)
+                    v = fromNcr(v);
+                m_data->setTranslation(m_context, m_message, i, f, variants.join(QChar(NtLinguist::kVariantSeparator)));
                 m_updating = false;
             });
             w->setLengthVariants(m_lengthVariants);
@@ -446,6 +458,7 @@ void MessageEditor::rebuild() {
         layout->addWidget(l.comment);
         FormatTextEdit *c = l.comment->editor();
         c->setVisualizeWhitespace(m_visualizeWhitespace);
+        applyZoom(c);
         connect(c, &QTextEdit::textChanged, this, [this, i, c] {
             if (m_updating || m_context < 0)
                 return;
@@ -466,6 +479,11 @@ void MessageEditor::rebuild() {
 void MessageEditor::showMessage(int context, int message) {
     if (context == m_context && message == m_message)
         return;
+    // Another message is shown out of NCR mode, as in Qt Linguist.
+    {
+        const QSignalBlocker blocker(m_ncr);
+        m_ncr->setChecked(false);
+    }
     m_context = context;
     m_message = message;
     refresh();
@@ -513,7 +531,12 @@ void MessageEditor::refresh() {
             if (m->plural && f < names.size() && (f > 0 || m->translations.size() > 1))
                 label += QStringLiteral(" (%1)").arg(names.at(f));
             w->label()->setText(label);
-            w->setVariants(m->translations.value(f).split(QChar(NtLinguist::kVariantSeparator)));
+            // In NCR mode the characters that are not printable show as references; out of it, the references in
+            // the translation show as their characters.
+            QStringList variants = m->translations.value(f).split(QChar(NtLinguist::kVariantSeparator));
+            for (QString &v : variants)
+                v = m_ncr->isChecked() ? toNcr(v) : fromNcr(v);
+            w->setVariants(variants);
             w->setReadOnly(readOnly);
         }
         l.comment->editor()->setText(m->translatorComment);
@@ -580,6 +603,83 @@ void MessageEditor::setLengthVariants(bool on) {
     for (const Language &l : std::as_const(m_languages))
         for (FormMultiWidget *w : l.forms)
             w->setLengthVariants(on);
+}
+
+bool MessageEditor::ncrMode() const { return m_ncr->isChecked(); }
+
+void MessageEditor::setNcrMode(bool on) { m_ncr->setChecked(on); }
+
+QString MessageEditor::toNcr(const QString &text) {
+    QString out;
+    out.reserve(text.size());
+    for (const QChar c : text) {
+        if (c.isPrint() || c == QLatin1Char('\t') || c == QLatin1Char('\n'))
+            out.append(c);
+        else
+            out += QStringLiteral("&#x%1;").arg(c.unicode(), 0, 16);
+    }
+    return out;
+}
+
+QString MessageEditor::fromNcr(const QString &text) {
+    if (!text.contains(QLatin1String("&#")))
+        return text;
+    static const QRegularExpression reference(QStringLiteral("&#(?:[xX]([0-9A-Fa-f]{1,6})|([0-9]{1,7}));"));
+    QString out;
+    qsizetype done = 0;
+    for (auto it = reference.globalMatch(text); it.hasNext();) {
+        const QRegularExpressionMatch m = it.next();
+        bool ok = false;
+        const uint code = m.capturedLength(1) > 0 ? m.captured(1).toUInt(&ok, 16) : m.captured(2).toUInt(&ok, 10);
+        if (!ok || code == 0 || code > 0x10ffff)
+            continue; // left as it is
+        out += QStringView(text).mid(done, m.capturedStart() - done);
+        const char32_t c = code;
+        out += QString::fromUcs4(&c, 1);
+        done = m.capturedEnd();
+    }
+    out += QStringView(text).mid(done);
+    return out;
+}
+
+int MessageEditor::pointSizeAt(int zoom) const {
+    return static_cast<int>(m_basePointSize * std::pow(1.2, zoom));
+}
+
+void MessageEditor::applyZoom(FormatTextEdit *editor) const {
+    QFont font = editor->font();
+    font.setPointSize(zoomedPointSize());
+    editor->setZoomFont(font);
+}
+
+void MessageEditor::applyZoomToAll() {
+    for (FormWidget *w : {m_source, m_pluralSource, m_comments})
+        applyZoom(w->editor());
+    for (const Language &l : std::as_const(m_languages)) {
+        for (FormMultiWidget *w : l.forms)
+            for (FormatTextEdit *e : w->editors())
+                applyZoom(e);
+        applyZoom(l.comment->editor());
+    }
+}
+
+void MessageEditor::zoomIn() {
+    if (pointSizeAt(m_zoom + 1) > 32)
+        return;
+    ++m_zoom;
+    applyZoomToAll();
+}
+
+void MessageEditor::zoomOut() {
+    if (pointSizeAt(m_zoom - 1) < 7)
+        return;
+    --m_zoom;
+    applyZoomToAll();
+}
+
+void MessageEditor::resetZoom() {
+    m_zoom = 0;
+    applyZoomToAll();
 }
 
 FormMultiWidget *MessageEditor::translationForm(int model, int form) const {

@@ -7,12 +7,13 @@
 #     with:
 #       version: latest          # or a release, such as 6.2.1
 #
-# Works on the Ubuntu runners (22.04, 24.04, 26.04; amd64 and arm64), in ubuntu:* job containers
-# and in Enterprise Linux 9 and 10 containers (almalinux:*, rockylinux:*), where it runs as root
-# without sudo. The work is done by packaging/container/install-nt6.sh, which the CI image
-# ghcr.io/open-nt/nt6 uses too; a job that runs in that image needs no install step.
+# Works on the Ubuntu runners (22.04, 24.04, 26.04; amd64 and arm64), in ubuntu:* job containers,
+# in Enterprise Linux 9 and 10 containers (almalinux:*, rockylinux:*) and in archlinux containers
+# (x86_64), where it runs as root without sudo. The work is done by
+# packaging/container/install-nt6.sh, which the CI image ghcr.io/open-nt/nt6 uses too; a job that
+# runs in that image needs no install step.
 name: Set up Nt 6
-description: Installs Nt 6 (development files and tools) from packages.open-nt.org on Ubuntu or Enterprise Linux.
+description: Installs Nt 6 (development files and tools) from packages.open-nt.org on Ubuntu, Enterprise Linux or Arch Linux.
 
 inputs:
   version:
@@ -20,8 +21,9 @@ inputs:
     default: latest
   packages:
     description: >-
-      The Nt packages to install. The development package (libnt6-dev, or nt6-devel on Enterprise
-      Linux; either name works on both) also brings the libraries it needs to link.
+      The Nt packages to install. The development package (libnt6-dev, nt6-devel on Enterprise
+      Linux, nt6 on Arch Linux, which has the tools too; any of the names works everywhere) also
+      brings the libraries it needs to link.
     default: libnt6-dev nt6-tools
   toolchain:
     description: Also install CMake, the C++ compiler and Ninja.

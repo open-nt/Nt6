@@ -996,9 +996,8 @@ public:
     */
     bool isSymbol() const noexcept { return isSymbol(char32_t(ucs)); }
     /*!
-        Returns \c true if this is a printable character, that is, neither a
-        control character nor an unassigned code point; otherwise returns
-        \c false.
+        Returns \c true if this is a printable character, that is, of no category Other_* (a control or format
+        character, a surrogate, a private-use character or an unassigned code point); otherwise returns \c false.
     */
     bool isPrint() const noexcept { return isPrint(char32_t(ucs)); }
     /*!

@@ -1591,7 +1591,7 @@ void QListWidget::keyPressEvent(QKeyEvent *event) {
         [[fallthrough]];
     default:
         if (!(modifiers & (Qt::ControlModifier | Qt::AltModifier)) && !event->text().isEmpty() &&
-            event->text().at(0).isPrint()) {
+            QChar::isPrint(event->text().toUcs4().value(0))) {
             search(event->text());
             event->accept();
             return;

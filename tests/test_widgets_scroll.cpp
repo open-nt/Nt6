@@ -11,6 +11,7 @@
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qframe.h>
+#include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qheaderview.h>
 #include <QtWidgets/qlabel.h>
@@ -687,6 +688,20 @@ static void testNestedLayoutGrowth() {
     CHECK(box->height() >= 400 && contents->height() > 400);
     CHECK(area->verticalScrollBar()->maximum() > 0);
     delete area;
+}
+
+// A typed character outside the BMP (two UTF-16 units, the first a surrogate, which QChar::isPrint() refuses) is
+// printable text: the editors take it.
+static void testTypedEmoji() {
+    const QString emoji = QString::fromUcs4(U"\U0001F600");
+    QPlainTextEdit plain;
+    QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, emoji);
+    QCoreApplication::sendEvent(&plain, &press);
+    CHECK(plain.toPlainText() == emoji);
+    QLineEdit line;
+    QKeyEvent again(QEvent::KeyPress, 0, Qt::NoModifier, emoji);
+    QCoreApplication::sendEvent(&line, &again);
+    CHECK(line.text() == emoji);
 }
 
 static void testHeaderView() {
@@ -2041,6 +2056,7 @@ int main(int argc, char **argv) {
     testScrollArea();
     testScrollAreaWidget();
     testNestedLayoutGrowth();
+    testTypedEmoji();
     testHeaderView();
     testTableWidget();
     testTableToolTips();

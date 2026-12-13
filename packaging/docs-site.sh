@@ -114,7 +114,7 @@ done
 
 # The installer, if given, goes to download/; the downloads page shows its name, size and checksum.
 rm -rf "${output:?}/download"
-installer_name= installer_size= installer_sha= installer_commit=
+installer_name='' installer_size='' installer_sha='' installer_commit=''
 if [ -n "$installer" ]; then
     mkdir -p "$output/download"
     cp "$installer" "$output/download/"

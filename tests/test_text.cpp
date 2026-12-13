@@ -967,6 +967,11 @@ static void testUnicodeCharAndString() {
           QChar(u'\x7f').category() == QChar::Other_Control && QChar(0xe000).category() == QChar::Other_PrivateUse);
     CHECK(!QChar(u'\x07').isPrint() && QChar(u'ä').isPrint() && !QChar(0x0378).isPrint() &&
           QChar(0xfffe).isNonCharacter());
+    // As in Qt: no character of a category Other_* is printable; spaces and separators are.
+    CHECK(!QChar(0x00ad).isPrint() && !QChar(0x200b).isPrint() && !QChar(0xe000).isPrint() &&
+          !QChar(0xd83d).isPrint() && !QChar(0xfeff).isPrint() && !QChar::isPrint(char32_t(0x10ffff)));
+    CHECK(QChar(0x00a0).isPrint() && QChar(0x2028).isPrint() && QChar(0x3000).isPrint() && QChar(0xfffd).isPrint() &&
+          QChar::isPrint(char32_t(0x1f600)));
     CHECK(QChar(u'ẞ').toCaseFolded() == u'ß' && QChar(u'Σ').toCaseFolded() == u'σ' &&
           QChar(u'ς').toCaseFolded() == u'σ');
     CHECK(QChar(u'ß').toUpper() == u'ß'); // the simple mapping has no single-character uppercase

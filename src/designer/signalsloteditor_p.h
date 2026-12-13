@@ -9,7 +9,7 @@
 #include <QtWidgets/qwidget.h>
 
 class QTableWidget;
-class QPushButton;
+class QToolButton;
 
 namespace QtDesignerPrivate {
 
@@ -31,10 +31,10 @@ private:
     void updateButtons();
 
     QTableWidget *m_table;
-    QPushButton *m_addButton;
-    QPushButton *m_changeButton;
-    QPushButton *m_removeButton;
-    QPushButton *m_slotsButton;
+    QToolButton *m_addButton;
+    QToolButton *m_changeButton;
+    QToolButton *m_removeButton;
+    QToolButton *m_slotsButton;
     QPointer<FormWindow> m_form;
 };
 

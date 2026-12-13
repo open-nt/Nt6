@@ -10,7 +10,7 @@
 #include <QtWidgets/qwidget.h>
 
 class QTreeWidget;
-class QPushButton;
+class QToolButton;
 
 namespace QtDesignerPrivate {
 
@@ -39,7 +39,7 @@ private:
     static void fill(QTreeWidget *tree, FormWindow *form);
 
     QTreeWidget *m_tree;
-    QPushButton *m_addButton, *m_newButton, *m_editButton, *m_removeButton;
+    QToolButton *m_addButton, *m_newButton, *m_editButton, *m_removeButton;
     QPointer<FormWindow> m_form;
 };
 

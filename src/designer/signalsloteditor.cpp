@@ -14,6 +14,9 @@
 #include <QtWidgets/qheaderview.h>
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qtablewidget.h>
+#include <QtWidgets/qtoolbutton.h>
+
+#include <tuple>
 
 namespace QtDesignerPrivate {
 
@@ -24,18 +27,21 @@ SignalSlotEditor::SignalSlotEditor(QWidget *parent) : QWidget(parent) {
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_addButton = new QPushButton(tr("Add"), this);
-    m_changeButton = new QPushButton(tr("Change..."), this);
-    m_removeButton = new QPushButton(tr("Delete"), this);
-    m_slotsButton = new QPushButton(tr("Slots..."), this);
+    m_addButton = new QToolButton(this);
+    m_changeButton = new QToolButton(this);
+    m_removeButton = new QToolButton(this);
+    m_slotsButton = new QToolButton(this);
     // A drawn icon on each button, as in the Resource Browser and the Action Editor.
-    const std::pair<QPushButton *, const char *> icons[] = {{m_addButton, "Action_New"},
-                                                            {m_changeButton, "Action_Edit"},
-                                                            {m_removeButton, "Action_Delete"},
-                                                            {m_slotsButton, "Action_ModeSignals"}};
-    for (const auto &[button, icon] : icons) {
+    const std::tuple<QToolButton *, const char *, QString> icons[] = {
+        {m_addButton, "Action_New", tr("Add")},
+        {m_changeButton, "Action_Edit", tr("Change...")},
+        {m_removeButton, "Action_Delete", tr("Delete")},
+        {m_slotsButton, "Action_ModeSignals", tr("Slots...")}};
+    for (const auto &[button, icon, toolTip] : icons) {
         button->setIcon(QtDesignerPrivate::drawnDesignerIcon(QLatin1String(icon)));
-        button->setIconSize(QSize(20, 20));
+        button->setIconSize(QSize(24, 24));
+        button->setToolTip(toolTip);
+        button->setAutoRaise(true);
     }
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(m_addButton);
@@ -47,13 +53,13 @@ SignalSlotEditor::SignalSlotEditor(QWidget *parent) : QWidget(parent) {
     // The buttons get room around and between them.
     layout->setContentsMargins(6, 6, 6, 6);
     layout->setSpacing(6);
-    buttons->setSpacing(8);
+    buttons->setSpacing(6);
     layout->addLayout(buttons);
     layout->addWidget(m_table);
-    connect(m_addButton, &QPushButton::clicked, this, &SignalSlotEditor::add);
-    connect(m_changeButton, &QPushButton::clicked, this, &SignalSlotEditor::change);
-    connect(m_removeButton, &QPushButton::clicked, this, &SignalSlotEditor::remove);
-    connect(m_slotsButton, &QPushButton::clicked, this, [this] {
+    connect(m_addButton, &QToolButton::clicked, this, &SignalSlotEditor::add);
+    connect(m_changeButton, &QToolButton::clicked, this, &SignalSlotEditor::change);
+    connect(m_removeButton, &QToolButton::clicked, this, &SignalSlotEditor::remove);
+    connect(m_slotsButton, &QToolButton::clicked, this, [this] {
         if (m_form)
             m_form->editDeclared();
     });

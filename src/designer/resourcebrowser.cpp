@@ -14,6 +14,7 @@
 #include <QtWidgets/qheaderview.h>
 #include <QtWidgets/qmessagebox.h>
 #include <QtWidgets/qpushbutton.h>
+#include <QtWidgets/qtoolbutton.h>
 #include <QtWidgets/qtablewidget.h>
 #include <QtWidgets/qtreewidget.h>
 
@@ -25,33 +26,34 @@ constexpr int ResourceRole = Qt::UserRole + 1;
 
 ResourceBrowser::ResourceBrowser(QWidget *parent) : QWidget(parent), m_tree(new QTreeWidget(this)) {
     m_tree->setHeaderHidden(true);
-    m_addButton = new QPushButton(tr("Add..."), this);
-    m_newButton = new QPushButton(tr("New..."), this);
-    m_editButton = new QPushButton(tr("Edit..."), this);
-    m_removeButton = new QPushButton(tr("Remove"), this);
-    m_addButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_Open")));
-    m_addButton->setIconSize(QSize(20, 20));
-    m_newButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_New")));
-    m_newButton->setIconSize(QSize(20, 20));
-    m_editButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_Edit")));
-    m_editButton->setIconSize(QSize(20, 20));
-    m_removeButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_Delete")));
-    m_removeButton->setIconSize(QSize(20, 20));
+    // Icon-only tool buttons with tooltips, as the tool bar of Qt Designer's browser.
+    auto makeButton = [this](const char *icon, const QString &toolTip) {
+        auto *b = new QToolButton(this);
+        b->setIcon(QtDesignerPrivate::drawnDesignerIcon(QLatin1String(icon)));
+        b->setIconSize(QSize(24, 24));
+        b->setToolTip(toolTip);
+        b->setAutoRaise(true);
+        return b;
+    };
+    m_addButton = makeButton("Action_Open", tr("Add..."));
+    m_newButton = makeButton("Action_New", tr("New..."));
+    m_editButton = makeButton("Action_Edit", tr("Edit..."));
+    m_removeButton = makeButton("Action_Delete", tr("Remove"));
     auto *buttons = new QHBoxLayout;
-    for (QPushButton *b : {m_addButton, m_newButton, m_editButton, m_removeButton})
+    for (QToolButton *b : {m_addButton, m_newButton, m_editButton, m_removeButton})
         buttons->addWidget(b);
     buttons->addStretch();
     auto *layout = new QVBoxLayout(this);
     // The buttons get room around and between them.
     layout->setContentsMargins(6, 6, 6, 6);
     layout->setSpacing(6);
-    buttons->setSpacing(8);
+    buttons->setSpacing(6);
     layout->addLayout(buttons);
     layout->addWidget(m_tree);
-    connect(m_addButton, &QPushButton::clicked, this, &ResourceBrowser::addFile);
-    connect(m_newButton, &QPushButton::clicked, this, &ResourceBrowser::newFile);
-    connect(m_editButton, &QPushButton::clicked, this, &ResourceBrowser::edit);
-    connect(m_removeButton, &QPushButton::clicked, this, &ResourceBrowser::remove);
+    connect(m_addButton, &QToolButton::clicked, this, &ResourceBrowser::addFile);
+    connect(m_newButton, &QToolButton::clicked, this, &ResourceBrowser::newFile);
+    connect(m_editButton, &QToolButton::clicked, this, &ResourceBrowser::edit);
+    connect(m_removeButton, &QToolButton::clicked, this, &ResourceBrowser::remove);
     connect(m_tree, &QTreeWidget::itemSelectionChanged, this, &ResourceBrowser::updateButtons);
     updateButtons();
 }

@@ -1015,6 +1015,55 @@ static void testSizeHelpersAndOptions() {
     CHECK(style->subElementRect(QStyle::SE_PushButtonContents, &option) == QRect(6, 3, 88, 14));
 }
 
+// A widget that resizes itself in its constructor, before its members are set (GVA ToolX's welcome page calls
+// setMinimumWidth() there): Qt sends it no resize event until it shows, so its resizeEvent() can use them.
+class ResizedInConstructor : public QWidget {
+public:
+    explicit ResizedInConstructor(QWidget *parent = nullptr) : QWidget(parent) {
+        setMinimumWidth(700);
+        resize(720, 300);
+        move(5, 6);
+        m_label = new QWidget(this);
+    }
+    QStringList log;
+    QSize lastOldSize{1, 1};
+
+protected:
+    void resizeEvent(QResizeEvent *e) override {
+        log << (m_label ? "resize" : "resize-before-built");
+        lastOldSize = e->oldSize();
+    }
+    void moveEvent(QMoveEvent *) override { log << (m_label ? "move" : "move-before-built"); }
+    void showEvent(QShowEvent *) override { log << "show"; }
+
+private:
+    QWidget *m_label = nullptr;
+};
+
+static void testPendingResizeEvents() {
+    ResizedInConstructor top;
+    CHECK(top.log.isEmpty() && top.size() == QSize(720, 300) && top.pos() == QPoint(5, 6));
+    top.setAttribute(Qt::WA_DontShowOnScreen);
+    top.show();
+    CHECK(top.log == QStringList({"move", "resize", "show"}) && !top.lastOldSize.isValid());
+    top.log.clear();
+    top.resize(740, 310); // shown: sent now, with the old size
+    CHECK(top.log == QStringList({"resize"}) && top.lastOldSize == QSize(720, 300));
+
+    // A child of a shown window, created hidden: its events wait until it shows, then come before its show event.
+    auto *child = new ResizedInConstructor(&top);
+    CHECK(child->log.isEmpty());
+    child->show();
+    CHECK(child->log == QStringList({"move", "resize", "show"}));
+    child->log.clear();
+    child->hide();
+    child->resize(730, 200);
+    CHECK(child->log.isEmpty());
+    child->show();
+    CHECK(child->log == QStringList({"resize", "show"}));
+    top.hide();
+}
+
 static void testWidgetBasics() {
     Probe top;
     CHECK(top.isWindow() && top.parentWidget() == nullptr && top.window() == &top && top.windowHandle() == nullptr);
@@ -1036,18 +1085,26 @@ static void testWidgetBasics() {
     CHECK(child.geometry() == QRect(10, 20, 150, 60) && child.pos() == QPoint(10, 20) &&
           child.size() == QSize(150, 60));
     CHECK(child.x() == 10 && child.y() == 20 && child.width() == 150 && child.height() == 60);
+    // As in Qt, a widget that is not visible gets its move and resize events later: when it shows, or is grabbed
+    // (the old size is then invalid). Several changes while hidden give one event each.
+    CHECK(child.log.isEmpty());
+    (void)child.grab();
     CHECK(child.log == QStringList({"move", "resize"}) && child.lastSize == QSize(150, 60) &&
-          child.lastOldSize == QSize(100, 30));
+          !child.lastOldSize.isValid());
     CHECK(child.lastMove == QPoint(10, 20));
     child.log.clear();
+    (void)child.grab(); // nothing pending
     child.setGeometry(10, 20, 150, 60); // no change
+    CHECK(child.log.isEmpty());
     child.move(QPoint(11, 20));
-    CHECK(child.log == QStringList({"move"}));
-    child.log.clear();
     child.resize(QSize(151, 61));
     child.resize(152, 61);
     child.move(12, 21);
-    CHECK(child.geometry() == QRect(12, 21, 152, 61) && child.log.size() == 3);
+    CHECK(child.geometry() == QRect(12, 21, 152, 61) && child.log.isEmpty());
+    (void)child.grab();
+    CHECK(child.log == QStringList({"move", "resize"}) && child.lastSize == QSize(152, 61) &&
+          child.lastMove == QPoint(12, 21));
+    child.log.clear();
     child.setGeometry(QRect(10, 10, -5, -5).normalized()); // normalized
     CHECK(child.width() >= 0);
     child.setGeometry(0, 0, 100, 30);
@@ -3419,6 +3476,7 @@ int main(int argc, char **argv) {
     testRender();
     testSizeHelpersAndOptions();
     testWidgetBasics();
+    testPendingResizeEvents();
     testVisibilityAndEnabled();
     testGeometryOfWindows();
     testPainting();

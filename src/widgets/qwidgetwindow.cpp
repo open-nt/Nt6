@@ -118,6 +118,7 @@ void QWidgetWindow::resizeEvent(QResizeEvent *event) {
     QWidget::Data &d = WidgetAccess::data(m_widget);
     d.geometry = geometry();
     d.geometrySet = true;
+    d.pendingResize = false; // this event supersedes one held back while the widget was hidden
     QResizeEvent resize(event->size(), event->oldSize());
     QCoreApplication::sendEvent(m_widget, &resize);
     WidgetAccess::inputAreaChanged(m_widget);
@@ -129,6 +130,7 @@ void QWidgetWindow::moveEvent(QMoveEvent *event) {
     QWidget::Data &d = WidgetAccess::data(m_widget);
     d.geometry = geometry();
     d.geometrySet = true;
+    d.pendingMove = false;
     QMoveEvent move(event->pos(), event->oldPos());
     QCoreApplication::sendEvent(m_widget, &move);
 }

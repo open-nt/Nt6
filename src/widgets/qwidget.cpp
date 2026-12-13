@@ -188,7 +188,37 @@ void WidgetAccess::paintTree(QWidget *top, const QRegion &region) {
     paintRecursive(top, QPoint(0, 0), QRect(QPoint(0, 0), top->size()), region);
 }
 
+void WidgetAccess::sendPendingMoveAndResizeEvents(QWidget *w, bool recursive) {
+    // The layouts these events run were skipped while hidden; as one pass, each widget is asked its hints once.
+    const QtPrivate::LayoutMemo::Scope pass;
+    QWidget::Data &d = *w->m_d;
+    if (d.pendingMove) {
+        d.pendingMove = false;
+        QMoveEvent move(d.geometry.topLeft(), QPoint());
+        QCoreApplication::sendEvent(w, &move);
+    }
+    if (d.pendingResize) {
+        d.pendingResize = false;
+        QResizeEvent resize(d.geometry.size(), QSize());
+        QCoreApplication::sendEvent(w, &resize);
+    }
+    if (recursive) {
+        for (QWidget *child : childWidgets(w))
+            if (!child->isWindow())
+                sendPendingMoveAndResizeEvents(child, true);
+    }
+}
+
+void WidgetAccess::prepareHiddenForPaint(QWidget *w) {
+    if (w->isVisible())
+        return;
+    activateLayout(w); // it may resize the widget to fit, which is held back as well
+    sendPendingMoveAndResizeEvents(w, true);
+}
+
 void WidgetAccess::sendShowEvents(QWidget *w) {
+    const QtPrivate::LayoutMemo::Scope pass;
+    sendPendingMoveAndResizeEvents(w, false);
     QShowEvent event;
     QCoreApplication::sendEvent(w, &event);
     for (QWidget *child : childWidgets(w))
@@ -790,6 +820,7 @@ void QWidget::setInputMethodHints(Qt::InputMethodHints hints) {
     \sa render()
 */
 QPixmap QWidget::grab(const QRect &rectangle) {
+    WidgetAccess::prepareHiddenForPaint(this);
     QRect r = rectangle;
     if (r.width() < 0)
         r.setWidth(width() - r.x());
@@ -898,6 +929,7 @@ void QWidget::render(QPainter *painter, const QPoint &targetOffset, const QRegio
                      RenderFlags renderFlags) {
     if (!painter || !painter->isActive() || size().isEmpty())
         return;
+    WidgetAccess::prepareHiddenForPaint(this);
     const QPaintDevice *device = painter->device();
     const qreal ratio = device && device->devicePixelRatio() > 0 ? device->devicePixelRatio() : 1.0;
     QImage image(QSize(qRound(width() * ratio), qRound(height() * ratio)), QImage::Format_ARGB32_Premultiplied);
@@ -934,6 +966,7 @@ void QWidget::render(QPaintDevice *target, const QPoint &targetOffset, const QRe
     (void)renderFlags;
     if (!target || target->paintingActive() || g_render.target)
         return;
+    WidgetAccess::prepareHiddenForPaint(this);
     WidgetAccess::activateLayout(this);
     const QRegion source = sourceRegion.isEmpty() ? QRegion(rect()) : sourceRegion.intersected(rect());
     g_render = {target, this, targetOffset};
@@ -1004,13 +1037,24 @@ void WidgetAccess::applyLocalGeometry(QWidget *w, const QRect &rect) {
         return;
     d.geometry = rect;
     d.geometrySet = true;
+    // As in Qt, a widget that is not visible gets no move or resize event now: they are sent when it shows. A widget
+    // resized in its own constructor (setMinimumWidth() does) so does not run its resizeEvent() before it is built.
+    const bool deliver = w->isVisible() || (w->window()->m_d->showing && w->isVisibleTo(w->window()));
     if (rect.topLeft() != old.topLeft()) {
-        QMoveEvent move(rect.topLeft(), old.topLeft());
-        QCoreApplication::sendEvent(w, &move);
+        if (deliver && !d.pendingMove) {
+            QMoveEvent move(rect.topLeft(), old.topLeft());
+            QCoreApplication::sendEvent(w, &move);
+        } else {
+            d.pendingMove = true;
+        }
     }
     if (rect.size() != old.size()) {
-        QResizeEvent resize(rect.size(), old.size());
-        QCoreApplication::sendEvent(w, &resize);
+        if (deliver && !d.pendingResize) {
+            QResizeEvent resize(rect.size(), old.size());
+            QCoreApplication::sendEvent(w, &resize);
+        } else {
+            d.pendingResize = true;
+        }
         if (QWidget *parent = up(w)) {
             if (parent->m_d->childChanged)
                 parent->m_d->childChanged(w);
@@ -1934,12 +1978,16 @@ void QWidget::setVisible(bool visible) {
                 m_d->window->setTransientParent(p->window()->windowHandle());
             if (m_d->window->isVisible())
                 return;
+            // As in Qt, the window is visible to its widgets from here: what show events and layouts change
+            // reaches them now, not later.
+            m_d->showing = true;
             if (!m_d->geometrySet)
                 adjustSize();
             m_d->window->setGeometry(m_d->geometry);
             WidgetAccess::activateLayout(this);
             WidgetAccess::sendShowEvents(this);
             m_d->window->show();
+            m_d->showing = false;
         } else {
             m_d->hiddenExplicitly = true;
             if (m_d->window)

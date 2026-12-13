@@ -14,6 +14,7 @@
 #include "qpa/qwindowsysteminterface_p.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <type_traits>
 
 static int g_failures = 0;
@@ -1480,6 +1481,35 @@ static void testWidgetTail() {
     CHECK(tabs.tabButton(1, QTabBar::RightSide) == close && close->parentWidget() == &tabs);
     CHECK(tabs.tabRect(1).contains(close->geometry()));
     CHECK(!tabs.expanding() && !tabs.drawBase() && tabs.documentMode());
+
+    // A status dot (GVA ToolX): an empty QLabel with a fixed size, whose size hint is the empty label's. The tab
+    // makes room for its fixed size and it sits inside its own tab, under every style; the application shows and
+    // hides it, and laying the tabs out again leaves that alone.
+    for (const char *styleName : {"NtAdwaita", "Fusion"}) {
+        QTabBar bar;
+        bar.setStyle(QStyleFactory::create(QLatin1String(styleName)));
+        bar.addTab("RTP");
+        bar.addTab("GigE");
+        auto *dot = new QLabel;
+        dot->setFixedSize(8, 8);
+        bar.setTabButton(0, QTabBar::RightSide, dot);
+        CHECK(!dot->isHidden()); // shown when set, as in Qt
+        bar.resize(bar.sizeHint());
+        bar.show();
+        settle();
+        const QRect first = bar.tabRect(0);
+        CHECK(dot->size() == QSize(8, 8) && first.adjusted(2, 2, -2, -2).contains(dot->geometry()));
+        CHECK(std::abs(dot->geometry().center().y() - first.center().y()) <= 1);
+        dot->hide();
+        bar.setCurrentIndex(1);
+        bar.resize(bar.width() + 20, bar.height());
+        settle();
+        CHECK(dot->isHidden());
+        bar.setTabVisible(0, false);
+        bar.setTabVisible(0, true);
+        CHECK(!dot->isHidden()); // a tab shown again shows its buttons, as in Qt
+        delete bar.style();
+    }
 }
 
 static void testViewTail() {

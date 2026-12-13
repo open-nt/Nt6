@@ -39,6 +39,10 @@ struct QWidget::Data {
     bool hiddenExplicitly = false; // hide() was called
     bool polished = false;         // the style polished it (ensurePolished())
     bool pendingShow = false;      // created below a visible parent, not shown yet
+    // Moved or resized while not visible: the move or resize event is sent when it shows (or is grabbed), as in Qt.
+    bool pendingMove = false;
+    bool pendingResize = false;
+    bool showing = false; // a window between show() and its platform window appearing: counts as visible
     bool shownOffscreen = false;   // a window shown with Qt::WA_DontShowOnScreen, which has no platform window
     bool disabled = false;         // setEnabled(false) on this widget
     QString title;
@@ -151,6 +155,10 @@ struct WidgetAccess {
     static void renderRecursive(QWidget *w, const QPoint &origin, const QRect &parentVisible, const QRegion &dirty);
     static void applyLocalGeometry(QWidget *w, const QRect &rect);
     static void sendShowEvents(QWidget *w);
+    // Sends the move and resize events held back while `w` was not visible; with `recursive`, for its children too.
+    static void sendPendingMoveAndResizeEvents(QWidget *w, bool recursive);
+    // Before a widget that is not visible is grabbed or rendered: its layout, then the events held back.
+    static void prepareHiddenForPaint(QWidget *w);
     static void sendHideEvents(QWidget *w);
     static void windowActivated(QWidget *top, bool active);
     static void setUnderMouse(QWidget *w, bool under);

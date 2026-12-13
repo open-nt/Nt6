@@ -46,6 +46,21 @@ void drawMnemonicText(QPainter *p, const QRect &rect, int flags, const QString &
 
 namespace {
 
+// The part of a tab at the top or bottom that its text is centred in: what its buttons leave.
+QRect tabTextRect(const QStyleOptionTab *tab) {
+    QRect r = tab->rect;
+    const bool across = tab->shape == QTabBar::RoundedNorth || tab->shape == QTabBar::RoundedSouth ||
+                        tab->shape == QTabBar::TriangularNorth || tab->shape == QTabBar::TriangularSouth;
+    if (!across)
+        return r;
+    if (tab->leftButtonSize.isValid() && tab->leftButtonSize.width() > 0)
+        r.setLeft(r.left() + tab->leftButtonSize.width() + 4);
+    if (tab->rightButtonSize.isValid() && tab->rightButtonSize.width() > 0)
+        r.setRight(r.right() - tab->rightButtonSize.width() - 4);
+    return r;
+}
+
+
 using QtPrivate::drawMnemonicText;
 
 QPalette::ColorGroup groupOf(const QStyleOption *option) {
@@ -392,8 +407,9 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
         break;
     case CE_TabBarTabLabel:
         if (const auto *tab = qstyleoption_cast<const QStyleOptionTab *>(option))
-            proxy()->drawItemText(painter, tab->rect, Qt::AlignCenter, tab->palette, tab->state & State_Enabled,
-                                  QtPrivate::withoutMnemonics(tab->text), QPalette::WindowText);
+            proxy()->drawItemText(painter, tabTextRect(tab), Qt::AlignCenter, tab->palette,
+                                  tab->state & State_Enabled, QtPrivate::withoutMnemonics(tab->text),
+                                  QPalette::WindowText);
         break;
     case CE_ComboBoxLabel:
         if (const auto *combo = qstyleoption_cast<const QStyleOptionComboBox *>(option)) {

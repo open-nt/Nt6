@@ -995,6 +995,9 @@ static void testMenuBarCornersAndTreeAnimation() {
     left->setFixedSize(30, 10);
     bar.setCornerWidget(left, Qt::TopLeftCorner);
     CHECK(bar.cornerWidget(Qt::TopLeftCorner) == left && bar.sizeHint().width() == plain.width() + 70);
+    // Shown, as in Qt: a hidden widget gets its resize event, which places the corners, when it shows.
+    bar.setAttribute(Qt::WA_DontShowOnScreen);
+    bar.show();
     bar.resize(300, bar.sizeHint().height());
     CHECK(right->geometry().right() == 299 && left->x() == 0);
     CHECK(bar.actionGeometry(bar.actions().first()).left() >= 30);
@@ -1910,6 +1913,7 @@ static void testLabelAndSmallClassExtras() {
     auto *grip = dialog.findChild<QSizeGrip *>();
     CHECK(dialog.isSizeGripEnabled() && grip && grip->geometry().bottomRight() == QPoint(199, 149));
     dialog.resize(300, 200);
+    (void)dialog.grab(); // hidden: the resize event that moves the grip is sent when it is shown or grabbed, as in Qt
     CHECK(grip->geometry().bottomRight() == QPoint(299, 199));
     dialog.setSizeGripEnabled(false);
     CHECK(!dialog.isSizeGripEnabled());

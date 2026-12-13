@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include "signalsloteditor_p.h"
 
+#include "widgetbox_p.h"
+
 #include <QtCore/qmetaobject.h>
 #include <QtGui/qundostack.h>
 #include <QtWidgets/qboxlayout.h>
@@ -25,10 +27,19 @@ SignalSlotEditor::SignalSlotEditor(QWidget *parent) : QWidget(parent) {
     m_addButton = new QPushButton(tr("Add"), this);
     m_changeButton = new QPushButton(tr("Change..."), this);
     m_removeButton = new QPushButton(tr("Delete"), this);
+    m_slotsButton = new QPushButton(tr("Slots..."), this);
+    // A drawn icon on each button, as in the Resource Browser and the Action Editor.
+    const std::pair<QPushButton *, const char *> icons[] = {{m_addButton, "Action_New"},
+                                                            {m_changeButton, "Action_Edit"},
+                                                            {m_removeButton, "Action_Delete"},
+                                                            {m_slotsButton, "Action_ModeSignals"}};
+    for (const auto &[button, icon] : icons) {
+        button->setIcon(QtDesignerPrivate::drawnDesignerIcon(QLatin1String(icon)));
+        button->setIconSize(QSize(20, 20));
+    }
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(m_addButton);
     buttons->addWidget(m_changeButton);
-    m_slotsButton = new QPushButton(tr("Slots..."), this);
     buttons->addWidget(m_removeButton);
     buttons->addWidget(m_slotsButton);
     buttons->addStretch();

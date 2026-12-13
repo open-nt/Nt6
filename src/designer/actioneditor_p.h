@@ -10,7 +10,8 @@
 #include <QtWidgets/qwidget.h>
 
 class QTableWidget;
-class QPushButton;
+class QToolButton;
+class QLineEdit;
 
 namespace QtDesignerPrivate {
 
@@ -35,12 +36,14 @@ private:
     void addToWidget();
     QString currentName() const;
     void updateButtons();
+    void applyFilter();
 
     QTableWidget *m_table;
-    QPushButton *m_addButton;
-    QPushButton *m_changeButton;
-    QPushButton *m_removeButton;
-    QPushButton *m_useButton;
+    QToolButton *m_addButton;
+    QToolButton *m_changeButton;
+    QToolButton *m_removeButton;
+    QToolButton *m_useButton;
+    QLineEdit *m_filter;
     QPointer<FormWindow> m_form;
     QPoint m_press;
 };

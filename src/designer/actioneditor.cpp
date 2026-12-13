@@ -23,49 +23,71 @@
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qtablewidget.h>
 #include <QtWidgets/qtoolbar.h>
+#include <QtWidgets/qtoolbutton.h>
 
 namespace QtDesignerPrivate {
 
-ActionEditor::ActionEditor(QWidget *parent) : QWidget(parent), m_table(new QTableWidget(0, 4, this)) {
-    m_table->setHorizontalHeaderLabels({tr("Name"), tr("Text"), tr("Shortcut"), tr("Used In")});
+ActionEditor::ActionEditor(QWidget *parent) : QWidget(parent), m_table(new QTableWidget(0, 6, this)) {
+    // As in Qt Designer: the name with a picture of the icon, whether the action is in use, and its settings.
+    m_table->setHorizontalHeaderLabels(
+        {tr("Name"), tr("Used"), tr("Text"), tr("Shortcut"), tr("Checkable"), tr("ToolTip")});
     m_table->horizontalHeader()->setStretchLastSection(true);
     m_table->verticalHeader()->hide();
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_addButton = new QPushButton(tr("New..."), this);
-    m_changeButton = new QPushButton(tr("Edit..."), this);
-    m_removeButton = new QPushButton(tr("Delete"), this);
-    m_useButton = new QPushButton(tr("Add to..."), this);
-    m_addButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_New")));
-    m_addButton->setIconSize(QSize(20, 20));
-    m_changeButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_Edit")));
-    m_changeButton->setIconSize(QSize(20, 20));
-    m_removeButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_Delete")));
-    m_removeButton->setIconSize(QSize(20, 20));
-    m_useButton->setIcon(QtDesignerPrivate::drawnDesignerIcon(QStringLiteral("Action_AddTo")));
-    m_useButton->setIconSize(QSize(20, 20));
+    m_table->setShowGrid(true);
+    // Tool buttons with a picture each, as the tool bar of Qt Designer's editor.
+    auto makeButton = [this](const char *icon, const QString &toolTip) {
+        auto *b = new QToolButton(this);
+        b->setIcon(QtDesignerPrivate::drawnDesignerIcon(QLatin1String(icon)));
+        b->setIconSize(QSize(24, 24));
+        b->setToolTip(toolTip);
+        b->setAutoRaise(true);
+        return b;
+    };
+    m_addButton = makeButton("Action_New", tr("New..."));
+    m_changeButton = makeButton("Action_Edit", tr("Edit..."));
+    m_removeButton = makeButton("Action_Delete", tr("Delete"));
+    m_useButton = makeButton("Action_AddTo", tr("Add to..."));
+    m_filter = new QLineEdit(this);
+    m_filter->setPlaceholderText(tr("Filter"));
+    m_filter->setClearButtonEnabled(true);
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(m_addButton);
     buttons->addWidget(m_changeButton);
     buttons->addWidget(m_removeButton);
     buttons->addWidget(m_useButton);
     buttons->addStretch();
+    buttons->addWidget(m_filter, 1);
     auto *layout = new QVBoxLayout(this);
-    // The buttons get room around and between them.
     layout->setContentsMargins(6, 6, 6, 6);
     layout->setSpacing(6);
-    buttons->setSpacing(8);
+    buttons->setSpacing(6);
     layout->addLayout(buttons);
     layout->addWidget(m_table);
     m_table->viewport()->installEventFilter(this); // a drag of a row onto a menu or a tool bar of the form
-    connect(m_addButton, &QPushButton::clicked, this, &ActionEditor::add);
-    connect(m_changeButton, &QPushButton::clicked, this, &ActionEditor::change);
-    connect(m_removeButton, &QPushButton::clicked, this, &ActionEditor::remove);
-    connect(m_useButton, &QPushButton::clicked, this, &ActionEditor::addToWidget);
+    connect(m_addButton, &QToolButton::clicked, this, &ActionEditor::add);
+    connect(m_changeButton, &QToolButton::clicked, this, &ActionEditor::change);
+    connect(m_removeButton, &QToolButton::clicked, this, &ActionEditor::remove);
+    connect(m_useButton, &QToolButton::clicked, this, &ActionEditor::addToWidget);
+    connect(m_filter, &QLineEdit::textChanged, this, &ActionEditor::applyFilter);
     connect(m_table, &QTableWidget::itemSelectionChanged, this, &ActionEditor::updateButtons);
     connect(m_table, &QTableWidget::cellDoubleClicked, this, [this] { change(); });
     updateButtons();
+}
+
+// Only the actions that have the filter text in their name, text, shortcut or tool tip are shown.
+void ActionEditor::applyFilter() {
+    const QString needle = m_filter->text().trimmed();
+    for (int row = 0; row < m_table->rowCount(); ++row) {
+        bool match = needle.isEmpty();
+        for (int col = 0; col < m_table->columnCount() && !match; ++col) {
+            const QTableWidgetItem *item = m_table->item(row, col);
+            match = item && item->text().contains(needle, Qt::CaseInsensitive);
+        }
+        m_table->setRowHidden(row, !match);
+    }
 }
 
 bool ActionEditor::eventFilter(QObject *watched, QEvent *event) {
@@ -110,13 +132,28 @@ void ActionEditor::rebuild() {
         m_table->setRowCount(int(names.size()));
         for (int i = 0; i < names.size(); ++i) {
             const ActionInfo a = m_form->actionInfo(names.at(i));
-            const QString texts[] = {a.name, a.text, a.shortcut, m_form->actionUsers(a.name).join(QLatin1String(", "))};
-            for (int col = 0; col < 4; ++col)
-                m_table->setItem(i, col, new QTableWidgetItem(texts[col]));
+            auto *nameItem = new QTableWidgetItem(a.name);
+            if (!a.icon.isEmpty())
+                nameItem->setIcon(QIcon(a.icon));
+            m_table->setItem(i, 0, nameItem);
+            const QStringList users = m_form->actionUsers(a.name);
+            auto *used = new QTableWidgetItem;
+            used->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+            used->setCheckState(users.isEmpty() ? Qt::Unchecked : Qt::Checked);
+            used->setToolTip(users.join(QLatin1String(", ")));
+            m_table->setItem(i, 1, used);
+            m_table->setItem(i, 2, new QTableWidgetItem(a.text));
+            m_table->setItem(i, 3, new QTableWidgetItem(a.shortcut));
+            auto *checkable = new QTableWidgetItem;
+            checkable->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+            checkable->setCheckState(a.checkable ? Qt::Checked : Qt::Unchecked);
+            m_table->setItem(i, 4, checkable);
+            m_table->setItem(i, 5, new QTableWidgetItem(a.toolTip));
             if (a.name == current)
                 m_table->selectRow(i);
         }
     }
+    applyFilter();
     updateButtons();
 }
 

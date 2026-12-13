@@ -452,7 +452,6 @@ void PropertyEditor::setFormWindow(FormWindow *form) {
 }
 
 void PropertyEditor::fill(QTreeWidgetItem *item, const QVariant &value, const QMetaProperty &meta, bool editable) {
-    item->takeChildren();
     qDeleteAll(item->takeChildren());
     item->setData(1, Qt::CheckStateRole, QVariant());
     Qt::ItemFlags flags = Qt::ItemIsEnabled | Qt::ItemIsSelectable;

@@ -114,6 +114,11 @@
     \c ComponentsTreeView, \c AcceptLicenseCheckBox and so on). The wizard is QInstaller::PackageManagerGui, in
     the library Nt Installer GUI (\c{Nt::InstallerGui}).
 
+    Two things are Nt's own. With a \c{<StyleSheet>}, the list of steps takes the text color of the palette, so
+    \c{QWidget#StepList \{ color: white; \}} sets it; the steps still ahead are fainter. And a package may have a
+    picture, \c icon.png in its \c meta directory: the components page shows it in the tree and, larger, above the
+    description of the selected component (\c ComponentIconLabel). A package without one shows its parent's.
+
     \section1 With CPack
 
     CPack's \c IFW generator writes the configuration and the packages of the Qt Installer Framework from a CMake

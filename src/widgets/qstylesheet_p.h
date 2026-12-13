@@ -18,6 +18,9 @@ namespace QtPrivate {
 struct StyleSheetRule {
     std::optional<QColor> color;
     std::optional<QColor> background;
+    // selection-background-color and selection-color: the Highlight and HighlightedText of the palette.
+    std::optional<QColor> selectionBackground;
+    std::optional<QColor> selectionColor;
     std::optional<int> borderWidth;
     std::optional<QColor> borderColor;
     std::optional<int> borderRadius;

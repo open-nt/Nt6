@@ -100,6 +100,10 @@ int main(int argc, char **argv) {
     writeFile(packages + QStringLiteral("/com.vendor.product/meta/license.txt"),
               "Permission is hereby granted\nto test.\n\nConditions:\n- one\n- two\n    indented\n");
     writeFile(packages + QStringLiteral("/com.vendor.product/data/bin/app"), "#!/bin/sh\n");
+    // the picture of the product (Nt's own): its parts show it too, the tools have none
+    QImage productIcon(32, 32, QImage::Format_ARGB32);
+    productIcon.fill(QColor(0x20, 0xC0, 0x40));
+    CHECK(productIcon.save(packages + QStringLiteral("/com.vendor.product/meta/icon.png")));
     writeFile(packages + QStringLiteral("/com.vendor.product.docs/meta/package.xml"),
               packageXml("Documentation", "<Default>true</Default>\n"));
     writeFile(packages + QStringLiteral("/com.vendor.product.docs/data/doc/index.html"), "<html/>\n");
@@ -172,13 +176,21 @@ int main(int argc, char **argv) {
         auto *description = gui.currentPageWidget()->findChild<QLabel *>(QStringLiteral("ComponentDescriptionLabel"));
         tree->setCurrentItem(examples);
         CHECK(description->text().startsWith(QStringLiteral("The Examples")));
+        auto *icon = gui.currentPageWidget()->findChild<QLabel *>(QStringLiteral("ComponentIconLabel"));
+        CHECK(icon != nullptr && icon->isVisible()); // the product's, inherited
+        CHECK(!product->icon(0).isNull() && !docs->icon(0).isNull());
+        QTreeWidgetItem *tools = itemNamed(tree, QStringLiteral("Tools"));
+        CHECK(tools != nullptr && tools->icon(0).isNull());
+        tree->setCurrentItem(tools);
+        CHECK(!icon->isVisible());
+        tree->setCurrentItem(examples);
         shot(&gui, QStringLiteral("3-components"));
         examples->setCheckState(0, Qt::Checked);
         CHECK(product->checkState(0) == Qt::Checked);
         product->setCheckState(0, Qt::Unchecked);
         CHECK(docs->checkState(0) == Qt::Unchecked && examples->checkState(0) == Qt::Unchecked);
         CHECK(gui.isButtonEnabled(QWizard::NextButton));
-        QTreeWidgetItem *tools = itemNamed(tree, QStringLiteral("Tools"));
+        tools = itemNamed(tree, QStringLiteral("Tools"));
         CHECK(tools != nullptr && tools->checkState(0) == Qt::Checked);
         tools->setCheckState(0, Qt::Unchecked);
         CHECK(!gui.isButtonEnabled(QWizard::NextButton)); // nothing to install

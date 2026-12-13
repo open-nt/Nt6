@@ -9,6 +9,8 @@
 #include <QtGui/qwindow.h>
 #include <QtWidgets/qstatusbar.h>
 #include <QtWidgets/qtoolbutton.h>
+#include <QtWidgets/qtreewidget.h>
+#include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qabstractbutton.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
@@ -2182,6 +2184,21 @@ static void testStyleSheets() {
     button->setChecked(true);
     CHECK(buttonInk(button) == QColor(7, 8, 9));
     top.setStyleSheet(QString());
+
+    // The background of a scroll area is its viewport's, the Base of the palette, and the selection colours are its
+    // Highlight and HighlightedText; elsewhere the background stays a box and Base is left alone
+    auto *tree = new QTreeWidget(&top);
+    auto *edit = new QLineEdit(&top);
+    const QColor base = tree->palette().color(QPalette::Base);
+    top.setStyleSheet(QStringLiteral("QTreeWidget { background-color: #00152B; selection-background-color: #0B3D6E;"
+                                     " selection-color: #FFFFFF } QLabel, QLineEdit { background-color: #00152B }"));
+    CHECK(edit->palette().color(QPalette::Base) == QColor(0x00, 0x15, 0x2B));
+    CHECK(tree->palette().color(QPalette::Base) == QColor(0x00, 0x15, 0x2B));
+    CHECK(tree->palette().color(QPalette::Highlight) == QColor(0x0B, 0x3D, 0x6E) &&
+          tree->palette().color(QPalette::HighlightedText) == QColor(Qt::white));
+    CHECK(label->palette().color(QPalette::Base) == base);
+    top.setStyleSheet(QString());
+    CHECK(tree->palette().color(QPalette::Base) == base);
 
     // A tool button with a background from a style sheet shows it, also when checked: a color swatch.
     QToolButton swatch;

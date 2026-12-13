@@ -7,6 +7,8 @@
 
 #include <memory>
 
+class QPainter;
+
 namespace QInstaller {
 
 class PackageManagerGuiPrivate;
@@ -61,6 +63,8 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
+    void paintLogo(QPainter *painter);
+
     friend class PackageManagerGuiPrivate;
     std::unique_ptr<PackageManagerGuiPrivate> d;
 };

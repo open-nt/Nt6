@@ -5,12 +5,14 @@
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdir.h>
+#include <QtCore/qhash.h>
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qlocale.h>
 #include <QtCore/qprocess.h>
 #include <QtCore/qtimer.h>
 #include <QtGui/qbrush.h>
 #include <QtGui/qevent.h>
+#include <QtGui/qicon.h>
 #include <QtGui/qpainter.h>
 #include <QtGui/qpixmap.h>
 #include <QtInstaller/component.h>
@@ -102,7 +104,7 @@ QLabel *textLabel(const QString &text, QWidget *parent) {
 
 class StepList : public QWidget {
 public:
-    explicit StepList(PackageManagerGui *gui) : QWidget(gui), m_gui(gui) {
+    StepList(PackageManagerGui *gui, bool themed) : QWidget(gui), m_gui(gui), m_themed(themed) {
         setFixedWidth(kSideWidth);
         setObjectName(QStringLiteral("StepList"));
     }
@@ -122,8 +124,16 @@ protected:
             QFont f = font();
             f.setBold(id == current);
             painter.setFont(f);
-            // what lies ahead is in the accent color, what is done and where we are in the text color
-            painter.setPen(reached ? kNeon : kOnPine);
+            // What lies ahead is in the accent color, what is done and where we are in the text color. Under the
+            // installer's own style sheet the colors come from the palette (its "color"), what lies ahead dimmed.
+            if (m_themed) {
+                painter.setPen(reached ? kNeon : kOnPine);
+            } else {
+                QColor text = palette().color(QPalette::WindowText);
+                if (reached)
+                    text.setAlphaF(0.55);
+                painter.setPen(text);
+            }
             painter.drawText(QRect(20, y, width() - 28, 26), Qt::AlignLeft | Qt::AlignVCenter, page->title());
             if (id == current)
                 reached = true;
@@ -133,6 +143,7 @@ protected:
 
 private:
     PackageManagerGui *m_gui;
+    bool m_themed;
 };
 
 // ---- Pages ---------------------------------------------------------------------------------------------------------
@@ -282,11 +293,26 @@ public:
         m_tree->setObjectName(QStringLiteral("ComponentsTreeView"));
         m_tree->setHeaderHidden(true);
         m_tree->setColumnCount(1);
+        m_tree->setIconSize(QSize(kTreeIconSize, kTreeIconSize));
         row->addWidget(m_tree, 3);
-        m_description = textLabel(QString(), this);
+        // The details of the current component: its icon (an Nt extension, the file icon.png in the meta data
+        // of the package or of a package above it) over its description.
+        auto *details = new QWidget(this);
+        details->setObjectName(QStringLiteral("ComponentDetailsPanel"));
+        auto *detailsLayout = new QVBoxLayout(details);
+        detailsLayout->setContentsMargins(0, 0, 0, 0);
+        m_icon = new QLabel(details);
+        m_icon->setObjectName(QStringLiteral("ComponentIconLabel"));
+        m_icon->setAlignment(Qt::AlignCenter);
+        m_icon->setFixedHeight(kDetailsIconSize + 16);
+        m_icon->hide();
+        detailsLayout->addWidget(m_icon);
+        m_description = textLabel(QString(), details);
         m_description->setObjectName(QStringLiteral("ComponentDescriptionLabel"));
+        m_description->setAlignment(Qt::AlignLeft | Qt::AlignTop);
         m_description->setMinimumWidth(150);
-        row->addWidget(m_description, 2);
+        detailsLayout->addWidget(m_description, 1);
+        row->addWidget(details, 2);
         layout->addLayout(row, 1);
         m_size = new QLabel(this);
         m_size->setObjectName(QStringLiteral("ComponentSizeLabel"));
@@ -294,8 +320,13 @@ public:
 
         connect(m_tree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem *item, int) { changed(item); });
         connect(m_tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item, QTreeWidgetItem *) {
-            const Component *component = item ? componentOf(item) : nullptr;
+            Component *component = item ? componentOf(item) : nullptr;
             m_description->setText(component ? component->value(QStringLiteral("Description")) : QString());
+            const QPixmap icon = component ? iconOf(component) : QPixmap();
+            m_icon->setVisible(!icon.isNull());
+            if (!icon.isNull())
+                m_icon->setPixmap(icon.scaled(kDetailsIconSize, kDetailsIconSize, Qt::KeepAspectRatio,
+                                              Qt::SmoothTransformation));
         });
         connect(defaults, &QPushButton::clicked, this, [this] { setAll(Defaults); });
         connect(all, &QPushButton::clicked, this, [this] { setAll(Everything); });
@@ -365,6 +396,9 @@ private:
         auto *item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(m_tree);
         item->setText(0, component->displayName());
         item->setData(0, kNameRole, component->name());
+        const QPixmap icon = iconOf(component);
+        if (!icon.isNull())
+            item->setIcon(0, QIcon(icon));
         Qt::ItemFlags flags = Qt::ItemIsSelectable | Qt::ItemIsUserCheckable;
         if (!fixed(component))
             flags |= Qt::ItemIsEnabled;
@@ -464,9 +498,30 @@ private:
                         QStringLiteral(" on your hard disk drive."));
     }
 
+    // The icon of a component: icon.png in its meta data, else that of the package above it.
+    QPixmap iconOf(Component *component) {
+        const auto found = m_icons.constFind(component->name());
+        if (found != m_icons.cend())
+            return *found;
+        QString problem;
+        const QByteArray data = PackageManagerCorePrivate::get(packageManagerCore())
+                                    ->metaFile(component->name(), QStringLiteral("icon.png"), &problem);
+        QPixmap icon;
+        if (data.isEmpty() || !icon.loadFromData(data)) {
+            if (Component *parent = component->parentComponent())
+                icon = iconOf(parent);
+        }
+        m_icons.insert(component->name(), icon);
+        return icon;
+    }
+
+    static constexpr int kDetailsIconSize = 112;
+    static constexpr int kTreeIconSize = 22;
     QTreeWidget *m_tree;
+    QLabel *m_icon;
     QLabel *m_description;
     QLabel *m_size;
+    QHash<QString, QPixmap> m_icons;
     QList<QTreeWidgetItem *> m_items;
     bool m_updating = false;
 };
@@ -906,12 +961,19 @@ void PackageManagerPage::leaving() {}
     The wizard has a look of its own, dark with the accent color of Nt, set as a style sheet;
     defaultStyleSheet() returns it. A \c{<StyleSheet>} in the configuration of the installer replaces it, a
     \c{<Logo>} is shown at the top right, and \c{<WizardDefaultWidth>} and \c{<WizardDefaultHeight>} give the size.
+    Under such a style sheet the list of pages takes its colors from the palette, so the style sheet colors it with
+    \c{QWidget#StepList \{ color: ... \}}; the pages still ahead are drawn fainter.
+
+    A package may carry a picture of itself: the file \c icon.png in its \c meta directory. The page of the
+    components shows it beside the package in the tree and above the description of the current one; a package
+    without one shows that of the package above it.
 
     \differences
     One class makes the pages for both kinds of program; there are no \c InstallerGui and \c MaintenanceGui. The
     installation runs in the thread of the wizard, which handles events between the steps. There are no control
     scripts, no settings dialog, no translations, no \c{<Watermark>}, \c{<Banner>} or \c{<Background>} pictures and
-    no pages from \c{.ui} files. The maintenance tool removes components; it does not add or update them.
+    no pages from \c{.ui} files. The maintenance tool removes components; it does not add or update them. The
+    \c icon.png of a package is Nt's own; Qt's installers ignore it.
     \enddifferences
 
     \sa QInstaller::PackageManagerPage, QInstaller::PackageManagerCore
@@ -971,7 +1033,7 @@ PackageManagerGui::PackageManagerGui(PackageManagerCore *core, QWidget *parent)
     d->finished = new FinishedPage(core, installer);
     setPage(PackageManagerCore::InstallationFinished, d->finished);
 
-    d->steps = new StepList(this);
+    d->steps = new StepList(this, d->themed);
     setSideWidget(d->steps);
     connect(this, &QWizard::currentIdChanged, this, [this] { d->steps->update(); });
     connect(this, &QDialog::accepted, this, [this] {
@@ -1097,11 +1159,16 @@ QProgressBar::chunk { background-color: #3FD9B4; }
 /*!
     \reimp
 
-    Paints the ground of the wizard and the logo of the installer, unless a style sheet of the installer does.
+    Paints the ground of the wizard, unless a style sheet of the installer does, and the logo of the installer.
 */
 void PackageManagerGui::paintEvent(QPaintEvent *event) {
     if (!d->themed) {
+        // the style sheet draws the ground; the logo still goes at the top right
         QWizard::paintEvent(event);
+        if (!d->logo.isNull()) {
+            QPainter painter(this);
+            paintLogo(&painter);
+        }
         return;
     }
     QPainter painter(this);
@@ -1121,12 +1188,15 @@ void PackageManagerGui::paintEvent(QPaintEvent *event) {
     glow.setColorAt(1.0, outer);
     painter.fillRect(rect(), glow);
     painter.setPen(kLine);
-    if (!d->logo.isNull()) {
-        const int side = 44;
-        const QSize size = d->logo.size().scaled(160, side, Qt::KeepAspectRatio);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.drawPixmap(QRect(width() - size.width() - 20, 12, size.width(), size.height()), d->logo);
-    }
+    if (!d->logo.isNull())
+        paintLogo(&painter);
+}
+
+// 44 pixels high at most, 20 from the right and 12 from the top.
+void PackageManagerGui::paintLogo(QPainter *painter) {
+    const QSize size = d->logo.size().scaled(160, 44, Qt::KeepAspectRatio);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform);
+    painter->drawPixmap(QRect(width() - size.width() - 20, 12, size.width(), size.height()), d->logo);
 }
 
 } // namespace QInstaller

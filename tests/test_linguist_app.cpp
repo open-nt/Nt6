@@ -1321,6 +1321,85 @@ static void testLengthVariants(const QString &dir) {
     }
 }
 
+// NCR mode and zoom, as Qt Linguist 6.10 has them. NCR mode shows the characters of the translation fields that are not
+// printable (QChar::isPrint()), other than tab and line feed, as "&#x<hex>;", each UTF-16 unit on its own; what is typed
+// is kept with its references decoded, in NCR mode or not; out of NCR mode the references of a translation show as their
+// characters; another message is shown out of NCR mode. Zoom makes the text fields int(base x 1.2^n) points, from 7 to 32.
+static void testNcrAndZoom(const QString &dir) {
+    CHECK(MessageEditor::toNcr(QStringLiteral("a\tb\nc\u00add\u00a0e")) == QStringLiteral("a\tb\nc&#xad;d\u00a0e"));
+    CHECK(MessageEditor::toNcr(QString::fromUcs4(U"\U0001F600")) == QStringLiteral("&#xd83d;&#xde00;"));
+    CHECK(MessageEditor::fromNcr(QStringLiteral("&#65;&#X42;&#x43;&amp;&#0;&#xd83d;&#xde00;")) ==
+          QStringLiteral("ABC&amp;&#0;") + QString::fromUcs4(U"\U0001F600"));
+    const QString ts = writeFile(
+        dir + QStringLiteral("/ncr_de.ts"),
+        QByteArray("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\" "
+                   "language=\"de_DE\">\n<context>\n    <name>Main</name>\n    <message>\n        <source>Open "
+                   "café&#xad;</source>\n        <translation type=\"unfinished\">Öffne&#xad;ü&#x1f600; "
+                   "x&amp;#x41;y</translation>\n    </message>\n    <message>\n        <source>Two</source>\n"
+                   "        <translation type=\"unfinished\"></translation>\n    </message>\n</context>\n</TS>\n"));
+    MainWindow window;
+    window.resize(900, 900);
+    window.show();
+    CHECK(window.openFiles({ts}));
+    MessageEditor *editor = window.messageEditor();
+    FormMultiWidget *form = editor->translationForm(0, 0);
+    CHECK(form);
+    if (!form)
+        return;
+    const QString emoji = QString::fromUcs4(U"\U0001F600");
+    window.setCurrentMessage(0, 0);
+    QApplication::processEvents();
+    CHECK(!editor->ncrMode());
+    CHECK(form->variants().value(0) == QStringLiteral("Öffne\u00adü") + emoji + QStringLiteral(" xAy"));
+    editor->setNcrMode(true);
+    CHECK(form->variants().value(0) == QStringLiteral("Öffne&#xad;ü&#xd83d;&#xde00; x&#x41;y"));
+    CHECK(editor->sourceEditor()->toPlainText() == QStringLiteral("Open café\u00ad")); // the source as it is
+    FormatTextEdit *field = form->editors().first();
+    QTextCursor cursor = field->textCursor();
+    cursor.setPosition(int(field->toPlainText().size()));
+    field->setTextCursor(cursor);
+    field->insertPlainText(QStringLiteral("&#xe4;"));
+    CHECK(window.dataModel()->message(0, 0, 0)->translations.value(0) ==
+          QStringLiteral("Öffne\u00adü") + emoji + QStringLiteral(" xAyä"));
+    editor->setNcrMode(false);
+    CHECK(form->variants().value(0) == QStringLiteral("Öffne\u00adü") + emoji + QStringLiteral(" xAyä"));
+    editor->setNcrMode(true);
+    window.setCurrentMessage(0, 1);
+    CHECK(!editor->ncrMode());
+
+    // Zoom: the text fields, not the labels.
+    const int base = editor->zoomedPointSize();
+    const int label = form->label()->font().pointSize();
+    QAction *in = window.action(QStringLiteral("actionIncreaseZoom"));
+    QAction *out = window.action(QStringLiteral("actionDecreaseZoom"));
+    QAction *reset = window.action(QStringLiteral("actionResetZoomToDefault"));
+    CHECK(in->isEnabled() && out->isEnabled() && reset->isEnabled());
+    QList<int> sizes;
+    for (int i = 0; i < 12; ++i) {
+        in->trigger();
+        sizes.append(editor->zoomedPointSize());
+    }
+    // Steps up until the next would pass 32 points, and down until the next would fall under 7.
+    const auto at = [base](int n) { return int(base * std::pow(1.2, n)); };
+    int up = 0;
+    while (at(up + 1) <= 32)
+        ++up;
+    int down = 0;
+    while (at(down - 1) >= 7)
+        --down;
+    QList<int> expected;
+    for (int n = 1; n <= 12; ++n)
+        expected.append(at(std::min(n, up)));
+    CHECK(sizes == expected);
+    CHECK(form->editors().first()->font().pointSize() == sizes.last());
+    CHECK(editor->sourceEditor()->font().pointSize() == sizes.last() && form->label()->font().pointSize() == label);
+    for (int i = 0; i < 30; ++i)
+        out->trigger();
+    CHECK(editor->zoomedPointSize() == at(down));
+    reset->trigger();
+    CHECK(editor->zoomedPointSize() == base && form->editors().first()->font().pointSize() == base);
+}
+
 // The form preview, as Qt Linguist 6.10 shows it: the form of a .ui location with its texts translated ("#" and the
 // source where there is no translation, whatever the state), the widgets with the current text highlighted, matched
 // by the text rather than by the line.
@@ -1773,6 +1852,7 @@ int main(int argc, char **argv) {
     testFormPreview(dir.path());
     testHighlighting(dir.path());
     testLengthVariants(dir.path());
+    testNcrAndZoom(dir.path());
 
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);

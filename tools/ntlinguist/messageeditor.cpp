@@ -634,8 +634,12 @@ QString MessageEditor::fromNcr(const QString &text) {
         if (!ok || code == 0 || code > 0x10ffff)
             continue; // left as it is
         out += QStringView(text).mid(done, m.capturedStart() - done);
-        const char32_t c = code;
-        out += QString::fromUcs4(&c, 1);
+        if (code <= 0xffff) {
+            out += QChar(char16_t(code)); // also half of a surrogate pair, as NCR mode writes one
+        } else {
+            const char32_t c = code;
+            out += QString::fromUcs4(&c, 1);
+        }
         done = m.capturedEnd();
     }
     out += QStringView(text).mid(done);

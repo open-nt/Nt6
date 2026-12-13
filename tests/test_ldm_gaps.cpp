@@ -1485,31 +1485,39 @@ static void testWidgetTail() {
     // A status dot (GVA ToolX): an empty QLabel with a fixed size, whose size hint is the empty label's. The tab
     // makes room for its fixed size and it sits inside its own tab, under every style; the application shows and
     // hides it, and laying the tabs out again leaves that alone.
-    for (const char *styleName : {"NtAdwaita", "Fusion"}) {
-        QTabBar dotBar;
-        dotBar.setStyle(QStyleFactory::create(QLatin1String(styleName)));
-        dotBar.addTab("RTP");
-        dotBar.addTab("GigE");
-        auto *dot = new QLabel;
-        dot->setFixedSize(8, 8);
-        dotBar.setTabButton(0, QTabBar::RightSide, dot);
-        CHECK(!dot->isHidden()); // shown when set, as in Qt
-        dotBar.resize(dotBar.sizeHint());
-        dotBar.show();
-        settle();
-        const QRect first = dotBar.tabRect(0);
-        CHECK(dot->size() == QSize(8, 8) && first.adjusted(2, 2, -2, -2).contains(dot->geometry()));
-        CHECK(std::abs(dot->geometry().center().y() - first.center().y()) <= 1);
-        dot->hide();
-        dotBar.setCurrentIndex(1);
-        dotBar.resize(dotBar.width() + 20, dotBar.height());
-        settle();
-        CHECK(dot->isHidden());
-        dotBar.setTabVisible(0, false);
-        dotBar.setTabVisible(0, true);
-        CHECK(!dot->isHidden()); // a tab shown again shows its buttons, as in Qt
-        delete dotBar.style();
-    }
+    // Fonts of several sizes give tabs of even and odd heights (the fonts of the CI systems differ).
+    for (const char *styleName : {"NtAdwaita", "Fusion"})
+        for (int pixelSize : {11, 12, 13, 14, 15}) {
+            QTabBar dotBar;
+            dotBar.setStyle(QStyleFactory::create(QLatin1String(styleName)));
+            QFont font = dotBar.font();
+            font.setPixelSize(pixelSize);
+            dotBar.setFont(font);
+            dotBar.addTab("RTP");
+            dotBar.addTab("GigE");
+            auto *dot = new QLabel;
+            dot->setFixedSize(8, 8);
+            dotBar.setTabButton(0, QTabBar::RightSide, dot);
+            CHECK(!dot->isHidden()); // shown when set, as in Qt
+            dotBar.resize(dotBar.sizeHint());
+            dotBar.show();
+            settle();
+            const QRect first = dotBar.tabRect(0);
+            CHECK(dot->size() == QSize(8, 8) && first.adjusted(2, 2, -2, -2).contains(dot->geometry()));
+            if (std::abs(dot->geometry().center().y() - first.center().y()) > 1)
+                std::fprintf(stderr, "%s %dpx: tab %d..%d, dot %d..%d\n", styleName, pixelSize, first.top(),
+                             first.bottom(), dot->geometry().top(), dot->geometry().bottom());
+            CHECK(std::abs(dot->geometry().center().y() - first.center().y()) <= 1);
+            dot->hide();
+            dotBar.setCurrentIndex(1);
+            dotBar.resize(dotBar.width() + 20, dotBar.height());
+            settle();
+            CHECK(dot->isHidden());
+            dotBar.setTabVisible(0, false);
+            dotBar.setTabVisible(0, true);
+            CHECK(!dot->isHidden()); // a tab shown again shows its buttons, as in Qt
+            delete dotBar.style();
+        }
 }
 
 static void testViewTail() {

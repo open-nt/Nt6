@@ -963,10 +963,12 @@ void QTabBar::placeButtons() {
             const int end = m_closable ? local.width() - kCloseSize - 6 : local.width() - inset;
             const QRect inTab(atStart ? inset : end - size.width(), (local.height() - size.height()) / 2, size.width(),
                               size.height());
-            const QPoint center = toBar.map(inTab.center());
+            // The exact centre: QRect::center() rounds down, which put the button a pixel above and left of its place.
+            const QPointF center = toBar.map(QRectF(inTab).center());
             // Placed only: as in Qt, the bar shows a button when it is set or its tab is shown again, so a button
             // that the application hid (a status dot while nothing runs) stays hidden.
-            button->setGeometry(QRect(QPoint(center.x() - size.width() / 2, center.y() - size.height() / 2), size));
+            button->setGeometry(
+                QRect(QPoint(qRound(center.x() - size.width() / 2.0), qRound(center.y() - size.height() / 2.0)), size));
         };
         place(tab.left.data(), true);
         place(tab.right.data(), false);

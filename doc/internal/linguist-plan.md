@@ -550,9 +550,34 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   (not the labels) to int(9 x 1.2^n) points, refusing a step outside 7 to 32 points; Reset to default goes back to 9.
   Status (NCR mode, zoom): `ntlinguist` does both as observed above (`MessageEditor::toNcr()`/`fromNcr()`, `zoomIn()`,
   `zoomOut()`, `resetZoom()`; `testNcrAndZoom`), and encodes each length variant in NCR mode where `linguist` crashes.
-  The zoom is not kept in the settings yet (7d). Nt Core fix on the way: `QChar::isPrint()` is false for every category
+  The zoom is kept in the settings since 7d. Nt Core fix on the way: `QChar::isPrint()` is false for every category
   Other_* as in Qt (format characters, surrogates and private use were printable); the widgets that take typed text
   test its first code point, so a character outside the BMP is still typed (`testTypedEmoji`). 7c is done.
 * 7d. Help (the manual opens Nt's page), About, What's This, the settings (`open-nt/ntlinguist`), the pictures beside
   `linguist`'s with Fusion in both, and `ntlinguist` in the `nt6-linguist` package and the installer (done early, as an
   option of its own beside Nt Linguist, on request), a `.desktop` file and the TS MIME type.
+  Observed (Linguist 6.10, `close` step of the probe, which closes the window so that it saves): every setting is in a
+  group named after Qt's major and minor version (`[6.10]`): `Geometry/WindowGeometry`, `MainWindowState`,
+  `PhraseViewHeader`, `Options/EditorFontsize` (the unrounded float, 12.96 after two zoom steps; the zoom multiplies
+  it by 1.2 while its integer part stays at most 32 and divides it while it stays at least 7), `Options/LengthVariants`,
+  `Options/VisualizeWhitespace`, `Options/NumberOfGuesses` (Show more and Show fewer step by 5, never below 5, no top),
+  `Validators/{Accelerator,EndingPunctuation,PhraseMatch,PlaceMarkers,SurroundingWhitespace}`, `OpenedPhraseBooks`
+  (an array of `FileName`, reopened at start) and `RecentlyOpenedFiles`, a list of string lists: the files opened
+  together are one entry, shown as their common prefix and suffix around the parts that differ (`app_{de,fr}.ts`) with
+  a submenu of All and each file, relative to the current directory when inside it. Display guesses and QML preview
+  are not kept. What's This and tool tip texts on about 40 actions and the panels and the Find and Search And
+  Translate dialogs; Help > Manual opens Qt Assistant. With one file open nothing is tinted (state columns, editor
+  box); the language box reaches 5 pixels further out than the source fields.
+  Status: `ntlinguist` keeps the same keys in a group named after Nt's version (`[6.2]`, `readSettings()`,
+  `writeSettings()`; `testSettings`), the recent file groups, the What's This and tool tip texts (`testHelp`), and
+  Help > Manual opens https://open-nt.github.io/Nt6/ntlinguist.html. It installs `org.open_nt.ntlinguist.desktop`
+  (`MimeType=text/vnd.trolltech.linguist`, the TS type that shared-mime-info already has) and an icon of its own,
+  `assets/linguist-icons/ntlinguist.svg` (drawn by `make_app_icon.py`, hicolor scalable), also the window icon. The
+  tints and the box margin follow `linguist`. Nt Widgets fixes on the way: the buttons of a tool bar and of a dock
+  title take no focus (the first tool button had the focus frame), a tool button takes its action's What's This text,
+  and in What's This mode a click on a menu item shows the item's text instead of triggering it.
+  Pictures (`linguist -style Fusion` against `ntlinguist -style Fusion`, offscreen, 1100x800): the tool bar icons are
+  `ntlinguist`'s own (assets/linguist-icons). Left for Nt Widgets, not `ntlinguist`: the dock title bar (Fusion: 19
+  pixels high with 10x10 framed float and close glyphs in 18x14 buttons; Nt: taller, with "+" and "x"), the tool bar
+  (Fusion: a vertical gradient from #f8f8f8 to #f0f0f0 and a grip of six centred 2x2 dots with a light edge; Nt: flat,
+  single-pixel dots the whole height) and the size grip (not drawn by Fusion offscreen). 7d is done.

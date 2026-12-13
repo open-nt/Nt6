@@ -51,9 +51,22 @@
     \row \li \c Ctrl+B \li Copies the source text into the translation
     \row \li \c Ctrl+1 to \c Ctrl+9 \li Take a guess
     \row \li \c Ctrl+S \li Saves all open files
+    \row \li \c F1 \li Opens this page
     \endtable
 
     \b{File}, \b{Release} writes the \c .qm file of the current TS file, as \c ntlrelease does.
+
+    \b{Help}, \b{Manual} (\c F1) opens this page in the browser, and \b{What's This?} (\c Shift+F1) explains the
+    control that is clicked next.
+
+    \section1 Settings
+
+    \c ntlinguist keeps the window's layout, the checks, the zoom, the number of guesses, length variants, visualized
+    white space, the open phrase books (opened again at start) and the recently opened files, under the keys Qt
+    Linguist uses, in \c{~/.config/open-nt/ntlinguist.conf}. Files opened together come back together from \b{File},
+    \b{Recently Opened Files}.
+
+    On Linux, \c ntlinguist is installed with a desktop entry that opens TS files, and an icon of its own.
 
     \section1 Command Line
 
@@ -73,6 +86,7 @@
 
     A QML document shows in the source view, as in Qt Linguist with QML preview off: Nt has no Qt Quick to draw it
     with. The editors highlight accelerators, place markers, tags and entities and show white space as Qt Linguist
-    does, with a field for each length variant, NCR mode and zoom. Printouts use the interface font. Its
+    does, with a field for each length variant, NCR mode and zoom. Help, Manual opens this page instead of Qt Assistant,
+    and the settings are in a group named after Nt's version. Printouts use the interface font. Its
     guesses are ranked differently; see \l{Using Nt Linguist}.
 */

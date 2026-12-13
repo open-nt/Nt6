@@ -69,6 +69,10 @@ FindDialog::FindDialog(QWidget *parent) : QDialog(parent) {
     m_findNext->setDefault(true);
     m_findNext->setEnabled(false);
     QPushButton *cancel = button(this, "cancel", "Cancel");
+    setWhatsThis(QStringLiteral("This window allows you to search for some text in the translation source file."));
+    m_text->setWhatsThis(QStringLiteral("Type in the text to search for."));
+    m_findNext->setWhatsThis(QStringLiteral("Click here to find the next occurrence of the text you typed in."));
+    cancel->setWhatsThis(QStringLiteral("Click here to close this window."));
 
     auto *options = new QGroupBox(QStringLiteral("Options"), this);
     options->setObjectName(QStringLiteral("groupBox"));
@@ -79,6 +83,13 @@ FindDialog::FindDialog(QWidget *parent) : QDialog(parent) {
     m_regularExpression = checkBox(options, "useRegExp", "Regular &expression", false);
     m_ignoreAccelerators = checkBox(options, "ignoreAccelerators", "Ignore &accelerators", true);
     m_skipObsolete = checkBox(options, "skipObsolete", "Skip &obsolete", false);
+    m_comments->setWhatsThis(QStringLiteral("Comments and contexts are searched when checked."));
+    m_sourceTexts->setWhatsThis(QStringLiteral("Source texts are searched when checked."));
+    m_translations->setWhatsThis(QStringLiteral("Translations are searched when checked."));
+    m_matchCase->setWhatsThis(
+        QStringLiteral("Texts such as 'TeX' and 'tex' are considered as different when checked."));
+    m_regularExpression->setWhatsThis(QStringLiteral("Lets you use a Perl-compatible regular expression"));
+    m_skipObsolete->setWhatsThis(QStringLiteral("Obsoleted messages are skipped when checked."));
     auto *statusLabel = new QLabel(QStringLiteral("T&ranslation status:"), options);
     statusLabel->setObjectName(QStringLiteral("labelState"));
     m_status = new QComboBox(options);
@@ -154,6 +165,11 @@ TranslateDialog::TranslateDialog(QWidget *parent) : QDialog(parent) {
     auto *options = new QGroupBox(QStringLiteral("Search options"), this);
     options->setObjectName(QStringLiteral("groupBox"));
     m_matchCase = checkBox(options, "ckMatchCase", "Match &case", false);
+    m_matchCase->setWhatsThis(
+        QStringLiteral("Texts such as 'TeX' and 'tex' are considered as different when checked."));
+    setWhatsThis(QStringLiteral("This window allows you to search for some text in the translation source file."));
+    m_find->setWhatsThis(QStringLiteral("Type in the text to search for."));
+    m_translateTo->setWhatsThis(QStringLiteral("Type in the text to search for."));
     m_markFinished = checkBox(options, "ckMarkFinished", "Mark new translation as &finished", false);
     auto *box = new QVBoxLayout(options);
     box->addWidget(m_matchCase);
@@ -163,6 +179,8 @@ TranslateDialog::TranslateDialog(QWidget *parent) : QDialog(parent) {
     m_translate = button(this, "translate", "Translate");
     m_translateAll = button(this, "translateAll", "Translate All");
     QPushButton *cancel = button(this, "cancel", "Cancel");
+    m_findNext->setWhatsThis(QStringLiteral("Click here to find the next occurrence of the text you typed in."));
+    cancel->setWhatsThis(QStringLiteral("Click here to close this window."));
 
     auto *layout = new QHBoxLayout(this);
     auto *left = new QVBoxLayout;

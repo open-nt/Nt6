@@ -22,6 +22,7 @@
 #include <QtPrintSupport/qprinter.h>
 #include <QtWidgets/QtWidgets>
 
+#include <cmath>
 #include <cstdio>
 #include <functional>
 
@@ -1343,6 +1344,8 @@ static void testNcrAndZoom(const QString &dir) {
     CHECK(window.openFiles({ts}));
     MessageEditor *editor = window.messageEditor();
     FormMultiWidget *form = editor->translationForm(0, 0);
+    // One file: its box in the editor is not tinted.
+    CHECK(form && !form->parentWidget()->autoFillBackground());
     CHECK(form);
     if (!form)
         return;
@@ -1552,6 +1555,115 @@ static void testFormPreview(const QString &dir) {
     window.dataModel()->model(0)->setModified(false);
 }
 
+static void testHelp() {
+    MainWindow window;
+    window.show();
+    // What's This? texts on the actions, their tool buttons and the panels, as in Qt Linguist.
+    QAction *open = window.action(QStringLiteral("actionOpen"));
+    CHECK(open->whatsThis() == QStringLiteral("Open a Qt translation source file (TS file) for editing"));
+    bool button = false;
+    for (QToolButton *b : window.findChildren<QToolButton *>())
+        if (b->defaultAction() == open)
+            button = b->whatsThis() == open->whatsThis();
+    CHECK(button);
+    CHECK(window.messageEditor()->whatsThis().startsWith(QStringLiteral("This whole panel")));
+    CHECK(window.action(QStringLiteral("actionVisualizeWhitespace"))->toolTip() ==
+          QStringLiteral("Toggles visualize whitespace in editors"));
+    QAction *whatsThis = window.action(QStringLiteral("actionWhatsThis"));
+    CHECK(whatsThis->isEnabled() && whatsThis->shortcut() == QKeySequence(QStringLiteral("Shift+F1")));
+    whatsThis->trigger();
+    CHECK(QWhatsThis::inWhatsThisMode());
+    QWhatsThis::leaveWhatsThisMode();
+    // The application icon (assets/linguist-icons/ntlinguist.svg) is the window's.
+    CHECK(!MainWindow::applicationIcon().isNull() && !window.windowIcon().isNull());
+    CHECK(MainWindow::applicationIcon().pixmap(QSize(48, 48)).width() == 48);
+    // Help > Manual opens the page in the browser; it is not triggered here.
+    QAction *manual = window.action(QStringLiteral("actionManual"));
+    CHECK(manual->isEnabled() && manual->shortcut() == QKeySequence(QStringLiteral("F1")));
+}
+
+static void testSettings(const QString &dir, const QString &de, const QString &pl) {
+    const QString group = QStringLiteral("%1.%2/").arg(QT_VERSION_MAJOR).arg(QT_VERSION_MINOR);
+    const auto setting = [&group](const char *key) { return QSettings().value(group + QString::fromLatin1(key)); };
+    const QString bookFile = writeFile(dir + QStringLiteral("/settings.qph"),
+                                       "<!DOCTYPE QPH>\n<QPH language=\"de\">\n"
+                                       "<phrase><source>file</source><target>Datei</target></phrase>\n</QPH>\n");
+    QSettings().clear();
+    qreal size = 0;
+    {
+        MainWindow window;
+        window.show();
+        // The defaults.
+        CHECK(window.action(QStringLiteral("actionAccelerators"))->isChecked());
+        CHECK(window.action(QStringLiteral("actionVisualizeWhitespace"))->isChecked());
+        CHECK(!window.action(QStringLiteral("actionLengthVariants"))->isChecked());
+        CHECK(window.messageEditor()->fontSize() > 0);
+        // Files opened together are one entry of the recent files, named after what they share.
+        CHECK(window.openFiles({de, pl}));
+        // Two files: each has a tinted box.
+        window.setCurrentMessage(0, 0);
+        CHECK(window.messageEditor()->translationForm(1, 0) &&
+              window.messageEditor()->translationForm(1, 0)->parentWidget()->autoFillBackground());
+        QMenu *recent = nullptr;
+        for (QAction *a : window.menuBar()->actions())
+            if (a->menu<QMenu *>())
+                for (QAction *b : a->menu<QMenu *>()->actions())
+                    if (b->menu<QMenu *>() && b->text() == QStringLiteral("Recently Opened &Files"))
+                        recent = b->menu<QMenu *>();
+        CHECK(recent && recent->actions().size() == 1);
+        if (recent && recent->actions().size() == 1) {
+            QAction *entry = recent->actions().constFirst();
+            CHECK(entry->text() == QStringLiteral("app_{de,pl}.ts"));
+            CHECK(entry->menu<QMenu *>() && entry->menu<QMenu *>()->actions().size() == 3 &&
+                  entry->menu<QMenu *>()->actions().value(0)->text() == QStringLiteral("All") &&
+                  entry->menu<QMenu *>()->actions().value(2)->text() == QStringLiteral("app_pl.ts"));
+        }
+        CHECK(window.openPhraseBook(bookFile));
+        window.action(QStringLiteral("actionAccelerators"))->setChecked(false);
+        window.action(QStringLiteral("actionPhraseMatches"))->setChecked(false);
+        window.action(QStringLiteral("actionVisualizeWhitespace"))->setChecked(false);
+        window.action(QStringLiteral("actionLengthVariants"))->setChecked(true);
+        window.action(QStringLiteral("actionShowMoreGuesses"))->trigger();
+        window.action(QStringLiteral("actionShowMoreGuesses"))->trigger();
+        size = window.messageEditor()->fontSize();
+        window.action(QStringLiteral("actionIncreaseZoom"))->trigger();
+        window.action(QStringLiteral("actionIncreaseZoom"))->trigger();
+        CHECK(std::abs(window.messageEditor()->fontSize() - size * 1.44) < 0.001);
+        CHECK(window.close());
+    }
+    // Saved under Linguist's keys, in the version's group.
+    CHECK(setting("Validators/Accelerator").toBool() == false);
+    CHECK(setting("Validators/PhraseMatch").toBool() == false);
+    CHECK(setting("Validators/EndingPunctuation").toBool() == true);
+    CHECK(setting("Options/VisualizeWhitespace").toBool() == false);
+    CHECK(setting("Options/LengthVariants").toBool() == true);
+    CHECK(setting("Options/NumberOfGuesses").toInt() == 15);
+    CHECK(std::abs(setting("Options/EditorFontsize").toDouble() - size * 1.44) < 0.001);
+    CHECK(!setting("Geometry/WindowGeometry").toByteArray().isEmpty());
+    CHECK(!setting("MainWindowState").toByteArray().isEmpty());
+    CHECK(!setting("PhraseViewHeader").toByteArray().isEmpty());
+    CHECK(setting("RecentlyOpenedFiles").toList().value(0).toStringList() == (QStringList{de, pl}));
+    CHECK(setting("OpenedPhraseBooks/size").toInt() == 1);
+    CHECK(setting("OpenedPhraseBooks/1/FileName").toString() == bookFile);
+    {
+        // A new window starts as the last one was left.
+        MainWindow window;
+        window.show();
+        CHECK(!window.action(QStringLiteral("actionAccelerators"))->isChecked());
+        CHECK(!window.action(QStringLiteral("actionPhraseMatches"))->isChecked());
+        CHECK(!window.action(QStringLiteral("actionVisualizeWhitespace"))->isChecked());
+        CHECK(window.action(QStringLiteral("actionLengthVariants"))->isChecked());
+        CHECK(std::abs(window.messageEditor()->fontSize() - setting("Options/EditorFontsize").toDouble()) < 0.001);
+        CHECK(window.messageEditor()->zoomedPointSize() == static_cast<int>(window.messageEditor()->fontSize()));
+        CHECK(window.phraseBooks().size() == 1 && window.phraseBooks().value(0)->fileName() == bookFile);
+        window.messageEditor()->resetZoom(); // the action needs an open file
+        CHECK(window.close());
+    }
+    CHECK(setting("Options/NumberOfGuesses").toInt() == 15);
+    CHECK(std::abs(setting("Options/EditorFontsize").toDouble() - size) < 0.001);
+    QSettings().clear();
+}
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testValidator();
@@ -1653,11 +1765,11 @@ int main(int argc, char **argv) {
               phrases->index(1, 2).data().toString() == QStringLiteral("Guess from 'Other' (Ctrl+2)"));
         for (int r = 0; r < phrases->rowCount(); ++r)
             CHECK(phrases->index(r, 0).data().toString() != QStringLiteral("Save changes?"));
+        // Show fewer goes no lower than the 5 guesses of the start, as in Linguist.
+        const int guessRows = phrases->rowCount();
         window.action(QStringLiteral("actionShowFewerGuesses"))->trigger();
-        window.action(QStringLiteral("actionShowFewerGuesses"))->trigger();
-        window.action(QStringLiteral("actionShowFewerGuesses"))->trigger();
-        window.action(QStringLiteral("actionShowFewerGuesses"))->trigger();
-        CHECK(phrases->rowCount() == 1);
+        CHECK(phrases->rowCount() == guessRows);
+        window.action(QStringLiteral("actionShowMoreGuesses"))->trigger();
         window.action(QStringLiteral("actionResetGuessesToDefault"))->trigger();
         CHECK(phrases->rowCount() >= 2);
         window.action(QStringLiteral("actionDisplayGuesses"))->setChecked(false);
@@ -1853,6 +1965,8 @@ int main(int argc, char **argv) {
     testHighlighting(dir.path());
     testLengthVariants(dir.path());
     testNcrAndZoom(dir.path());
+    testHelp();
+    testSettings(dir.path(), de, pl);
 
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);

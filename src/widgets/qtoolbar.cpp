@@ -118,6 +118,7 @@ void QToolBar::init(const QString &title) {
     m_extension = new QToolButton(this);
     m_extension->setObjectName(QStringLiteral("qt_toolbar_ext_button"));
     m_extension->setAutoRaise(true);
+    m_extension->setFocusPolicy(Qt::NoFocus);
     m_extension->hide();
     QObject::connect(m_extension, &QAbstractButton::clicked, this, [this] { extensionClicked(); });
     m_toggleView = new QAction(title, this);
@@ -550,6 +551,7 @@ QWidget *QToolBar::createItemWidget(QAction *action, bool *fromAction) {
             return w;
         }
     auto *button = new QToolButton(this);
+    button->setFocusPolicy(Qt::NoFocus); // as in Qt: the keyboard does not stop on the buttons of a tool bar
     button->setAutoRaise(true);
     button->setToolButtonStyle(m_style);
     button->setIconSize(iconSize());

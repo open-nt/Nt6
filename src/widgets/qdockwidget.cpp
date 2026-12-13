@@ -78,11 +78,16 @@ QDockWidget::QDockWidget(QWidget *parent, Qt::WindowFlags flags) : QWidget(paren
 QDockWidget::~QDockWidget() = default;
 
 void QDockWidget::init(const QString &title) {
+    // The title buttons have Qt's object names and, as in Qt, take no keyboard focus.
     m_closeButton = new QToolButton(this);
+    m_closeButton->setObjectName(QStringLiteral("qt_dockwidget_closebutton"));
+    m_closeButton->setFocusPolicy(Qt::NoFocus);
     m_closeButton->setText(QStringLiteral("x"));
     m_closeButton->setAutoRaise(true);
     m_closeButton->setToolTip(QStringLiteral("Close"));
     m_floatButton = new QToolButton(this);
+    m_floatButton->setObjectName(QStringLiteral("qt_dockwidget_floatbutton"));
+    m_floatButton->setFocusPolicy(Qt::NoFocus);
     m_floatButton->setText(QStringLiteral("+"));
     m_floatButton->setAutoRaise(true);
     m_floatButton->setToolTip(QStringLiteral("Float"));

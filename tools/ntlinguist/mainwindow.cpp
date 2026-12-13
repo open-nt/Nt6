@@ -18,7 +18,9 @@
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qsettings.h>
 #include <QtCore/qsortfilterproxymodel.h>
+#include <QtCore/qurl.h>
 #include <QtGui/qaction.h>
+#include <QtGui/qdesktopservices.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qfont.h>
 #include <QtGui/qpainter.h>
@@ -43,6 +45,7 @@
 #include <QtWidgets/qstyleditemdelegate.h>
 #include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtreeview.h>
+#include <QtWidgets/qwhatsthis.h>
 
 #include <algorithm>
 
@@ -53,6 +56,7 @@ namespace {
 const char *const kTitle = "Nt Linguist";
 const char *const kPhraseBookFilter = "Qt phrase books (*.qph)\nAll files (*)";
 constexpr int kMaxRecentFiles = 10;
+constexpr const char *kManualUrl = "https://open-nt.github.io/Nt6/ntlinguist.html";
 
 // Paints the language columns in their tints, darker on alternate rows, under the state icon.
 class TintDelegate : public QStyledItemDelegate {
@@ -60,7 +64,9 @@ public:
     TintDelegate(const MultiDataModel *data, QObject *parent) : QStyledItemDelegate(parent), m_data(data) {}
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
-        if (index.column() < m_data->modelCount() && !(option.state & QStyle::State_Selected)) {
+        // The state columns of two or more files are tinted like the files' boxes in the editor; one file's is not.
+        if (m_data->modelCount() > 1 && index.column() < m_data->modelCount() &&
+            !(option.state & QStyle::State_Selected)) {
             QColor tint = languageTint(index.column());
             if (option.features & QStyleOptionViewItem::Alternate)
                 tint = tint.darker(108);
@@ -127,6 +133,28 @@ QIcon drawnIcon(const QString &name) {
     return icon;
 }
 
+} // namespace
+
+// The application icon, assets/linguist-icons/ntlinguist.svg, at the sizes of a title bar, a task bar and a launcher.
+QIcon MainWindow::applicationIcon() {
+    QSvgRenderer renderer(QStringLiteral(":/nt/linguist-icons/ntlinguist.svg"));
+    QIcon icon;
+    if (!renderer.isValid())
+        return icon;
+    for (int extent : {16, 22, 24, 32, 48, 64, 128, 256}) {
+        QPixmap pixmap(extent, extent);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        renderer.render(&painter, QRectF(0, 0, extent, extent));
+        painter.end();
+        icon.addPixmap(pixmap);
+    }
+    return icon;
+}
+
+namespace {
+
 // The Nt logo, as Nt Designer's About box shows it: a teal hexagon with the white letters.
 QPixmap ntLogo(int size, qreal ratio) {
     QPixmap pm(QSize(size, size) * ratio);
@@ -169,6 +197,7 @@ QTreeView *makeView(QWidget *parent) {
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_data(new MultiDataModel(this)) {
     setObjectName(QStringLiteral("MainWindow"));
+    setWindowIcon(applicationIcon());
     m_contextModel = new ContextModel(m_data, this);
     m_messageModel = new MessageModel(m_data, this);
     m_contextProxy = new SortProxy(0, this);
@@ -235,10 +264,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_data(new MultiD
     connect(m_editor, &MessageEditor::currentModelChanged, this, &MainWindow::updateSource);
     connect(qApp, &QApplication::focusChanged, this, [this] { updateActions(); });
 
-    QSettings settings;
-    if (!restoreGeometry(settings.value(QStringLiteral("Geometry/WindowGeometry")).toByteArray()))
-        resize(1100, 800);
-    restoreState(settings.value(QStringLiteral("Geometry/WindowState")).toByteArray());
+    readSettings();
     updateRecentFiles();
     updateTitle();
     updateCounter();
@@ -370,6 +396,64 @@ void MainWindow::createActions() {
         if (d.tip)
             a->setToolTip(QString::fromUtf8(d.tip));
     }
+    // What's This? texts and the tool tips that are not the action's text, as Qt Linguist has them.
+    static const std::pair<const char *, const char *> whatsThis[] = {
+        {"actionOpen", "Open a Qt translation source file (TS file) for editing"},
+        {"actionSave", "Save changes made to this Qt translation source file"},
+        {"actionSaveAs", "Save changes made to this Qt translation source file into a new file."},
+        {"actionRelease", "Create a Qt message file suitable for released applications from the current message file."},
+        {"actionReleaseAs", "Create a Qt message file suitable for released applications from the current message "
+                            "file. The filename will automatically be determined from the name of the TS file."},
+        {"actionPrint", "Print a list of all the translation units in the current translation source file."},
+        {"actionExit", "Close this window and exit."},
+        {"actionUndo", "Undo the last editing operation performed on the current translation."},
+        {"actionRedo", "Redo an undone editing operation performed on the translation."},
+        {"actionCut", "Copy the selected translation text to the clipboard and deletes it."},
+        {"actionCopy", "Copy the selected translation text to the clipboard."},
+        {"actionPaste", "Paste the clipboard text into the translation."},
+        {"actionSelectAll", "Select the whole translation text."},
+        {"actionFind", "Search for some text in the translation source file."},
+        {"actionFindNext", "Continue the search where it was left."},
+        {"actionSearchAndTranslate", "Replace the translation on all entries that matches the search source text."},
+        {"actionBatchTranslation", "Batch translate all entries using the information in the phrase books."},
+        {"actionPrevUnfinished", "Move to the previous unfinished item."},
+        {"actionNextUnfinished", "Move to the next unfinished item."},
+        {"actionPrev", "Move to the previous item."},
+        {"actionNext", "Move to the next item."},
+        {"actionDone", "Mark this item as done."},
+        {"actionDoneAndNext", "Mark this item as done and move to the next unfinished item."},
+        {"actionBeginFromSource", "Copies the source text into the translation field."},
+        {"actionAccelerators",
+         "Toggles the validity check of accelerators, i.e. whether the number of ampersands in the source and "
+         "translation text is the same. If the check fails, a message is shown in the warnings window."},
+        {"actionSurroundingWhitespace", "Toggles the validity check of surrounding whitespace. If the check fails, a "
+                                        "message is shown in the warnings window."},
+        {"actionEndingPunctuation", "Toggles the validity check of ending punctuation. If the check fails, a message "
+                                    "is shown in the warnings window."},
+        {"actionPhraseMatches", "Toggles checking that phrase suggestions are used. If the check fails, a message is "
+                                "shown in the warnings window."},
+        {"actionPlaceMarkerMatches",
+         "Toggles the validity check of place markers, i.e. whether %1, %2, ... are used consistently in the source "
+         "text and translation text. If the check fails, a message is shown in the warnings window."},
+        {"actionNewPhraseBook", "Create a new phrase book."},
+        {"actionOpenPhraseBook", "Open a phrase book to assist translation."},
+        {"actionResetSorting", "Sort the items back in the same order as in the message file."},
+        {"actionDisplayGuesses", "Set whether or not to display translation guesses."},
+        {"actionStatistics", "Display translation statistics."},
+        {"actionAboutQt", "Display information about the Nt toolkit."},
+        {"actionWhatsThis", "Enter What's This? mode."},
+    };
+    for (const auto &[name, text] : whatsThis)
+        action(QString::fromLatin1(name))->setWhatsThis(QString::fromUtf8(text));
+    static const std::pair<const char *, const char *> toolTips[] = {
+        {"actionBeginFromSource", "Copies the source text into the translation field"},
+        {"actionQmlPreview", "Displays a preview of QML documents."},
+        {"actionVisualizeWhitespace", "Toggles visualize whitespace in editors"},
+        {"actionManual", "Displays the manual for Nt Linguist."},
+        {"actionAbout", "Displays information about Nt Linguist."},
+    };
+    for (const auto &[name, text] : toolTips)
+        action(QString::fromLatin1(name))->setToolTip(QString::fromUtf8(text));
     for (const char *name :
          {"actionAccelerators", "actionSurroundingWhitespace", "actionEndingPunctuation", "actionPhraseMatches",
           "actionPlaceMarkerMatches", "actionDisplayGuesses", "actionQmlPreview", "actionVisualizeWhitespace"}) {
@@ -380,9 +464,7 @@ void MainWindow::createActions() {
     // Nt has no Qt Quick to draw a QML document with: a .qml file shows in the source view, as Qt Linguist shows it
     // with QML preview off.
     action(QStringLiteral("actionQmlPreview"))->setChecked(false);
-    // What step 7d brings (help) is not there yet.
-    for (const char *name : {"actionQmlPreview", "actionManual", "actionWhatsThis"})
-        action(QString::fromLatin1(name))->setEnabled(false);
+    action(QStringLiteral("actionQmlPreview"))->setEnabled(false);
 
     connect(action(QStringLiteral("actionOpen")), &QAction::triggered, this, [this] { open(false); });
     connect(action(QStringLiteral("actionOpenAux")), &QAction::triggered, this, [this] { open(true); });
@@ -469,13 +551,13 @@ void MainWindow::createActions() {
             qOverload<>(&MainWindow::addToPhraseBook));
     connect(action(QStringLiteral("actionDisplayGuesses")), &QAction::toggled, this, &MainWindow::updateGuesses);
     const auto setLimit = [this](int limit) {
-        m_guessLimit = std::clamp(limit, 1, 9);
+        m_guessLimit = std::max(limit, kDefaultGuesses);
         updateGuesses();
     };
     connect(action(QStringLiteral("actionShowMoreGuesses")), &QAction::triggered, this,
-            [this, setLimit] { setLimit(m_guessLimit + 1); });
+            [this, setLimit] { setLimit(m_guessLimit + kGuessStep); });
     connect(action(QStringLiteral("actionShowFewerGuesses")), &QAction::triggered, this,
-            [this, setLimit] { setLimit(m_guessLimit - 1); });
+            [this, setLimit] { setLimit(m_guessLimit - kGuessStep); });
     connect(action(QStringLiteral("actionResetGuessesToDefault")), &QAction::triggered, this,
             [setLimit] { setLimit(kDefaultGuesses); });
     // Ctrl+1 to Ctrl+9 take the guesses.
@@ -492,6 +574,11 @@ void MainWindow::createActions() {
         m_contextView->header()->setSortIndicatorShown(false);
         m_messageView->header()->setSortIndicatorShown(false);
     });
+    connect(action(QStringLiteral("actionWhatsThis")), &QAction::triggered, this,
+            [] { QWhatsThis::enterWhatsThisMode(); });
+    // The manual is the Nt Linguist page of Nt's documentation, in the browser.
+    connect(action(QStringLiteral("actionManual")), &QAction::triggered, this,
+            [] { QDesktopServices::openUrl(QUrl(QString::fromLatin1(kManualUrl))); });
     connect(action(QStringLiteral("actionAbout")), &QAction::triggered, this, [this] {
         QString version = QApplication::applicationVersion();
         if (version.isEmpty())
@@ -606,6 +693,7 @@ void MainWindow::createDocks() {
         return d;
     };
     m_contextView = makeView(this);
+    m_contextView->setWhatsThis(QStringLiteral("This panel lists the source contexts."));
     m_contextView->setModel(m_contextProxy);
     m_contextView->setItemDelegate(new TintDelegate(m_data, m_contextView));
     m_messageView = makeView(this);
@@ -847,26 +935,30 @@ void MainWindow::setCurrentMessage(int context, int message) {
 
 bool MainWindow::openFiles(const QStringList &files, bool readOnly) {
     bool ok = true;
+    QStringList opened;
     for (const QString &f : files) {
         QString error;
         if (m_data->open(f, readOnly, &error)) {
-            addRecentFile(QFileInfo(f).absoluteFilePath());
+            opened.append(QFileInfo(f).absoluteFilePath());
         } else {
             QMessageBox::warning(this, QString::fromLatin1(kTitle), error);
             ok = false;
         }
     }
+    // The files opened together come back together from File > Recently Opened Files.
+    if (!opened.isEmpty())
+        addRecentFiles(opened);
     return ok;
 }
 
 void MainWindow::open(bool readOnly) {
     const QStringList files = QFileDialog::getOpenFileNames(
         this, readOnly ? QStringLiteral("Open Translation Files") : QStringLiteral("Open Translation Files"),
-        QSettings().value(QStringLiteral("RecentlyOpenedDirectory"), QDir::currentPath()).toString(),
+        QSettings().value(settingsKey("RecentlyOpenedDirectory"), QDir::currentPath()).toString(),
         QStringLiteral("Qt translation sources (*.ts);;All files (*)"));
     if (files.isEmpty())
         return;
-    QSettings().setValue(QStringLiteral("RecentlyOpenedDirectory"), QFileInfo(files.first()).absolutePath());
+    QSettings().setValue(settingsKey("RecentlyOpenedDirectory"), QFileInfo(files.first()).absolutePath());
     openFiles(files, readOnly);
 }
 
@@ -905,7 +997,7 @@ void MainWindow::saveAs() {
     if (!m_data->model(model)->save(name, &error))
         QMessageBox::warning(this, QString::fromLatin1(kTitle), error);
     else
-        addRecentFile(QFileInfo(name).absoluteFilePath());
+        addRecentFiles({QFileInfo(name).absoluteFilePath()});
     emit m_data->modifiedChanged();
 }
 
@@ -979,31 +1071,147 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         event->ignore();
         return;
     }
-    QSettings settings;
-    settings.setValue(QStringLiteral("Geometry/WindowGeometry"), saveGeometry());
-    settings.setValue(QStringLiteral("Geometry/WindowState"), saveState());
+    writeSettings();
     event->accept();
 }
 
-void MainWindow::addRecentFile(const QString &fileName) {
+QString MainWindow::settingsKey(const char *key) {
+    // Linguist keeps its settings in a group named after the version, here Nt's major and minor version.
+    return QStringLiteral("%1.%2/%3").arg(QT_VERSION_MAJOR).arg(QT_VERSION_MINOR).arg(QString::fromLatin1(key));
+}
+
+void MainWindow::readSettings() {
     QSettings settings;
-    QStringList files = settings.value(QStringLiteral("RecentlyOpenedFiles")).toStringList();
-    files.removeAll(fileName);
-    files.prepend(fileName);
-    while (files.size() > kMaxRecentFiles)
-        files.removeLast();
-    settings.setValue(QStringLiteral("RecentlyOpenedFiles"), files);
+    const auto value = [&settings](const char *key, const QVariant &fallback = {}) {
+        return settings.value(settingsKey(key), fallback);
+    };
+    if (!restoreGeometry(value("Geometry/WindowGeometry").toByteArray()))
+        resize(1100, 800);
+    restoreState(value("MainWindowState").toByteArray());
+    m_phrases->header()->restoreState(value("PhraseViewHeader").toByteArray());
+    const auto check = [this, &value](const char *name, const char *key) {
+        action(QString::fromLatin1(name))->setChecked(value(key, true).toBool());
+    };
+    check("actionAccelerators", "Validators/Accelerator");
+    check("actionEndingPunctuation", "Validators/EndingPunctuation");
+    check("actionPhraseMatches", "Validators/PhraseMatch");
+    check("actionPlaceMarkerMatches", "Validators/PlaceMarkers");
+    check("actionSurroundingWhitespace", "Validators/SurroundingWhitespace");
+    check("actionVisualizeWhitespace", "Options/VisualizeWhitespace");
+    action(QStringLiteral("actionLengthVariants"))->setChecked(value("Options/LengthVariants", false).toBool());
+    m_guessLimit = std::max(kDefaultGuesses, value("Options/NumberOfGuesses", kDefaultGuesses).toInt());
+    m_editor->setFontSize(value("Options/EditorFontsize", m_editor->fontSize()).toDouble());
+    const int books = settings.beginReadArray(settingsKey("OpenedPhraseBooks"));
+    QStringList bookFiles;
+    for (int i = 0; i < books; ++i) {
+        settings.setArrayIndex(i);
+        bookFiles.append(settings.value(QStringLiteral("FileName")).toString());
+    }
+    settings.endArray();
+    for (const QString &f : std::as_const(bookFiles))
+        if (QFileInfo::exists(f))
+            openPhraseBook(f);
+}
+
+void MainWindow::writeSettings() {
+    QSettings settings;
+    const auto set = [&settings](const char *key, const QVariant &value) {
+        settings.setValue(settingsKey(key), value);
+    };
+    set("Geometry/WindowGeometry", saveGeometry());
+    set("MainWindowState", saveState());
+    set("PhraseViewHeader", m_phrases->header()->saveState());
+    const auto checked = [this](const char *name) { return action(QString::fromLatin1(name))->isChecked(); };
+    set("Validators/Accelerator", checked("actionAccelerators"));
+    set("Validators/EndingPunctuation", checked("actionEndingPunctuation"));
+    set("Validators/PhraseMatch", checked("actionPhraseMatches"));
+    set("Validators/PlaceMarkers", checked("actionPlaceMarkerMatches"));
+    set("Validators/SurroundingWhitespace", checked("actionSurroundingWhitespace"));
+    set("Options/VisualizeWhitespace", checked("actionVisualizeWhitespace"));
+    set("Options/LengthVariants", checked("actionLengthVariants"));
+    set("Options/NumberOfGuesses", m_guessLimit);
+    set("Options/EditorFontsize", m_editor->fontSize());
+    settings.beginWriteArray(settingsKey("OpenedPhraseBooks"), static_cast<int>(m_phraseBooks.size()));
+    for (qsizetype i = 0; i < m_phraseBooks.size(); ++i) {
+        settings.setArrayIndex(static_cast<int>(i));
+        settings.setValue(QStringLiteral("FileName"), m_phraseBooks.at(i)->fileName());
+    }
+    settings.endArray();
+}
+
+QList<QStringList> MainWindow::recentFiles() {
+    QList<QStringList> groups;
+    const QVariantList list = QSettings().value(settingsKey("RecentlyOpenedFiles")).toList();
+    for (const QVariant &v : list)
+        if (QStringList files = v.toStringList(); !files.isEmpty())
+            groups.append(files);
+    return groups;
+}
+
+void MainWindow::addRecentFiles(const QStringList &files) {
+    QList<QStringList> groups = recentFiles();
+    groups.removeAll(files);
+    groups.prepend(files);
+    while (groups.size() > kMaxRecentFiles)
+        groups.removeLast();
+    QVariantList list;
+    for (const QStringList &g : std::as_const(groups))
+        list.append(g);
+    QSettings().setValue(settingsKey("RecentlyOpenedFiles"), list);
     updateRecentFiles();
+}
+
+QString MainWindow::recentFileName(const QString &fileName) {
+    // Relative to the current directory when the file is inside it, like Linguist.
+    const QString dir = QDir::currentPath() + QLatin1Char('/');
+    return QDir::toNativeSeparators(fileName.startsWith(dir) ? fileName.mid(dir.size()) : fileName);
+}
+
+QString MainWindow::recentGroupName(const QStringList &files) {
+    // "dir/app_{de,fr}.ts": the text the names share before and after the part that differs.
+    QStringList names;
+    for (const QString &f : files)
+        names.append(recentFileName(f));
+    qsizetype shortest = names.constFirst().size();
+    for (const QString &n : std::as_const(names))
+        shortest = std::min(shortest, n.size());
+    qsizetype prefix = 0;
+    while (prefix < shortest && std::all_of(
+                                    names.cbegin(), names.cend(),
+                                    [&](const QString &n) { return n.at(prefix) == names.constFirst().at(prefix); }))
+        ++prefix;
+    qsizetype suffix = 0;
+    while (prefix + suffix < shortest && std::all_of(
+                                             names.cbegin(), names.cend(),
+                                             [&](const QString &n) {
+                                                 return n.at(n.size() - 1 - suffix) ==
+                                                        names.constFirst().at(names.constFirst().size() - 1 - suffix);
+                                             }))
+        ++suffix;
+    QStringList middles;
+    for (const QString &n : std::as_const(names))
+        middles.append(n.mid(prefix, n.size() - prefix - suffix));
+    const QString &first = names.constFirst();
+    return first.left(prefix) + QLatin1Char('{') + middles.join(QLatin1Char(',')) + QLatin1Char('}') +
+           first.right(suffix);
 }
 
 void MainWindow::updateRecentFiles() {
     m_recentMenu->clear();
-    const QStringList files = QSettings().value(QStringLiteral("RecentlyOpenedFiles")).toStringList();
-    for (const QString &f : files) {
-        QAction *a = m_recentMenu->addAction(QDir::toNativeSeparators(f));
-        connect(a, &QAction::triggered, this, [this, f] { openFiles({f}); });
+    const QList<QStringList> groups = recentFiles();
+    for (const QStringList &files : groups) {
+        if (files.size() == 1) {
+            QAction *a = m_recentMenu->addAction(recentFileName(files.constFirst()));
+            connect(a, &QAction::triggered, this, [this, files] { openFiles(files); });
+            continue;
+        }
+        QMenu *group = m_recentMenu->addMenu(recentGroupName(files));
+        connect(group->addAction(QStringLiteral("All")), &QAction::triggered, this,
+                [this, files] { openFiles(files); });
+        for (const QString &f : files)
+            connect(group->addAction(recentFileName(f)), &QAction::triggered, this, [this, f] { openFiles({f}); });
     }
-    m_recentMenu->setEnabled(!files.isEmpty());
+    m_recentMenu->setEnabled(!groups.isEmpty());
 }
 
 void MainWindow::updateTitle() {
@@ -1167,18 +1375,18 @@ PhraseBook *MainWindow::openPhraseBook(const QString &fileName) {
 void MainWindow::openPhraseBookDialog() {
     const QString name = QFileDialog::getOpenFileName(
         this, QStringLiteral("Open Phrase Book"),
-        QSettings().value(QStringLiteral("RecentlyOpenedDirectory"), QDir::currentPath()).toString(),
+        QSettings().value(settingsKey("RecentlyOpenedDirectory"), QDir::currentPath()).toString(),
         QString::fromLatin1(kPhraseBookFilter));
     if (name.isEmpty())
         return;
-    QSettings().setValue(QStringLiteral("RecentlyOpenedDirectory"), QFileInfo(name).absolutePath());
+    QSettings().setValue(settingsKey("RecentlyOpenedDirectory"), QFileInfo(name).absolutePath());
     openPhraseBook(name);
 }
 
 void MainWindow::newPhraseBook() {
     QString name = QFileDialog::getSaveFileName(
         this, QStringLiteral("Create New Phrase Book"),
-        QSettings().value(QStringLiteral("RecentlyOpenedDirectory"), QDir::currentPath()).toString(),
+        QSettings().value(settingsKey("RecentlyOpenedDirectory"), QDir::currentPath()).toString(),
         QString::fromLatin1(kPhraseBookFilter));
     if (name.isEmpty())
         return;

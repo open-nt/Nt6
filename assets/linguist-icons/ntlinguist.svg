@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="rim" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
+      <stop offset="0" stop-color="#3FD9B4"/>
+      <stop offset="0.45" stop-color="#13977F"/>
+      <stop offset="1" stop-color="#0C6655"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#13977F"/>
+      <stop offset="1" stop-color="#0C6655"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#3FD9B4"/>
+      <stop offset="1" stop-color="#2BB894"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B2E27"/>
+      <stop offset="1" stop-color="#06201B"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.32" cy="0.22" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="shadow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#06201B" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#06201B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="M112.41,21.00 Q128.00,12.00 143.59,21.00 L212.87,61.00 Q228.46,70.00 228.46,88.00 L228.46,168.00 Q228.46,186.00 212.87,195.00 L143.59,235.00 Q128.00,244.00 112.41,235.00 L43.13,195.00 Q27.54,186.00 27.54,168.00 L27.54,88.00 Q27.54,70.00 43.13,61.00 Z" fill="url(#rim)"/>
+  <path d="M115.88,37.00 Q128.00,30.00 140.12,37.00 L202.48,73.00 Q214.60,80.00 214.60,94.00 L214.60,166.00 Q214.60,180.00 202.48,187.00 L140.12,223.00 Q128.00,230.00 115.88,223.00 L53.52,187.00 Q41.40,180.00 41.40,166.00 L41.40,94.00 Q41.40,80.00 53.52,73.00 Z" fill="url(#face)"/>
+  <path d="M115.88,37.00 Q128.00,30.00 140.12,37.00 L202.48,73.00 Q214.60,80.00 214.60,94.00 L214.60,166.00 Q214.60,180.00 202.48,187.00 L140.12,223.00 Q128.00,230.00 115.88,223.00 L53.52,187.00 Q41.40,180.00 41.40,166.00 L41.40,94.00 Q41.40,80.00 53.52,73.00 Z" fill="url(#shine)"/>
+  <path d="M68,66 H140 Q156,66 156,82 V114 Q156,130 140,130 H88.0 L66,148 L72.0,130 H68 Q52,130 52,114 V82 Q52,66 68,66 Z" fill="url(#back)"/>
+  <rect x="68" y="82" width="72" height="8" rx="4" fill="#3FD9B4" fill-opacity="0.9"/>
+  <rect x="68" y="97" width="52" height="8" rx="4" fill="#3FD9B4" fill-opacity="0.9"/>
+  <rect x="68" y="112" width="62" height="8" rx="4" fill="#3FD9B4" fill-opacity="0.9"/>
+  <ellipse cx="148" cy="174" rx="62" ry="40" fill="url(#shadow)"/>
+  <path d="M114,116 H192 Q208,116 208,132 V166 Q208,182 192,182 H188.0 L194,200 L172.0,182 H114 Q98,182 98,166 V132 Q98,116 114,116 Z" fill="url(#front)"/>
+  <path d="M114,117 H192" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="2" stroke-linecap="round"/>
+  <rect x="114" y="132" width="78" height="8" rx="4" fill="#0B2E27" fill-opacity="1.0"/>
+  <rect x="114" y="147" width="58" height="8" rx="4" fill="#0B2E27" fill-opacity="1.0"/>
+  <rect x="114" y="162" width="68" height="8" rx="4" fill="#0B2E27" fill-opacity="1.0"/>
+</svg>

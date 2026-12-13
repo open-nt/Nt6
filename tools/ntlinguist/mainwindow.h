@@ -8,6 +8,7 @@
 #include "datamodel.h"
 #include "finddialog.h"
 
+#include <QtGui/qicon.h>
 #include <QtWidgets/qmainwindow.h>
 
 #include <memory>
@@ -43,6 +44,8 @@ public:
 
     // Opens the TS files; reports what cannot be read. Returns true if all were opened.
     bool openFiles(const QStringList &files, bool readOnly = false);
+    // The icon of Nt Linguist (assets/linguist-icons/ntlinguist.svg), drawn at the sizes desktops ask for.
+    static QIcon applicationIcon();
 
     MultiDataModel *dataModel() const { return m_data; }
     MessageEditor *messageEditor() const { return m_editor; }
@@ -140,7 +143,15 @@ private:
     void closeCurrent();
     void closeAll();
     void updateRecentFiles();
-    void addRecentFile(const QString &fileName);
+    // Files opened together are one entry of File > Recently Opened Files.
+    void addRecentFiles(const QStringList &files);
+    static QList<QStringList> recentFiles();
+    static QString recentFileName(const QString &fileName);
+    static QString recentGroupName(const QStringList &files);
+    // The settings, under the keys Linguist uses, in a group named after the version.
+    static QString settingsKey(const char *key);
+    void readSettings();
+    void writeSettings();
 
     // Moves to the next (or previous) message, or the next unfinished one, wrapping around at the ends.
     void move(bool forward, bool unfinishedOnly);
@@ -195,7 +206,8 @@ private:
     void updateSource();
     std::unique_ptr<QPrinter> m_printer;
     int m_guessLimit = kDefaultGuesses;
-    static constexpr int kDefaultGuesses = 5;
+    static constexpr int kDefaultGuesses = 5; // also the fewest; Show more and Show fewer step by 5
+    static constexpr int kGuessStep = 5;
     MessageEditor *m_editor;
     QLabel *m_counter = nullptr;
     QLabel *m_modified = nullptr;

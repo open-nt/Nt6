@@ -869,6 +869,15 @@ void testSmallDisplayWidgets() {
     QToolBar other;
     other.addAction(action); // the default widget is in use
     CHECK(dynamic_cast<QToolButton *>(other.widgetForAction(action)) != nullptr);
+    // The buttons of a tool bar, its extension button too, take no keyboard focus, as in Qt.
+    CHECK(other.widgetForAction(action)->focusPolicy() == Qt::NoFocus);
+    auto *extension = other.findChild<QToolButton *>(QStringLiteral("qt_toolbar_ext_button"));
+    CHECK(extension && extension->focusPolicy() == Qt::NoFocus);
+    QDockWidget focusDock(QStringLiteral("Dock"));
+    for (const char *name : {"qt_dockwidget_closebutton", "qt_dockwidget_floatbutton"}) {
+        auto *b = focusDock.findChild<QToolButton *>(QString::fromLatin1(name));
+        CHECK(b && b->focusPolicy() == Qt::NoFocus);
+    }
     bar.removeAction(action);
     CHECK(slider->parentWidget() == nullptr && action->defaultWidget() == slider);
     class MakingAction : public QWidgetAction {

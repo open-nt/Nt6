@@ -12,6 +12,9 @@ int main(int argc, char **argv) {
     QApplication::setOrganizationName(QStringLiteral("open-nt"));
     QApplication::setApplicationDisplayName(QStringLiteral("Nt Linguist"));
     QApplication::setApplicationVersion(QStringLiteral(NT_VERSION_STRING));
+    // The desktop entry, org.open_nt.ntlinguist.desktop, and its icon.
+    QApplication::setDesktopFileName(QStringLiteral("org.open_nt.ntlinguist"));
+    QApplication::setWindowIcon(NtLinguistApp::MainWindow::applicationIcon());
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Translate the TS files of a Qt or Nt application."));
     parser.addHelpOption();

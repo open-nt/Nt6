@@ -412,6 +412,15 @@ if(TARGET ntdesigner AND NOT CMAKE_CROSSCOMPILING)
         RENAME copyright
         COMPONENT Tool_ntdesigner)
 endif()
+# ntlinguist on the desktops of Linux and the BSDs: its desktop entry, which opens TS files, and its icon.
+if(TARGET ntlinguist AND UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/tools/ntlinguist/org.open_nt.ntlinguist.desktop
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
+        COMPONENT Tool_ntlinguist)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/linguist-icons/ntlinguist.svg
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
+        COMPONENT Tool_ntlinguist)
+endif()
 
 # "make uninstall" removes the files listed in install_manifest*.txt.
 set(NT_UNINSTALL_KEEP_DIRS
@@ -420,6 +429,11 @@ set(NT_UNINSTALL_KEEP_DIRS
     ${CMAKE_INSTALL_FULL_INCLUDEDIR}
     ${CMAKE_INSTALL_FULL_DATAROOTDIR}
     ${CMAKE_INSTALL_FULL_DATAROOTDIR}/doc
+    ${CMAKE_INSTALL_FULL_DATAROOTDIR}/applications
+    ${CMAKE_INSTALL_FULL_DATAROOTDIR}/icons
+    ${CMAKE_INSTALL_FULL_DATAROOTDIR}/icons/hicolor
+    ${CMAKE_INSTALL_FULL_DATAROOTDIR}/icons/hicolor/scalable
+    ${CMAKE_INSTALL_FULL_DATAROOTDIR}/icons/hicolor/scalable/apps
     ${CMAKE_INSTALL_FULL_LIBDIR}/cmake)
 if(NOT TARGET uninstall)
     add_custom_target(uninstall

@@ -15,7 +15,6 @@
 #include <QtWidgets/qtoolbutton.h>
 
 #include <algorithm>
-#include <cmath>
 
 namespace NtLinguistApp {
 
@@ -376,8 +375,14 @@ MessageEditor::MessageEditor(MultiDataModel *data, QWidget *parent) : QScrollAre
     m_content->setAutoFillBackground(true);
     m_content->setBackgroundRole(QPalette::Base);
     m_layout = new QVBoxLayout(m_content);
-    m_layout->setContentsMargins(7, 7, 7, 7);
+    // The language boxes reach 5 pixels further out than the source fields, so that their fields line up with
+    // the source's, as in Qt Linguist.
+    m_layout->setContentsMargins(2, 7, 2, 7);
     m_layout->setSpacing(4);
+    auto *head = new QVBoxLayout;
+    head->setContentsMargins(5, 0, 5, 0);
+    head->setSpacing(4);
+    m_layout->addLayout(head);
 
     auto *top = new QHBoxLayout;
     m_source = new FormWidget(QStringLiteral("Source text"), false);
@@ -385,16 +390,23 @@ MessageEditor::MessageEditor(MultiDataModel *data, QWidget *parent) : QScrollAre
     connect(m_ncr, &QCheckBox::toggled, this, [this] { refresh(); });
     top->addWidget(m_source, 1);
     top->addWidget(m_ncr, 0, Qt::AlignTop);
-    m_layout->addLayout(top);
+    head->addLayout(top);
     if (const qreal size = m_source->editor()->font().pointSizeF(); size > 0)
-        m_basePointSize = size;
+        m_basePointSize = m_fontSize = size;
     m_pluralSource = new FormWidget(QStringLiteral("Source text (Plural)"), false);
-    m_layout->addWidget(m_pluralSource);
+    head->addWidget(m_pluralSource);
     m_comments = new FormWidget(QStringLiteral("Developer comments"), false);
     m_comments->setObjectName(QStringLiteral("comment/context view"));
-    m_layout->addWidget(m_comments);
+    head->addWidget(m_comments);
     m_layout->addStretch(1);
     setWidget(m_content);
+    setWhatsThis(QStringLiteral("This whole panel allows you to view and edit the translation of some source text."));
+    m_source->setWhatsThis(QStringLiteral("This area shows the source text."));
+    m_pluralSource->setWhatsThis(QStringLiteral("This area shows the plural form of the source text."));
+    m_comments->setWhatsThis(
+        QStringLiteral("This area shows a comment that may guide you, and the context in which the text occurs."));
+    m_ncr->setWhatsThis(QStringLiteral(
+        "Toggles Numeric Character Reference Mode for displaying the source text and the translations."));
 
     connect(data, &MultiDataModel::modelsChanged, this, [this] {
         m_currentModel = -1;
@@ -417,7 +429,8 @@ void MessageEditor::rebuild() {
         const DataModel *model = m_data->model(i);
         Language l;
         l.box = new QWidget(m_content);
-        l.box->setAutoFillBackground(true);
+        // Each language has a tint of its own when there are two or more, as in Qt Linguist; one is not tinted.
+        l.box->setAutoFillBackground(m_data->modelCount() > 1);
         QPalette p = l.box->palette();
         p.setColor(QPalette::Window, languageTint(i));
         l.box->setPalette(p);
@@ -428,6 +441,8 @@ void MessageEditor::rebuild() {
         const int forms = std::max(model->formCount(), 1);
         for (int f = 0; f < forms; ++f) {
             auto *w = new FormMultiWidget(!model->isReadOnly(), l.box);
+            w->setWhatsThis(
+                QStringLiteral("This is where you can enter or modify the translation of the above source text."));
             const auto hook = [this, i, f](FormatTextEdit *e) {
                 e->setVisualizeWhitespace(m_visualizeWhitespace);
                 applyZoom(e);
@@ -455,6 +470,8 @@ void MessageEditor::rebuild() {
         }
         l.comment = new FormWidget(QStringLiteral("Translator comments for %1").arg(model->languageName()),
                                    !model->isReadOnly(), l.box);
+        l.comment->setWhatsThis(QStringLiteral(
+            "Here you can enter comments for your own use. They have no effect on the translated applications."));
         layout->addWidget(l.comment);
         FormatTextEdit *c = l.comment->editor();
         c->setVisualizeWhitespace(m_visualizeWhitespace);
@@ -646,10 +663,6 @@ QString MessageEditor::fromNcr(const QString &text) {
     return out;
 }
 
-int MessageEditor::pointSizeAt(int zoom) const {
-    return static_cast<int>(m_basePointSize * std::pow(1.2, zoom));
-}
-
 void MessageEditor::applyZoom(FormatTextEdit *editor) const {
     QFont font = editor->font();
     font.setPointSize(zoomedPointSize());
@@ -668,21 +681,20 @@ void MessageEditor::applyZoomToAll() {
 }
 
 void MessageEditor::zoomIn() {
-    if (pointSizeAt(m_zoom + 1) > 32)
-        return;
-    ++m_zoom;
-    applyZoomToAll();
+    if (static_cast<int>(m_fontSize * 1.2) <= 32)
+        setFontSize(m_fontSize * 1.2);
 }
 
 void MessageEditor::zoomOut() {
-    if (pointSizeAt(m_zoom - 1) < 7)
-        return;
-    --m_zoom;
-    applyZoomToAll();
+    if (static_cast<int>(m_fontSize / 1.2) >= 7)
+        setFontSize(m_fontSize / 1.2);
 }
 
-void MessageEditor::resetZoom() {
-    m_zoom = 0;
+void MessageEditor::resetZoom() { setFontSize(m_basePointSize); }
+
+void MessageEditor::setFontSize(qreal size) {
+    // Stored as a float, like Linguist's setting.
+    m_fontSize = static_cast<qreal>(static_cast<float>(std::clamp(size, 7.0, 32.999)));
     applyZoomToAll();
 }
 

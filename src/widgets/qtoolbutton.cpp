@@ -125,8 +125,8 @@ void QToolButton::setToolButtonStyle(Qt::ToolButtonStyle style) {
 */
 
 /*!
-    Makes \a action the default action of the button: the button takes the text, tool tip, checkable and checked state
-    and enabled state of the action and follows their changes, and clicking the button triggers the
+    Makes \a action the default action of the button: the button takes the text, tool tip, What's This text,
+    checkable and checked state and enabled state of the action and follows their changes, and clicking the button triggers the
     action. The action is added to the actions of the button.
 
     \sa defaultAction(), triggered()
@@ -151,6 +151,7 @@ void QToolButton::syncAction() {
     setText(action->iconText());
     setIcon(action->icon());
     setToolTip(action->toolTip());
+    setWhatsThis(action->whatsThis());
     setCheckable(action->isCheckable());
     if (action->isCheckable() && isChecked() != action->isChecked()) {
         // Follow the action without the rules of exclusive groups: the action group decides.

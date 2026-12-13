@@ -293,6 +293,33 @@ static void testSmallerClasses() {
     QCoreApplication::sendEvent(field, &press);
     CHECK(!QWhatsThis::inWhatsThisMode());
     QWhatsThis::hideText();
+    // A tool button takes the text of its default action; a click on a menu item shows the item's text, closes the
+    // menu and does not trigger the item.
+    auto *open = new QAction("Open", &window);
+    open->setWhatsThis("Opens a file");
+    QToolButton toolButton;
+    toolButton.setDefaultAction(open);
+    CHECK(toolButton.whatsThis() == QStringLiteral("Opens a file"));
+    open->setWhatsThis("Opens a file for editing");
+    CHECK(toolButton.whatsThis() == QStringLiteral("Opens a file for editing"));
+    QMenu menu;
+    menu.addAction(open);
+    int opened = 0;
+    QObject::connect(open, &QAction::triggered, [&opened] { ++opened; });
+    menu.popup(window.mapToGlobal(QPoint(10, 10)));
+    settle();
+    action->trigger();
+    const QPoint item = menu.actionGeometry(open).center();
+    QMouseEvent pressItem(QEvent::MouseButtonPress, QPointF(item), QPointF(menu.mapToGlobal(item)), Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&menu, &pressItem);
+    QMouseEvent releaseItem(QEvent::MouseButtonRelease, QPointF(item), QPointF(menu.mapToGlobal(item)), Qt::LeftButton,
+                            Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&menu, &releaseItem);
+    CHECK(!QWhatsThis::inWhatsThisMode());
+    CHECK(!menu.isVisible() && opened == 0);
+    CHECK(QToolTip::text() == QStringLiteral("Opens a file for editing"));
+    QWhatsThis::hideText();
 
     // Editor factories.
     const QItemEditorFactory *standard = QItemEditorFactory::defaultFactory();

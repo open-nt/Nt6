@@ -149,7 +149,10 @@ public:
     void zoomOut();
     void resetZoom();
     // The point size of the text fields.
-    int zoomedPointSize() const { return pointSizeAt(m_zoom); }
+    int zoomedPointSize() const { return static_cast<int>(m_fontSize); }
+    // The unrounded point size that zooming works on, saved as Options/EditorFontsize.
+    qreal fontSize() const { return m_fontSize; }
+    void setFontSize(qreal size);
     // The fields of plural form `form` of language `model`, for the tests.
     FormMultiWidget *translationForm(int model, int form) const;
 
@@ -167,7 +170,6 @@ private:
     void rebuild();
     void refresh();
     void editorFocused(int model, int form, FormatTextEdit *editor);
-    int pointSizeAt(int zoom) const;
     void applyZoom(FormatTextEdit *editor) const;
     void applyZoomToAll();
 
@@ -180,8 +182,8 @@ private:
     bool m_updating = false;
     bool m_visualizeWhitespace = true;
     bool m_lengthVariants = false;
-    int m_zoom = 0;            // the steps of View > Zoom
     qreal m_basePointSize = 9; // of the text fields at no zoom
+    qreal m_fontSize = 9;      // after View > Zoom
     QWidget *m_content;
     QVBoxLayout *m_layout;
     FormWidget *m_source;

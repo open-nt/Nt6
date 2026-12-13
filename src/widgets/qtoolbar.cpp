@@ -242,6 +242,50 @@ QAction *QToolBar::addAction(const QIcon &icon, const QString &text) {
 */
 
 /*!
+    \overload
+    \since 6.0
+
+    Adds an action with \a text, connects its triggered() signal to the slot \a member of \a receiver, written with
+    SLOT(), and returns it.
+*/
+QAction *QToolBar::addAction(const QString &text, const QObject *receiver, const char *member) {
+    QAction *action = addAction(text);
+    QObject::connect(action, SIGNAL(triggered(bool)), receiver, member);
+    return action;
+}
+
+/*!
+    \overload
+    \since 6.0
+
+    Adds an action with \a icon and \a text, connects its triggered() signal to the slot \a member of \a receiver,
+    written with SLOT(), and returns it.
+*/
+QAction *QToolBar::addAction(const QIcon &icon, const QString &text, const QObject *receiver, const char *member) {
+    QAction *action = addAction(icon, text);
+    QObject::connect(action, SIGNAL(triggered(bool)), receiver, member);
+    return action;
+}
+
+/*!
+    \fn template <typename Receiver, typename Functor, typename> QAction *QToolBar::addAction(const QString &text, const Receiver *receiver, Functor functor)
+    \overload
+    \since 6.0
+
+    Adds an action with \a text, connects its triggered() signal to \a functor, a slot of \a receiver or a function
+    run in its context, and returns it.
+*/
+
+/*!
+    \fn template <typename Receiver, typename Functor, typename> QAction *QToolBar::addAction(const QIcon &icon, const QString &text, const Receiver *receiver, Functor functor)
+    \overload
+    \since 6.0
+
+    Adds an action with \a icon and \a text, connects its triggered() signal to \a functor, a slot of \a receiver
+    or a function run in its context, and returns it.
+*/
+
+/*!
     \since 6.0
 
     Returns the size of the icons of the tool buttons: what setIconSize() set, or the tool bar icon size of the

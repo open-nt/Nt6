@@ -10,6 +10,7 @@
 #include <QtGui/qwindow.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
+#include <QtWidgets/qcheckbox.h>
 #include <QtGui/qpainter.h>
 #include <QtGui/qpixmap.h>
 #include <QtWidgets/qcombobox.h>
@@ -125,6 +126,21 @@ void testToolButtonAction() {
 
 void testToolBar() {
     QWidget top;
+    {
+        // actions connected to a receiver: a slot by name, a member function, with or without an icon
+        QToolBar other;
+        QCheckBox box;
+        QAction *byName = other.addAction("Toggle", &box, SLOT(toggle()));
+        QAction *byMember = other.addAction(QIcon(), "Toggle too", &box, &QCheckBox::toggle);
+        CHECK(byName->parent() == &other && byMember->text() == QString("Toggle too"));
+        byName->trigger();
+        CHECK(box.isChecked());
+        byMember->trigger();
+        CHECK(!box.isChecked());
+        other.addAction("Again", &box, &QCheckBox::toggle)->trigger();
+        other.addAction(QIcon(), "Named", &box, SLOT(toggle()))->trigger();
+        CHECK(!box.isChecked() && other.actions().size() == 4);
+    }
     QToolBar bar("Edit", &top);
     CHECK(bar.windowTitle() == QString("Edit") && bar.toggleViewAction()->text() == QString("Edit"));
     CHECK(bar.isMovable() && bar.allowedAreas() == Qt::AllToolBarAreas && bar.orientation() == Qt::Horizontal &&

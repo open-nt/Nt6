@@ -7,6 +7,8 @@
 #include "phrasebook.h"
 #include "phrasebookbox.h"
 #include "printout.h"
+#include "sourcecodeview.h"
+#include "formpreviewview.h"
 #include "statisticsdialog.h"
 #include "translationsettingsdialog.h"
 
@@ -36,6 +38,7 @@
 #include <QtWidgets/qmenu.h>
 #include <QtWidgets/qmenubar.h>
 #include <QtWidgets/qmessagebox.h>
+#include <QtWidgets/qstackedwidget.h>
 #include <QtWidgets/qstatusbar.h>
 #include <QtWidgets/qstyleditemdelegate.h>
 #include <QtWidgets/qtoolbar.h>
@@ -215,6 +218,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_data(new MultiD
             updateWarnings();
     });
     connect(m_data, &MultiDataModel::checksChanged, this, &MainWindow::updateWarnings);
+    // A changed translation shows in the form preview, which loads its form again.
+    connect(m_data, &MultiDataModel::messageChanged, this, [this] {
+        m_formStale = true;
+        if (m_sources->currentWidget() == m_formView)
+            updateSource();
+    });
+    connect(m_data, &MultiDataModel::modelsChanged, this, [this] { m_formStale = true; });
     connect(m_data, &MultiDataModel::modifiedChanged, this, [this] {
         updateTitle();
         updateActions();
@@ -222,6 +232,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_data(new MultiD
     connect(m_editor, &MessageEditor::editorChanged, this, &MainWindow::updateActions);
     connect(m_editor, &MessageEditor::currentModelChanged, this, &MainWindow::updateActions);
     connect(m_editor, &MessageEditor::currentModelChanged, this, &MainWindow::updateGuesses);
+    connect(m_editor, &MessageEditor::currentModelChanged, this, &MainWindow::updateSource);
     connect(qApp, &QApplication::focusChanged, this, [this] { updateActions(); });
 
     QSettings settings;
@@ -591,11 +602,13 @@ void MainWindow::createDocks() {
     m_messageView = makeView(this);
     m_messageView->setModel(m_messageProxy);
     m_messageView->setItemDelegate(new TintDelegate(m_data, m_messageView));
-    auto *sources = new QLabel(QStringLiteral("<i>Source code not available</i>"), this);
-    sources->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    sources->setMargin(4);
-    sources->setAutoFillBackground(true);
-    sources->setBackgroundRole(QPalette::Base);
+    // Sources and Forms: the source view, and the form previews to come, one at a time.
+    m_sources = new QStackedWidget(this);
+    m_sourceView = new SourceCodeView(m_sources);
+    m_sources->addWidget(m_sourceView);
+    m_formView = new FormPreviewView(m_sources);
+    m_sources->addWidget(m_formView);
+    QWidget *sources = m_sources;
     m_phrases = new QTreeView(this);
     m_phrases->setObjectName(QStringLiteral("phrase list view"));
     m_phrases->setRootIsDecorated(false);
@@ -664,9 +677,60 @@ void MainWindow::contextChanged() {
 
 void MainWindow::messageChanged() {
     m_editor->showMessage(m_messageModel->context(), currentMessage());
+    updateSource();
     updateWarnings();
     updateGuesses();
     updateActions();
+}
+
+void MainWindow::updateSource() {
+    const int context = m_messageModel->context();
+    const int message = currentMessage();
+    // The current file's message, else the first file's that has it; its first location, from that file's folder.
+    const Message *m = nullptr;
+    int owner = currentModel();
+    if (context >= 0 && message >= 0 && owner >= 0) {
+        m = m_data->message(context, message, owner);
+        for (int i = 0; !m && i < m_data->modelCount(); ++i) {
+            m = m_data->message(context, message, i);
+            owner = i;
+        }
+    }
+    if (!m || m->locations.isEmpty() || m->locations.first().fileName.isEmpty()) {
+        m_sources->setCurrentWidget(m_sourceView);
+        m_sourceView->setSourceContext(QString(), 0);
+        return;
+    }
+    const QDir dir = QFileInfo(m_data->model(owner)->fileName()).absoluteDir();
+    const NtLinguist::Location &location = m->locations.first();
+    const QString file = QDir::cleanPath(dir.absoluteFilePath(location.fileName));
+    if (file.endsWith(QLatin1String(".ui"), Qt::CaseInsensitive)) {
+        // A form: its texts as the file `owner` translates them.
+        const auto translate = [this, owner](const FormPreviewView::Key &key) {
+            for (int c = 0; c < int(m_data->contexts().size()); ++c) {
+                const MultiDataModel::MultiContext &ctx = m_data->contexts().at(c);
+                if (ctx.name != key.context)
+                    continue;
+                for (int i = 0; i < int(ctx.messages.size()); ++i) {
+                    const MultiDataModel::MultiMessage &mm = ctx.messages.at(i);
+                    if (mm.sourceText != key.source || mm.comment != key.comment)
+                        continue;
+                    const Message *t = m_data->message(c, i, owner);
+                    return t ? t->translations.value(0).section(NtLinguist::kVariantSeparator, 0, 0) : QString();
+                }
+            }
+            return QString();
+        };
+        const bool reload = m_formStale || owner != m_formModel;
+        m_formStale = false;
+        m_formModel = owner;
+        if (m_formView->setSourceContext(file, translate, {m->context, m->sourceText, m->comment}, reload)) {
+            m_sources->setCurrentWidget(m_formView);
+            return;
+        }
+    }
+    m_sources->setCurrentWidget(m_sourceView);
+    m_sourceView->setSourceContext(file, location.line);
 }
 
 void MainWindow::updateGuesses() {

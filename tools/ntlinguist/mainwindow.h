@@ -19,6 +19,7 @@ class QListWidget;
 class QMenu;
 class QPrinter;
 class QSortFilterProxyModel;
+class QStackedWidget;
 class QStandardItemModel;
 class QToolBar;
 class QTreeView;
@@ -30,6 +31,8 @@ class ContextModel;
 class MessageEditor;
 class MessageModel;
 class PhraseBook;
+class FormPreviewView;
+class SourceCodeView;
 class StatisticsDialog;
 
 class MainWindow : public QMainWindow {
@@ -48,6 +51,10 @@ public:
     // The Warnings dock's list: the warnings of the current message, each file's prefixed with its language's name
     // when more than one is open.
     QListWidget *warningsView() const { return m_warnings; }
+    // The Sources and Forms dock's source view: the file of the current message's first location.
+    SourceCodeView *sourceView() const { return m_sourceView; }
+    // Its form preview, which shows instead for a message from a .ui file.
+    FormPreviewView *formView() const { return m_formView; }
     // The Phrases and guesses dock's view: Source phrase, Translation and Definition ("Guess from 'Editor' (Ctrl+1)").
     QTreeView *phraseView() const { return m_phrases; }
     // Puts guess `index` (from 0) in the current translation, as Ctrl+1 and the following do.
@@ -180,6 +187,12 @@ private:
     QMenu *m_closeBookMenu = nullptr;
     QMenu *m_editBookMenu = nullptr;
     QMenu *m_printBookMenu = nullptr;
+    QStackedWidget *m_sources = nullptr;
+    SourceCodeView *m_sourceView = nullptr;
+    FormPreviewView *m_formView = nullptr;
+    bool m_formStale = true; // a translation changed since the form was loaded
+    int m_formModel = -1;    // the file whose translations the form shows
+    void updateSource();
     std::unique_ptr<QPrinter> m_printer;
     int m_guessLimit = kDefaultGuesses;
     static constexpr int kDefaultGuesses = 5;

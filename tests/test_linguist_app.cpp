@@ -6,11 +6,13 @@
 #include "batchtranslationdialog.h"
 #include "datamodel.h"
 #include "finddialog.h"
+#include "formpreviewview.h"
 #include "mainwindow.h"
 #include "messageeditor.h"
 #include "phrasebook.h"
 #include "phrasebookbox.h"
 #include "printout.h"
+#include "sourcecodeview.h"
 #include "statisticsdialog.h"
 #include "translationsettingsdialog.h"
 #include "validator.h"
@@ -1078,6 +1080,217 @@ static void testPrint(const QString &dir) {
     window.dataModel()->model(0)->setModified(false);
 }
 
+// The Sources and Forms dock's source view, as Qt Linguist 6.10 shows it: the file of the first location, from the TS
+// file's folder, the line highlighted across the view and centred; notes when there is no file.
+static void testSourceView(const QString &dir) {
+    QDir(dir).mkpath(QStringLiteral("sv/src"));
+    QString code;
+    for (int i = 1; i <= 60; ++i)
+        code += i == 30 ? QStringLiteral("    tr(\"Open file\"); // line 30\n") : QStringLiteral("// line %1\n").arg(i);
+    writeFile(dir + QStringLiteral("/sv/src/main.cpp"), code.toUtf8());
+    const auto message = [](const char *source, const char *location) {
+        return QByteArray("<message>") + location + "<source>" + source +
+               "</source><translation type=\"unfinished\"></translation></message>\n";
+    };
+    const QString ts = writeFile(
+        dir + QStringLiteral("/sv/app_de.ts"),
+        QByteArray("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\" "
+                   "language=\"de_DE\">\n<context>\n<name>Main</name>\n") +
+            message("Open file", "<location filename=\"src/main.cpp\" line=\"30\"/>") +
+            message("Save", "<location filename=\"src/main.cpp\" line=\"45\"/><location filename=\"src/other.cpp\" "
+                            "line=\"3\"/>") +
+            message("Gone", "<location filename=\"src/missing.cpp\" line=\"3\"/>") +
+            message("Past", "<location filename=\"src/main.cpp\" line=\"100\"/>") +
+            message("Top", "<location filename=\"src/main.cpp\" line=\"2\"/>") + message("Nowhere", "") +
+            "</context>\n</TS>\n");
+    MainWindow window;
+    window.resize(770, 770);
+    window.show();
+    CHECK(window.openFiles({ts}));
+    SourceCodeView *view = window.sourceView();
+    const QString main = QDir::cleanPath(dir + QStringLiteral("/sv/src/main.cpp"));
+    window.setCurrentMessage(0, 0);
+    QApplication::processEvents();
+    CHECK(view->fileName() == main && view->toolTip() == main);
+    CHECK(view->highlightedLine() == 30 && view->toPlainText() == code);
+    CHECK(view->isReadOnly() && view->extraSelections().size() == 1);
+    if (!view->extraSelections().isEmpty()) {
+        const QTextCharFormat format = view->extraSelections().first().format;
+        CHECK(format.boolProperty(QTextFormat::FullWidthSelection));
+        QColor highlight = view->palette().color(QPalette::Highlight);
+        highlight.setAlpha(64);
+        CHECK(format.background().color() == highlight);
+    }
+    // Line 30 is in the middle of the view.
+    const int middle = view->viewport()->height() / 2;
+    CHECK(std::abs(view->cursorRect().center().y() - middle) <= view->fontMetrics().lineSpacing());
+    window.setCurrentMessage(0, 1);
+    CHECK(view->highlightedLine() == 45);
+    window.setCurrentMessage(0, 2);
+    const QString missing = QDir::cleanPath(dir + QStringLiteral("/sv/src/missing.cpp"));
+    CHECK(view->toPlainText() == QStringLiteral("File %1 not available").arg(missing));
+    CHECK(view->font().italic() && view->extraSelections().isEmpty() && view->highlightedLine() == 0);
+    // A line past the end highlights the first; a line near the top stays at the top.
+    window.setCurrentMessage(0, 3);
+    CHECK(view->highlightedLine() == 1 && !view->font().italic() && view->verticalScrollBar()->value() == 0);
+    window.setCurrentMessage(0, 4);
+    CHECK(view->highlightedLine() == 2 && view->verticalScrollBar()->value() == 0);
+    window.setCurrentMessage(0, 5);
+    CHECK(view->toPlainText() == QStringLiteral("Source code not available") && view->toolTip().isEmpty());
+}
+
+// The form preview, as Qt Linguist 6.10 shows it: the form of a .ui location with its texts translated ("#" and the
+// source where there is no translation, whatever the state), the widgets with the current text highlighted, matched
+// by the text rather than by the line.
+static void testFormPreview(const QString &dir) {
+    QDir(dir).mkpath(QStringLiteral("fp"));
+    writeFile(dir + QStringLiteral("/fp/dialog.ui"), QByteArray(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>Dialog</class>
+ <widget class="QDialog" name="Dialog">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>300</width><height>200</height></rect>
+  </property>
+  <property name="windowTitle">
+   <string>Settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <widget class="QLabel" name="label">
+     <property name="text">
+      <string>Name:</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLineEdit" name="lineEdit">
+     <property name="toolTip">
+      <string>Your name</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="checkBox">
+     <property name="text">
+      <string>Remember me</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="pushButton2">
+     <property name="text">
+      <string>OK</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="pushButton">
+     <property name="text">
+      <string>OK</string>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
+)"));
+    const QString ts =
+        writeFile(dir + QStringLiteral("/fp/app_de.ts"), QByteArray(R"(<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de_DE">
+<context>
+    <name>Dialog</name>
+    <message>
+        <location filename="dialog.ui" line="9"/>
+        <source>Settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="dialog.ui" line="15"/>
+        <source>Name:</source>
+        <translation>Name (fertig):</translation>
+    </message>
+    <message>
+        <location filename="dialog.ui" line="22"/>
+        <source>Your name</source>
+        <translation type="unfinished">Ihr Name</translation>
+    </message>
+    <message>
+        <location filename="dialog.ui" line="29"/>
+        <source>Remember me</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="dialog.ui" line="36"/>
+        <source>OK</source>
+        <translation type="obsolete">Gut</translation>
+    </message>
+    <message>
+        <location filename="missing.ui" line="3"/>
+        <source>Elsewhere</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+</TS>
+)"));
+    MainWindow window;
+    window.resize(770, 770);
+    window.show();
+    CHECK(window.openFiles({ts}));
+    FormPreviewView *view = window.formView();
+    const auto names = [view] {
+        QStringList out;
+        for (QWidget *w : view->highlightedWidgets())
+            out.append(w->objectName());
+        out.sort();
+        return out;
+    };
+    const auto child = [view](const char *name) {
+        return view->form() ? view->form()->findChild<QWidget *>(QString::fromLatin1(name)) : nullptr;
+    };
+    window.setCurrentMessage(0, 1);
+    QApplication::processEvents();
+    CHECK(view->isVisible() && !window.sourceView()->isVisible());
+    CHECK(view->toolTip() == QDir::cleanPath(dir + QStringLiteral("/fp/dialog.ui")));
+    CHECK(view->form() && view->form()->windowTitle() == QStringLiteral("#Settings"));
+    auto *label = qobject_cast<QLabel *>(child("label"));
+    auto *check = qobject_cast<QCheckBox *>(child("checkBox"));
+    CHECK(label && label->text() == QStringLiteral("Name (fertig):"));
+    CHECK(child("lineEdit") && child("lineEdit")->toolTip() == QStringLiteral("Ihr Name"));
+    CHECK(check && check->text() == QStringLiteral("#Remember me"));
+    CHECK(qobject_cast<QPushButton *>(child("pushButton"))->text() == QStringLiteral("Gut"));
+    CHECK(names() == QStringList{QStringLiteral("label")});
+    if (label) {
+        // In the dark colour of the palette, the text in the light one.
+        CHECK(label->autoFillBackground());
+        CHECK(label->palette().color(QPalette::Window) == view->palette().color(QPalette::Dark));
+        CHECK(label->palette().color(QPalette::WindowText) == view->palette().color(QPalette::Light));
+    }
+    // The window title highlights the form; a tool tip its widget; both buttons "OK", though one location names one.
+    window.setCurrentMessage(0, 0);
+    CHECK(names() == QStringList{QStringLiteral("Dialog")});
+    window.setCurrentMessage(0, 2);
+    CHECK(names() == QStringList{QStringLiteral("lineEdit")});
+    if (label)
+        CHECK(!label->autoFillBackground());
+    window.setCurrentMessage(0, 4);
+    CHECK(names() == (QStringList{QStringLiteral("pushButton"), QStringLiteral("pushButton2")}));
+    // A new translation shows at once.
+    window.setCurrentMessage(0, 3);
+    window.dataModel()->setTranslation(0, 3, 0, 0, QStringLiteral("Merken"));
+    QApplication::processEvents();
+    check = qobject_cast<QCheckBox *>(child("checkBox"));
+    CHECK(check && check->text() == QStringLiteral("Merken"));
+    CHECK(names() == QStringList{QStringLiteral("checkBox")});
+    // A form that cannot be read: the source view says so.
+    window.setCurrentMessage(0, 5);
+    CHECK(window.sourceView()->isVisible() && !view->isVisible());
+    CHECK(window.sourceView()->toPlainText().startsWith(QStringLiteral("File ")));
+    window.dataModel()->model(0)->setModified(false);
+}
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testValidator();
@@ -1374,6 +1587,8 @@ int main(int argc, char **argv) {
     testBatchTranslation(dir.path());
     testStatistics(dir.path());
     testPrint(dir.path());
+    testSourceView(dir.path());
+    testFormPreview(dir.path());
 
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);

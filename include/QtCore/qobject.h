@@ -177,14 +177,6 @@ public:
         return nullptr;
     }
     /*!
-        Returns all children of this object that can be cast to \c T and, if
-        \a name is not empty, have that object name. \c T must be a pointer
-        type. Descendants are included if \a options contains
-        \c Qt::FindChildrenRecursively (the default).
-
-        \sa findChild(), children()
-    */
-    /*!
         \overload
         \since 6.7
 
@@ -194,6 +186,14 @@ public:
     template <typename T> T findChild(Qt::FindChildOptions options = Qt::FindChildrenRecursively) const {
         return findChild<T>(QString(), options);
     }
+    /*!
+        Returns all children of this object that can be cast to \c T and, if
+        \a name is not empty, have that object name. \c T must be a pointer
+        type. Descendants are included if \a options contains
+        \c Qt::FindChildrenRecursively (the default).
+
+        \sa findChild(), children()
+    */
     template <typename T>
     QList<T> findChildren(const QString &name, Qt::FindChildOptions options = Qt::FindChildrenRecursively) const {
         QList<T> r;
@@ -276,6 +276,13 @@ public:
 
     // A sender held in a smart pointer that converts to a pointer to the sender, such as QPointer: as in Qt, where
     // the type of the sender is taken from the signal, so the pointer converts.
+    /*!
+        \overload
+        \since 6.3
+
+        Connects \a signal of the object \a sender points to, a smart pointer such as QPointer, to \a slot in the
+        context of \a receiver, with the connection \a type.
+    */
     template <typename SenderT, typename SignalClass, typename... SArgs, typename RecvT, typename Func,
               typename = std::enable_if_t<!std::is_pointer_v<SenderT> && !std::is_null_pointer_v<SenderT> &&
                                           std::is_convertible_v<const SenderT &, const SignalClass *>>>
@@ -284,6 +291,13 @@ public:
                                            Qt::ConnectionType type = Qt::AutoConnection) {
         return connect(static_cast<const SignalClass *>(sender), signal, receiver, std::forward<Func>(slot), type);
     }
+    /*!
+        \overload
+        \since 6.3
+
+        Connects \a signal of the object \a sender points to, a smart pointer such as QPointer, to the functor
+        \a slot, with the connection \a type.
+    */
     template <typename SenderT, typename SignalClass, typename... SArgs, typename Func,
               typename = std::enable_if_t<!std::is_pointer_v<SenderT> && !std::is_null_pointer_v<SenderT> &&
                                           std::is_convertible_v<const SenderT &, const SignalClass *>>>

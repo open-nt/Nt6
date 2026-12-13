@@ -120,7 +120,7 @@ QIcon widgetBoxIcon(const QString &className) {
     QString name = names.value(className, QStringLiteral("cube"));
     if (!QIconFont::hasIcon(name))
         name = QStringLiteral("cube");
-    const QIcon glyph = QIconFont::icon(name, QApplication::palette().color(QPalette::Text));
+    QIcon glyph = QIconFont::icon(name, QApplication::palette().color(QPalette::Text));
     if (!glyph.isNull() && !glyph.pixmap(16, 16).isNull())
         return glyph;
     // Without FreeType the font draws nothing: the plain widget's picture stands in.

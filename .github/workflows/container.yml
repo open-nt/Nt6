@@ -1,6 +1,7 @@
 # Builds the CI image ghcr.io/open-nt/nt6: Ubuntu, AlmaLinux or Arch Linux with Nt 6 (development
 # files and tools), CMake, the C++ compiler, Ninja and Xvfb from packages.open-nt.org
-# (packaging/container/Dockerfile), for amd64 and arm64 (Arch Linux: amd64 only).
+# (packaging/container/Dockerfile), for amd64 and arm64 (Arch Linux: amd64 only; AlmaLinux 10 has no
+# Xvfb, as Enterprise Linux 10 has no X server).
 # Projects that build against Nt on GitHub's hosted runners then need no install step:
 #
 #   jobs:

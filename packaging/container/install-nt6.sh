@@ -71,7 +71,11 @@ case " $ID ${ID_LIKE:-} " in
     done
     tools=
     [ "${NT_TOOLCHAIN:-1}" = 0 ] || tools="cmake gcc-c++ ninja-build"
-    [ "${NT_IMAGE:-0}" = 0 ] || tools="$tools make git pkgconf-pkg-config xorg-x11-server-Xvfb xorg-x11-xauth"
+    if [ "${NT_IMAGE:-0}" != 0 ]; then
+        tools="$tools make git pkgconf-pkg-config"
+        # Enterprise Linux 10 has no X server, Xvfb included: use QT_QPA_PLATFORM=offscreen there.
+        [ "$major" = 9 ] && tools="$tools xorg-x11-server-Xvfb xorg-x11-xauth"
+    fi
     # shellcheck disable=SC2086
     $sudo dnf -y -q install --setopt=install_weak_deps=False $pkgs $tools ${NT_EXTRA:-}
     [ "${NT_IMAGE:-0}" = 0 ] || $sudo dnf clean all

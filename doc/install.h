@@ -307,7 +307,9 @@
     another. The systems are \c 22.04, \c 24.04 and \c 26.04 for Ubuntu,
     \c alma9 and \c alma10 for AlmaLinux 9 and 10, and \c arch for Arch
     Linux. The images are for amd64 and arm64, Arch Linux's for amd64
-    only. Both hold final releases only.
+    only; \c alma10 has no Xvfb, since Enterprise Linux 10 has no X
+    server (use \c{QT_QPA_PLATFORM=offscreen}). Both hold final releases
+    only.
 
     \section1 Using Nt
 

@@ -35,6 +35,9 @@
 #include <QtWidgets/qcheckbox.h>
 #include <QtWidgets/qcombobox.h>
 #include <QtWidgets/qformlayout.h>
+#include <QtWidgets/qtabwidget.h>
+#include <QtWidgets/qlistwidget.h>
+#include <QtWidgets/qfontcombobox.h>
 #include <QtWidgets/qgroupbox.h>
 #include <QtWidgets/qdialog.h>
 #include <QtWidgets/qdialogbuttonbox.h>
@@ -81,6 +84,21 @@ public:
         for (const FormTemplate &t : formTemplates()) {
             auto *item = new QTreeWidgetItem(forms, QStringList{t.name});
             item->setData(0, Qt::UserRole, t.contents);
+        }
+        // The forms found in the template paths of the preferences, one entry for each directory.
+        for (const QString &path : settings().value(QStringLiteral("templatePaths")).toStringList()) {
+            const QFileInfoList files = QDir(path).entryInfoList({QStringLiteral("*.ui")}, QDir::Files, QDir::Name);
+            if (files.isEmpty())
+                continue;
+            auto *category = new QTreeWidgetItem(m_tree, QStringList{path});
+            for (const QFileInfo &fi : files) {
+                QFile file(fi.absoluteFilePath());
+                if (!file.open(QIODevice::ReadOnly))
+                    continue;
+                auto *item = new QTreeWidgetItem(category, QStringList{fi.completeBaseName()});
+                item->setData(0, Qt::UserRole, QString::fromUtf8(file.readAll()));
+            }
+            category->setExpanded(true);
         }
         // As in Qt Designer: the classes that hold other widgets, by their class names.
         auto *widgets = new QTreeWidgetItem(m_tree, QStringList{tr("Widgets")});
@@ -478,8 +496,6 @@ void DesignerMainWindow::createMenus() {
     edit->addSeparator();
     for (QAction *a : m_modeActions)
         edit->addAction(a);
-    edit->addSeparator();
-    edit->addAction(m_preferencesAction);
     QMenu *form = menuBar()->addMenu(tr("F&orm"));
     form->addAction(m_previewAction);
     form->addSeparator();
@@ -501,6 +517,8 @@ void DesignerMainWindow::createMenus() {
     form->addSeparator();
     form->addAction(m_promotedAction);
     form->addAction(m_formSettingsAction);
+    QMenu *settingsMenu = menuBar()->addMenu(tr("&Settings"));
+    settingsMenu->addAction(m_preferencesAction);
     QMenu *window = menuBar()->addMenu(tr("&Window"));
     window->addAction(m_cascadeAction);
     window->addAction(m_tileAction);
@@ -940,6 +958,8 @@ bool DesignerMainWindow::closeAllForms() {
     return true;
 }
 
+static void applyToolWindowFont(QMainWindow *window);
+
 // The window state, the grid and the preferences come back from the last run.
 void DesignerMainWindow::loadSettings() {
     QSettings s(QStringLiteral("Nt"), QStringLiteral("ntdesigner"));
@@ -951,6 +971,7 @@ void DesignerMainWindow::loadSettings() {
     // Version 3: the editors are tabs on the right, under the Property Editor, as in Qt's Designer. A state saved
     // with them at the bottom (version 2) or side by side is not restored.
     restoreState(s.value(QStringLiteral("windowState")).toByteArray(), 3);
+    applyToolWindowFont(this);
 }
 
 void DesignerMainWindow::saveSettings() {
@@ -964,10 +985,104 @@ void DesignerMainWindow::saveSettings() {
     s.sync();
 }
 
+// The font of the tool windows (the docks), if the preferences set one.
+static void applyToolWindowFont(QMainWindow *window) {
+    QSettings &s = settings();
+    QFont font;
+    const bool use = s.value(QStringLiteral("toolFontEnabled"), false).toBool();
+    if (use) {
+        font = QFont(s.value(QStringLiteral("toolFontFamily"), QApplication::font().family()).toString(),
+                     s.value(QStringLiteral("toolFontSize"), QApplication::font().pointSize()).toInt());
+        const QString style = s.value(QStringLiteral("toolFontStyle")).toString();
+        font.setBold(style.contains(QLatin1String("Bold")));
+        font.setItalic(style.contains(QLatin1String("Italic")));
+    }
+    for (QDockWidget *dock : window->findChildren<QDockWidget *>()) {
+        if (use)
+            dock->setFont(font);
+        else
+            dock->setFont(QFont());
+    }
+}
+
 void DesignerMainWindow::preferences() {
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Preferences"));
-    auto *grid = new QGroupBox(tr("Grid"), &dialog);
+    dialog.setWindowTitle(tr("Preferences \u2014 Nt Designer"));
+    QSettings &store = settings();
+    auto *tabs = new QTabWidget(&dialog);
+
+    // Appearance: the user interface mode and the font of the tool windows.
+    auto *appearance = new QWidget(tabs);
+    auto *mode = new QGroupBox(tr("User Interface Mode"), appearance);
+    auto *modeBox = new QComboBox(mode);
+    modeBox->addItem(tr("Docked Window"));
+    auto *modeLayout = new QVBoxLayout(mode);
+    modeLayout->addWidget(modeBox);
+    auto *fontGroup = new QGroupBox(tr("Toolwindow Font"), appearance);
+    fontGroup->setCheckable(true);
+    auto *family = new QFontComboBox(fontGroup);
+    family->setCurrentFont(
+        QFont(store.value(QStringLiteral("toolFontFamily"), QApplication::font().family()).toString()));
+    auto *style = new QComboBox(fontGroup);
+    style->addItems({tr("Regular"), tr("Bold"), tr("Italic"), tr("Bold Italic")});
+    style->setCurrentIndex(
+        qMax(0, style->findText(store.value(QStringLiteral("toolFontStyle"), tr("Regular")).toString())));
+    auto *size = new QSpinBox(fontGroup);
+    size->setRange(4, 72);
+    size->setValue(store.value(QStringLiteral("toolFontSize"), QApplication::font().pointSize()).toInt());
+    auto *sample = new QLineEdit(QStringLiteral("AaBbzZ"), fontGroup);
+    sample->setReadOnly(true);
+    auto showSample = [family, style, size, sample] {
+        QFont f(family->currentFont().family(), size->value());
+        f.setBold(style->currentText().contains(QLatin1String("Bold")));
+        f.setItalic(style->currentText().contains(QLatin1String("Italic")));
+        sample->setFont(f);
+    };
+    showSample();
+    connect(family, &QFontComboBox::currentFontChanged, &dialog, showSample);
+    connect(style, &QComboBox::currentIndexChanged, &dialog, showSample);
+    connect(size, &QSpinBox::valueChanged, &dialog, showSample);
+    auto *fontLayout = new QFormLayout(fontGroup);
+    fontLayout->addRow(tr("&Family"), family);
+    fontLayout->addRow(tr("&Style"), style);
+    fontLayout->addRow(tr("Point &size"), size);
+    fontLayout->addRow(sample);
+    // After its children exist, which it enables or disables.
+    fontGroup->setChecked(store.value(QStringLiteral("toolFontEnabled"), false).toBool());
+    auto *appearanceLayout = new QVBoxLayout(appearance);
+    appearanceLayout->addWidget(mode);
+    appearanceLayout->addWidget(fontGroup);
+    appearanceLayout->addStretch();
+    tabs->addTab(appearance, tr("Appearance"));
+
+    // Template Paths: the directories whose forms are offered by the New Form dialog.
+    auto *paths = new QWidget(tabs);
+    auto *pathList = new QListWidget(paths);
+    pathList->addItems(store.value(QStringLiteral("templatePaths")).toStringList());
+    auto *addPath = new QPushButton(tr("&Add..."), paths);
+    auto *removePath = new QPushButton(tr("&Remove"), paths);
+    removePath->setEnabled(false);
+    connect(pathList, &QListWidget::currentRowChanged, &dialog,
+            [removePath](int row) { removePath->setEnabled(row >= 0); });
+    connect(addPath, &QPushButton::clicked, &dialog, [&dialog, pathList] {
+        const QString dir = QFileDialog::getExistingDirectory(&dialog, tr("Template Path"));
+        if (!dir.isEmpty() && pathList->findItems(dir, Qt::MatchExactly).isEmpty())
+            pathList->addItem(dir);
+    });
+    connect(removePath, &QPushButton::clicked, &dialog,
+            [pathList] { delete pathList->takeItem(pathList->currentRow()); });
+    auto *pathButtons = new QVBoxLayout;
+    pathButtons->addWidget(addPath);
+    pathButtons->addWidget(removePath);
+    pathButtons->addStretch();
+    auto *pathsLayout = new QHBoxLayout(paths);
+    pathsLayout->addWidget(pathList, 1);
+    pathsLayout->addLayout(pathButtons);
+    tabs->addTab(paths, tr("Template Paths"));
+
+    // Forms: the grid of new and open forms.
+    auto *formsPage = new QWidget(tabs);
+    auto *grid = new QGroupBox(tr("Default Grid"), formsPage);
     auto *x = new QSpinBox(grid);
     auto *y = new QSpinBox(grid);
     for (QSpinBox *b : {x, y}) {
@@ -985,12 +1100,18 @@ void DesignerMainWindow::preferences() {
     gridLayout->addRow(tr("&Vertical:"), y);
     gridLayout->addRow(show);
     gridLayout->addRow(snap);
+    auto *formsLayout = new QVBoxLayout(formsPage);
+    formsLayout->addWidget(grid);
+    formsLayout->addStretch();
+    tabs->addTab(formsPage, tr("Forms"));
+
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     auto *layout = new QVBoxLayout(&dialog);
-    layout->addWidget(grid);
+    layout->addWidget(tabs);
     layout->addWidget(buttons);
+    dialog.resize(520, 420);
     if (dialog.exec() != QDialog::Accepted)
         return;
     m_gridSize = QSize(x->value(), y->value());
@@ -998,6 +1119,15 @@ void DesignerMainWindow::preferences() {
         f->setGrid(m_gridSize);
     m_gridAction->setChecked(show->isChecked());
     m_snapAction->setChecked(snap->isChecked());
+    QStringList templatePaths;
+    for (int i = 0; i < pathList->count(); ++i)
+        templatePaths << pathList->item(i)->text();
+    store.setValue(QStringLiteral("templatePaths"), templatePaths);
+    store.setValue(QStringLiteral("toolFontEnabled"), fontGroup->isChecked());
+    store.setValue(QStringLiteral("toolFontFamily"), family->currentFont().family());
+    store.setValue(QStringLiteral("toolFontStyle"), style->currentText());
+    store.setValue(QStringLiteral("toolFontSize"), size->value());
+    applyToolWindowFont(this);
     saveSettings();
 }
 

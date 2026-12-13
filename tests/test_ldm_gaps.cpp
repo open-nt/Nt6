@@ -1438,6 +1438,9 @@ static void testWidgetTail() {
     auto *field = new QLineEdit;
     form->addRow("Name", field);
     form->addRow("Port", new QSpinBox);
+    // The label made from a text is the buddy of its field.
+    CHECK(qobject_cast<QLabel *>(form->labelForField(field)) &&
+          qobject_cast<QLabel *>(form->labelForField(field))->buddy() == field);
     form->setRowVisible(field, false);
     CHECK(!form->isRowVisible(0) && form->isRowVisible(1) && field->isHidden());
     form->setRowVisible(0, true);

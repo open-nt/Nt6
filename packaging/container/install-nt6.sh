@@ -45,8 +45,10 @@ case " $ID ${ID_LIKE:-} " in
             pkgs="$pkgs $p=$v"
         fi
     done
-    tools=
-    [ "${NT_TOOLCHAIN:-1}" = 0 ] || tools="cmake g++ ninja-build"
+    # libjpeg, which the GUI libraries link, and the Vulkan headers, which <QtGui> includes: the
+    # development package depends on them from 6.2.2.
+    tools="libjpeg-dev libvulkan-dev"
+    [ "${NT_TOOLCHAIN:-1}" = 0 ] || tools="$tools cmake g++ ninja-build"
     [ "${NT_IMAGE:-0}" = 0 ] || tools="$tools make git pkg-config xauth xvfb"
     # shellcheck disable=SC2086
     $sudo apt-get install -y -qq --no-install-recommends $pkgs $tools ${NT_EXTRA:-}
@@ -69,8 +71,8 @@ case " $ID ${ID_LIKE:-} " in
         [ "$p" = libnt6-dev ] && p=nt6-devel
         if [ "$want" = latest ]; then pkgs="$pkgs $p"; else pkgs="$pkgs $p-$want"; fi
     done
-    tools=
-    [ "${NT_TOOLCHAIN:-1}" = 0 ] || tools="cmake gcc-c++ ninja-build"
+    tools="libjpeg-turbo-devel vulkan-headers"
+    [ "${NT_TOOLCHAIN:-1}" = 0 ] || tools="$tools cmake gcc-c++ ninja-build"
     if [ "${NT_IMAGE:-0}" != 0 ]; then
         tools="$tools make git pkgconf-pkg-config"
         # Enterprise Linux 10 has no X server, Xvfb included: use QT_QPA_PLATFORM=offscreen there.
@@ -104,8 +106,8 @@ case " $ID ${ID_LIKE:-} " in
         case " $pkgs " in *" $p "*) continue ;; esac
         pkgs="$pkgs $p"
     done
-    tools=
-    [ "${NT_TOOLCHAIN:-1}" = 0 ] || tools="cmake gcc ninja"
+    tools="libjpeg-turbo vulkan-headers"
+    [ "${NT_TOOLCHAIN:-1}" = 0 ] || tools="$tools cmake gcc ninja"
     [ "${NT_IMAGE:-0}" = 0 ] || tools="$tools make git pkgconf xorg-server-xvfb xorg-xauth"
     # shellcheck disable=SC2086
     $sudo pacman -Syu --noconfirm --needed $tools ${NT_EXTRA:-}

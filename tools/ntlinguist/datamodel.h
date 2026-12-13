@@ -4,6 +4,7 @@
 // contexts and messages up side by side, one column per language.
 #pragma once
 
+#include "phrasebook.h"
 #include "translator.h"
 #include "validator.h"
 
@@ -121,8 +122,11 @@ public:
     // The validations that are on; setChecks() emits checksChanged().
     Checks checks() const { return m_checks; }
     void setChecks(const Checks &checks);
-    // The warnings for a message in `model` (see validate()), and whether there are any; for a context, whether any of
-    // its messages has one.
+    // The phrases of the open phrase books, for the Phrase matches check; setPhrases() emits checksChanged().
+    const PhraseIndex &phrases() const { return m_phrases; }
+    void setPhrases(const PhraseIndex &phrases);
+    // The warnings for a message in `model` (see validate(), and PhraseIndex::warning() last), and whether there are
+    // any; for a context, whether any of its messages has one.
     QStringList warnings(int context, int message, int model) const;
     bool hasWarnings(int context, int message, int model) const;
     bool contextHasWarnings(int context, int model) const;
@@ -161,6 +165,7 @@ private:
     QList<DataModel *> m_models;
     QList<MultiContext> m_contexts;
     Checks m_checks;
+    PhraseIndex m_phrases;
 };
 
 } // namespace NtLinguistApp

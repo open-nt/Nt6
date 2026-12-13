@@ -389,6 +389,7 @@ static void testPanels() {
     CHECK(qobject_cast<QPushButton *>(button)->isCheckable());
     CHECK(editor.itemFor(QStringLiteral("checkable"))->font(0).bold());
     QTreeWidgetItem *geometry = editor.itemFor(QStringLiteral("geometry"));
+    CHECK(geometry->child(2)->background(0).style() != Qt::NoBrush); // the parts carry the section colour
     geometry->child(2)->setData(1, Qt::EditRole, 200); // the width
     CHECK(button->width() == 200);
     CHECK(form.contents().contains(QLatin1String("<width>200</width>")));

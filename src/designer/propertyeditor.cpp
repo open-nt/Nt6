@@ -581,6 +581,15 @@ void PropertyEditor::fill(QTreeWidgetItem *item, const QVariant &value, const QM
         item->setData(1, Qt::EditRole, value);
         item->setFlags(flags | Qt::ItemIsEditable);
     }
+    // The parts of a property that opens (font, geometry) carry the colour of its section, in a slightly darker shade.
+    const QBrush base = item->background(0);
+    if (base.style() != Qt::NoBrush) {
+        const QColor part = base.color().darker(110);
+        for (int i = 0; i < item->childCount(); ++i) {
+            item->child(i)->setBackground(0, part);
+            item->child(i)->setBackground(1, part);
+        }
+    }
 }
 
 void PropertyEditor::rebuild() {
@@ -631,17 +640,11 @@ void PropertyEditor::rebuild() {
             auto *item = new QTreeWidgetItem(group);
             item->setText(0, info.name);
             item->setData(0, PropertyRole, info.name);
-            fill(item, info.meta.read(w), info.meta, info.editable);
             // Odd and even rows differ a little, as Qt Designer's do.
             const QColor rowTint = rowColour(groupIndex, group->childCount() % 2 == 0);
             item->setBackground(0, rowTint);
             item->setBackground(1, rowTint);
-            // The parts of a property that opens (font, geometry) carry the colour of the section too, in the other shade.
-            const QColor partTint = rowColour(groupIndex, group->childCount() % 2 != 0);
-            for (int i = 0; i < item->childCount(); ++i) {
-                item->child(i)->setBackground(0, partTint);
-                item->child(i)->setBackground(1, partTint);
-            }
+            fill(item, info.meta.read(w), info.meta, info.editable);
             QFont f = item->font(0);
             f.setBold(m_form->isPropertyChanged(w, info.name));
             item->setFont(0, f);

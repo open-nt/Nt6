@@ -17,6 +17,7 @@ struct Checks {
     bool surroundingWhitespace = true;
     bool endingPunctuation = true;
     bool placeMarkers = true;
+    bool phraseMatches = true; // made with the phrase books (PhraseIndex::warning()), after the others
 };
 
 // For each plural form of `language`, whether exactly one count takes it (as n == 1 takes the German singular): such a

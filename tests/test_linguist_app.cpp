@@ -6,6 +6,9 @@
 #include "datamodel.h"
 #include "mainwindow.h"
 #include "messageeditor.h"
+#include "phrasebook.h"
+#include "phrasebookbox.h"
+#include "translationsettingsdialog.h"
 #include "validator.h"
 
 #include <QtCore/QtCore>
@@ -224,9 +227,159 @@ static void testValidator() {
     CHECK(similarity(QStringLiteral("abc"), QStringLiteral("xyz")) == 0.0);
 }
 
+// The phrases of `qph` (the body of a phrase book) as one book.
+static PhraseIndex phraseIndex(const QString &dir, const char *qph, PhraseBook *book) {
+    const QString file = writeFile(dir + QStringLiteral("/index.qph"),
+                                   QByteArray("<!DOCTYPE QPH>\n<QPH language=\"de\">\n") + qph + "</QPH>\n");
+    CHECK(book->load(file, nullptr));
+    return PhraseIndex({book});
+}
+
+static QString rows(const QList<Phrase> &phrases) {
+    QStringList out;
+    for (const Phrase &p : phrases)
+        out.append(p.source + QLatin1Char('=') + p.target);
+    return out.join(QLatin1String("; "));
+}
+
+// Phrase matching and the Phrase matches warning, with the cases recorded from Qt Linguist 6.10.
+static void testPhraseBooks() {
+    QTemporaryDir dir;
+    CHECK(phraseWords(QStringLiteral("Open &File...")) == QStringList({QStringLiteral("open"), QStringLiteral("file")}));
+    CHECK(phraseWords(QStringLiteral("Dru&cken, e-Mail %1")) ==
+          QStringList({QStringLiteral("drucken"), QStringLiteral("e"), QStringLiteral("mail"), QStringLiteral("1")}));
+    PhraseBook book;
+    PhraseIndex index = phraseIndex(dir.path(),
+                                    "<phrase><source>open</source><target>öffnen</target><definition>verb</definition>"
+                                    "</phrase>\n"
+                                    "<phrase><source>File</source><target>Datei</target></phrase>\n"
+                                    "<phrase><source>Open file</source><target>Datei öffnen</target></phrase>\n"
+                                    "<phrase><source>Save...</source><target>Speichern...</target></phrase>\n"
+                                    "<phrase><source>&amp;Print</source><target>&amp;Drucken</target></phrase>\n"
+                                    "<phrase><source>files</source><target>Dateien</target></phrase>\n"
+                                    "<phrase><source>the</source><target>der</target></phrase>\n"
+                                    "<phrase><source>a</source><target>ein</target></phrase>\n"
+                                    "<phrase><source>set</source><target>setzen</target></phrase>\n"
+                                    "<phrase><source>save</source><target>sichern</target></phrase>\n"
+                                    "<phrase><source>Save</source><target>speichern</target></phrase>\n"
+                                    "<phrase><source>e-mail</source><target>E-Mail</target></phrase>\n",
+                                    &book);
+    CHECK(book.phrases().size() == 12 && book.phrases().at(0).definition == QStringLiteral("verb"));
+    const auto matches = [&](const char *source) { return rows(index.matches(QString::fromUtf8(source))); };
+    // By words in the order of the source text; at one word, the phrase added last first; a phrase each time a word
+    // it starts with comes.
+    CHECK(matches("Open file") == QStringLiteral("Open file=Datei öffnen; open=öffnen; File=Datei"));
+    CHECK(matches("Open File...") == matches("Open file"));
+    CHECK(matches("Open-file") == matches("Open file"));
+    CHECK(matches("openfile").isEmpty());
+    CHECK(matches("Profile settings").isEmpty());
+    CHECK(matches("Save") == QStringLiteral("Save=speichern; save=sichern; Save...=Speichern..."));
+    CHECK(matches("&Print") == QStringLiteral("&Print=&Drucken"));
+    CHECK(matches("Print") == QStringLiteral("&Print=&Drucken"));
+    CHECK(matches("Open the files") == QStringLiteral("open=öffnen; the=der; files=Dateien"));
+    CHECK(matches("file open") == QStringLiteral("File=Datei; open=öffnen"));
+    CHECK(matches("Set up") == QStringLiteral("set=setzen"));
+    CHECK(matches("Reset").isEmpty());
+    CHECK(matches("a") == QStringLiteral("a=ein"));
+    CHECK(matches("Send e-mail") == QStringLiteral("e-mail=E-Mail"));
+    CHECK(matches("Open file and open") ==
+          QStringLiteral("Open file=Datei öffnen; open=öffnen; File=Datei; Open file=Datei öffnen; open=öffnen"));
+
+    // The warning: only for a phrase that is the whole source text, whose translation is missing.
+    PhraseBook book2;
+    index = phraseIndex(dir.path(),
+                        "<phrase><source>alpha</source><target>A1</target></phrase>\n"
+                        "<phrase><source>Bravo</source><target>B1</target></phrase>\n"
+                        "<phrase><source>charlie delta</source><target>CD</target></phrase>\n"
+                        "<phrase><source>save</source><target>sichern</target></phrase>\n"
+                        "<phrase><source>Save</source><target>speichern</target></phrase>\n"
+                        "<phrase><source>&amp;Print</source><target>&amp;Drucken</target></phrase>\n"
+                        "<phrase><source>go now</source><target>jetzt los</target></phrase>\n"
+                        "<phrase><source>Stop.</source><target>Halt</target></phrase>\n"
+                        "<phrase><source>beta %1</source><target>B1</target></phrase>\n",
+                        &book2);
+    const auto warn = [&](const char *source, const char *translation) {
+        return index.warning(QString::fromUtf8(source), {QString::fromUtf8(translation)});
+    };
+    const QString ignored = QStringLiteral("A phrase book suggestion for '%1' was ignored.");
+    CHECK(warn("alpha", "x") == ignored.arg(QStringLiteral("alpha")));
+    CHECK(warn("Alpha.", "x.") == ignored.arg(QStringLiteral("alpha")));
+    CHECK(warn("ALPHA", "x") == ignored.arg(QStringLiteral("alpha")));
+    CHECK(warn("alpha", "a1").isEmpty());
+    CHECK(warn("go alpha", "x").isEmpty());
+    CHECK(warn("alpha Bravo", "x").isEmpty());
+    CHECK(warn("alpha alpha", "x").isEmpty());
+    CHECK(warn("bravo", "x") == ignored.arg(QStringLiteral("bravo")));
+    CHECK(warn("Charlie delta", "x") == ignored.arg(QStringLiteral("charlie")));
+    CHECK(warn("go charlie delta", "x").isEmpty());
+    CHECK(warn("save", "speichern").isEmpty());
+    CHECK(warn("Save", "sichern").isEmpty());
+    CHECK(warn("SAVE", "x") == ignored.arg(QStringLiteral("save")));
+    CHECK(warn("&Print", "Dru&cken").isEmpty());
+    CHECK(warn("Print", "Drucken").isEmpty());
+    CHECK(warn("PRINT", "Druck") == ignored.arg(QStringLiteral("print")));
+    CHECK(warn("Go now", "Jetzt los").isEmpty());
+    CHECK(warn("Go, now", "x") == ignored.arg(QStringLiteral("go")));
+    CHECK(warn("go  now", "jetzt  los").isEmpty());
+    CHECK(warn("Stop", "x") == ignored.arg(QStringLiteral("stop")));
+    CHECK(warn("Stop.", "Halt.").isEmpty());
+    CHECK(warn("beta %1", "x") == ignored.arg(QStringLiteral("beta")));
+
+    // Saved as Qt Linguist saves it: the source language first, the locale names as lupdate makes them.
+    const QString file = writeFile(dir.filePath(QStringLiteral("book4.qph")),
+                                   "<!DOCTYPE QPH>\n<QPH language=\"de_AT\" sourcelanguage=\"en\">\n<phrase><source>"
+                                   "alpha</source><target>A1</target><definition>d &amp; e</definition></phrase>\n"
+                                   "</QPH>\n");
+    PhraseBook saved;
+    CHECK(saved.load(file, nullptr));
+    CHECK(saved.language() == QStringLiteral("de_AT") && saved.sourceLanguage() == QStringLiteral("en_US"));
+    CHECK(!saved.isModified());
+    saved.append({QStringLiteral("&Print"), QStringLiteral("Dru&cken"), QString()});
+    CHECK(saved.isModified());
+    CHECK(saved.save(QString(), nullptr) && !saved.isModified());
+    CHECK(readFile(file) == QByteArray("<!DOCTYPE QPH>\n<QPH sourcelanguage=\"en_US\" language=\"de_AT\">\n"
+                                       "<phrase>\n    <source>alpha</source>\n    <target>A1</target>\n"
+                                       "    <definition>d &amp; e</definition>\n</phrase>\n"
+                                       "<phrase>\n    <source>&amp;Print</source>\n    <target>Dru&amp;cken</target>\n"
+                                       "</phrase>\n</QPH>\n"));
+    PhraseBook empty;
+    CHECK(empty.save(dir.filePath(QStringLiteral("new.qph")), nullptr));
+    CHECK(readFile(dir.filePath(QStringLiteral("new.qph"))) == QByteArray("<!DOCTYPE QPH>\n<QPH>\n</QPH>\n"));
+
+    // The settings dialog: "de" shows as German in Germany, POSIX for none; what is not changed is given back as it is.
+    TranslationSettingsDialog settings;
+    settings.setSettings(QStringLiteral("app_de"), QStringLiteral("de"), QString());
+    CHECK(settings.windowTitle() == QStringLiteral("Settings for 'app_de' - Nt Linguist"));
+    auto *tgtLanguage = settings.findChild<QComboBox *>(QStringLiteral("tgtCbLanguageList"));
+    auto *tgtTerritory = settings.findChild<QComboBox *>(QStringLiteral("tgtCbCountryList"));
+    auto *srcLanguage = settings.findChild<QComboBox *>(QStringLiteral("srcCbLanguageList"));
+    CHECK(tgtLanguage && tgtTerritory && srcLanguage);
+    if (tgtLanguage && tgtTerritory && srcLanguage) {
+        CHECK(tgtLanguage->currentText() == QStringLiteral("German (Deutsch)"));
+        CHECK(tgtTerritory->currentText() == QStringLiteral("Germany (Deutschland)"));
+        CHECK(tgtTerritory->itemText(0) == QStringLiteral("Any Territory"));
+        CHECK(srcLanguage->currentText() == QStringLiteral("POSIX") && srcLanguage->itemText(0) == srcLanguage->currentText());
+        CHECK(srcLanguage->findText(QStringLiteral("English")) > 0);
+        CHECK(settings.language() == QStringLiteral("de") && settings.sourceLanguage().isEmpty());
+        const int austria = tgtTerritory->findText(QStringLiteral("Austria (Österreich)"));
+        CHECK(austria > 0);
+        tgtTerritory->setCurrentIndex(austria);
+        CHECK(settings.language() == QStringLiteral("de_AT"));
+        tgtTerritory->setCurrentIndex(0);
+        CHECK(settings.language() == QStringLiteral("de"));
+        srcLanguage->setCurrentIndex(srcLanguage->findText(QStringLiteral("English")));
+        CHECK(settings.sourceLanguage() == QStringLiteral("en"));
+        // A language Nt does not know stays as its code.
+        settings.setSettings(QStringLiteral("x"), QStringLiteral("am_ET"), QString());
+        CHECK(tgtLanguage->currentText() == QStringLiteral("am") && tgtTerritory->currentText() == QStringLiteral("ET"));
+        CHECK(settings.language() == QStringLiteral("am_ET"));
+    }
+}
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testValidator();
+    testPhraseBooks();
     QApplication::setOrganizationName(QStringLiteral("NtLinguistTest"));
     QApplication::setApplicationName(QStringLiteral("ntlinguist-test"));
     QTemporaryDir config;
@@ -338,6 +491,103 @@ int main(int argc, char **argv) {
         window.setCurrentMessage(0, 3);
         CHECK(phrases->rowCount() == 1 && phrases->index(0, 0).data().toString() == QStringLiteral("Ready"));
         window.setCurrentMessage(0, 0);
+
+        // A phrase book: its phrases come before the guesses, and Phrase matches warns about the one ignored.
+        const QString bookFile = writeFile(dir.filePath(QStringLiteral("terms.qph")),
+                                           "<!DOCTYPE QPH>\n<QPH language=\"de\">\n"
+                                           "<phrase><source>open file</source><target>Datei öffnen</target></phrase>\n"
+                                           "<phrase><source>close</source><target>Zumachen</target>"
+                                           "<definition>verb</definition></phrase>\n"
+                                           "<phrase><source>file</source><target>Datei</target></phrase>\n</QPH>\n");
+        CHECK(!window.action(QStringLiteral("actionAddToPhraseBook"))->isEnabled());
+        PhraseBook *book = window.openPhraseBook(bookFile);
+        CHECK(book && window.phraseBooks().size() == 1);
+        CHECK(window.openPhraseBook(bookFile) == book && window.phraseBooks().size() == 1);
+        CHECK(window.statusBar()->currentMessage() == QStringLiteral("3 phrase(s) loaded."));
+        CHECK(window.action(QStringLiteral("actionAddToPhraseBook"))->isEnabled());
+        CHECK(phrases->rowCount() >= 3);
+        CHECK(phrases->index(0, 0).data().toString() == QStringLiteral("open file") &&
+              phrases->index(0, 2).data().toString().isEmpty());
+        CHECK(phrases->index(1, 0).data().toString() == QStringLiteral("file"));
+        CHECK(phrases->index(2, 2).data().toString() == QStringLiteral("Guess from 'Editor' (Ctrl+1)"));
+        window.setCurrentMessage(0, 5);
+        CHECK(phrases->rowCount() >= 1 && phrases->index(0, 1).data().toString() == QStringLiteral("Zumachen") &&
+              phrases->index(0, 2).data().toString() == QStringLiteral("verb"));
+        const QString closeIgnored = QStringLiteral("A phrase book suggestion for 'close' was ignored.");
+        CHECK(window.warningsView()->count() >= 1 &&
+              window.warningsView()->item(window.warningsView()->count() - 1)->text() == closeIgnored);
+        CHECK(window.dataModel()->hasWarnings(0, 5, 0));
+        window.action(QStringLiteral("actionPhraseMatches"))->setChecked(false);
+        CHECK(!window.dataModel()->hasWarnings(0, 5, 0));
+        window.action(QStringLiteral("actionPhraseMatches"))->setChecked(true);
+        CHECK(window.dataModel()->hasWarnings(0, 5, 0));
+        // Phrases in the menus.
+        const auto phraseMenu = [&](const QString &title) -> QMenu * {
+            for (QMenu *m : window.findChildren<QMenu *>())
+                if (m->title() == title)
+                    return m;
+            return nullptr;
+        };
+        QMenu *closeMenu = phraseMenu(QStringLiteral("&Close Phrase Book"));
+        CHECK(closeMenu && closeMenu->actions().size() == 1 &&
+              closeMenu->actions().constFirst()->text() == QStringLiteral("terms.qph"));
+        // Add to Phrase Book with one book asks only to confirm; the translation of the message goes in.
+        QTimer::singleShot(0, [] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            CHECK(box && box->text() == QStringLiteral("Adding entry to phrasebook terms.qph"));
+            if (box)
+                box->button(QMessageBox::Ok)->click();
+        });
+        window.action(QStringLiteral("actionAddToPhraseBook"))->trigger();
+        CHECK(book->phrases().size() == 4 && book->isModified());
+        CHECK(book->phrases().constLast() == (Phrase{QStringLiteral("Close"), QStringLiteral("Schließen"), QString()}));
+        CHECK(!window.dataModel()->hasWarnings(0, 5, 0)); // "Schließen" is a suggestion now
+        CHECK(phrases->index(0, 0).data().toString() == QStringLiteral("Close"));
+        // Double-clicking a phrase puts its translation in.
+        window.usePhraseRow(1);
+        CHECK(window.dataModel()->message(0, 5, 0)->translations.value(0) == QStringLiteral("Zumachen"));
+        window.usePhraseRow(0);
+        CHECK(window.dataModel()->message(0, 5, 0)->translations.value(0) == QStringLiteral("Schließen"));
+        {
+            // The Edit Phrase Book window, sorted by source phrase.
+            PhraseBookBox box(book, &window);
+            CHECK(box.windowTitle() == QStringLiteral("terms.qph[*] - Nt Linguist") && box.isWindowModified());
+            QAbstractItemModel *list = box.phraseList()->model();
+            CHECK(list->rowCount() == 4 && list->index(0, 0).data().toString() == QStringLiteral("close") &&
+                  list->index(1, 0).data().toString() == QStringLiteral("Close") &&
+                  list->index(3, 0).data().toString() == QStringLiteral("open file"));
+            auto *source = box.findChild<QLineEdit *>(QStringLiteral("sourceLed"));
+            auto *remove = box.findChild<QPushButton *>(QStringLiteral("removeBut"));
+            CHECK(source && remove && !source->isEnabled() && !remove->isEnabled());
+            box.newPhrase();
+            CHECK(book->phrases().size() == 5 && list->index(0, 0).data().toString() == QStringLiteral("(New Entry)"));
+            CHECK(source && source->isEnabled() && source->text() == QStringLiteral("(New Entry)"));
+            if (source) {
+                source->selectAll();
+                for (const QChar c : QStringLiteral("door")) {
+                    QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, QString(c));
+                    QApplication::sendEvent(source, &press);
+                }
+            }
+            CHECK(book->phrases().constLast().source == QStringLiteral("door"));
+            CHECK(list->index(1, 0).data().toString() == QStringLiteral("Close") &&
+                  list->index(2, 0).data().toString() == QStringLiteral("door"));
+            box.removePhrase();
+            CHECK(book->phrases().size() == 4 && list->rowCount() == 4);
+        }
+        // Closing a modified book asks whether to save it; No closes it as it is.
+        QTimer::singleShot(0, [] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            CHECK(box && box->text() == QStringLiteral("Do you want to save phrase book 'terms.qph'?"));
+            if (box)
+                box->button(QMessageBox::No)->click();
+        });
+        CHECK(window.closePhraseBook(book));
+        CHECK(window.phraseBooks().isEmpty() && !window.action(QStringLiteral("actionAddToPhraseBook"))->isEnabled());
+        CHECK(!window.dataModel()->hasWarnings(0, 5, 0));
+        CHECK(readFile(bookFile).contains("Zumachen") && !readFile(bookFile).contains("Schließen"));
+        window.dataModel()->setTranslation(0, 5, 0, 0, QStringLiteral("Schließen"));
+        window.dataModel()->setFinished(0, 5, 0, false);
 
         // Done and Next finishes "Save changes?" and moves to the next unfinished message, "Copy %1 to %2".
         window.setCurrentMessage(0, 1);

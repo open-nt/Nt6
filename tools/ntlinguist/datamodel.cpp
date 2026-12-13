@@ -253,9 +253,23 @@ void MultiDataModel::setChecks(const Checks &checks) {
     emit checksChanged();
 }
 
+void MultiDataModel::setPhrases(const PhraseIndex &phrases) {
+    m_phrases = phrases;
+    emit checksChanged();
+}
+
 QStringList MultiDataModel::warnings(int context, int message, int model) const {
     const Message *m = this->message(context, message, model);
-    return m ? validate(*m, m_checks, m_models.at(model)->singleForms()) : QStringList();
+    if (!m)
+        return QStringList();
+    QStringList all = validate(*m, m_checks, m_models.at(model)->singleForms());
+    using Type = Message::Type;
+    if (m_checks.phraseMatches && !m_phrases.isEmpty() && m->type != Type::Obsolete && m->type != Type::Vanished &&
+        !m->isTranslationEmpty()) {
+        if (const QString w = m_phrases.warning(m->sourceText, m->translations); !w.isEmpty())
+            all.append(w);
+    }
+    return all;
 }
 
 bool MultiDataModel::hasWarnings(int context, int message, int model) const {

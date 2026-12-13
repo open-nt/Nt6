@@ -3,6 +3,9 @@
 
 #include "messageeditor.h"
 #include "messagemodel.h"
+#include "phrasebook.h"
+#include "phrasebookbox.h"
+#include "translationsettingsdialog.h"
 
 #include <QIconFont>
 #include <QtCore/qdir.h>
@@ -21,6 +24,7 @@
 #include <QtWidgets/qdockwidget.h>
 #include <QtWidgets/qfiledialog.h>
 #include <QtWidgets/qheaderview.h>
+#include <QtWidgets/qinputdialog.h>
 #include <QtWidgets/qlabel.h>
 #include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qmenu.h>
@@ -38,6 +42,7 @@ namespace NtLinguistApp {
 namespace {
 
 const char *const kTitle = "Nt Linguist";
+const char *const kPhraseBookFilter = "Qt phrase books (*.qph)\nAll files (*)";
 constexpr int kMaxRecentFiles = 10;
 
 // Paints the language columns in their tints, darker on alternate rows, under the state icon.
@@ -327,11 +332,6 @@ void MainWindow::createActions() {
                              "actionFindNext",
                              "actionSearchAndTranslate",
                              "actionBatchTranslation",
-                             "actionTranslationFileSettings",
-                             "actionPhraseMatches",
-                             "actionNewPhraseBook",
-                             "actionOpenPhraseBook",
-                             "actionAddToPhraseBook",
                              "actionQmlPreview",
                              "actionLengthVariants",
                              "actionVisualizeWhitespace",
@@ -373,9 +373,16 @@ void MainWindow::createActions() {
     connect(action(QStringLiteral("actionDone")), &QAction::triggered, this, [this] { done(false); });
     connect(action(QStringLiteral("actionDoneAndNext")), &QAction::triggered, this, [this] { done(true); });
     connect(action(QStringLiteral("actionBeginFromSource")), &QAction::triggered, this, &MainWindow::copyFromSource);
-    for (const char *name :
-         {"actionAccelerators", "actionSurroundingWhitespace", "actionEndingPunctuation", "actionPlaceMarkerMatches"})
+    for (const char *name : {"actionAccelerators", "actionSurroundingWhitespace", "actionEndingPunctuation",
+                             "actionPhraseMatches", "actionPlaceMarkerMatches"})
         connect(action(QString::fromLatin1(name)), &QAction::toggled, this, &MainWindow::updateChecks);
+    connect(action(QStringLiteral("actionTranslationFileSettings")), &QAction::triggered, this,
+            &MainWindow::translationFileSettings);
+    connect(action(QStringLiteral("actionNewPhraseBook")), &QAction::triggered, this, &MainWindow::newPhraseBook);
+    connect(action(QStringLiteral("actionOpenPhraseBook")), &QAction::triggered, this,
+            &MainWindow::openPhraseBookDialog);
+    connect(action(QStringLiteral("actionAddToPhraseBook")), &QAction::triggered, this,
+            qOverload<>(&MainWindow::addToPhraseBook));
     connect(action(QStringLiteral("actionDisplayGuesses")), &QAction::toggled, this, &MainWindow::updateGuesses);
     const auto setLimit = [this](int limit) {
         m_guessLimit = std::clamp(limit, 1, 9);
@@ -445,10 +452,11 @@ void MainWindow::createMenus() {
                      "actionPhraseMatches", "actionPlaceMarkerMatches"});
     QMenu *phrases = menuBar()->addMenu(QStringLiteral("&Phrases"));
     add(phrases, {"actionNewPhraseBook", "actionOpenPhraseBook"});
-    phrases->addMenu(QStringLiteral("&Close Phrase Book"))->setEnabled(false);
+    // One entry for each open book, filled by phraseBooksChanged().
+    m_closeBookMenu = phrases->addMenu(QStringLiteral("&Close Phrase Book"));
     phrases->addSeparator();
-    phrases->addMenu(QStringLiteral("&Edit Phrase Book"))->setEnabled(false);
-    phrases->addMenu(QStringLiteral("&Print Phrase Book"))->setEnabled(false);
+    m_editBookMenu = phrases->addMenu(QStringLiteral("&Edit Phrase Book"));
+    m_printBookMenu = phrases->addMenu(QStringLiteral("&Print Phrase Book"));
     add(phrases, {"actionAddToPhraseBook"});
     QMenu *view = menuBar()->addMenu(QStringLiteral("&View"));
     add(view, {"actionResetSorting", "actionDisplayGuesses", "actionQmlPreview", "actionLengthVariants",
@@ -534,7 +542,8 @@ void MainWindow::createDocks() {
     m_phraseModel->setHorizontalHeaderLabels(
         {QStringLiteral("Source phrase"), QStringLiteral("Translation"), QStringLiteral("Definition")});
     m_phrases->setModel(m_phraseModel);
-    connect(m_phrases, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex &i) { useGuess(i.row()); });
+    connect(m_phrases, &QAbstractItemView::doubleClicked, this,
+            [this](const QModelIndex &i) { usePhraseRow(i.row()); });
     QWidget *phrases = m_phrases;
     m_warnings = new QListWidget(this);
     m_warnings->setObjectName(QStringLiteral("ErrorsView"));
@@ -599,10 +608,25 @@ void MainWindow::messageChanged() {
 void MainWindow::updateGuesses() {
     m_phraseModel->removeRows(0, m_phraseModel->rowCount());
     m_guesses.clear();
+    m_phraseRows.clear();
     const int context = m_messageModel->context();
     const int message = currentMessage();
     const int model = currentModel();
-    if (context < 0 || message < 0 || model < 0 || !action(QStringLiteral("actionDisplayGuesses"))->isChecked())
+    if (context < 0 || message < 0 || model < 0)
+        return;
+    // The phrases of the books first, then the guesses.
+    if (const Message *m = m_data->anyMessage(context, message))
+        m_phraseRows = m_data->phrases().matches(m->sourceText);
+    for (const Phrase &p : std::as_const(m_phraseRows)) {
+        QList<QStandardItem *> row;
+        for (const QString &text : {p.source, p.target, p.definition}) {
+            auto *item = new QStandardItem(text);
+            item->setToolTip(text);
+            row.append(item);
+        }
+        m_phraseModel->appendRow(row);
+    }
+    if (!action(QStringLiteral("actionDisplayGuesses"))->isChecked())
         return;
     m_guesses = m_data->guesses(context, message, model, m_guessLimit);
     for (qsizetype i = 0; i < m_guesses.size(); ++i) {
@@ -628,12 +652,26 @@ void MainWindow::useGuess(int index) {
     m_editor->setCurrentTranslation(m_guesses.at(index).translation);
 }
 
+void MainWindow::usePhraseRow(int row) {
+    if (row < m_phraseRows.size()) {
+        const int model = currentModel();
+        if (row < 0 || model < 0 || m_data->model(model)->isReadOnly())
+            return;
+        if (m_editor->currentForm() < 0)
+            m_editor->focusTranslation(model);
+        m_editor->setCurrentTranslation(m_phraseRows.at(row).target);
+        return;
+    }
+    useGuess(row - int(m_phraseRows.size()));
+}
+
 void MainWindow::updateChecks() {
     Checks checks;
     checks.accelerators = action(QStringLiteral("actionAccelerators"))->isChecked();
     checks.surroundingWhitespace = action(QStringLiteral("actionSurroundingWhitespace"))->isChecked();
     checks.endingPunctuation = action(QStringLiteral("actionEndingPunctuation"))->isChecked();
     checks.placeMarkers = action(QStringLiteral("actionPlaceMarkerMatches"))->isChecked();
+    checks.phraseMatches = action(QStringLiteral("actionPhraseMatches"))->isChecked();
     m_data->setChecks(checks);
 }
 
@@ -800,7 +838,7 @@ void MainWindow::closeAll() {
 }
 
 void MainWindow::closeEvent(QCloseEvent *event) {
-    if (!maybeSave()) {
+    if (!maybeSave() || !maybeSavePhraseBooks()) {
         event->ignore();
         return;
     }
@@ -862,6 +900,8 @@ void MainWindow::updateActions() {
     action(QStringLiteral("actionSave"))->setEnabled(model >= 0 && writable && m_data->isModified(model));
     for (const char *name : {"actionSaveAs", "actionRelease", "actionReleaseAs", "actionClose"})
         action(QString::fromLatin1(name))->setEnabled(model >= 0);
+    action(QStringLiteral("actionTranslationFileSettings"))->setEnabled(writable);
+    action(QStringLiteral("actionAddToPhraseBook"))->setEnabled(!m_phraseBooks.isEmpty() && currentMessage() >= 0);
     const bool message = currentMessage() >= 0 && writable;
     for (const char *name : {"actionDone", "actionDoneAndNext", "actionBeginFromSource"})
         action(QString::fromLatin1(name))->setEnabled(message);
@@ -948,6 +988,184 @@ void MainWindow::copyFromSource() {
         m_editor->focusTranslation(currentModel());
     if (const Message *m = m_data->anyMessage(context, message))
         m_editor->setCurrentTranslation(m->sourceText);
+}
+
+void MainWindow::translationFileSettings() {
+    const int model = currentModel();
+    if (model < 0 || m_data->model(model)->isReadOnly())
+        return;
+    DataModel *m = m_data->model(model);
+    TranslationSettingsDialog dialog(this);
+    dialog.setSettings(QFileInfo(m->fileName()).completeBaseName(), m->language(), m->sourceLanguage());
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    const bool changed = dialog.language() != m->language() || dialog.sourceLanguage() != m->sourceLanguage();
+    m->setLanguages(dialog.language(), dialog.sourceLanguage());
+    if (changed) {
+        // The plural forms and the language's name follow the language.
+        emit m_data->modelsChanged();
+        emit m_data->modifiedChanged();
+    }
+}
+
+PhraseBook *MainWindow::openPhraseBook(const QString &fileName) {
+    const QString path = QFileInfo(fileName).absoluteFilePath();
+    for (PhraseBook *b : std::as_const(m_phraseBooks))
+        if (QFileInfo(b->fileName()).absoluteFilePath() == path)
+            return b;
+    auto *book = new PhraseBook(this);
+    QString error;
+    if (!book->load(fileName, &error)) {
+        delete book;
+        QMessageBox::warning(this, QString::fromLatin1(kTitle), error);
+        return nullptr;
+    }
+    m_phraseBooks.append(book);
+    connect(book, &PhraseBook::phrasesChanged, this, &MainWindow::phraseBooksChanged);
+    phraseBooksChanged();
+    statusBar()->showMessage(QStringLiteral("%1 phrase(s) loaded.").arg(book->phrases().size()), 2000);
+    return book;
+}
+
+void MainWindow::openPhraseBookDialog() {
+    const QString name = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Open Phrase Book"),
+        QSettings().value(QStringLiteral("RecentlyOpenedDirectory"), QDir::currentPath()).toString(),
+        QString::fromLatin1(kPhraseBookFilter));
+    if (name.isEmpty())
+        return;
+    QSettings().setValue(QStringLiteral("RecentlyOpenedDirectory"), QFileInfo(name).absolutePath());
+    openPhraseBook(name);
+}
+
+void MainWindow::newPhraseBook() {
+    QString name = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Create New Phrase Book"),
+        QSettings().value(QStringLiteral("RecentlyOpenedDirectory"), QDir::currentPath()).toString(),
+        QString::fromLatin1(kPhraseBookFilter));
+    if (name.isEmpty())
+        return;
+    if (QFileInfo(name).suffix().isEmpty())
+        name += QStringLiteral(".qph");
+    TranslationSettingsDialog dialog(this);
+    dialog.setSettings(QFileInfo(name).completeBaseName(), QString(), QString());
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    PhraseBook book;
+    book.setLanguages(dialog.language(), dialog.sourceLanguage());
+    QString error;
+    if (!book.save(name, &error)) {
+        QMessageBox::warning(this, QString::fromLatin1(kTitle), error);
+        return;
+    }
+    openPhraseBook(name);
+}
+
+bool MainWindow::closePhraseBook(PhraseBook *book) {
+    if (!m_phraseBooks.contains(book))
+        return true;
+    if (book->isModified()) {
+        const auto answer = QMessageBox::information(
+            this, QString::fromLatin1(kTitle),
+            QStringLiteral("Do you want to save phrase book '%1'?").arg(book->friendlyName()),
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+        if (answer == QMessageBox::Cancel)
+            return false;
+        if (answer == QMessageBox::Yes) {
+            QString error;
+            if (!book->save(QString(), &error)) {
+                QMessageBox::warning(this, QString::fromLatin1(kTitle), error);
+                return false;
+            }
+        }
+    }
+    m_phraseBooks.removeAll(book);
+    book->deleteLater();
+    phraseBooksChanged();
+    return true;
+}
+
+bool MainWindow::maybeSavePhraseBooks() {
+    for (PhraseBook *b : std::as_const(m_phraseBooks)) {
+        if (!b->isModified())
+            continue;
+        const auto answer = QMessageBox::information(
+            this, QString::fromLatin1(kTitle),
+            QStringLiteral("Do you want to save phrase book '%1'?").arg(b->friendlyName()),
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+        if (answer == QMessageBox::Cancel)
+            return false;
+        QString error;
+        if (answer == QMessageBox::Yes && !b->save(QString(), &error)) {
+            QMessageBox::warning(this, QString::fromLatin1(kTitle), error);
+            return false;
+        }
+    }
+    return true;
+}
+
+void MainWindow::editPhraseBook(PhraseBook *book) {
+    PhraseBookBox box(book, this);
+    box.exec();
+}
+
+void MainWindow::addToPhraseBook() {
+    if (m_phraseBooks.isEmpty())
+        return;
+    PhraseBook *book = nullptr;
+    if (m_phraseBooks.size() == 1) {
+        book = m_phraseBooks.constFirst();
+        if (QMessageBox::information(this, QStringLiteral("Add to phrase book"),
+                                     QStringLiteral("Adding entry to phrasebook %1").arg(book->friendlyName()),
+                                     QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+            return;
+    } else {
+        // The books opened last first, as Qt Linguist lists them here.
+        QStringList names;
+        for (qsizetype i = m_phraseBooks.size() - 1; i >= 0; --i)
+            names.append(m_phraseBooks.at(i)->friendlyName());
+        bool ok = false;
+        const QString chosen = QInputDialog::getItem(this, QStringLiteral("Add to phrase book"),
+                                                     QStringLiteral("Select phrase book to add to"), names, 0, false,
+                                                     &ok);
+        if (!ok)
+            return;
+        book = m_phraseBooks.at(m_phraseBooks.size() - 1 - names.indexOf(chosen));
+    }
+    addToPhraseBook(book);
+}
+
+void MainWindow::addToPhraseBook(PhraseBook *book) {
+    const int context = m_messageModel->context();
+    const int message = currentMessage();
+    const int model = currentModel();
+    if (!book || context < 0 || message < 0 || model < 0)
+        return;
+    const Message *source = m_data->anyMessage(context, message);
+    const Message *own = m_data->message(context, message, model);
+    if (!source)
+        return;
+    const int form = std::max(m_editor->currentForm(), 0);
+    book->append({source->sourceText, own ? own->translations.value(form) : QString(), QString()});
+}
+
+void MainWindow::phraseBooksChanged() {
+    QList<const PhraseBook *> books;
+    for (PhraseBook *b : std::as_const(m_phraseBooks))
+        books.append(b);
+    m_data->setPhrases(PhraseIndex(books));
+    m_closeBookMenu->clear();
+    m_editBookMenu->clear();
+    m_printBookMenu->clear();
+    for (PhraseBook *b : std::as_const(m_phraseBooks)) {
+        const QString name = b->friendlyName();
+        connect(m_closeBookMenu->addAction(name), &QAction::triggered, this, [this, b] { closePhraseBook(b); });
+        connect(m_editBookMenu->addAction(name), &QAction::triggered, this, [this, b] { editPhraseBook(b); });
+        // Printing comes with the Print step of the port.
+        m_printBookMenu->addAction(name)->setEnabled(false);
+    }
+    updateGuesses();
+    updateActions();
 }
 
 } // namespace NtLinguistApp

@@ -33,20 +33,8 @@ int main(int argc, char **argv) {
     QCommandLineOption select(QStringLiteral("select"), QStringLiteral("Select the widget <name> in the first form."),
                               QStringLiteral("name"));
     parser.addOption(select);
-    // QApplication reads -style itself; the parser must not take it for an unknown option.
-    QStringList arguments = QCoreApplication::arguments();
-    for (qsizetype i = 1; i < arguments.size(); ++i) {
-        const QString a = arguments.at(i);
-        const QString bare = a.startsWith(QLatin1String("--")) ? a.mid(1) : a;
-        if (bare == QLatin1String("-style") && i + 1 < arguments.size())
-            arguments.remove(i, 2);
-        else if (bare.startsWith(QLatin1String("-style=")))
-            arguments.removeAt(i);
-        else
-            continue;
-        --i;
-    }
-    parser.process(arguments);
+    // QApplication has already taken its own options, such as -style, off the command line.
+    parser.process(app);
 
     DesignerMainWindow window;
     window.show();

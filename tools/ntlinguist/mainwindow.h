@@ -24,6 +24,7 @@ namespace NtLinguistApp {
 class ContextModel;
 class MessageEditor;
 class MessageModel;
+class PhraseBook;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -45,6 +46,18 @@ public:
     QTreeView *phraseView() const { return m_phrases; }
     // Puts guess `index` (from 0) in the current translation, as Ctrl+1 and the following do.
     void useGuess(int index);
+    // Puts row `row` of the Phrases and guesses dock in the current translation, as a double click does: a phrase's
+    // translation, or a guess.
+    void usePhraseRow(int row);
+
+    // The open phrase books, in the order they were opened.
+    const QList<PhraseBook *> &phraseBooks() const { return m_phraseBooks; }
+    // Opens the phrase book `fileName`; reports what cannot be read. Returns the book, or nullptr.
+    PhraseBook *openPhraseBook(const QString &fileName);
+    // Closes `book`, asking whether to save it if it is modified; false if the user cancels.
+    bool closePhraseBook(PhraseBook *book);
+    // Adds the current message, its source text and translation, to `book`.
+    void addToPhraseBook(PhraseBook *book);
     // The current message: its context and index, -1 if none.
     int currentContext() const;
     int currentMessage() const;
@@ -93,6 +106,14 @@ private:
     void updateChecks();
     void updateWarnings();
     void updateGuesses();
+    void newPhraseBook();
+    void openPhraseBookDialog();
+    void editPhraseBook(PhraseBook *book);
+    void addToPhraseBook();
+    // Asks whether to save each modified phrase book; false if the user cancels.
+    bool maybeSavePhraseBooks();
+    void phraseBooksChanged();
+    void translationFileSettings();
 
     MultiDataModel *m_data;
     ContextModel *m_contextModel;
@@ -105,6 +126,11 @@ private:
     QTreeView *m_phrases = nullptr;
     QStandardItemModel *m_phraseModel = nullptr;
     QList<MultiDataModel::Guess> m_guesses;
+    QList<Phrase> m_phraseRows; // the phrases the dock lists, above the guesses
+    QList<PhraseBook *> m_phraseBooks;
+    QMenu *m_closeBookMenu = nullptr;
+    QMenu *m_editBookMenu = nullptr;
+    QMenu *m_printBookMenu = nullptr;
     int m_guessLimit = kDefaultGuesses;
     static constexpr int kDefaultGuesses = 5;
     MessageEditor *m_editor;

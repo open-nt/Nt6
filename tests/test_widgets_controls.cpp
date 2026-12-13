@@ -2307,9 +2307,9 @@ static void testCommandLineOptions() {
         process.waitForFinished(60000);
         return QString::fromUtf8(process.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     };
-    const QStringList out = run({"-platform", "offscreen", "a", "-reverse", "--style", "Fusion", "-stylesheet",
-                                 sheetFile, "-qwindowtitle", "T", "-widgetcount", "-name", "n", "-qmljsdebugger",
-                                 "-session", "s", "--", "-style", "x"});
+    const QStringList out =
+        run({"-platform", "offscreen", "a", "-reverse", "--style", "Fusion", "-stylesheet", sheetFile, "-qwindowtitle",
+             "T", "-widgetcount", "-name", "n", "-qmljsdebugger", "-session", "s", "--", "-style", "x"});
     // -name is an option of Qt's xcb platform, and -qmljsdebugger counts only with "=": both stay. So does
     // everything after "--".
     const QString left = "args-probe|a|-name|n|-qmljsdebugger|--|-style|x";

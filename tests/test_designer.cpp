@@ -369,6 +369,19 @@ static void testPanels() {
     CHECK(name && name->text(1) == QLatin1String("pushButton"));
     QTreeWidgetItem *text = editor.itemFor(QStringLiteral("text"));
     CHECK(text && text->text(1) == QLatin1String("PushButton") && text->font(0).bold());
+    // Only the value column is edited: the name of a property has no editor.
+    if (text) {
+        QTreeWidget *tree = editor.tree();
+        const QModelIndex nameIndex = tree->indexFromItem(text, 0);
+        QStyleOptionViewItem option;
+        QWidget *nameEditor = tree->itemDelegate()->createEditor(tree->viewport(), option, nameIndex);
+        CHECK(nameEditor == nullptr);
+        delete nameEditor;
+        QWidget *valueEditor =
+            tree->itemDelegate()->createEditor(tree->viewport(), option, tree->indexFromItem(text, 1));
+        CHECK(valueEditor != nullptr);
+        delete valueEditor;
+    }
     CHECK(editor.itemFor(QStringLiteral("checkable")) && !editor.itemFor(QStringLiteral("checkable"))->font(0).bold());
     CHECK(editor.itemFor(QStringLiteral("geometry")) && editor.itemFor(QStringLiteral("geometry"))->childCount() == 4);
     CHECK(editor.itemFor(QStringLiteral("sizePolicy")) &&

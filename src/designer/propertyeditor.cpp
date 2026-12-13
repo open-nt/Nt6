@@ -256,6 +256,9 @@ public:
     }
     QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &option,
                           const QModelIndex &index) const override {
+        // Only the value is edited; the name of a property is not, as in Qt Designer.
+        if (index.column() != 1)
+            return nullptr;
         if (isChoice(index)) {
             auto *box = new QComboBox(parent);
             // It covers the value of the cell: the text of the cell does not show through.

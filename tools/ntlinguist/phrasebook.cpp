@@ -100,8 +100,8 @@ bool PhraseBook::save(const QString &fileName, QString *error) {
         out += QStringLiteral(" language=\"%1\"").arg(escape(m_language));
     out += QLatin1String(">\n");
     for (const Phrase &p : std::as_const(m_phrases)) {
-        out += QLatin1String("<phrase>\n    <source>") + escape(p.source) +
-               QLatin1String("</source>\n    <target>") + escape(p.target) + QLatin1String("</target>\n");
+        out += QLatin1String("<phrase>\n    <source>") + escape(p.source) + QLatin1String("</source>\n    <target>") +
+               escape(p.target) + QLatin1String("</target>\n");
         if (!p.definition.isEmpty())
             out += QLatin1String("    <definition>") + escape(p.definition) + QLatin1String("</definition>\n");
         out += QLatin1String("</phrase>\n");

@@ -7,6 +7,7 @@
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qsortfilterproxymodel.h>
 #include <QtGui/qstandarditemmodel.h>
+#include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qgridlayout.h>
 #include <QtWidgets/qheaderview.h>
 #include <QtWidgets/qlabel.h>
@@ -80,11 +81,16 @@ PhraseBookBox::PhraseBookBox(PhraseBook *book, QWidget *parent) : QDialog(parent
     grid->addWidget(label("definition", "&Definition:", m_definition), 2, 0);
     grid->addWidget(m_definition, 2, 1);
     grid->addWidget(settingsButton, 2, 2);
-    grid->addWidget(m_list, 3, 0, 3, 2);
-    grid->addWidget(saveButton, 3, 2);
-    grid->addWidget(closeButton, 4, 2);
-    grid->setRowStretch(5, 1);
+    grid->addWidget(m_list, 3, 0, 1, 2);
+    auto *side = new QVBoxLayout;
+    side->addWidget(saveButton);
+    side->addWidget(closeButton);
+    side->addStretch(1);
+    grid->addLayout(side, 3, 2);
+    grid->setRowStretch(3, 1);
     grid->setColumnStretch(1, 1);
+    m_list->header()->resizeSection(0, 150);
+    m_list->header()->resizeSection(1, 150);
 
     connect(newButton, &QPushButton::clicked, this, &PhraseBookBox::newPhrase);
     connect(m_remove, &QPushButton::clicked, this, &PhraseBookBox::removePhrase);

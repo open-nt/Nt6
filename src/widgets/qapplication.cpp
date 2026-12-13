@@ -286,7 +286,8 @@ QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv)
     QtPrivate::setDesktopSettingsHandler(desktopSettingsChanged);
     // The options of QApplication leave the command line, as in Qt; -widgetcount does nothing.
     const QHash<QString, QString> taken = QtPrivate::takeApplicationOptions(
-        argc, argv, {{"style", true, true, false}, {"stylesheet", true, true, false}, {"widgetcount", false, false, false}});
+        argc, argv,
+        {{"style", true, true, false}, {"stylesheet", true, true, false}, {"widgetcount", false, false, false}});
     // The user's choice of style replaces one that the program set before it made the application.
     const QString asked = styleAskedFor(taken.value(QStringLiteral("style")));
     if (!asked.isEmpty()) {

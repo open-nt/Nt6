@@ -170,6 +170,39 @@ int main(int argc, char **argv) {
     CHECK(after.value(QStringLiteral("gridX")).toInt() == 20 &&
           !after.value(QStringLiteral("windowState")).toByteArray().isEmpty());
 
+    // Settings > Additional Fonts: the files are loaded, listed with their families, kept for the next run and
+    // removed again. Without a font engine (a build without FreeType) no file loads, and nothing is listed.
+    {
+        QAction *fonts = nullptr;
+        for (QMenu *menu : second.menuBar()->findChildren<QMenu *>())
+            if (menu->title() == QLatin1String("&Settings"))
+                for (QAction *a : menu->actions())
+                    if (a->text() == QLatin1String("Additional Fonts..."))
+                        fonts = a;
+        CHECK(fonts != nullptr);
+        CHECK(!second.addAdditionalFont(QStringLiteral("/nonexistent/font.ttf")));
+        CHECK(second.additionalFontFiles().isEmpty());
+        const int probe = QFontDatabase::addApplicationFont(QStringLiteral(NT_FONT_FILE));
+        const bool engine = probe >= 0;
+        if (engine)
+            QFontDatabase::removeApplicationFont(probe);
+        const QString file = QFileInfo(QStringLiteral(NT_FONT_FILE)).absoluteFilePath();
+        CHECK(second.addAdditionalFont(file) == engine);
+        if (engine) {
+            CHECK(second.additionalFontFiles() == QStringList{file});
+            CHECK(!second.additionalFontFamilies(file).isEmpty());
+            CHECK(!second.addAdditionalFont(file)); // listed already
+            DesignerMainWindow third;
+            CHECK(third.additionalFontFiles() == QStringList{file});
+            third.removeAllAdditionalFonts();
+            CHECK(third.additionalFontFiles().isEmpty());
+            second.removeAdditionalFont(file);
+            CHECK(second.additionalFontFiles().isEmpty());
+            DesignerMainWindow fourth;
+            CHECK(fourth.additionalFontFiles().isEmpty());
+        }
+    }
+
     std::printf(g_failures ? "%d failure(s)\n" : "all designer app tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

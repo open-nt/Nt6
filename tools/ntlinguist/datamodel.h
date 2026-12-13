@@ -149,6 +149,28 @@ public:
     void setTranslatorComment(int context, int message, int model, const QString &text);
     void setFinished(int context, int message, int model, bool finished);
 
+    // The figures of the Statistics dialog, as Qt Linguist counts them: characters without whitespace, characters,
+    // and words (runs of letters, marks, digits and '_'), of the source texts of the messages that are not obsolete
+    // and of their translations, finished and unfinished apart; and the messages of every file by state and warnings.
+    struct Statistics {
+        int sourceChars = 0;
+        int sourceCharsWithSpaces = 0;
+        int sourceWords = 0;
+        int finishedChars = 0;
+        int finishedCharsWithSpaces = 0;
+        int finishedWords = 0;
+        int unfinishedChars = 0;
+        int unfinishedCharsWithSpaces = 0;
+        int unfinishedWords = 0;
+        int messages = 0; // not obsolete
+        int finished = 0;
+        int finishedWithWarnings = 0;
+        int unfinished = 0;
+        int unfinishedWithWarnings = 0;
+        int messagesWithObsolete = 0;
+    };
+    Statistics statistics() const;
+
     // The title of the window: the files' names, their common start and end once ("app_{de,pl}.ts").
     QString title() const;
 

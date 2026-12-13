@@ -1947,6 +1947,11 @@ void QWidget::setVisible(bool visible) {
         }
         return;
     }
+    // Showing a widget that is shown, or hiding one that is hidden, changes nothing, as in Qt. A layout that shows its
+    // widgets each time it places them (QMainWindow does, for the tabs of its dock widgets) would otherwise ask for
+    // itself again, and repaint, without end.
+    if (visible ? !m_d->hiddenExplicitly && !m_d->pendingShow : m_d->hiddenExplicitly)
+        return;
     const bool wasVisible = isVisible();
     if (visible) {
         m_d->hiddenExplicitly = false;

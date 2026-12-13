@@ -60,6 +60,14 @@ public:
     bool showNewFormDialog();
     // Closes every form window, asking about those with changes. Returns false if the user cancelled.
     bool closeAllForms();
+    // Settings > Additional Fonts: font files loaded into the application's font database, so that forms can use
+    // their families. The list is kept in the settings and loaded again at the next start. addAdditionalFont()
+    // returns false if the file is listed already or holds no font.
+    QStringList additionalFontFiles() const;
+    QStringList additionalFontFamilies(const QString &fileName) const;
+    bool addAdditionalFont(const QString &fileName);
+    void removeAdditionalFont(const QString &fileName);
+    void removeAllAdditionalFonts();
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -84,6 +92,9 @@ private:
     void updateActions();
     void about();
     void preferences();
+    void additionalFonts();
+    void loadAdditionalFonts();
+    void saveAdditionalFonts();
     void formSettings();
     void promotedWidgets();
     void loadSettings();
@@ -113,7 +124,8 @@ private:
     QAction *m_layoutH, *m_layoutV, *m_splitterH, *m_splitterV, *m_layoutGrid, *m_layoutForm, *m_breakLayout,
         *m_adjustSize, *m_simplifyGrid;
     QAction *m_cascadeAction, *m_tileAction, *m_aboutAction, *m_aboutPluginsAction, *m_preferencesAction,
-        *m_formSettingsAction, *m_promotedAction;
+        *m_formSettingsAction, *m_promotedAction, *m_fontsAction;
+    QList<QPair<QString, int>> m_appFonts; // file, font database id
     QSize m_gridSize = QSize(10, 10);
     QFileSystemWatcher *m_watcher = nullptr;
     QString m_backupDir;

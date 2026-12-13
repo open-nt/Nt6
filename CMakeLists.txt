@@ -2324,9 +2324,11 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
     add_executable(Qt6::lconvert ALIAS ntlconvert)
     # ntlinguist: the translator's window, Qt Linguist's counterpart (Widgets). Its window is tested too.
     if(TARGET NtWidgets AND NOT NT_ZEPHYR)
-        set(NT_LINGUIST_APP_SOURCES tools/ntlinguist/datamodel.cpp tools/ntlinguist/mainwindow.cpp
-            tools/ntlinguist/messageeditor.cpp tools/ntlinguist/messagemodel.cpp tools/ntlinguist/phrasebook.cpp
-            tools/ntlinguist/phrasebookbox.cpp tools/ntlinguist/translationsettingsdialog.cpp
+        set(NT_LINGUIST_APP_SOURCES tools/ntlinguist/batchtranslationdialog.cpp tools/ntlinguist/datamodel.cpp
+            tools/ntlinguist/finddialog.cpp tools/ntlinguist/mainwindow.cpp tools/ntlinguist/messageeditor.cpp
+            tools/ntlinguist/messagemodel.cpp
+            tools/ntlinguist/phrasebook.cpp tools/ntlinguist/phrasebookbox.cpp
+            tools/ntlinguist/statisticsdialog.cpp tools/ntlinguist/translationsettingsdialog.cpp
             tools/ntlinguist/validator.cpp)
         add_executable(ntlinguist tools/ntlinguist/main.cpp ${NT_LINGUIST_APP_SOURCES})
         target_include_directories(ntlinguist PRIVATE tools/ntlinguist)
@@ -3232,6 +3234,7 @@ if(NT_BUILD_TESTS)
     add_executable(nt_designer_app_tests tests/test_designer_app.cpp ${NT_DESIGNER_APP_SOURCES})
     target_include_directories(nt_designer_app_tests PRIVATE src/designer src/uitools tools/ntdesigner)
     target_link_libraries(nt_designer_app_tests PRIVATE Nt::Designer)
+    target_compile_definitions(nt_designer_app_tests PRIVATE NT_FONT_FILE="${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons.ttf")
     add_test(NAME nt_designer_app_tests COMMAND nt_designer_app_tests)
     set_tests_properties(nt_designer_app_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_designer_app_tests)

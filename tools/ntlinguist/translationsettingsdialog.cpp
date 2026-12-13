@@ -79,9 +79,8 @@ void TranslationSettingsDialog::createSide(Side *side, const char *title, const 
         const auto language = QLocale::Language(l);
         languages.append({languageText(language), QLocale::languageToCode(language)});
     }
-    std::sort(languages.begin(), languages.end(), [](const auto &a, const auto &b) {
-        return QString::localeAwareCompare(a.first, b.first) < 0;
-    });
+    std::sort(languages.begin(), languages.end(),
+              [](const auto &a, const auto &b) { return QString::localeAwareCompare(a.first, b.first) < 0; });
     side->language->addItem(QStringLiteral("POSIX"), QString());
     for (const auto &[text, code] : std::as_const(languages))
         side->language->addItem(text, code);
@@ -106,9 +105,8 @@ void TranslationSettingsDialog::fillTerritories(Side *side, const QString &terri
                 text += QStringLiteral(" (") + native + QLatin1Char(')');
             territories.append({text, QLocale::territoryToCode(l.territory())});
         }
-        std::sort(territories.begin(), territories.end(), [](const auto &a, const auto &b) {
-            return QString::localeAwareCompare(a.first, b.first) < 0;
-        });
+        std::sort(territories.begin(), territories.end(),
+                  [](const auto &a, const auto &b) { return QString::localeAwareCompare(a.first, b.first) < 0; });
         for (const auto &[text, c] : std::as_const(territories))
             side->territory->addItem(text, c);
     }

@@ -187,9 +187,14 @@
 
     \list
     \li The Linguist window, \c ntlinguist, is being written: it opens several TS files at once, edits and finishes
-        translations, checks them and offers guesses as Qt's Linguist does, and saves them as it does, but it has no
-        phrase books, find or source view yet. It is installed with Nt Linguist (\c nt6-linguist, and an option of
-        its own in the installer). Until it has them, use Qt's Linguist for those, or \c ntlconvert for another tool.
+        translations, checks them, offers phrases from phrase books and guesses as Qt's Linguist does, and saves
+        them as it does, finds, translates by search, batch translates and counts statistics as it does, but it has no printing or source
+        view yet. It is installed with Nt
+        Linguist (\c nt6-linguist, and an option of its own in the installer). Until it has them, use Qt's Linguist
+        for those, or \c ntlconvert for another tool.
+    \li The language lists of the translation file and phrase book settings in \c ntlinguist are the languages and
+        territories Nt's QLocale knows, about sixty; Qt's Linguist lists all those of the Unicode CLDR. A file in
+        another language keeps it, shown by its code.
     \li The guesses of \c ntlinguist (Phrases and guesses, \c Ctrl+1 to \c Ctrl+9) rank the translated source texts
         by the share of letter pairs they have in common with the message's; Qt's Linguist ranks them by a measure
         of its own, so the two can list a guess in another place, or one that the other leaves out.

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "datamodel.h"
+#include "finddialog.h"
 
 #include <QtWidgets/qmainwindow.h>
 
@@ -21,10 +22,12 @@ class QTreeView;
 
 namespace NtLinguistApp {
 
+class BatchTranslationDialog;
 class ContextModel;
 class MessageEditor;
 class MessageModel;
 class PhraseBook;
+class StatisticsDialog;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -64,6 +67,27 @@ public:
     // Makes `message` of `context` the current message.
     void setCurrentMessage(int context, int message);
 
+    // The Find and Search And Translate dialogs (made when first asked for).
+    FindDialog *findDialog();
+    TranslateDialog *translateDialog();
+    // Finds the next (or previous) message after the current one that has what the Find dialog last looked for,
+    // wrapping around ("Search wrapped." in the status bar); says so if there is none. Returns true if one was found.
+    bool find(bool forward);
+    // Search And Translate on the current file: the next message whose source text is the one asked for (asking to
+    // start over at the end), giving it the translation; or all of them.
+    bool translateFindNext();
+    void translateCurrent();
+    int translateAll();
+
+    // The Batch Translation dialog (made when first asked for), and its Run on the current file: each message whose
+    // source text is a phrase's, exactly, gets the phrase's translation, from the first book on in the dialog's order.
+    // Returns how many were translated.
+    BatchTranslationDialog *batchTranslationDialog();
+    int batchTranslate();
+
+    // The Statistics dialog (made when first asked for); it follows the files while it is open.
+    StatisticsDialog *statisticsDialog();
+
     // The actions, by their object names in Qt Linguist ("actionDone").
     QAction *action(const QString &name) const;
 
@@ -101,6 +125,11 @@ private:
     // Moves to the next (or previous) message, or the next unfinished one, wrapping around at the ends.
     void move(bool forward, bool unfinishedOnly);
     QList<int> messageOrder(int context) const;
+    // Every message in the order of the views, the obsolete ones only `withObsolete`.
+    QList<std::pair<int, int>> viewOrder(bool withObsolete) const;
+    bool findMatches(int context, int message, const FindOptions &options) const;
+    bool translateMatches(int context, int message) const;
+    void applyTranslation(int context, int message);
     void done(bool andNext);
     void copyFromSource();
     void updateChecks();
@@ -128,6 +157,13 @@ private:
     QList<MultiDataModel::Guess> m_guesses;
     QList<Phrase> m_phraseRows; // the phrases the dock lists, above the guesses
     QList<PhraseBook *> m_phraseBooks;
+    FindDialog *m_findDialog = nullptr;
+    FindOptions m_findOptions; // what was last looked for
+    TranslateDialog *m_translateDialog = nullptr;
+    BatchTranslationDialog *m_batchDialog = nullptr;
+    StatisticsDialog *m_statisticsDialog = nullptr;
+    void updateStatistics();
+    std::pair<int, int> m_translateAt{-1, -1}; // the message Search And Translate found last
     QMenu *m_closeBookMenu = nullptr;
     QMenu *m_editBookMenu = nullptr;
     QMenu *m_printBookMenu = nullptr;

@@ -67,8 +67,10 @@
     \section1 Settings
 
     \b{Form > Form Settings} edits the author, comment, export macro, pixmap function, layout default and layout
-    function, and the include hints, which are written to the form in the order Designer uses. \b{Edit > Preferences}
-    has the grid size, whether it is shown, and snapping. The window geometry, the docks and the grid are saved when the
+    function, and the include hints, which are written to the form in the order Designer uses. \b{Settings > Preferences}
+    has the grid size, whether it is shown, and snapping. \b{Settings > Additional Fonts} loads font files
+    (\c .ttf, \c .otf, \c .ttc) into the application's font database, so that forms can use their families; the list
+    is loaded again at the next start. The window geometry, the docks and the grid are saved when the
     program closes. \b{Help > About Plugins} lists the custom widget plugins that were found and the errors of those
     that were not. A form that another program changes on disk is offered a reload, and forms with unsaved changes are
     backed up every half minute, so that after a crash they open again with their changes.

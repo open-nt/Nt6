@@ -439,12 +439,53 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   their counts, `%01` is `%1`, `%L1` is not; each non-empty plural form needs `%n` or `%Ln`, unless a single count
   takes it (the German singular). Unfinished translations are checked, empty, obsolete and vanished ones are not.
   The warnings show in the Warnings dock (prefixed with the language's name when several files are open), the status
-  bar and the state icons (an orange check, a red `!`), and in the context's icon. Phrase matches waits for phrase
-  books. Guesses: every translation of the file that is not unfinished (the message's own, vanished ones too), whose
+  bar and the state icons (an orange check, a red `!`), and in the context's icon. Guesses: every translation of the file that is not unfinished (the message's own, vanished ones too), whose
   source text has a bigram Dice coefficient of at least 0.3 with the message's (case and whitespace ignored), the
   likest first, five by default (Show more, Show fewer); `linguist`'s measure is not public, and this one gives its
   lists for 17 of 26 recorded messages. Writing it showed that the range operator of the numerus rules skipped its
   upper bound when the count was below the range, in `QTranslator` too (Arabic 100 took form 4); fixed in both.
+  Status (phrase books and translation file settings done): `tools/ntlinguist/phrasebook.cpp`, `phrasebookbox.cpp`
+  and `translationsettingsdialog.cpp`, recorded from `linguist` 6.10 (`~/.cache/nt-linguist/gui/p1` to `p6`, driven
+  through Open Phrase Book, since a `.qph` on the command line is read as a TS file). Phrases match by words: lower
+  case, `&` dropped, split at anything but letters, marks and digits ("Open-file" and "Open File..." match "Open
+  file", "openfile" and "Profile" do not); for each word of the source text in turn, the phrases that start with it
+  and whose words come one after the other anywhere in the text, the phrase added last first, so a phrase comes again
+  for each word it starts with. They are listed above the guesses; `Ctrl+1`... still count the guesses only. The
+  Phrase matches warning, "A phrase book suggestion for '<first word>' was ignored.", comes only when a phrase is the
+  whole source text by its words and the translation contains (same words rule) the target of no such phrase; it is
+  the last warning. Phrase books: New (a file, then the settings; written at once), Open, Close (asks "Do you want to
+  save phrase book '<name>'?"), Edit (the Edit Phrase Book box, sorted by source phrase, New Entry adds "(New Entry)",
+  edits go into the book at once), Add to Phrase Book (`Ctrl+T`: one book, "Adding entry to phrasebook <name>", OK
+  or Cancel; more, "Select phrase book to add to", the last opened first) with the message's source and translation.
+  Written as `linguist` writes them: `sourcelanguage` before `language`, locale names as lupdate makes them ("en"
+  gives "en_US"), unlike `lconvert`. The settings dialog (also Translation File Settings) lists POSIX and Nt's
+  QLocale languages ("German (Deutsch)", English without its own name), and the territories Nt has for the
+  language, "Any Territory" first. Print Phrase Book waits for the Print step.
+  Status (find and search and translate done): `tools/ntlinguist/finddialog.cpp`, recorded from `linguist` 6.10
+  (`~/.cache/nt-linguist/gui/f2`). Find (not modal) looks in the source texts, comments (the disambiguation, the
+  developer's and the translator's) and translations of every file, case ignored unless Match case, the `&` of
+  accelerators ignored by default, a regular expression if asked, obsolete messages too unless Skip obsolete, and
+  only finished or unfinished messages if the status filter says so. Find Next goes from the message after the
+  current one in the order of the views, once per message, wrapping around with "Search wrapped." in the status bar
+  (also when the only match is the current message); a found message closes the dialog; none gives "Cannot find the
+  string '<text>'." and the dialog stays. F3 and Shift+F3 repeat it, once something was looked for. Search And
+  Translate ("Search And Translate in '<file>'") matches whole source texts of the current file, case ignored unless
+  asked, from the top each time it is opened or the text changes; Translate puts the translation in (unfinished unless
+  "Mark new translation as finished") and finds the next; at the end "No more occurrences of '<text>'. Start over?";
+  Translate All says "Translated <n> entry(s)".
+  Status (batch translation done): `tools/ntlinguist/batchtranslationdialog.cpp`, recorded from `linguist` 6.10
+  (`~/.cache/nt-linguist/gui/b1`). Batch Translation of the current file ("Batch Translation of '<file>'", not modal,
+  stays open after Run) gives each message whose source text is exactly a phrase's (case and all) the translation of
+  the first such phrase of the first book that is on, in the list's order (Move up, Move down); untranslated
+  unfinished messages only, unless "Retranslate entries with existing translation" (translated ones too) and
+  "Translate also finished entries" (finished ones too); finished unless "Set translated entries to finished" is off;
+  "Batch translated <n> entries" in "Linguist batch translator". Plural messages are left alone (not recorded).
+  Status (statistics done): `tools/ntlinguist/statisticsdialog.cpp`, recorded from `linguist` 6.10
+  (`~/.cache/nt-linguist/gui/s3`). View > Statistics (not modal, refreshed while open) counts the open files:
+  characters are the non-white-space characters ('&' included), characters with spaces the whole length, words the
+  runs of letters, digits, marks and '_'; the source column counts messages that are not obsolete, the translation
+  columns the finished and unfinished translations; then the translatable messages, finished and unfinished, each
+  with and without warnings, and the total with the obsolete ones.
 * 7c. Sources and Forms: the source file with the message's line highlighted; the form preview of `.ui` files
   through `QUiLoader`, with the widget of the text highlighted; the QML preview as far as Nt Qml goes. The editors'
   highlighting (place markers, accelerators, tags; visualized whitespace, NCR mode, length variants, zoom), which needs

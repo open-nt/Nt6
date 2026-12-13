@@ -25,6 +25,7 @@
 #include <QtCore/qsettings.h>
 #include <QtGui/qaction.h>
 #include <QtGui/qevent.h>
+#include <QtGui/qfontdatabase.h>
 #include <QtGui/qpainter.h>
 #include <QtIcons/qiconfont.h>
 #include <QtGui/qundogroup.h>
@@ -57,6 +58,8 @@
 #include <QtWidgets/qstatusbar.h>
 #include <QtWidgets/qtablewidget.h>
 #include <QtWidgets/qtoolbar.h>
+#include <QtWidgets/qtoolbutton.h>
+#include <QtWidgets/qframe.h>
 #include <QtWidgets/qtreewidget.h>
 
 using namespace QtDesignerPrivate;
@@ -402,6 +405,7 @@ void DesignerMainWindow::createActions() {
     m_aboutAction = make(tr("&About Nt Designer"), QKeySequence());
     m_aboutPluginsAction = make(tr("About &Plugins..."), QKeySequence());
     m_preferencesAction = make(tr("&Preferences..."), QKeySequence());
+    m_fontsAction = make(tr("Additional Fonts..."), QKeySequence());
     m_formSettingsAction = make(tr("Form &Settings..."), QKeySequence());
     m_promotedAction = make(tr("Promoted &Widgets..."), QKeySequence());
 
@@ -467,6 +471,7 @@ void DesignerMainWindow::createActions() {
     connect(m_tileAction, &QAction::triggered, m_area, &QMdiArea::tileSubWindows);
     connect(m_aboutAction, &QAction::triggered, this, &DesignerMainWindow::about);
     connect(m_preferencesAction, &QAction::triggered, this, &DesignerMainWindow::preferences);
+    connect(m_fontsAction, &QAction::triggered, this, &DesignerMainWindow::additionalFonts);
     connect(m_formSettingsAction, &QAction::triggered, this, &DesignerMainWindow::formSettings);
     connect(m_promotedAction, &QAction::triggered, this, &DesignerMainWindow::promotedWidgets);
     connect(m_aboutPluginsAction, &QAction::triggered, this, &DesignerMainWindow::aboutPlugins);
@@ -519,6 +524,7 @@ void DesignerMainWindow::createMenus() {
     form->addAction(m_formSettingsAction);
     QMenu *settingsMenu = menuBar()->addMenu(tr("&Settings"));
     settingsMenu->addAction(m_preferencesAction);
+    settingsMenu->addAction(m_fontsAction);
     QMenu *window = menuBar()->addMenu(tr("&Window"));
     window->addAction(m_cascadeAction);
     window->addAction(m_tileAction);
@@ -972,6 +978,163 @@ void DesignerMainWindow::loadSettings() {
     // with them at the bottom (version 2) or side by side is not restored.
     restoreState(s.value(QStringLiteral("windowState")).toByteArray(), 3);
     applyToolWindowFont(this);
+    loadAdditionalFonts();
+}
+
+// The additional fonts of the last run; a file that is gone or no longer loads is dropped from the list.
+void DesignerMainWindow::loadAdditionalFonts() {
+    const QStringList files = settings().value(QStringLiteral("additionalFonts")).toStringList();
+    for (const QString &file : files) {
+        const int id = QFontDatabase::addApplicationFont(file);
+        if (id >= 0)
+            m_appFonts.append({file, id});
+    }
+    if (m_appFonts.size() != files.size())
+        saveAdditionalFonts();
+}
+
+void DesignerMainWindow::saveAdditionalFonts() {
+    settings().setValue(QStringLiteral("additionalFonts"), additionalFontFiles());
+    settings().sync();
+}
+
+QStringList DesignerMainWindow::additionalFontFiles() const {
+    QStringList files;
+    for (const auto &f : m_appFonts)
+        files.append(f.first);
+    return files;
+}
+
+QStringList DesignerMainWindow::additionalFontFamilies(const QString &fileName) const {
+    for (const auto &f : m_appFonts)
+        if (f.first == fileName)
+            return QFontDatabase::applicationFontFamilies(f.second);
+    return {};
+}
+
+bool DesignerMainWindow::addAdditionalFont(const QString &fileName) {
+    const QString file = QFileInfo(fileName).absoluteFilePath();
+    if (additionalFontFiles().contains(file))
+        return false;
+    const int id = QFontDatabase::addApplicationFont(file);
+    if (id < 0)
+        return false;
+    m_appFonts.append({file, id});
+    saveAdditionalFonts();
+    return true;
+}
+
+void DesignerMainWindow::removeAdditionalFont(const QString &fileName) {
+    for (qsizetype i = 0; i < m_appFonts.size(); ++i) {
+        if (m_appFonts.at(i).first == fileName) {
+            QFontDatabase::removeApplicationFont(m_appFonts.at(i).second);
+            m_appFonts.removeAt(i);
+            saveAdditionalFonts();
+            return;
+        }
+    }
+}
+
+void DesignerMainWindow::removeAllAdditionalFonts() {
+    for (const auto &f : m_appFonts)
+        QFontDatabase::removeApplicationFont(f.second);
+    m_appFonts.clear();
+    saveAdditionalFonts();
+}
+
+// Settings > Additional Fonts, as in Qt Designer: the files with their families under them, and buttons to add
+// files, remove the selected one and remove them all.
+void DesignerMainWindow::additionalFonts() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Additional Fonts \u2014 Nt Designer"));
+    auto *panel = new QFrame(&dialog);
+    panel->setFrameShape(QFrame::StyledPanel);
+    auto *tree = new QTreeWidget(panel);
+    tree->setHeaderLabels({tr("Fonts")});
+    tree->setRootIsDecorated(true);
+    auto *line = new QFrame(panel);
+    line->setFrameShape(QFrame::HLine);
+    line->setFrameShadow(QFrame::Sunken);
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    auto button = [&](const char *icon, IconRole role, const QString &tip) {
+        auto *b = new QToolButton(panel);
+        b->setIcon(roleIcon(QString::fromLatin1(icon), role, dark));
+        b->setIconSize(QSize(20, 20));
+        b->setToolTip(tip);
+        return b;
+    };
+    QToolButton *add = button("plus", IconRole::File, tr("Add font files"));
+    QToolButton *remove = button("minus", IconRole::Edit, tr("Remove current font file"));
+    QToolButton *removeAll = button("ban", IconRole::Danger, tr("Remove all font files"));
+    auto *buttons = new QHBoxLayout;
+    buttons->addWidget(add);
+    buttons->addWidget(remove);
+    buttons->addWidget(removeAll);
+    buttons->addStretch();
+    auto *panelLayout = new QVBoxLayout(panel);
+    panelLayout->addWidget(tree);
+    panelLayout->addWidget(line);
+    panelLayout->addLayout(buttons);
+    auto *box = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    connect(box, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(panel);
+    layout->addWidget(box);
+
+    // The file of an item: its own, or its parent's for a family.
+    auto fileOf = [](QTreeWidgetItem *item) {
+        if (item && item->parent())
+            item = item->parent();
+        return item ? item->data(0, Qt::UserRole).toString() : QString();
+    };
+    auto refill = [&] {
+        tree->clear();
+        for (const QString &file : additionalFontFiles()) {
+            auto *item = new QTreeWidgetItem(tree, {QFileInfo(file).fileName()});
+            item->setData(0, Qt::UserRole, file);
+            item->setToolTip(0, QDir::toNativeSeparators(file));
+            for (const QString &family : additionalFontFamilies(file))
+                new QTreeWidgetItem(item, {family});
+            item->setExpanded(true);
+        }
+        remove->setEnabled(!fileOf(tree->currentItem()).isEmpty());
+        removeAll->setEnabled(!m_appFonts.isEmpty());
+    };
+    connect(tree, &QTreeWidget::currentItemChanged, &dialog,
+            [&] { remove->setEnabled(!fileOf(tree->currentItem()).isEmpty()); });
+    connect(add, &QToolButton::clicked, &dialog, [&] {
+        const QString dir = settings().value(QStringLiteral("additionalFontsDir")).toString();
+        const QStringList files =
+            QFileDialog::getOpenFileNames(&dialog, tr("Add Font Files"), dir, tr("Font files (*.ttf *.otf *.ttc)"));
+        if (files.isEmpty())
+            return;
+        settings().setValue(QStringLiteral("additionalFontsDir"), QFileInfo(files.first()).absolutePath());
+        QStringList failed;
+        for (const QString &file : files)
+            if (!addAdditionalFont(file) && !additionalFontFiles().contains(QFileInfo(file).absoluteFilePath()))
+                failed.append(QDir::toNativeSeparators(file));
+        refill();
+        if (!failed.isEmpty())
+            QMessageBox::warning(&dialog, tr("Error Adding Fonts"),
+                                 tr("There is no font in these files:\n%1").arg(failed.join(QLatin1Char('\n'))));
+    });
+    connect(remove, &QToolButton::clicked, &dialog, [&] {
+        const QString file = fileOf(tree->currentItem());
+        if (file.isEmpty())
+            return;
+        removeAdditionalFont(file);
+        refill();
+    });
+    connect(removeAll, &QToolButton::clicked, &dialog, [&] {
+        if (QMessageBox::question(&dialog, tr("Remove Fonts"), tr("Would you like to remove all fonts?")) !=
+            QMessageBox::Yes)
+            return;
+        removeAllAdditionalFonts();
+        refill();
+    });
+    refill();
+    dialog.resize(320, 360);
+    dialog.exec();
 }
 
 void DesignerMainWindow::saveSettings() {

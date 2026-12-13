@@ -465,4 +465,59 @@ QString MultiDataModel::title() const {
            first.right(suffix);
 }
 
+namespace {
+
+// Adds the figures of `text` to the three counters.
+void count(const QString &text, int *chars, int *charsWithSpaces, int *words) {
+    bool inWord = false;
+    for (const QChar c : text) {
+        *charsWithSpaces += 1;
+        if (!c.isSpace())
+            *chars += 1;
+        const bool word = c.isLetterOrNumber() || c.isMark() || c == u'_';
+        if (word && !inWord)
+            *words += 1;
+        inWord = word;
+    }
+}
+
+} // namespace
+
+MultiDataModel::Statistics MultiDataModel::statistics() const {
+    Statistics s;
+    for (int c = 0; c < int(m_contexts.size()); ++c) {
+        for (int i = 0; i < int(m_contexts.at(c).messages.size()); ++i) {
+            const bool obsolete = isObsolete(c, i);
+            if (!obsolete)
+                count(m_contexts.at(c).messages.at(i).sourceText, &s.sourceChars, &s.sourceCharsWithSpaces,
+                      &s.sourceWords);
+            for (int model = 0; model < int(m_models.size()); ++model) {
+                const Message *m = message(c, i, model);
+                if (!m)
+                    continue;
+                ++s.messagesWithObsolete;
+                if (m->type == Message::Type::Obsolete || m->type == Message::Type::Vanished)
+                    continue;
+                ++s.messages;
+                const bool finished = m->type == Message::Type::Finished;
+                const bool warned = hasWarnings(c, i, model);
+                if (finished) {
+                    ++s.finished;
+                    s.finishedWithWarnings += warned ? 1 : 0;
+                } else {
+                    ++s.unfinished;
+                    s.unfinishedWithWarnings += warned ? 1 : 0;
+                }
+                for (const QString &t : m->translations) {
+                    if (finished)
+                        count(t, &s.finishedChars, &s.finishedCharsWithSpaces, &s.finishedWords);
+                    else
+                        count(t, &s.unfinishedChars, &s.unfinishedCharsWithSpaces, &s.unfinishedWords);
+                }
+            }
+        }
+    }
+    return s;
+}
+
 } // namespace NtLinguistApp

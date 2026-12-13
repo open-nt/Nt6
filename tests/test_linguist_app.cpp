@@ -3,11 +3,14 @@
 // Tests for the main window of ntlinguist: opening TS files, the context and string views, the editor, Done and
 // Next, and saving. The window is on the offscreen platform. What is saved was compared with what Qt Linguist saves
 // after the same steps: it changes only the two translations that were finished.
+#include "batchtranslationdialog.h"
 #include "datamodel.h"
+#include "finddialog.h"
 #include "mainwindow.h"
 #include "messageeditor.h"
 #include "phrasebook.h"
 #include "phrasebookbox.h"
+#include "statisticsdialog.h"
 #include "translationsettingsdialog.h"
 #include "validator.h"
 
@@ -16,6 +19,7 @@
 #include <QtWidgets/QtWidgets>
 
 #include <cstdio>
+#include <functional>
 
 using namespace NtLinguistApp;
 
@@ -245,7 +249,8 @@ static QString rows(const QList<Phrase> &phrases) {
 // Phrase matching and the Phrase matches warning, with the cases recorded from Qt Linguist 6.10.
 static void testPhraseBooks() {
     QTemporaryDir dir;
-    CHECK(phraseWords(QStringLiteral("Open &File...")) == QStringList({QStringLiteral("open"), QStringLiteral("file")}));
+    CHECK(phraseWords(QStringLiteral("Open &File...")) ==
+          QStringList({QStringLiteral("open"), QStringLiteral("file")}));
     CHECK(phraseWords(QStringLiteral("Dru&cken, e-Mail %1")) ==
           QStringList({QStringLiteral("drucken"), QStringLiteral("e"), QStringLiteral("mail"), QStringLiteral("1")}));
     PhraseBook book;
@@ -358,7 +363,8 @@ static void testPhraseBooks() {
         CHECK(tgtLanguage->currentText() == QStringLiteral("German (Deutsch)"));
         CHECK(tgtTerritory->currentText() == QStringLiteral("Germany (Deutschland)"));
         CHECK(tgtTerritory->itemText(0) == QStringLiteral("Any Territory"));
-        CHECK(srcLanguage->currentText() == QStringLiteral("POSIX") && srcLanguage->itemText(0) == srcLanguage->currentText());
+        CHECK(srcLanguage->currentText() == QStringLiteral("POSIX") &&
+              srcLanguage->itemText(0) == srcLanguage->currentText());
         CHECK(srcLanguage->findText(QStringLiteral("English")) > 0);
         CHECK(settings.language() == QStringLiteral("de") && settings.sourceLanguage().isEmpty());
         const int austria = tgtTerritory->findText(QStringLiteral("Austria (Österreich)"));
@@ -371,8 +377,527 @@ static void testPhraseBooks() {
         CHECK(settings.sourceLanguage() == QStringLiteral("en"));
         // A language Nt does not know stays as its code.
         settings.setSettings(QStringLiteral("x"), QStringLiteral("am_ET"), QString());
-        CHECK(tgtLanguage->currentText() == QStringLiteral("am") && tgtTerritory->currentText() == QStringLiteral("ET"));
+        CHECK(tgtLanguage->currentText() == QStringLiteral("am") &&
+              tgtTerritory->currentText() == QStringLiteral("ET"));
         CHECK(settings.language() == QStringLiteral("am_ET"));
+    }
+}
+
+// Find and Search And Translate, replaying sessions recorded from Qt Linguist 6.10 on the same file.
+static void testFind(const QString &dir) {
+    const char ts[] = R"(<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de">
+<context>
+    <name>Main</name>
+    <message>
+        <location filename="main.cpp" line="1"/>
+        <source>Open file</source>
+        <translation>Öffne</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="2"/>
+        <source>Quit now</source>
+        <translation>Jetzt</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="3"/>
+        <source>Quit now </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="4"/>
+        <source>file open</source>
+        <translation>x</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="5"/>
+        <source>OPEN</source>
+        <translation>x</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="6"/>
+        <source>Send e-mail</source>
+        <translation>Senden</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="7"/>
+        <source>Quit now  </source>
+        <translation>beenden jetzt</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="8"/>
+        <source>Print</source>
+        <translation>Dru&amp;cken</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="9"/>
+        <source>&amp;Print</source>
+        <translation>Drucken</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="10"/>
+        <source>Save the file</source>
+        <translation>Datei speichern</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="11"/>
+        <source>Save it</source>
+        <translation>Sichern</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="12"/>
+        <source>Open file and open</source>
+        <translation>Datei öffnen und</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="13"/>
+        <source>Quit now   </source>
+        <translation type="unfinished">Beenden</translation>
+    </message>
+</context>
+</TS>
+)";
+    const QString file = writeFile(dir + QStringLiteral("/find_de.ts"), QByteArray(ts));
+    MainWindow window;
+    CHECK(window.openFiles({file}));
+    window.setCurrentMessage(0, 0);
+    CHECK(window.action(QStringLiteral("actionFind"))->isEnabled());
+    CHECK(!window.action(QStringLiteral("actionFindNext"))->isEnabled());
+    FindDialog *dialog = window.findDialog();
+    auto *findNext = dialog->findChild<QPushButton *>(QStringLiteral("findNxt"));
+    CHECK(findNext && !findNext->isEnabled());
+    // Clicks the OK of the next message box and records its text.
+    QString boxText;
+    const auto answerNext = [&boxText](QMessageBox::StandardButton button) {
+        QTimer::singleShot(0, [&boxText, button] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            boxText = box ? box->text() : QString();
+            if (box && box->button(button))
+                box->button(button)->click();
+        });
+    };
+    // The messages one Find Next after another stops at, from the first message, and whether the last wrapped.
+    const auto walk = [&](const QString &text, int steps, const std::function<void()> &options = {}) {
+        window.setCurrentMessage(0, 0);
+        window.statusBar()->clearMessage();
+        dialog->findWhat()->setText(text);
+        for (QCheckBox *c : dialog->findChildren<QCheckBox *>())
+            c->setChecked(c->objectName() == QStringLiteral("comments") ||
+                          c->objectName() == QStringLiteral("sourceText") ||
+                          c->objectName() == QStringLiteral("translations") ||
+                          c->objectName() == QStringLiteral("ignoreAccelerators"));
+        dialog->findChild<QComboBox *>(QStringLiteral("statusFilter"))->setCurrentIndex(0);
+        if (options)
+            options();
+        dialog->find();
+        QList<int> stops;
+        if (findNext)
+            findNext->click();
+        stops.append(window.currentMessage());
+        for (int i = 1; i < steps; ++i) {
+            window.action(QStringLiteral("actionFindNext"))->trigger();
+            stops.append(window.currentMessage());
+        }
+        return stops;
+    };
+    CHECK(walk(QStringLiteral("open"), 4) == QList<int>({3, 4, 11, 0}));
+    CHECK(window.statusBar()->currentMessage() == QStringLiteral("Search wrapped."));
+    CHECK(!dialog->isVisible()); // a found text closes the dialog
+    CHECK(window.action(QStringLiteral("actionFindNext"))->isEnabled());
+    CHECK(walk(QStringLiteral("drucken"), 3) == QList<int>({7, 8, 7}));
+    CHECK(walk(QStringLiteral("drucken"), 2, [&] {
+              dialog->findChild<QCheckBox *>(QStringLiteral("ignoreAccelerators"))->setChecked(false);
+          }) == QList<int>({8, 8}));
+    CHECK(walk(QStringLiteral("OPEN"), 2, [&] {
+              dialog->findChild<QCheckBox *>(QStringLiteral("matchCase"))->setChecked(true);
+          }) == QList<int>({4, 4}));
+    CHECK(walk(QStringLiteral("o.en$"), 3, [&] {
+              dialog->findChild<QCheckBox *>(QStringLiteral("useRegExp"))->setChecked(true);
+          }) == QList<int>({3, 4, 11}));
+    CHECK(walk(QStringLiteral("open"), 3, [&] {
+              dialog->findChild<QComboBox *>(QStringLiteral("statusFilter"))->setCurrentIndex(1);
+          }) == QList<int>({3, 4, 11}));
+    // Find Previous goes the other way.
+    window.setCurrentMessage(0, 4);
+    window.action(QStringLiteral("actionFindPrev"))->trigger();
+    CHECK(window.currentMessage() == 3);
+    // Nothing found: a message, and the dialog stays.
+    answerNext(QMessageBox::Ok);
+    CHECK(walk(QStringLiteral("zzz"), 1) == QList<int>({0}));
+    CHECK(boxText == QStringLiteral("Cannot find the string 'zzz'."));
+    CHECK(dialog->isVisible());
+    answerNext(QMessageBox::Ok);
+    walk(QStringLiteral("open"), 1,
+         [&] { dialog->findChild<QCheckBox *>(QStringLiteral("sourceText"))->setChecked(false); });
+    CHECK(boxText == QStringLiteral("Cannot find the string 'open'."));
+    answerNext(QMessageBox::Ok);
+    walk(QStringLiteral("open"), 1,
+         [&] { dialog->findChild<QComboBox *>(QStringLiteral("statusFilter"))->setCurrentIndex(2); });
+    CHECK(boxText == QStringLiteral("Cannot find the string 'open'."));
+    dialog->hide();
+
+    // Search And Translate: whole source texts, case ignored; Translate makes the translation unfinished unless asked.
+    window.action(QStringLiteral("actionSearchAndTranslate"))->trigger();
+    TranslateDialog *translate = window.translateDialog();
+    CHECK(translate->isVisible() &&
+          translate->windowTitle() == QStringLiteral("Search And Translate in 'find_de' - Nt Linguist"));
+    translate->findWhat()->setText(QStringLiteral("open file"));
+    translate->translateTo()->setText(QStringLiteral("NEU"));
+    window.setCurrentMessage(0, 4);
+    CHECK(window.translateFindNext() && window.currentMessage() == 0);
+    answerNext(QMessageBox::No);
+    window.translateCurrent();
+    CHECK(boxText == QStringLiteral("No more occurrences of 'open file'. Start over?"));
+    CHECK(window.dataModel()->message(0, 0, 0)->translations.value(0) == QStringLiteral("NEU"));
+    CHECK(window.dataModel()->state(0, 0, 0) == State::Unfinished);
+    // Translate All: "quit now" is only "Quit now", not "Quit now " and the others.
+    translate->findWhat()->setText(QStringLiteral("quit now"));
+    translate->findChild<QCheckBox *>(QStringLiteral("ckMarkFinished"))->setChecked(true);
+    answerNext(QMessageBox::Ok);
+    translate->findChild<QPushButton *>(QStringLiteral("translateAll"))->click();
+    CHECK(boxText == QStringLiteral("Translated 1 entry(s)"));
+    CHECK(window.dataModel()->message(0, 1, 0)->translations.value(0) == QStringLiteral("NEU") &&
+          window.dataModel()->state(0, 1, 0) == State::Finished);
+    CHECK(window.dataModel()->message(0, 2, 0)->translations.value(0).isEmpty());
+    translate->hide();
+    window.dataModel()->model(0)->setModified(false);
+}
+
+// Batch Translation, replaying runs recorded from Qt Linguist 6.10 with the same file and phrase books.
+static void testBatchTranslation(const QString &dir) {
+    const QString ts =
+        writeFile(dir + QStringLiteral("/batch_de.ts"), QByteArray(R"(<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de_DE">
+<context>
+    <name>Main</name>
+    <message>
+        <location filename="main.cpp" line="1"/>
+        <source>Open file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="2"/>
+        <source>open file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="3"/>
+        <source>OPEN FILE</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="4"/>
+        <source>Open file </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="5"/>
+        <source>&amp;Print</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="6"/>
+        <source>Print</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="7"/>
+        <source>Save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="8"/>
+        <source>save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="9"/>
+        <source>Stop</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="10"/>
+        <source>Stop.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="11"/>
+        <source>Quit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="12"/>
+        <source>now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="13"/>
+        <source>go now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="14"/>
+        <source>alpha</source>
+        <translation>x</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="15"/>
+        <source>Quit now</source>
+        <translation type="unfinished">alt</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="16"/>
+        <source>e-mail</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+</TS>
+)"));
+    const QString a = writeFile(dir + QStringLiteral("/a.qph"), QByteArray(R"(<!DOCTYPE QPH>
+<QPH language="de">
+<phrase><source>alpha</source><target>A1</target></phrase>
+<phrase><source>save</source><target>sichern</target></phrase>
+<phrase><source>Save</source><target>speichern</target></phrase>
+<phrase><source>&amp;Print</source><target>&amp;Drucken</target></phrase>
+<phrase><source>go now</source><target>jetzt los</target></phrase>
+<phrase><source>Stop.</source><target>Halt</target></phrase>
+<phrase><source>Quit</source><target>Ende</target></phrase>
+<phrase><source>Quit</source><target>Schluss</target></phrase>
+</QPH>
+)"));
+    const QString b = writeFile(dir + QStringLiteral("/b.qph"), QByteArray(R"(<!DOCTYPE QPH>
+<QPH language="de">
+<phrase><source>open</source><target>öffnen</target><definition>verb</definition></phrase>
+<phrase><source>File</source><target>Datei</target></phrase>
+<phrase><source>Open file</source><target>Datei öffnen</target></phrase>
+<phrase><source>&amp;Print</source><target>&amp;Drucken</target></phrase>
+<phrase><source>Quit</source><target>Beenden</target></phrase>
+<phrase><source>save</source><target>sichern</target></phrase>
+<phrase><source>Save</source><target>speichern</target></phrase>
+<phrase><source>e-mail</source><target>E-Mail</target></phrase>
+<phrase><source>now</source><target>jetzt</target></phrase>
+</QPH>
+)"));
+    // The translation and whether it is finished, for each message after a run with the given options.
+    const auto run = [&](bool markFinished, bool retranslate, bool translateFinished, bool bFirst, int *count) {
+        MainWindow window;
+        CHECK(window.openFiles({ts}));
+        CHECK(window.openPhraseBook(a) && window.openPhraseBook(b));
+        window.action(QStringLiteral("actionBatchTranslation"))->trigger();
+        BatchTranslationDialog *dialog = window.batchTranslationDialog();
+        CHECK(dialog->isVisible() &&
+              dialog->windowTitle() == QStringLiteral("Batch Translation of 'batch_de' - Nt Linguist"));
+        CHECK(dialog->phraseBookList()->model()->rowCount() == 2 &&
+              dialog->phraseBookList()->model()->index(0, 0).data().toString() == QStringLiteral("a.qph") &&
+              dialog->phraseBookList()->model()->index(0, 0).data(Qt::CheckStateRole).toInt() == Qt::Checked);
+        dialog->findChild<QCheckBox *>(QStringLiteral("ckMarkFinished"))->setChecked(markFinished);
+        dialog->findChild<QCheckBox *>(QStringLiteral("ckTranslateTranslated"))->setChecked(retranslate);
+        dialog->findChild<QCheckBox *>(QStringLiteral("ckTranslateFinished"))->setChecked(translateFinished);
+        if (bFirst) {
+            dialog->phraseBookList()->setCurrentIndex(dialog->phraseBookList()->model()->index(1, 0));
+            dialog->findChild<QPushButton *>(QStringLiteral("moveUpButton"))->click();
+            CHECK(dialog->phraseBookList()->model()->index(0, 0).data().toString() == QStringLiteral("b.qph"));
+        }
+        QString boxText;
+        QTimer::singleShot(0, [&boxText] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            CHECK(box && box->windowTitle() == QStringLiteral("Linguist batch translator"));
+            boxText = box ? box->text() : QString();
+            if (box)
+                box->button(QMessageBox::Ok)->click();
+        });
+        dialog->findChild<QPushButton *>(QStringLiteral("runButton"))->click();
+        CHECK(dialog->isVisible()); // it stays open
+        *count = boxText.section(QLatin1Char(' '), 2, 2).toInt();
+        CHECK(boxText == QStringLiteral("Batch translated %1 entries").arg(*count));
+        QStringList out;
+        for (int i = 0; i < int(window.dataModel()->contexts().at(0).messages.size()); ++i) {
+            const Message *m = window.dataModel()->message(0, i, 0);
+            out.append((m->type == Message::Type::Finished ? QStringLiteral("F:") : QStringLiteral("U:")) +
+                       m->translations.value(0));
+        }
+        window.dataModel()->model(0)->setModified(false);
+        for (PhraseBook *book : window.phraseBooks())
+            CHECK(!book->isModified());
+        return out.join(QLatin1Char('|'));
+    };
+    int count = 0;
+    // Exact source texts only: "open file", "Print" and "Stop" stay; "Save" and "save" each get their own.
+    CHECK(run(true, false, false, false, &count) ==
+          QStringLiteral("F:Datei öffnen|U:|U:|U:|F:&Drucken|U:|F:speichern|F:sichern|U:|F:Halt|F:Ende|F:jetzt|"
+                         "F:jetzt los|F:x|U:alt|F:E-Mail"));
+    CHECK(count == 9);
+    // The order of the books decides: b.qph first gives "Quit" its "Beenden".
+    CHECK(run(true, false, false, true, &count).contains(QStringLiteral("|F:Beenden|")));
+    // Finished and translated entries too: "alpha" gets "A1"; unfinished if not to be marked finished.
+    CHECK(run(true, true, true, false, &count).contains(QStringLiteral("|F:A1|")) && count == 10);
+    CHECK(run(false, true, true, false, &count) ==
+          QStringLiteral("U:Datei öffnen|U:|U:|U:|U:&Drucken|U:|U:speichern|U:sichern|U:|U:Halt|U:Ende|U:jetzt|"
+                         "U:jetzt los|U:A1|U:alt|U:E-Mail"));
+}
+
+// Statistics, with the figures Qt Linguist 6.10 shows for the same files.
+static void testStatistics(const QString &dir) {
+    const QString ts =
+        writeFile(dir + QStringLiteral("/stats_de.ts"), QByteArray(R"(<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de_DE">
+<context>
+    <name>Main</name>
+    <message>
+        <location filename="main.cpp" line="1"/>
+        <source>Open file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="2"/>
+        <source>open file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="3"/>
+        <source>OPEN FILE</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="4"/>
+        <source>Open file </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="5"/>
+        <source>&amp;Print</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="6"/>
+        <source>Print</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="7"/>
+        <source>Save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="8"/>
+        <source>save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="9"/>
+        <source>Stop</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="10"/>
+        <source>Stop.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="11"/>
+        <source>Quit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="12"/>
+        <source>now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="13"/>
+        <source>go now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="14"/>
+        <source>alpha</source>
+        <translation>x</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="15"/>
+        <source>Quit now</source>
+        <translation type="unfinished">alt</translation>
+    </message>
+    <message>
+        <location filename="main.cpp" line="16"/>
+        <source>e-mail</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+</TS>
+)"));
+    MainWindow window;
+    CHECK(window.openFiles({ts}));
+    window.action(QStringLiteral("actionStatistics"))->trigger();
+    StatisticsDialog *d = window.statisticsDialog();
+    CHECK(d->isVisible() && d->windowTitle() == QStringLiteral("Statistics"));
+    const QStringList names = {"charsSourceTextbox",          "charsSpacesSourceTextbox",
+                               "wordsSourceTextbox",          "charsFinishedTextbox",
+                               "charsSpacesFinishedTextbox",  "wordsFinishedTextbox",
+                               "charsUnfinishedTextbox",      "charsSpacesUnfinishedTextbox",
+                               "wordsUnfinishedTextbox",      "totalMessagesTextbox",
+                               "totalFinishedTextbox",        "finishedWithoutWarningsTextbox",
+                               "finishedWithWarningsTextbox", "unfinishedNoObsTextbox",
+                               "unfinishedNoWarningsTextbox", "unfinishedWithWarningsTextbox",
+                               "totalWithObsoleteTextbox"};
+    const auto figures = [&] {
+        QStringList out;
+        for (const QString &n : names)
+            out.append(d->figure(n));
+        return out.join(QLatin1Char(' '));
+    };
+    CHECK(figures() == QStringLiteral("90 97 23 1 1 1 3 3 1 16 1 1 0 15 15 0 16"));
+    // It follows the file: "alpha" (finished "x") gets a translation that warns.
+    window.dataModel()->setTranslation(0, 13, 0, 0, QStringLiteral("x."));
+    window.dataModel()->setFinished(0, 13, 0, true);
+    CHECK(d->figure(QStringLiteral("charsFinishedTextbox")) == QStringLiteral("2") &&
+          d->figure(QStringLiteral("finishedWithWarningsTextbox")) == QStringLiteral("1"));
+    window.dataModel()->model(0)->setModified(false);
+    d->hide();
+
+    // How words and characters are counted, text by text (source words, characters, with spaces).
+    const std::pair<const char *, const char *> cases[] = {
+        {"e-mail", "2 6 6"},
+        {"it&apos;s", "2 4 4"},
+        {"a,b", "2 3 3"},
+        {"%1 files", "2 7 8"},
+        {"...", "0 3 3"},
+        {"x  y", "2 2 4"},
+        {"Ünïcödé wörd", "2 11 12"},
+        {"a_b", "1 3 3"},
+        {"3.5 kg", "3 5 6"},
+        {"&amp;Open", "1 5 5"},
+        {"日本語 テキスト", "2 7 8"},
+        {"tab&#9;x", "2 4 5"},
+        {"a/b", "2 3 3"},
+        {"-", "0 1 1"},
+        {"Open file ", "2 8 10"},
+        {"a&amp;b", "2 3 3"},
+        {"%n file(s)", "3 9 10"},
+        {"&lt;b&gt;bold&lt;/b&gt;", "3 11 11"},
+    };
+    for (const auto &[text, expected] : cases) {
+        const QString file =
+            writeFile(dir + QStringLiteral("/words_de.ts"),
+                      QByteArray("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS "
+                                 "version=\"2.1\" language=\"de_DE\">\n<context>\n<name>M</name>\n"
+                                 "<message>\n<source>") +
+                          text + "</source>\n<translation>" + text + "</translation>\n</message>\n</context>\n</TS>\n");
+        MultiDataModel data;
+        QString error;
+        CHECK(data.open(file, false, &error));
+        if (!error.isEmpty())
+            std::printf("  %s\n", qPrintable(error));
+        const MultiDataModel::Statistics s = data.statistics();
+        const QString got =
+            QStringLiteral("%1 %2 %3").arg(s.sourceWords).arg(s.sourceChars).arg(s.sourceCharsWithSpaces);
+        if (got != QLatin1String(expected))
+            std::printf("  words of '%s': %s, expected %s\n", text, qPrintable(got), expected);
+        CHECK(got == QLatin1String(expected));
+        CHECK(s.finishedWords == s.sourceWords && s.finishedChars == s.sourceChars);
     }
 }
 
@@ -667,6 +1192,10 @@ int main(int argc, char **argv) {
         CHECK(window.dataModel()->modelCount() == 0);
         CHECK(window.windowTitle() == QStringLiteral("Nt Linguist[*]"));
     }
+
+    testFind(dir.path());
+    testBatchTranslation(dir.path());
+    testStatistics(dir.path());
 
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);

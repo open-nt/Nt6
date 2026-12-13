@@ -1,10 +1,12 @@
 // MIT License - see LICENSE
 #include "mainwindow.h"
 
+#include "batchtranslationdialog.h"
 #include "messageeditor.h"
 #include "messagemodel.h"
 #include "phrasebook.h"
 #include "phrasebookbox.h"
+#include "statisticsdialog.h"
 #include "translationsettingsdialog.h"
 
 #include <QIconFont>
@@ -26,6 +28,7 @@
 #include <QtWidgets/qheaderview.h>
 #include <QtWidgets/qinputdialog.h>
 #include <QtWidgets/qlabel.h>
+#include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qmenu.h>
 #include <QtWidgets/qmenubar.h>
@@ -325,22 +328,10 @@ void MainWindow::createActions() {
         action(QString::fromLatin1(name))->setChecked(true);
     }
     action(QStringLiteral("actionLengthVariants"))->setCheckable(true);
-    // What the next steps of the port bring (phrase books, find, printing, previews) is not there yet.
-    for (const char *name : {"actionPrint",
-                             "actionFind",
-                             "actionFindPrev",
-                             "actionFindNext",
-                             "actionSearchAndTranslate",
-                             "actionBatchTranslation",
-                             "actionQmlPreview",
-                             "actionLengthVariants",
-                             "actionVisualizeWhitespace",
-                             "actionIncreaseZoom",
-                             "actionDecreaseZoom",
-                             "actionResetZoomToDefault",
-                             "actionStatistics",
-                             "actionManual",
-                             "actionWhatsThis"})
+    // What the next steps of the port bring (printing, previews) is not there yet.
+    for (const char *name :
+         {"actionPrint", "actionQmlPreview", "actionLengthVariants", "actionVisualizeWhitespace", "actionIncreaseZoom",
+          "actionDecreaseZoom", "actionResetZoomToDefault", "actionManual", "actionWhatsThis"})
         action(QString::fromLatin1(name))->setEnabled(false);
 
     connect(action(QStringLiteral("actionOpen")), &QAction::triggered, this, [this] { open(false); });
@@ -376,6 +367,41 @@ void MainWindow::createActions() {
     for (const char *name : {"actionAccelerators", "actionSurroundingWhitespace", "actionEndingPunctuation",
                              "actionPhraseMatches", "actionPlaceMarkerMatches"})
         connect(action(QString::fromLatin1(name)), &QAction::toggled, this, &MainWindow::updateChecks);
+    connect(action(QStringLiteral("actionFind")), &QAction::triggered, this, [this] { findDialog()->find(); });
+    connect(action(QStringLiteral("actionFindNext")), &QAction::triggered, this, [this] { find(true); });
+    connect(action(QStringLiteral("actionFindPrev")), &QAction::triggered, this, [this] { find(false); });
+    connect(action(QStringLiteral("actionSearchAndTranslate")), &QAction::triggered, this, [this] {
+        TranslateDialog *d = translateDialog();
+        const int model = currentModel();
+        d->setWindowTitle(
+            QStringLiteral("Search And Translate in '%1' - %2")
+                .arg(model >= 0 ? QFileInfo(m_data->model(model)->fileName()).completeBaseName() : QString(),
+                     QString::fromLatin1(kTitle)));
+        m_translateAt = {-1, -1};
+        d->show();
+        d->raise();
+        d->activateWindow();
+        d->findWhat()->setFocus();
+    });
+    connect(action(QStringLiteral("actionBatchTranslation")), &QAction::triggered, this, [this] {
+        BatchTranslationDialog *d = batchTranslationDialog();
+        const int model = currentModel();
+        d->setWindowTitle(
+            QStringLiteral("Batch Translation of '%1' - %2")
+                .arg(model >= 0 ? QFileInfo(m_data->model(model)->fileName()).completeBaseName() : QString(),
+                     QString::fromLatin1(kTitle)));
+        d->setPhraseBooks(m_phraseBooks);
+        d->show();
+        d->raise();
+        d->activateWindow();
+    });
+    connect(action(QStringLiteral("actionStatistics")), &QAction::triggered, this, [this] {
+        StatisticsDialog *d = statisticsDialog();
+        d->setStatistics(m_data->statistics());
+        d->show();
+        d->raise();
+        d->activateWindow();
+    });
     connect(action(QStringLiteral("actionTranslationFileSettings")), &QAction::triggered, this,
             &MainWindow::translationFileSettings);
     connect(action(QStringLiteral("actionNewPhraseBook")), &QAction::triggered, this, &MainWindow::newPhraseBook);
@@ -901,6 +927,12 @@ void MainWindow::updateActions() {
     for (const char *name : {"actionSaveAs", "actionRelease", "actionReleaseAs", "actionClose"})
         action(QString::fromLatin1(name))->setEnabled(model >= 0);
     action(QStringLiteral("actionTranslationFileSettings"))->setEnabled(writable);
+    action(QStringLiteral("actionFind"))->setEnabled(files);
+    action(QStringLiteral("actionSearchAndTranslate"))->setEnabled(writable);
+    action(QStringLiteral("actionBatchTranslation"))->setEnabled(writable);
+    action(QStringLiteral("actionStatistics"))->setEnabled(files);
+    action(QStringLiteral("actionFindNext"))->setEnabled(files && !m_findOptions.text.isEmpty());
+    action(QStringLiteral("actionFindPrev"))->setEnabled(files && !m_findOptions.text.isEmpty());
     action(QStringLiteral("actionAddToPhraseBook"))->setEnabled(!m_phraseBooks.isEmpty() && currentMessage() >= 0);
     const bool message = currentMessage() >= 0 && writable;
     for (const char *name : {"actionDone", "actionDoneAndNext", "actionBeginFromSource"})
@@ -939,14 +971,7 @@ QList<int> MainWindow::messageOrder(int context) const {
 void MainWindow::move(bool forward, bool unfinishedOnly) {
     if (m_data->contexts().isEmpty())
         return;
-    // Every message in the order of the views, obsolete ones left out.
-    QList<std::pair<int, int>> all;
-    for (int r = 0; r < m_contextProxy->rowCount(); ++r) {
-        const int c = m_contextProxy->mapToSource(m_contextProxy->index(r, 0)).row();
-        for (int m : messageOrder(c))
-            if (!m_data->isObsolete(c, m))
-                all.append({c, m});
-    }
+    const QList<std::pair<int, int>> all = viewOrder(false);
     if (all.isEmpty())
         return;
     const std::pair<int, int> current{m_messageModel->context(), currentMessage()};
@@ -1065,10 +1090,10 @@ bool MainWindow::closePhraseBook(PhraseBook *book) {
     if (!m_phraseBooks.contains(book))
         return true;
     if (book->isModified()) {
-        const auto answer = QMessageBox::information(
-            this, QString::fromLatin1(kTitle),
-            QStringLiteral("Do you want to save phrase book '%1'?").arg(book->friendlyName()),
-            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+        const auto answer =
+            QMessageBox::information(this, QString::fromLatin1(kTitle),
+                                     QStringLiteral("Do you want to save phrase book '%1'?").arg(book->friendlyName()),
+                                     QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
         if (answer == QMessageBox::Cancel)
             return false;
         if (answer == QMessageBox::Yes) {
@@ -1089,10 +1114,10 @@ bool MainWindow::maybeSavePhraseBooks() {
     for (PhraseBook *b : std::as_const(m_phraseBooks)) {
         if (!b->isModified())
             continue;
-        const auto answer = QMessageBox::information(
-            this, QString::fromLatin1(kTitle),
-            QStringLiteral("Do you want to save phrase book '%1'?").arg(b->friendlyName()),
-            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+        const auto answer =
+            QMessageBox::information(this, QString::fromLatin1(kTitle),
+                                     QStringLiteral("Do you want to save phrase book '%1'?").arg(b->friendlyName()),
+                                     QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
         if (answer == QMessageBox::Cancel)
             return false;
         QString error;
@@ -1125,9 +1150,9 @@ void MainWindow::addToPhraseBook() {
         for (qsizetype i = m_phraseBooks.size() - 1; i >= 0; --i)
             names.append(m_phraseBooks.at(i)->friendlyName());
         bool ok = false;
-        const QString chosen = QInputDialog::getItem(this, QStringLiteral("Add to phrase book"),
-                                                     QStringLiteral("Select phrase book to add to"), names, 0, false,
-                                                     &ok);
+        const QString chosen =
+            QInputDialog::getItem(this, QStringLiteral("Add to phrase book"),
+                                  QStringLiteral("Select phrase book to add to"), names, 0, false, &ok);
         if (!ok)
             return;
         book = m_phraseBooks.at(m_phraseBooks.size() - 1 - names.indexOf(chosen));
@@ -1166,6 +1191,229 @@ void MainWindow::phraseBooksChanged() {
     }
     updateGuesses();
     updateActions();
+}
+
+QList<std::pair<int, int>> MainWindow::viewOrder(bool withObsolete) const {
+    QList<std::pair<int, int>> all;
+    for (int r = 0; r < m_contextProxy->rowCount(); ++r) {
+        const int c = m_contextProxy->mapToSource(m_contextProxy->index(r, 0)).row();
+        for (int m : messageOrder(c))
+            if (withObsolete || !m_data->isObsolete(c, m))
+                all.append({c, m});
+    }
+    return all;
+}
+
+FindDialog *MainWindow::findDialog() {
+    if (!m_findDialog) {
+        m_findDialog = new FindDialog(this);
+        connect(m_findDialog, &FindDialog::findNext, this, [this] {
+            m_findOptions = m_findDialog->options();
+            updateActions();
+            find(true);
+        });
+    }
+    return m_findDialog;
+}
+
+bool MainWindow::findMatches(int context, int message, const FindOptions &options) const {
+    if (options.status == FindOptions::Finished && !m_data->isFinished(context, message))
+        return false;
+    if (options.status == FindOptions::Unfinished && m_data->isFinished(context, message))
+        return false;
+    const Message *any = m_data->anyMessage(context, message);
+    if (!any)
+        return false;
+    if (options.sourceTexts && options.matches(any->sourceText))
+        return true;
+    if (options.comments && (options.matches(any->comment) || options.matches(any->extraComment)))
+        return true;
+    for (int model = 0; model < m_data->modelCount(); ++model) {
+        const Message *m = m_data->message(context, message, model);
+        if (!m)
+            continue;
+        if (options.comments && options.matches(m->translatorComment))
+            return true;
+        if (options.translations)
+            for (const QString &t : m->translations)
+                if (options.matches(t))
+                    return true;
+    }
+    return false;
+}
+
+bool MainWindow::find(bool forward) {
+    const FindOptions &o = m_findOptions;
+    if (o.text.isEmpty())
+        return false;
+    const QList<std::pair<int, int>> all = viewOrder(!o.skipObsolete);
+    const qsizetype count = all.size();
+    const qsizetype at = all.indexOf(std::pair<int, int>{m_messageModel->context(), currentMessage()});
+    for (qsizetype step = 1; step <= count; ++step) {
+        qsizetype i;
+        bool wrapped;
+        if (at < 0) {
+            i = forward ? step - 1 : count - step;
+            wrapped = false;
+        } else {
+            const qsizetype raw = forward ? at + step : at - step;
+            wrapped = raw < 0 || raw >= count;
+            i = (raw % count + count) % count;
+        }
+        const auto [c, m] = all.at(i);
+        if (!findMatches(c, m, o))
+            continue;
+        setCurrentMessage(c, m);
+        if (m_findDialog)
+            m_findDialog->hide();
+        if (wrapped)
+            statusBar()->showMessage(QStringLiteral("Search wrapped."), 2000);
+        return true;
+    }
+    QMessageBox::warning(m_findDialog && m_findDialog->isVisible() ? static_cast<QWidget *>(m_findDialog) : this,
+                         QString::fromLatin1(kTitle), QStringLiteral("Cannot find the string '%1'.").arg(o.text));
+    return false;
+}
+
+TranslateDialog *MainWindow::translateDialog() {
+    if (!m_translateDialog) {
+        m_translateDialog = new TranslateDialog(this);
+        connect(m_translateDialog, &TranslateDialog::findNext, this, &MainWindow::translateFindNext);
+        connect(m_translateDialog, &TranslateDialog::translate, this, &MainWindow::translateCurrent);
+        connect(m_translateDialog, &TranslateDialog::translateAll, this, [this] {
+            const int n = translateAll();
+            QMessageBox::information(m_translateDialog,
+                                     QStringLiteral("Translate - %1").arg(QString::fromLatin1(kTitle)),
+                                     QStringLiteral("Translated %1 entry(s)").arg(n));
+        });
+        // Another text to look for starts at the top again.
+        connect(m_translateDialog->findWhat(), &QLineEdit::textChanged, this, [this] { m_translateAt = {-1, -1}; });
+    }
+    return m_translateDialog;
+}
+
+bool MainWindow::translateMatches(int context, int message) const {
+    const int model = currentModel();
+    if (!m_translateDialog || model < 0 || !m_data->message(context, message, model))
+        return false;
+    const Message *any = m_data->anyMessage(context, message);
+    return any &&
+           any->sourceText.compare(m_translateDialog->findText(),
+                                   m_translateDialog->matchCase() ? Qt::CaseSensitive : Qt::CaseInsensitive) == 0;
+}
+
+void MainWindow::applyTranslation(int context, int message) {
+    const int model = currentModel();
+    m_data->setTranslation(context, message, model, 0, m_translateDialog->translation());
+    m_data->setFinished(context, message, model, m_translateDialog->markFinished());
+}
+
+bool MainWindow::translateFindNext() {
+    if (!m_translateDialog || m_translateDialog->findText().isEmpty())
+        return false;
+    for (int round = 0; round < 2; ++round) {
+        const QList<std::pair<int, int>> all = viewOrder(false);
+        const qsizetype from = m_translateAt.first < 0 ? 0 : all.indexOf(m_translateAt) + 1;
+        for (qsizetype i = from; i < all.size(); ++i) {
+            const auto [c, m] = all.at(i);
+            if (!translateMatches(c, m))
+                continue;
+            m_translateAt = {c, m};
+            setCurrentMessage(c, m);
+            return true;
+        }
+        if (round == 1 || m_translateAt.first < 0)
+            break;
+        if (QMessageBox::question(
+                m_translateDialog, QStringLiteral("Translate - %1").arg(QString::fromLatin1(kTitle)),
+                QStringLiteral("No more occurrences of '%1'. Start over?").arg(m_translateDialog->findText()),
+                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+            break;
+        m_translateAt = {-1, -1};
+    }
+    return false;
+}
+
+void MainWindow::translateCurrent() {
+    const int model = currentModel();
+    if (!m_translateDialog || model < 0 || m_data->model(model)->isReadOnly())
+        return;
+    if (m_translateAt.first >= 0 && translateMatches(m_translateAt.first, m_translateAt.second))
+        applyTranslation(m_translateAt.first, m_translateAt.second);
+    translateFindNext();
+}
+
+int MainWindow::translateAll() {
+    const int model = currentModel();
+    if (!m_translateDialog || model < 0 || m_data->model(model)->isReadOnly())
+        return 0;
+    int n = 0;
+    for (const auto &[c, m] : viewOrder(false)) {
+        if (!translateMatches(c, m))
+            continue;
+        applyTranslation(c, m);
+        ++n;
+    }
+    return n;
+}
+
+BatchTranslationDialog *MainWindow::batchTranslationDialog() {
+    if (!m_batchDialog) {
+        m_batchDialog = new BatchTranslationDialog(this);
+        connect(m_batchDialog, &BatchTranslationDialog::run, this, [this] {
+            const int n = batchTranslate();
+            QMessageBox::information(m_batchDialog, QStringLiteral("Linguist batch translator"),
+                                     QStringLiteral("Batch translated %1 entries").arg(n));
+        });
+    }
+    return m_batchDialog;
+}
+
+int MainWindow::batchTranslate() {
+    const int model = currentModel();
+    if (!m_batchDialog || model < 0 || m_data->model(model)->isReadOnly())
+        return 0;
+    // The first translation of each source text, the first book first.
+    QHash<QString, QString> targets;
+    for (const PhraseBook *book : m_batchDialog->phraseBooks())
+        for (const Phrase &p : book->phrases())
+            if (!targets.contains(p.source))
+                targets.insert(p.source, p.target);
+    int n = 0;
+    const QList<MultiDataModel::MultiContext> &contexts = m_data->contexts();
+    for (int c = 0; c < int(contexts.size()); ++c) {
+        for (int i = 0; i < int(contexts.at(c).messages.size()); ++i) {
+            const Message *m = m_data->message(c, i, model);
+            if (!m || m->plural || m->type == Message::Type::Obsolete || m->type == Message::Type::Vanished)
+                continue;
+            if (m->type == Message::Type::Finished && !m_batchDialog->translateFinished())
+                continue;
+            if (!m->isTranslationEmpty() && !m_batchDialog->retranslate())
+                continue;
+            const auto it = targets.constFind(m->sourceText);
+            if (it == targets.constEnd())
+                continue;
+            m_data->setTranslation(c, i, model, 0, it.value());
+            m_data->setFinished(c, i, model, m_batchDialog->markFinished());
+            ++n;
+        }
+    }
+    return n;
+}
+
+StatisticsDialog *MainWindow::statisticsDialog() {
+    if (!m_statisticsDialog) {
+        m_statisticsDialog = new StatisticsDialog(this);
+        for (auto signal : {&MultiDataModel::modelsChanged, &MultiDataModel::checksChanged})
+            connect(m_data, signal, this, &MainWindow::updateStatistics);
+        connect(m_data, &MultiDataModel::messageChanged, this, &MainWindow::updateStatistics);
+    }
+    return m_statisticsDialog;
+}
+
+void MainWindow::updateStatistics() {
+    if (m_statisticsDialog && m_statisticsDialog->isVisible())
+        m_statisticsDialog->setStatistics(m_data->statistics());
 }
 
 } // namespace NtLinguistApp

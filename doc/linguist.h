@@ -189,8 +189,8 @@
     \li The Linguist window, \c ntlinguist, is being written: it opens several TS files at once, edits and finishes
         translations, checks them, offers phrases from phrase books and guesses as Qt's Linguist does, and saves
         them as it does, finds, translates by search, batch translates, counts statistics, prints and shows the
-        source file or the form of a message and highlights its editors as it does, but it has no QML preview, NCR
-        mode or zoom yet. It is installed with Nt
+        source file or the form of a message and highlights its editors as it does, but it has no QML preview
+        yet. It is installed with Nt
         Linguist (\c nt6-linguist, and an option of its own in the installer). Until it has them, use Qt's Linguist
         for those, or \c ntlconvert for another tool.
     \li The language lists of the translation file and phrase book settings in \c ntlinguist are the languages and

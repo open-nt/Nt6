@@ -548,7 +548,11 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   mode off the field shows the stored text decoded; changing message unchecks it. `linguist` crashes when NCR mode is
   checked on a message with length variants, and hangs on `<byte value="x1"/>`. Zoom (View > Zoom) sets the text fields
   (not the labels) to int(9 x 1.2^n) points, refusing a step outside 7 to 32 points; Reset to default goes back to 9.
-  Left in 7c: NCR mode and zoom.
+  Status (NCR mode, zoom): `ntlinguist` does both as observed above (`MessageEditor::toNcr()`/`fromNcr()`, `zoomIn()`,
+  `zoomOut()`, `resetZoom()`; `testNcrAndZoom`), and encodes each length variant in NCR mode where `linguist` crashes.
+  The zoom is not kept in the settings yet (7d). Nt Core fix on the way: `QChar::isPrint()` is false for every category
+  Other_* as in Qt (format characters, surrogates and private use were printable); the widgets that take typed text
+  test its first code point, so a character outside the BMP is still typed (`testTypedEmoji`). 7c is done.
 * 7d. Help (the manual opens Nt's page), About, What's This, the settings (`open-nt/ntlinguist`), the pictures beside
   `linguist`'s with Fusion in both, and `ntlinguist` in the `nt6-linguist` package and the installer (done early, as an
   option of its own beside Nt Linguist, on request), a `.desktop` file and the TS MIME type.

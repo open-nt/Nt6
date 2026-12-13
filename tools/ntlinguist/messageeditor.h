@@ -104,8 +104,6 @@ private:
     bool m_editable;
     bool m_readOnly = false;
     bool m_lengthVariants = false;
-    int m_zoom = 0;            // the steps of View > Zoom
-    qreal m_basePointSize = 9; // of the text fields at no zoom
     bool m_setting = false;
     QLabel *m_label;
     QList<FormatTextEdit *> m_editors;
@@ -182,6 +180,8 @@ private:
     bool m_updating = false;
     bool m_visualizeWhitespace = true;
     bool m_lengthVariants = false;
+    int m_zoom = 0;            // the steps of View > Zoom
+    qreal m_basePointSize = 9; // of the text fields at no zoom
     QWidget *m_content;
     QVBoxLayout *m_layout;
     FormWidget *m_source;

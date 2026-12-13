@@ -633,7 +633,7 @@ QString MessageEditor::fromNcr(const QString &text) {
         const uint code = m.capturedLength(1) > 0 ? m.captured(1).toUInt(&ok, 16) : m.captured(2).toUInt(&ok, 10);
         if (!ok || code == 0 || code > 0x10ffff)
             continue; // left as it is
-        out += QStringView(text).mid(done, m.capturedStart() - done);
+        out += text.mid(done, m.capturedStart() - done);
         if (code <= 0xffff) {
             out += QChar(char16_t(code)); // also half of a surrogate pair, as NCR mode writes one
         } else {
@@ -642,7 +642,7 @@ QString MessageEditor::fromNcr(const QString &text) {
         }
         done = m.capturedEnd();
     }
-    out += QStringView(text).mid(done);
+    out += text.mid(done);
     return out;
 }
 

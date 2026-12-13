@@ -15,8 +15,12 @@
 #
 # Make the key once and keep the private part only in the secret:
 #
-#   gpg --quick-gen-key "Nt apt repository <you@example.org>" ed25519 sign 5y
+#   gpg --quick-gen-key "Nt package repositories (https://packages.open-nt.org)" ed25519 sign 5y
 #   gpg --export-secret-keys --armor <key id> | gh secret set APT_SIGNING_KEY
+#
+# The key in use is 57A1 6040 E577 650F 7F24 5440 6ED2 6D6A F235 012B. A change to it (a user ID,
+# a new expiry date) goes into the secret the same way; the next run of this workflow and of
+# r2-repos.yml publishes the public part again as nt6.gpg and nt6.asc.
 name: Docs
 
 on:

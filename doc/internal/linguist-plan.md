@@ -189,7 +189,7 @@ found no difference left, with every option. What `lrelease` does, as observed (
   there are no messages.
 
 Left of milestone 2: the `-project` files that `lprodump` writes are read as far as their `translations` and
-`subProjects`; nothing else of them was checked against Qt. `ntlrelease` is not installed yet (milestone 8).
+`subProjects`; nothing else of them was checked against Qt. `ntlrelease` is installed since milestone 8.
 
 Milestone 3 is written: `ntlupdate` (`tools/ntlupdate/`) with the C++ extractor (`tools/linguist/shared/cpp.cpp`), the
 `.ui` extractor (`ui.cpp`), the TS writer and the merge. Its test, `nt_lupdate_tests`, runs the cases of
@@ -265,7 +265,7 @@ files:
 `ntlconvert` is begun for this: TS to TS, one input, `-pluralonly`, `-locations` and `-verbose`, with `lconvert`'s
 handling of duplicates, plural forms and location style (the same output and messages on every TS fixture); the rest
 is refused with a message until milestone 5. `MERGE_QT_TRANSLATIONS` merges nothing, since Nt has no translations of
-Qt's catalogs, and says so once. Packaging (`nt6-tools`, the installer) is milestone 8.
+Qt's catalogs, and says so once. Packaging (`nt6-linguist`, the installer) came with milestone 8.
 
 Milestone 5 is begun: `ntlconvert` has every filter of `lconvert` and merges several inputs, for TS files. The other
 formats (`-if`, `-of`: PO, POT, XLIFF, QPH, QM) are still refused. `tests/linguist/lconvert` runs 27 cases against
@@ -603,3 +603,19 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   scale 2 Nt's painter puts a one-pixel pen line half a pixel later than Qt's (the text edit frame too), Nt's QIcon
   scales a 16-pixel pixmap up to the 24 of a tool button where Qt keeps 16, Qt dims the dock title of an inactive
   window in the dark scheme (#b5b5b5 for white text), and the offscreen font is a pixel taller in Nt. 7e is done.
+
+Milestone 8 (2026-12-14). Most of it came early, with the milestones it served: the four tools are their own
+components (`Tool_ntlupdate`, `Tool_ntlrelease`, `Tool_ntlconvert`, `Tool_ntlinguist`), grouped into the
+`nt6-linguist` package of Debian, RPM and pacman (not `nt6-tools`: Linguist got a package of its own, like
+Designer), and two options of the installer (Nt Linguist, selected by default, and the window beside it);
+`NtLinguist.cmake` and `NtLinguistProject.cmake` go with the CMake package (`Base`, in `libnt6-dev`), and
+`find_package(Nt6 COMPONENTS LinguistTools)` finds the exported tools; `doc/linguist.h` ("Using Nt Linguist":
+marking texts, CMake, loading, the command lines, translators, differences) and `doc/ntlinguist.h` (the window);
+the `linguist/` example of nt6-examples (`notes`, German and French, switching language as it runs, `notes --check`
+as its test); `org.open_nt.ntlinguist.desktop` with `text/vnd.trolltech.linguist` and the icon (7d). Checked at the
+end: the components installed from the build tree into a prefix of their own build the example, its
+`update_translations` leaves the TS files as committed (but for the path of the build directory in the plurals
+file, which Qt writes the same way: `PLURALS_TS_FILE` is updated in `.lupdate/` of the build, and its locations are
+relative to that, `../../src/main.cpp`, where the other TS files have `main.cpp`), and its test passes. The
+differences in "Using Nt Linguist" now describe the finished window. Milestone 8 is done, and with it the plan;
+what is left is in "Later, each its own decision".

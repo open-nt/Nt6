@@ -186,13 +186,11 @@
     \section1 Differences from Qt Linguist
 
     \list
-    \li The Linguist window, \c ntlinguist, is being written: it opens several TS files at once, edits and finishes
-        translations, checks them, offers phrases from phrase books and guesses as Qt's Linguist does, and saves
-        them as it does, finds, translates by search, batch translates, counts statistics, prints and shows the
-        source file or the form of a message and highlights its editors as it does, but it has no QML preview
-        yet. It is installed with Nt
-        Linguist (\c nt6-linguist, and an option of its own in the installer). Until it has them, use Qt's Linguist
-        for those, or \c ntlconvert for another tool.
+    \li \l{ntlinguist}, the Linguist window, does what Qt's Linguist does except the QML preview: Nt has no Qt Quick
+        yet, so it shows the source of a \c .qml file with the message's line highlighted, as Qt's Linguist does with
+        the preview turned off. Its Help > Manual opens \l{ntlinguist}{its page} instead of Qt Assistant, and it keeps
+        its settings under \c open-nt/ntlinguist. It is installed with Nt Linguist (\c nt6-linguist, and an option of
+        its own in the installer), with a desktop entry that opens TS files.
     \li The language lists of the translation file and phrase book settings in \c ntlinguist are the languages and
         territories Nt's QLocale knows, about sixty; Qt's Linguist lists all those of the Unicode CLDR. A file in
         another language keeps it, shown by its code.

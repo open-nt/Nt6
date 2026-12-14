@@ -1580,8 +1580,8 @@ constexpr unsigned char kTitleButtonRestore2x[14][14] = {
 
 QIcon titleButtonIcon(const unsigned char (&glyph)[kTitleButtonSize][kTitleButtonSize],
                       const unsigned char (&glyph2x)[14][14]) {
-    const QRgb ink = qRgb(108, 106, 103);
-    const auto withAlpha = [ink](int alpha) { return qRgba(qRed(ink), qGreen(ink), qBlue(ink), alpha); };
+    // The glyph's ink, #6c6a67, at the given alpha.
+    const auto withAlpha = [](int alpha) { return qRgba(108, 106, 103, alpha); };
     QImage image(kTitleButtonSize, kTitleButtonSize, QImage::Format_ARGB32);
     for (int y = 0; y < kTitleButtonSize; ++y) {
         for (int x = 0; x < kTitleButtonSize; ++x)

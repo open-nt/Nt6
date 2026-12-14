@@ -2014,15 +2014,26 @@ static void testPlainTextEdit() {
     const QPoint origin = inWindow(view);
     const QPalette pal = edit.palette();
     CHECK(image.pixel(origin + QPoint(view->width() - 3, view->height() - 3)) == pal.color(QPalette::Base).rgb());
-    CHECK(image.pixel(origin + QPoint(4 + 1, 4 + 1)) == pal.color(QPalette::Highlight).rgb());
+    // The glyphs depend on the fonts installed, so look at areas rather than at single pixels.
+    const QRect firstLine(origin + QPoint(4, 4), QSize(24, edit.fontMetrics().height() - 2));
+    const auto countIn = [&image](const QRect &area, QRgb color) {
+        int n = 0;
+        for (int y = area.top(); y <= area.bottom(); ++y) {
+            for (int x = area.left(); x <= area.right(); ++x)
+                n += image.pixel(x, y) == color ? 1 : 0;
+        }
+        return n;
+    };
+    CHECK(countIn(firstLine, pal.color(QPalette::Highlight).rgb()) > firstLine.width() * firstLine.height() / 4);
     edit.moveCursor(QTextCursor::Start);
     image = grab(&top);
-    CHECK(image.pixel(origin + QPoint(4 + 1, 4 + 1)) == pal.color(QPalette::Base).rgb());
+    CHECK(countIn(firstLine, pal.color(QPalette::Highlight).rgb()) == 0);
     const QRect caret = edit.cursorRect();
-    CHECK(image.pixel(origin + QPoint(caret.x(), caret.y() + 3)) == pal.color(QPalette::Text).rgb());
+    const QRect caretLine(origin + QPoint(caret.x(), caret.y() + 1), QSize(1, caret.height() - 2));
+    CHECK(countIn(caretLine, pal.color(QPalette::Text).rgb()) == caretLine.height());
     edit.clearFocus();
     image = grab(&top);
-    CHECK(image.pixel(origin + QPoint(caret.x(), caret.y() + 3)) == pal.color(QPalette::Base).rgb());
+    CHECK(countIn(caretLine, pal.color(QPalette::Text).rgb()) < caretLine.height());
     edit.setEnabled(false);
     image = grab(&top);
     CHECK(image.pixel(origin + QPoint(view->width() - 3, view->height() - 3)) ==

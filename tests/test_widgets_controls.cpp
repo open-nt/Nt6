@@ -1440,7 +1440,8 @@ static void testToolButton() {
           button.sizePolicy().verticalPolicy() == QSizePolicy::Fixed);
     button.setText("Open");
     const QFontMetrics fm = button.fontMetrics();
-    CHECK(button.sizeHint() == QSize(fm.horizontalAdvance("Open") + 14, fm.height() + 7));
+    // As with Qt's Fusion: 8 by 7 pixels around the contents, and 8 more across for a text.
+    CHECK(button.sizeHint() == QSize(fm.horizontalAdvance("Open") + 16, fm.height() + 7));
     button.setArrowType(Qt::DownArrow);
     CHECK(button.arrowType() == Qt::DownArrow && button.sizeHint() == QSize(24, 23));
     button.setArrowType(Qt::NoArrow);

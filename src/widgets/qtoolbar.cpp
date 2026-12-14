@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtoolbar.h>
+#include "qfusionstyle_p.h"
 #include "qmaterialstyle_p.h"
 #include <QtWidgets/qstyle.h>
 
@@ -803,7 +804,13 @@ void QToolBar::layOutItems() {
     else if (floating)
         // 64 across with buttons of 48, and room below for the shadow.
         m_layout->setContentsMargins(m_orientation == Qt::Horizontal ? QMargins(4, 8, 4, 10) : QMargins(8, 4, 8, 6));
-    else if (m_orientation == Qt::Horizontal)
+    else if (QtPrivate::fusionStyle(style())) {
+        // As Qt's Fusion: 4 pixels around the items, the grip before them, and a pixel between them.
+        const int start = 4 + (m_movable ? style()->pixelMetric(QStyle::PM_ToolBarHandleExtent, nullptr, this) : 0);
+        m_layout->setContentsMargins(m_orientation == Qt::Horizontal ? QMargins(start, 4, 4, 4)
+                                                                     : QMargins(4, start, 4, 4));
+        m_layout->setSpacing(style()->pixelMetric(QStyle::PM_ToolBarItemSpacing, nullptr, this));
+    } else if (m_orientation == Qt::Horizontal)
         m_layout->setContentsMargins(2 + handleExtent(), 2, 2, 2);
     else
         m_layout->setContentsMargins(2, 2 + handleExtent(), 2, 2);
@@ -1050,6 +1057,20 @@ void QToolBar::paintEvent(QPaintEvent *event) {
         static_cast<const QMaterialStyle *>(style())->drawFloatingToolBar(&painter, this);
         return;
     }
+    if (QtPrivate::fusionStyle(style())) {
+        // The style draws the bar and its grip, as Qt's Fusion does.
+        QPainter painter(this);
+        QStyleOptionToolBar option;
+        initStyleOption(&option);
+        style()->drawControl(QStyle::CE_ToolBar, &option, &painter, this);
+        if (m_movable) {
+            const QMargins margins = m_layout->contentsMargins();
+            option.rect = m_orientation == Qt::Horizontal ? QRect(0, 0, margins.left(), height())
+                                                          : QRect(0, 0, width(), margins.top());
+            style()->drawPrimitive(QStyle::PE_IndicatorToolBarHandle, &option, &painter, this);
+        }
+        return;
+    }
     if (!m_movable)
         return;
     // The grip: two columns of dots at the start.
@@ -1072,7 +1093,8 @@ void QToolBar::paintEvent(QPaintEvent *event) {
 /*!
     \since 6.0
 
-    Fills \a option with the state of the tool bar: whether it is movable and its orientation as an area.
+    Fills \a option with the state of the tool bar: whether it is movable, its orientation, and its area in the main
+    window (by its orientation when it is in none).
 */
 void QToolBar::initStyleOption(QStyleOptionToolBar *option) const {
     if (!option)
@@ -1080,6 +1102,11 @@ void QToolBar::initStyleOption(QStyleOptionToolBar *option) const {
     option->initFrom(this);
     option->features = m_movable ? QStyleOptionToolBar::Movable : QStyleOptionToolBar::None;
     option->toolBarArea = m_orientation == Qt::Horizontal ? Qt::TopToolBarArea : Qt::LeftToolBarArea;
+    if (const auto *window = qobject_cast<const QMainWindow *>(parentWidget()))
+        if (const Qt::ToolBarArea area = window->toolBarArea(this); area != Qt::NoToolBarArea)
+            option->toolBarArea = area;
+    if (m_orientation == Qt::Horizontal)
+        option->state |= QStyle::State_Horizontal;
     option->positionOfLine = QStyleOptionToolBar::OnlyOne;
     option->positionWithinLine = QStyleOptionToolBar::OnlyOne;
 }

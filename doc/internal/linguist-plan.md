@@ -581,3 +581,25 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   pixels high with 10x10 framed float and close glyphs in 18x14 buttons; Nt: taller, with "+" and "x"), the tool bar
   (Fusion: a vertical gradient from #f8f8f8 to #f0f0f0 and a grip of six centred 2x2 dots with a light edge; Nt: flat,
   single-pixel dots the whole height) and the size grip (not drawn by Fusion offscreen). 7d is done.
+* 7e. The Fusion look of the tool bars and dock widgets in Nt Widgets, left from 7d. Observed (a small program built
+  against Qt 6.10 and Nt, offscreen and on xcb at scale 2, light and dark, with other window colours to see where
+  each colour comes from): every colour follows the palette's Window and nothing else. A tool bar is a gradient across
+  it from `Window.lighter(104)` to Window, with lines of a one-pixel pen: on a horizontal bar a light first row, a dark
+  next to last and a light last row; on the right a dark first and a light second column; on the left a dark last
+  column (dark is black at alpha 60, light white at 90). Its grip is two lines of six dots, 3 pixels apart, at 5 and
+  8 from the start, across from `(extent - 1) / 2 - 8` (horizontal) or `- 6` (vertical); a dot is a pixel of grey 136
+  at alpha 130 with a light pixel to the right, below and diagonally. Items sit 4 pixels from the edges, 9 more after
+  the grip, a pixel apart; the last bar of a line takes the rest of it unless one asks to expand. Tool buttons are 8
+  by 7 pixels larger than their contents, 8 more across with a text; an arrow, or a button with neither icon nor
+  text, has the icon's size as its contents. A docked dock widget has no frame; its title bar is
+  `max(font height, 14) + 2` high, the title at 4 pixels on Window, and the buttons are 18 by 14, a pixel apart and
+  from the right, `(height - 15) / 2` from the top, with Fusion's `SP_TitleBarNormalButton` and
+  `SP_DockWidgetCloseButton`: a framed 10x10 (and 20x20) glyph in #6c6a67 at fixed opacities, whatever the palette;
+  hovered and pressed they get the tool button panel.
+  Status: `QFusionStyle` draws `CE_ToolBar`, `PE_IndicatorToolBarHandle` and `CE_DockWidgetTitle`, has those icons in
+  `standardIcon()` and Qt's `CT_ToolButton`; `QToolBar`, `QDockWidget` and `QMainWindow` use them when the style is
+  Fusion itself (`QtPrivate::fusionStyle()`, not NtAdwaita or windows11, which derive from it), and
+  `testFusionToolBarAndDock` checks the sizes and colours. Offscreen every pixel is within 2 of Qt's. Left: on xcb at
+  scale 2 Nt's painter puts a one-pixel pen line half a pixel later than Qt's (the text edit frame too), Nt's QIcon
+  scales a 16-pixel pixmap up to the 24 of a tool button where Qt keeps 16, Qt dims the dock title of an inactive
+  window in the dark scheme (#b5b5b5 for white text), and the offscreen font is a pixel taller in Nt. 7e is done.

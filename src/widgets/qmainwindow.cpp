@@ -277,9 +277,16 @@ private:
                     expanding += expands(bar) ? 1 : 0;
                 }
                 spare = std::max(0, spare);
+                // When none asks for it, the last bar of the line takes it, as in Qt.
+                const QToolBar *last = expanding == 0 && !line.empty() ? line.back() : nullptr;
                 for (QToolBar *bar : line) {
                     QSize s = hintOf(bar);
-                    if (expanding > 0 && expands(bar)) {
+                    if (bar == last) {
+                        if (horizontal)
+                            s.rwidth() += spare;
+                        else
+                            s.rheight() += spare;
+                    } else if (expanding > 0 && expands(bar)) {
                         const int share = spare / expanding;
                         spare -= share;
                         --expanding;

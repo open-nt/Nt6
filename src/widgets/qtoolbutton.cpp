@@ -195,8 +195,10 @@ void QToolButton::setArrowType(Qt::ArrowType type) {
 QSize QToolButton::sizeHint() const {
     QStyleOptionButton option;
     option.initFrom(this);
-    QSize contents =
-        m_arrow != Qt::NoArrow ? QSize(10, 16) : QSize(fontMetrics().horizontalAdvance(text()), fontMetrics().height());
+    // As in Qt, an arrow takes the place of the icon, and a button with neither icon nor text keeps room for one.
+    QSize contents = m_arrow != Qt::NoArrow || (text().isEmpty() && !showsIcon())
+                         ? iconSize()
+                         : QSize(fontMetrics().horizontalAdvance(text()), fontMetrics().height());
     if (m_arrow == Qt::NoArrow && showsIcon()) {
         const QSize icon = iconSize();
         const QSize text = showsText() ? contents : QSize(0, 0);
@@ -207,6 +209,8 @@ QSize QToolButton::sizeHint() const {
             contents =
                 QSize(icon.width() + (showsText() ? text.width() + 4 : 0), std::max(icon.height(), text.height()));
     }
+    // The style may want more room for a text.
+    option.text = m_arrow == Qt::NoArrow && showsText() ? text() : QString();
     return style()->sizeFromContents(QStyle::CT_ToolButton, &option, contents, this);
 }
 

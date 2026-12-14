@@ -34,6 +34,7 @@
 #include <QtWidgets/qsizegrip.h>
 #include <QtWidgets/qstatusbar.h>
 #include <QtWidgets/qstyle.h>
+#include <QtWidgets/qstylefactory.h>
 #include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtoolbutton.h>
 
@@ -559,18 +560,11 @@ void testDockWidget() {
           (QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable));
     CHECK(dock->allowedAreas() == Qt::AllDockWidgetAreas && dock->isAreaAllowed(Qt::TopDockWidgetArea) &&
           !dock->isFloating());
-    CHECK(content->geometry().top() > 10 && content->geometry().left() >= 1);
+    CHECK(content->geometry().top() > 10 && content->geometry().left() >= 0);
 
     // The title bar has a close and a float button
-    QList<QToolButton *> buttons = dock->findChildren<QToolButton *>();
-    QToolButton *closeButton = nullptr;
-    QToolButton *floatButton = nullptr;
-    for (QToolButton *b : buttons) {
-        if (b->text() == QString("x"))
-            closeButton = b;
-        if (b->text() == QString("+"))
-            floatButton = b;
-    }
+    auto *closeButton = dock->findChild<QToolButton *>(QStringLiteral("qt_dockwidget_closebutton"));
+    auto *floatButton = dock->findChild<QToolButton *>(QStringLiteral("qt_dockwidget_floatbutton"));
     CHECK(closeButton && floatButton && !closeButton->isHidden() && !floatButton->isHidden());
 
     // Closing hides it and unchecks its toggle view action
@@ -614,12 +608,12 @@ void testDockWidget() {
     CHECK(!dock->isFloating());
     dock->setFeatures(QDockWidget::DockWidgetFeatureMask);
 
-    // A widget can replace the title bar
+    // A widget can replace the title bar; with Fusion a docked dock widget has no frame
     auto *title = new QLabel("Custom");
     dock->setTitleBarWidget(title);
     settle(&window);
     CHECK(dock->titleBarWidget() == title && title->parentWidget() == dock && closeButton->isHidden() &&
-          title->geometry().top() == 1 && content->geometry().top() == title->geometry().bottom() + 1);
+          title->geometry().top() == 0 && content->geometry().top() == title->geometry().bottom() + 1);
     dock->setTitleBarWidget(nullptr);
     CHECK(!closeButton->isHidden());
 
@@ -1189,6 +1183,103 @@ static void testDockSeparators() {
     CHECK(upper->height() > lower->height());
 }
 
+// Tool bars and dock widgets with Fusion look as in Qt 6 on Linux: the sizes and colours here were read from pictures
+// of a program built against Qt, offscreen, in Fusion's light palette.
+static void testFusionToolBarAndDock() {
+    std::unique_ptr<QStyle> fusion(QStyleFactory::create(QStringLiteral("Fusion")));
+    QPalette palette = fusion->standardPalette();
+    palette.setColor(QPalette::Window, QColor(0xef, 0xef, 0xef));
+    QMainWindow window;
+    window.setStyle(fusion.get());
+    window.setPalette(palette);
+    QPixmap red(16, 16);
+    red.fill(Qt::red);
+    QToolBar *first = window.addToolBar(QStringLiteral("First"));
+    first->addAction(QIcon(red), QStringLiteral("One"));
+    QToolBar *second = window.addToolBar(QStringLiteral("Second"));
+    second->addAction(QIcon(red), QStringLiteral("Two"));
+    auto *right = new QToolBar(QStringLiteral("Right"));
+    right->addAction(QIcon(red), QStringLiteral("Three"));
+    window.addToolBar(Qt::RightToolBarArea, right);
+    auto *dock = new QDockWidget(QStringLiteral("Context"), &window);
+    dock->setWidget(new QWidget);
+    window.addDockWidget(Qt::LeftDockWidgetArea, dock);
+    window.setCentralWidget(new QWidget);
+    window.resize(400, 300);
+    window.resizeDocks({dock}, {150}, Qt::Horizontal);
+    for (QWidget *widget : window.findChildren<QWidget *>())
+        widget->setStyle(fusion.get());
+    window.show();
+    settle(&window);
+
+    // A bar is 4 pixels around its buttons and has the grip of 9 before them; the last bar of a line takes the rest.
+    const auto buttonOf = [](QToolBar *bar) { return bar->widgetForAction(bar->actions().first()); };
+    CHECK(first->geometry() == QRect(0, 0, 49, 39) && second->geometry() == QRect(49, 0, 351, 39));
+    CHECK(buttonOf(first)->geometry() == QRect(13, 4, 32, 31) && buttonOf(second)->geometry() == QRect(13, 4, 32, 31));
+    CHECK(right->width() == 40 && right->height() == 261 && buttonOf(right)->geometry() == QRect(4, 13, 32, 31));
+    first->setMovable(false);
+    settle(&window);
+    CHECK(buttonOf(first)->geometry() == QRect(4, 4, 32, 31));
+    first->setMovable(true);
+    settle(&window);
+
+    // A gradient a little lighter than the window to the window, a light first row, a dark and a light last two; the
+    // grip's dots are a dark pixel with a light edge.
+    const QImage bar = second->grab().toImage();
+    const auto grey = [&bar](int x, int y) { return qRed(bar.pixel(x, y)); };
+    const auto near = [](int value, int expected) { return std::abs(value - expected) <= 2; };
+    CHECK(near(grey(200, 0), 0xfa) && near(grey(200, 1), 0xf8) && near(grey(200, 36), 0xef) &&
+          near(grey(200, 37), 0xb7) && near(grey(200, 38), 0xf5));
+    CHECK(near(grey(5, 11), 0xbe) && near(grey(6, 11), 0xf9) && near(grey(5, 12), 0xf9) && near(grey(4, 11), 0xf6) &&
+          near(grey(5, 26), 0xbd) && near(grey(5, 29), 0xf1));
+    const QImage column = right->grab().toImage();
+    CHECK(near(qRed(column.pixel(0, 100)), 0xbe) && near(qRed(column.pixel(1, 100)), 0xfa) &&
+          near(qRed(column.pixel(39, 100)), 0xef));
+
+    // The dock widget has no frame while docked, a title a pixel above and below its text, and buttons of 18 by 14 with
+    // the style's framed icons a pixel apart and from the right.
+    auto *closeButton = dock->findChild<QToolButton *>(QStringLiteral("qt_dockwidget_closebutton"));
+    auto *floatButton = dock->findChild<QToolButton *>(QStringLiteral("qt_dockwidget_floatbutton"));
+    const int title = std::max(dock->fontMetrics().height(), 14) + 2;
+    CHECK(closeButton && floatButton && closeButton->text().isEmpty() && !closeButton->icon().isNull());
+    CHECK(closeButton->geometry() == QRect(131, (title - 15) / 2, 18, 14) &&
+          floatButton->geometry() == QRect(112, (title - 15) / 2, 18, 14));
+    CHECK(dock->widget()->geometry() == QRect(0, title, 150, dock->height() - title));
+    // The dock widget leaves its background to the window.
+    const QImage buttons = window.grab(QRect(dock->pos() + QPoint(112, (title - 15) / 2), QSize(37, 14))).toImage();
+    CHECK(near(qRed(buttons.pixel(4, 2)), 0xe3) && near(qRed(buttons.pixel(5, 2)), 0xba) &&
+          near(qRed(buttons.pixel(5, 3)), 0xbf) && near(qRed(buttons.pixel(26, 5)), 0x6c));
+
+    // The icons themselves: one colour at Qt's opacities, at 10 and at 20 pixels.
+    const QImage close = fusion->standardIcon(QStyle::SP_DockWidgetCloseButton).pixmap(10, 10).toImage();
+    const QImage close2x = fusion->standardIcon(QStyle::SP_TitleBarCloseButton).pixmap(20, 20).toImage();
+    const QImage restore = fusion->standardIcon(QStyle::SP_TitleBarNormalButton).pixmap(10, 10).toImage();
+    CHECK(close.size() == QSize(10, 10) && qAlpha(close.pixel(0, 0)) == 25 && qAlpha(close.pixel(1, 0)) == 102 &&
+          qAlpha(close.pixel(3, 3)) == 255 && qAlpha(close.pixel(4, 2)) == 0 && qRed(close.pixel(3, 3)) == 108);
+    CHECK(close2x.size() == QSize(20, 20) && qAlpha(close2x.pixel(0, 0)) == 0 && qAlpha(close2x.pixel(1, 1)) == 99 &&
+          qAlpha(close2x.pixel(2, 1)) == 187 && qAlpha(close2x.pixel(1, 2)) == 191 &&
+          qAlpha(close2x.pixel(5, 5)) == 255);
+    CHECK(qAlpha(restore.pixel(2, 2)) == 0 && qAlpha(restore.pixel(3, 3)) == 196 && qAlpha(restore.pixel(7, 7)) == 0);
+
+    // Under another style the dock widget keeps its own frame and buttons.
+    std::unique_ptr<QStyle> adwaita(QStyleFactory::create(QStringLiteral("NtAdwaita")));
+    dock->setStyle(adwaita.get());
+    settle(&window);
+    CHECK(closeButton->text() == QString("x") && closeButton->icon().isNull() && dock->widget()->x() == 1 &&
+          closeButton->height() > 14);
+    dock->setStyle(fusion.get());
+    settle(&window);
+    CHECK(closeButton->text().isEmpty() && closeButton->size() == QSize(18, 14) && dock->widget()->x() == 0);
+
+    // Tool buttons are 8 by 7 pixels larger than an icon, an arrow, or the room for an icon of an empty button.
+    QToolButton icon, arrow, empty;
+    for (QToolButton *button : {&icon, &arrow, &empty})
+        button->setStyle(fusion.get());
+    icon.setIcon(QIcon(red));
+    arrow.setArrowType(Qt::DownArrow);
+    CHECK(icon.sizeHint() == QSize(24, 23) && arrow.sizeHint() == QSize(24, 23) && empty.sizeHint() == QSize(24, 23));
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     ::setenv("QT_SCALE_FACTOR", "1", 1);
@@ -1204,6 +1295,7 @@ int main(int argc, char **argv) {
     testDockCorners();
     testDockSeparators();
     testDockLayoutSettles();
+    testFusionToolBarAndDock();
     testSizeGrip();
     testEventFiltersAndPixmaps();
     testSmallDisplayWidgets();

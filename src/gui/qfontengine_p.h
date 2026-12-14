@@ -5,10 +5,15 @@
 #include <QtCore/qstringlist.h>
 #include <QtGui/qfont.h>
 
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
+
+namespace QtPrivate {
+class OpenTypeKerning;
+}
 
 // A rendered glyph: 8-bit coverage, and where it sits relative to the pen position on the baseline.
 struct QGlyph {
@@ -57,11 +62,16 @@ public:
     static bool removeAllApplicationFonts();
     // Whether every glyph of the font has the same advance.
     bool isFixedPitch() const { return m_fixedPitch; }
+    // The family of the font file the engine draws with, as the file names it; empty if it has none.
+    QString familyName() const;
     // Appends the outline of `codePoint`, with its pen position at `origin` (y down), to `path`. Returns the advance
     // in 26.6 pixels. Without FreeType nothing is appended.
     int addOutline(char32_t codePoint, double originX, double originY, class QPainterPath *path);
     // The advance of `glyph`, the glyph of `codePoint`, with the letter and word spacing of the font, in 26.6 pixels.
     int spacedAdvance64(char32_t codePoint, int glyphAdvance64) const;
+    // The change to the advance of `left` when `right` follows it, from the font's kerning, in 26.6 pixels; 0 when the
+    // font does not kern them, kerning is off, or either character is drawn from another font.
+    int kerning64(char32_t left, char32_t right);
 
 private:
     QFontEngine(void *face, double pixelSize);
@@ -81,6 +91,10 @@ private:
     int m_letterExtra64 = 0;        // QFont::AbsoluteSpacing, 26.6 pixels
     int m_wordExtra64 = 0;          // added to spaces, 26.6 pixels
     std::unordered_map<char32_t, QGlyph> m_glyphs;
+    bool m_kerning = true; // QFont::kerning()
+    bool m_kerningRead = false;
+    std::unique_ptr<QtPrivate::OpenTypeKerning> m_gpos;
+    std::unordered_map<std::uint64_t, int> m_kerningPairs;
 
     // The engine of another font that has `codePoint`, if this one's font does not and one of the system's does;
     // nullptr to use this one.

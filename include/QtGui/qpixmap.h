@@ -63,6 +63,7 @@ public:
     void scroll(int dx, int dy, int x, int y, int width, int height, QRegion *exposed = nullptr) {
         scroll(dx, dy, QRect(x, y, width, height), exposed);
     }
+    qreal devicePixelRatio() const { return m_image.devicePixelRatio(); }
     void setDevicePixelRatio(qreal scaleFactor) { m_image.setDevicePixelRatio(scaleFactor); }
     QSizeF deviceIndependentSize() const;
     static QPixmap fromImage(const QImage &image);

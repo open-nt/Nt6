@@ -128,6 +128,9 @@ struct QPainter::Data {
     }
     static bool fancy(const QBrush &brush) { return brush.gradient() != nullptr; }
     static bool dashed(const QPen &pen) { return pen.style() != Qt::NoPen && pen.style() != Qt::SolidLine; }
+    // Whether the device is drawn by the raster engine, whose paths cover the pixels Qt covers, so that integer
+    // shapes the engine cannot draw exactly go through them. Other engines (SVG, PDF) keep the shapes.
+    bool rasterPaths() const { return engine && engine->type() == QPaintEngine::Raster; }
 
     // Draws `path`, in the painter's coordinates, with `pen` and `brush`.
     void drawPath(const QPainterPath &path, const QPen &pen, const QBrush &brush) {
@@ -243,8 +246,8 @@ struct QPainter::Data {
 
     \differences
     There is no viewport or window. Text follows the transformation in position, not in rotation: it is drawn
-    upright at the size of its font. Images are rotated, sheared and mirrored with the transformation. Text is drawn
-    without kerning or shaping, in the color of the pen. The composition modes are the Porter-Duff ones and Plus;
+    upright at the size of its font. Images are rotated, sheared and mirrored with the transformation. Text is kerned
+    but not shaped, and drawn in the color of the pen. The composition modes are the Porter-Duff ones and Plus;
     there are no blend modes such as Multiply, and no raster operations. A mode changes only the pixels that the
     shape, image or text drawn covers. Pens draw with the color of their brush.
     \enddifferences
@@ -977,6 +980,10 @@ void QPainter::drawPoint(const QPoint &point) {
         drawPoint(QPointF(point));
         return;
     }
+    if (d->rasterPaths() && (d->scale != 1.0 || d->state.pen.width() > 1)) {
+        drawPoint(QPointF(point));
+        return;
+    }
     const QPoint p = point + d->state.translation;
     if (d->scale == 1.0) {
         d->engine->drawPoints(&p, 1);
@@ -1005,6 +1012,13 @@ void QPainter::drawLine(const QLine &line) {
         return;
     if (!d->simple() || (d->state.hints & Antialiasing) || Data::dashed(d->state.pen) ||
         d->state.pen.capStyle() == Qt::RoundCap) {
+        drawLine(QLineF(line));
+        return;
+    }
+    // The engine draws lines along the axes with pens of one pixel exactly; slanted lines, wider pens, flat caps and
+    // devices of more pixels per unit go through the path, whose pixels are those Qt covers.
+    if (d->rasterPaths() && (d->scale != 1.0 || d->state.pen.width() > 1 || d->state.pen.capStyle() == Qt::FlatCap ||
+                             (line.x1() != line.x2() && line.y1() != line.y2()))) {
         drawLine(QLineF(line));
         return;
     }
@@ -1062,6 +1076,12 @@ void QPainter::drawRect(const QRect &rect) {
         drawRect(QRectF(rect));
         return;
     }
+    // The engine outlines with a pen of one pixel exactly; wider pens and devices of more pixels per unit go
+    // through the outline of the stroke, which covers the pixels Qt covers.
+    if (d->rasterPaths() && (d->scale != 1.0 || d->state.pen.width() > 1) && d->state.pen.style() != Qt::NoPen) {
+        drawRect(QRectF(rect));
+        return;
+    }
     const QRect r = rect.translated(d->state.translation);
     if (d->scale == 1.0 || d->state.pen.style() == Qt::NoPen) {
         const QRect device = d->devRect(r);
@@ -1093,7 +1113,10 @@ void QPainter::drawRect(const QRect &rect) {
 void QPainter::drawEllipse(const QRect &rect) {
     if (!d->active)
         return;
-    if (!d->simple() || Data::fancy(d->state.brush) || (d->state.hints & Antialiasing) || Data::dashed(d->state.pen)) {
+    // On the raster engine the ellipse is a path, as in Qt: its pixels are those of the same ellipse given as a
+    // QRectF.
+    if (d->rasterPaths() || !d->simple() || Data::fancy(d->state.brush) || (d->state.hints & Antialiasing) ||
+        Data::dashed(d->state.pen)) {
         drawEllipse(QRectF(rect));
         return;
     }
@@ -1207,12 +1230,15 @@ void drawDecorations(QPaintEngine *engine, const QFont &qfont, const QFontEngine
 void drawLineOfText(QPaintEngine *engine, QFontEngine &font, const QtPrivate::PlacedLine &line, const QPoint &offset,
                     const QFont *decorations = nullptr) {
     int pen64 = 0;
+    char32_t previous = 0;
     if (engine->type() == QPaintEngine::Pdf) {
         // PDF gets the outlines, at the unrounded pen positions, so the text stays sharp when zoomed.
         std::vector<QtPrivate::PdfGlyph> glyphs;
         QtPrivate::forEachCodePoint(line.text, [&](char32_t cp) {
             if (cp < 0x20 && cp != '\t')
                 return;
+            pen64 += QtPrivate::kerning64(font, previous, cp);
+            previous = cp;
             if (cp != '\t')
                 glyphs.push_back({cp, QPointF(offset.x() + line.x + pen64 / 64.0, offset.y() + line.baseline)});
             pen64 += QtPrivate::advance64(font, cp);
@@ -1223,6 +1249,8 @@ void drawLineOfText(QPaintEngine *engine, QFontEngine &font, const QtPrivate::Pl
     QtPrivate::forEachCodePoint(line.text, [&](char32_t cp) {
         if (cp < 0x20 && cp != '\t')
             return;
+        pen64 += QtPrivate::kerning64(font, previous, cp);
+        previous = cp;
         if (cp != '\t') {
             const QGlyph &g = font.glyph(cp);
             if (g.width > 0 && g.height > 0) {
@@ -1422,10 +1450,32 @@ void QPainter::drawPoints(const QPointF *points, int pointCount) {
     if (pen.style() == Qt::NoPen)
         return;
     const qreal w = pen.widthF() > 0 ? pen.widthF() : 1.0;
-    // Aliased points cover the pixel whose top left corner is the point, as integer drawing does.
-    const qreal shift = (d->state.hints & Antialiasing) ? 0.0 : 0.5;
+    const bool aliased = !(d->state.hints & Antialiasing);
     QPainterPath path;
     path.setFillRule(Qt::WindingFill);
+    const QTransform toDevice = d->toDevice();
+    if (aliased && pen.capStyle() != Qt::RoundCap && toDevice.type() <= QTransform::TxScale) {
+        // An aliased square covers the pixels whose centres it covers, as in Qt: its edges, in device pixels, are
+        // rounded halves up. A cosmetic pen is as wide as that many device pixels.
+        bool invertible = false;
+        const QTransform back = toDevice.inverted(&invertible);
+        const qreal sx = std::fabs(toDevice.m11()), sy = std::fabs(toDevice.m22());
+        const qreal wx = pen.isCosmetic() ? w : w * sx, wy = pen.isCosmetic() ? w : w * sy;
+        const auto edge = [](qreal v) { return std::floor(v + 0.5); };
+        for (int i = 0; invertible && i < pointCount; ++i) {
+            const QPointF c = toDevice.map(points[i]);
+            const qreal left = edge(c.x() - wx / 2.0), top = edge(c.y() - wy / 2.0);
+            const qreal right = std::max(left + 1.0, edge(c.x() + wx / 2.0));
+            const qreal bottom = std::max(top + 1.0, edge(c.y() + wy / 2.0));
+            path.addRect(back.mapRect(QRectF(QPointF(left, top), QPointF(right, bottom))));
+        }
+        if (invertible) {
+            d->drawPath(path, QPen(Qt::NoPen), pen.brush());
+            return;
+        }
+    }
+    // Aliased points cover the pixel whose top left corner is the point, as integer drawing does.
+    const qreal shift = aliased ? 0.5 : 0.0;
     for (int i = 0; i < pointCount; ++i) {
         const QPointF c = points[i] + QPointF(shift, shift);
         if (pen.capStyle() == Qt::RoundCap)

@@ -127,6 +127,14 @@ double pixelOverlap(int pixel, double a, double b) {
     return std::max(0.0, std::min<double>(pixel + 1, b) - std::max<double>(pixel, a));
 }
 
+// The coverage of the pixel by the span from `a` to `b`: the overlap, or else whether the centre lies within it, the
+// start excluded and the end included, as Qt strokes aliased.
+double pixelCoverage(int pixel, double a, double b, bool antialias) {
+    if (antialias)
+        return pixelOverlap(pixel, a, b);
+    return a < pixel + 0.5 && pixel + 0.5 <= b ? 1.0 : 0.0;
+}
+
 } // namespace
 
 void QRasterPaintEngine::updateClipMask(const QPaintEngineState &state) {
@@ -154,7 +162,7 @@ void QRasterPaintEngine::updateClipMask(const QPaintEngineState &state) {
     for (const QPaintEngineState::ClipPath &clip : state.m_clipPaths) {
         QtRasterPrivate::PathGeometry geometry;
         if (!QtRasterPrivate::pathGeometry(clip.path, QTransform::fromTranslate(-bounds.x(), -bounds.y()), true,
-                                           QPen(Qt::NoPen), clip.antialias, &geometry)) {
+                                           QPen(Qt::NoPen), false, &geometry)) {
             std::fill(m_mask.begin(), m_mask.end(), uchar(0)); // an empty path clips everything
             return;
         }
@@ -811,7 +819,7 @@ raster::Path QtRasterPrivate::toRasterPath(const QPainterPath &path) {
 }
 
 bool QtRasterPrivate::pathGeometry(const QPainterPath &path, const QTransform &toDevice, bool fill, const QPen &pen,
-                                   bool antialias, PathGeometry *out) {
+                                   bool shiftAliased, PathGeometry *out) {
     out->fill.clear();
     out->stroke.clear();
     out->evenOdd = path.fillRule() == Qt::OddEvenFill;
@@ -845,10 +853,10 @@ bool QtRasterPrivate::pathGeometry(const QPainterPath &path, const QTransform &t
     style.dashOffset = pen.dashOffset() * (pen.isCosmetic() ? unit / scale : unit);
     raster::strokeContours(contours, style, m, tolerance, &out->stroke);
     // An aliased stroke of an odd number of device pixels is moved half a pixel, so that a line on whole coordinates
-    // covers whole pixels; one of an even number does so already. Aliased pixels are those covered at least half, so
-    // every stroke is also moved by 1/64 of a pixel, so that an edge through the middle of a pixel takes it on one
-    // side only and the stroke is as many pixels wide as the pen, wherever it lies.
-    if (!antialias) {
+    // covers whole pixels; one of an even number does so already. Pixels filled by coverage are those covered at least
+    // half, so every stroke is also moved by 1/64 of a pixel, so that an edge through the middle of a pixel takes it
+    // on one side only and the stroke is as many pixels wide as the pen, wherever it lies.
+    if (shiftAliased) {
         const double shift = (std::lround(style.width * scale) % 2 != 0 ? 0.5 : 0.0) + 1.0 / 64.0;
         for (raster::Pt &pt : out->stroke.points) {
             pt.x += shift;
@@ -900,12 +908,105 @@ void QRasterPaintEngine::drawPath(const QPainterPath &path) {
     const QTransform t = m_state.transform();
     raster::PathGeometry geometry;
     const bool fill = m_state.brush().style() != Qt::NoBrush;
-    if (!raster::pathGeometry(path, t, fill, m_state.pen(), m_state.renderHints() & QPainter::Antialiasing, &geometry))
+    // Aliased, the raster engine fills the pixels whose centres are inside, which needs no shift.
+    if (!raster::pathGeometry(path, t, fill, m_state.pen(), false, &geometry))
         return;
     if (fill)
         paintCoverage(&geometry.fill, geometry.evenOdd, m_state.brush(), false, t);
-    if (!geometry.stroke.points.empty())
+    if (!geometry.stroke.points.empty() && !drawThinStroke(path, t))
         paintCoverage(&geometry.stroke, false, m_state.pen().brush(), true, t);
+}
+
+bool QRasterPaintEngine::drawThinStroke(const QPainterPath &path, const QTransform &toDevice) {
+    const QPen &pen = m_state.pen();
+    if ((m_state.renderHints() & QPainter::Antialiasing) || pen.style() != Qt::SolidLine ||
+        pen.brush().style() != Qt::SolidPattern)
+        return false;
+    const raster::Mat m = toMat(toDevice);
+    const double scale = std::max(1e-9, m.scale());
+    const double width = pen.widthF() > 0.0 ? pen.widthF() : 1.0;
+    if ((pen.isCosmetic() ? width : width * scale) > 1.0 + 1e-9)
+        return false;
+    const QRgb color = premultiplied(pen.color());
+    const auto plot = [&](int x, int y) {
+        if (x < 0 || y < 0 || x >= m_image->width() || y >= m_image->height())
+            return;
+        for (const QRect &c : m_clip) {
+            if (c.contains(x, y)) {
+                const int coverage = clipped(x, y, 255);
+                if (coverage != 0)
+                    blend(asPixels(m_image->scanLine(y)) + x, color, coverage);
+                return;
+            }
+        }
+    };
+    // The pixels of the line from `a` to `b`, as Qt draws them. Along the axis on which the line is longer, those
+    // whose middles lie within it, the start excluded and the end included; each end is moved out half a pixel if
+    // `extendA` or `extendB` is set. Across it, the pixel that holds the line at the same place in each pixel along:
+    // where its first end, on that axis, is in its own. Unless `withB` is set, the pixel that holds `b` is left out:
+    // the next line starts with it.
+    const double limit = 1e7;
+    const auto segment = [&](raster::Pt a, raster::Pt b, bool extendA, bool extendB, bool withB) {
+        const bool steep = std::fabs(b.y - a.y) > std::fabs(b.x - a.x);
+        if (steep) {
+            std::swap(a.x, a.y);
+            std::swap(b.x, b.y);
+        }
+        a.x = std::clamp(a.x, -limit, limit);
+        b.x = std::clamp(b.x, -limit, limit);
+        const double skip = withB ? -limit * 2.0 : std::floor(b.x);
+        if (b.x < a.x) {
+            std::swap(a, b);
+            std::swap(extendA, extendB);
+        }
+        const double slope = b.x != a.x ? (b.y - a.y) / (b.x - a.x) : 0.0;
+        const double lo = a.x - (extendA ? 0.5 : 0.0), hi = b.x + (extendB ? 0.5 : 0.0);
+        const double offset = a.x - std::floor(a.x);
+        // The pixels i with lo < i + 0.5 <= hi, within the image.
+        const double extent = steep ? m_image->height() : m_image->width();
+        const double first = std::max(0.0, std::floor(lo + 0.5)), end = std::min(extent, std::floor(hi + 0.5));
+        for (int u = static_cast<int>(first); u < static_cast<int>(end); ++u) {
+            const double along = u;
+            if (along == skip)
+                continue;
+            const double at = std::clamp(along + offset, a.x, b.x); // within the line, which may be a piece of a curve
+            const double across = std::floor(std::clamp(a.y + (at - a.x) * slope, -limit, limit));
+            const int v = static_cast<int>(across);
+            if (steep)
+                plot(v, u);
+            else
+                plot(u, v);
+        }
+    };
+    const raster::Path p = raster::toRasterPath(path);
+    for (const raster::Path::Contour &c : p.flatten(0.2 / scale)) {
+        std::vector<raster::Pt> points;
+        for (const raster::Pt &pt : c.points) {
+            const raster::Pt d = m.map(pt);
+            if (!std::isfinite(d.x) || !std::isfinite(d.y))
+                return true;
+            if (points.empty() || points.back().x != d.x || points.back().y != d.y)
+                points.push_back(d);
+        }
+        if (points.empty())
+            continue;
+        if (c.closed && points.size() > 1 &&
+            (points.front().x != points.back().x || points.front().y != points.back().y))
+            points.push_back(points.front());
+        if (points.size() == 1) {
+            if (pen.capStyle() != Qt::FlatCap)
+                plot(static_cast<int>(std::floor(std::clamp(points[0].x, -limit, limit))),
+                     static_cast<int>(std::floor(std::clamp(points[0].y, -limit, limit))));
+            continue;
+        }
+        // Where lines meet, the pixel is drawn once, by the second line. The ends of an open outline have the cap.
+        const bool cap = pen.capStyle() != Qt::FlatCap;
+        for (std::size_t i = 1; i < points.size(); ++i) {
+            const bool start = i == 1 && !c.closed, finish = i + 1 == points.size() && !c.closed;
+            segment(points[i - 1], points[i], start ? cap : true, finish ? cap : true, finish);
+        }
+    }
+    return true;
 }
 
 void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, const QBrush &brush, bool pen,
@@ -952,7 +1053,8 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
         std::vector<unsigned> columns(static_cast<std::size_t>(box.width()));
         int fullFirst = box.right() + 1, fullLast = box.left() - 1;
         for (int x = box.left(); x <= box.right(); ++x) {
-            const unsigned c = static_cast<unsigned>(std::lround(pixelOverlap(x, rx0, rx1) * 255.0));
+            const unsigned c =
+                static_cast<unsigned>(std::lround(pixelCoverage(x, rx0, rx1, antialias || !pen) * 255.0));
             columns[static_cast<std::size_t>(x - box.left())] = c;
             if (c == 255u) {
                 fullFirst = std::min(fullFirst, x);
@@ -968,7 +1070,8 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
         for (const QRect &clip : m_clip) {
             const QRect r = clip.intersected(box);
             for (int y = r.top(); y <= r.bottom(); ++y) {
-                const unsigned row = static_cast<unsigned>(std::lround(pixelOverlap(y, ry0, ry1) * 255.0));
+                const unsigned row =
+                    static_cast<unsigned>(std::lround(pixelCoverage(y, ry0, ry1, antialias || !pen) * 255.0));
                 if (row == 0u)
                     continue;
                 uint *line = asPixels(m_image->scanLine(y));
@@ -1004,7 +1107,12 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
         }
         raster::Shader white;
         white.color = 0xffffffffu;
-        coverage.fill(shifted, evenOdd ? raster::FillRule::EvenOdd : raster::FillRule::NonZero, white);
+        // An aliased stroke covers a pixel if the pixel's centre is inside, as in Qt; an aliased fill covers it if it
+        // covers at least half of it, which is what Qt fills.
+        if (antialias || !pen)
+            coverage.fill(shifted, evenOdd ? raster::FillRule::EvenOdd : raster::FillRule::NonZero, white);
+        else
+            coverage.fillAliased(shifted, evenOdd ? raster::FillRule::EvenOdd : raster::FillRule::NonZero, white);
         for (std::size_t i = 0; i < count; ++i) {
             const QRect r = clips[i].intersected(area);
             for (int y = r.top(); y <= r.bottom(); ++y) {

@@ -38,6 +38,10 @@ private:
     void compose(uint *dst, QRgb premult, int coverage) const;
     // Paints the polygons, in device coordinates, with the brush (or the color of the pen if `pen` is set).
     void paintCoverage(const void *polygons, bool evenOdd, const QBrush &brush, bool pen, const QTransform &toDevice);
+    // Draws the outline of `path` with an aliased pen of one device pixel or less, as Qt does: along each line, one
+    // pixel a column (or a row, if it is steeper), where the line crosses the middle of the column. Returns false,
+    // drawing nothing, if the pen is not such a pen.
+    bool drawThinStroke(const QPainterPath &path, const QTransform &toDevice);
 
     // Makes the mask of the clip paths of the state over the bounds of m_clip, unless it has it already.
     void updateClipMask(const QPaintEngineState &state);
@@ -72,9 +76,10 @@ struct PathGeometry {
 // The lines and curves of `path`. A line back to the start of a subpath that ends it closes the subpath, so that
 // its last corner gets a join when it is stroked.
 Path toRasterPath(const QPainterPath &path);
-// Flattens `path`, transformed by `toDevice`, into its fill (if `fill` is set) and the stroke of `pen`. Aliased
-// strokes are moved half a pixel, as the raster engine draws them. Returns false if nothing would be drawn.
-bool pathGeometry(const QPainterPath &path, const QTransform &toDevice, bool fill, const QPen &pen, bool antialias,
+// Flattens `path`, transformed by `toDevice`, into its fill (if `fill` is set) and the stroke of `pen`. With
+// `shiftAliased`, the stroke is moved half a pixel or less, for an engine that fills aliased pixels covered at least
+// half, so that it covers the pixels the raster engine does. Returns false if nothing would be drawn.
+bool pathGeometry(const QPainterPath &path, const QTransform &toDevice, bool fill, const QPen &pen, bool shiftAliased,
                   PathGeometry *out);
 // Sets up `shader` for the gradient of `brush` in device space. Returns false if the brush has no gradient or its
 // transformation cannot be inverted.

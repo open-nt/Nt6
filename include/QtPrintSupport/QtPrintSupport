@@ -1,3 +1,4 @@
+#include <QtWidgets/QtWidgets>
 #include "qtprintsupportglobal.h"
 #include "qprinter.h"
 #include "qprinterinfo.h"

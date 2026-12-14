@@ -249,6 +249,75 @@ static void testSizePolicy() {
           (Qt::Horizontal | Qt::Vertical));
 }
 
+// The colors of Qt's Fusion with a dark GNOME desktop, and the color group that a style option takes from the state of
+// its widget, as in Qt: a dock widget's title in a window that is not active is dimmed.
+static void testPaletteGroups() {
+    std::unique_ptr<QStyle> fusion(QStyleFactory::create(QStringLiteral("Fusion")));
+    QStyleHints *hints = QApplication::styleHints();
+    const Qt::ColorScheme scheme = hints->colorScheme();
+    hints->setColorScheme(Qt::ColorScheme::Dark);
+    const QPalette dark = fusion->standardPalette();
+    hints->setColorScheme(scheme);
+    CHECK(dark.color(QPalette::Active, QPalette::WindowText) == QColor(Qt::white));
+    CHECK(dark.color(QPalette::Inactive, QPalette::WindowText) == QColor(0xff, 0xff, 0xff, 0xa6));
+    CHECK(dark.color(QPalette::Inactive, QPalette::Text) == QColor(Qt::white));
+    CHECK(dark.color(QPalette::Disabled, QPalette::Text) == QColor(0x94, 0x94, 0x94) &&
+          dark.color(QPalette::Disabled, QPalette::ButtonText) == QColor(0x94, 0x94, 0x94));
+    CHECK(dark.color(QPalette::Accent) == QColor(0x30, 0x8c, 0xc6));
+
+    QWidget hidden;
+    QStyleOption option;
+    option.initFrom(&hidden);
+    CHECK(option.palette.currentColorGroup() == QPalette::Active); // a window that is not shown paints as active
+    hidden.setEnabled(false);
+    option.initFrom(&hidden);
+    CHECK(option.palette.currentColorGroup() == QPalette::Disabled);
+
+    QWidget first;
+    QWidget second;
+    first.resize(50, 50);
+    second.resize(50, 50);
+    first.show();
+    second.show();
+    second.activateWindow();
+    for (int i = 0; i < 20 && QApplication::activeWindow() != &second; ++i)
+        QCoreApplication::processEvents();
+    if (QApplication::activeWindow() == &second) {
+        option.initFrom(&first);
+        CHECK(option.palette.currentColorGroup() == QPalette::Inactive && !(option.state & QStyle::State_Active));
+        option.initFrom(&second);
+        CHECK(option.palette.currentColorGroup() == QPalette::Active && (option.state & QStyle::State_Active));
+    }
+
+    // drawItemText() uses the current group, or the disabled one (read back from the ink, where there are fonts)
+    QPalette groups;
+    groups.setColor(QPalette::Active, QPalette::WindowText, Qt::red);
+    groups.setColor(QPalette::Inactive, QPalette::WindowText, Qt::green);
+    groups.setColor(QPalette::Disabled, QPalette::WindowText, Qt::blue);
+    QFont big = QApplication::font();
+    big.setPixelSize(30);
+    if (QFontMetrics(big).inFont(QChar('M'))) {
+        const std::tuple<QPalette::ColorGroup, bool, QRgb> cases[] = {{QPalette::Active, true, 0xffff0000u},
+                                                                      {QPalette::Inactive, true, 0xff00ff00u},
+                                                                      {QPalette::Inactive, false, 0xff0000ffu}};
+        for (const auto &[group, enabled, expected] : cases) {
+            groups.setCurrentColorGroup(group);
+            QImage image(40, 40, QImage::Format_ARGB32);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            painter.setFont(big);
+            fusion->drawItemText(&painter, image.rect(), Qt::AlignCenter, groups, enabled, QStringLiteral("M"),
+                                 QPalette::WindowText);
+            painter.end();
+            bool found = false;
+            for (int y = 0; y < 40 && !found; ++y)
+                for (int x = 0; x < 40 && !found; ++x)
+                    found = image.pixel(x, y) == expected;
+            CHECK(found);
+        }
+    }
+}
+
 static void testPalette() {
     QPalette p;
     CHECK(p.color(QPalette::Window) == QColor(0xef, 0xef, 0xef) && p.window().color() == QColor(0xef, 0xef, 0xef));
@@ -256,6 +325,12 @@ static void testPalette() {
     CHECK(p.color(QPalette::Disabled, QPalette::Text) == QColor(0xbe, 0xbe, 0xbe));
     CHECK(p.color(QPalette::Inactive, QPalette::Text) == QColor(Qt::black) && p.text().color() == QColor(Qt::black));
     CHECK(p.color(QPalette::Active, QPalette::PlaceholderText).alpha() == 0x80);
+    // The disabled colors and the accent of Qt's default palette
+    CHECK(p.color(QPalette::Disabled, QPalette::PlaceholderText) == QColor(0, 0, 0, 0x80));
+    CHECK(p.color(QPalette::Disabled, QPalette::Dark) == QColor(0xbe, 0xbe, 0xbe) &&
+          p.color(QPalette::Disabled, QPalette::Shadow) == QColor(0xb1, 0xb1, 0xb1));
+    CHECK(p.accent().color() == QColor(0x30, 0x8c, 0xc6) &&
+          p.color(QPalette::Disabled, QPalette::Accent) == QColor(0x91, 0x91, 0x91));
     CHECK(p.currentColorGroup() == QPalette::Active);
     p.setCurrentColorGroup(QPalette::Disabled);
     CHECK(p.color(QPalette::Text) == QColor(0xbe, 0xbe, 0xbe) &&
@@ -3471,6 +3546,7 @@ int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testSizePolicy();
     testPalette();
+    testPaletteGroups();
     testApplication();
     testLanguageChange();
     testRender();

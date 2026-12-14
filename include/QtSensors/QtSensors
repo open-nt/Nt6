@@ -1,3 +1,4 @@
+#include <QtCore/QtCore>
 #include "qaccelerometer.h"
 #include "qaltimeter.h"
 #include "qambientlightsensor.h"

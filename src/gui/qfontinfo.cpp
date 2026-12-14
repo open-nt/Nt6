@@ -18,9 +18,9 @@
     \endcode
 
     \differences
-    The family, style and weight are those requested, not those of the face
-    that fontconfig picked; exactMatch() only checks that the family is
-    installed. Sizes are at 96 dots per inch.
+    The style and weight are those requested, not those of the face that
+    fontconfig picked; family() is the family of that face. Sizes are at 96
+    dots per inch.
     \enddifferences
 
     \sa QFont, QFontMetrics
@@ -54,19 +54,34 @@
     Destroys the font info.
 */
 
+namespace {
+
+// The family the font asks for: the first of its families, or "Sans Serif" if it names none.
+QString requestedFamily(const QFont &font) {
+    const QStringList families = font.families();
+    if (!families.isEmpty() && !families.first().isEmpty())
+        return families.first();
+    if (!font.family().isEmpty())
+        return font.family();
+    return QStringLiteral("Sans Serif");
+}
+
+} // namespace
+
 /*!
     \since 6.0
 
-    Returns the family of the font: the first of its families, or
+    Returns the family of the font that is drawn: that of the font file the font matched, such as \c "Noto Sans" for
+    \c "Sans Serif", as in Qt. Without FreeType, returns the family the font asks for: the first of its families, or
     \c "Sans Serif" if it names none.
 */
 QString QFontInfo::family() const {
-    const QStringList families = m_font.families();
-    if (!families.isEmpty() && !families.first().isEmpty())
-        return families.first();
-    if (!m_font.family().isEmpty())
-        return m_font.family();
-    return QStringLiteral("Sans Serif");
+    if (const std::shared_ptr<QFontEngine> engine = QFontEngine::create(m_font)) {
+        const QString name = engine->familyName();
+        if (!name.isEmpty())
+            return name;
+    }
+    return requestedFamily(m_font);
 }
 
 /*!
@@ -173,7 +188,12 @@ qreal QFontInfo::pointSizeF() const { return QFontEngine::pixelSizeOf(m_font) * 
 /*!
     \since 6.0
 
-    Returns \c true if the family of the font is installed or was added as an
-    application font. Without fontconfig, returns \c false.
+    Returns \c true if the family the font asks for is installed or was added as an application font, and is the
+    one drawn: a generic family such as \c "Sans Serif" is not matched exactly. Without fontconfig, returns
+    \c false.
 */
-bool QFontInfo::exactMatch() const { return QFontEngine::families().contains(family(), Qt::CaseInsensitive); }
+bool QFontInfo::exactMatch() const {
+    const QString requested = requestedFamily(m_font);
+    return requested.compare(family(), Qt::CaseInsensitive) == 0 &&
+           QFontEngine::families().contains(requested, Qt::CaseInsensitive);
+}

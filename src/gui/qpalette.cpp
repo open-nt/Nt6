@@ -33,6 +33,7 @@ Defaults activeDefaults() {
     d.role[QPalette::ToolTipBase] = 0xffffffdcu;
     d.role[QPalette::ToolTipText] = 0xff000000u;
     d.role[QPalette::PlaceholderText] = 0x80000000u;
+    d.role[QPalette::Accent] = 0xff308cc6u;
     return d;
 }
 
@@ -104,6 +105,8 @@ Defaults activeDefaults() {
     \value ToolTipBase The background of tool tips.
     \value ToolTipText The text color of tool tips.
     \value PlaceholderText The color of placeholder text.
+    \value Accent An accent color for marked controls. By default it is the default Highlight color, also when
+           the platform gives Highlight another one, as in Qt (since 6.3).
     \value NColorRoles The number of roles.
     \value Foreground The same as WindowText.
     \value Background The same as Window.
@@ -120,8 +123,10 @@ QPalette::QPalette() {
     for (int r : {WindowText, Text, ButtonText})
         m_brushes[Disabled][r] = QBrush(QColor(0xbe, 0xbe, 0xbe));
     m_brushes[Disabled][Highlight] = QBrush(QColor(0x91, 0x91, 0x91));
+    m_brushes[Disabled][Accent] = QBrush(QColor(0x91, 0x91, 0x91));
     m_brushes[Disabled][Base] = QBrush(QColor(0xef, 0xef, 0xef));
-    m_brushes[Disabled][PlaceholderText] = QBrush(QColor(0xbe, 0xbe, 0xbe, 0x80));
+    m_brushes[Disabled][Dark] = QBrush(QColor(0xbe, 0xbe, 0xbe));
+    m_brushes[Disabled][Shadow] = QBrush(QColor(0xb1, 0xb1, 0xb1));
     for (int g = 0; g < NColorGroups; ++g)
         for (int r = 0; r < NColorRoles; ++r)
             m_brushes[g][r].setStyle(Qt::SolidPattern);
@@ -382,6 +387,15 @@ void QPalette::setBrush(ColorGroup group, ColorRole role, const QBrush &brush) {
     \fn const QBrush &QPalette::placeholderText() const
 
     Returns the PlaceholderText brush of the current group.
+
+    \sa brush()
+*/
+
+/*!
+    \fn const QBrush &QPalette::accent() const
+    \since 6.3
+
+    Returns the Accent brush of the current group.
 
     \sa brush()
 */

@@ -1,3 +1,4 @@
+#include <QtCore/QtCore>
 #include "qtaskbuilder.h"
 #include "qtconcurrentfilter.h"
 #include "qtconcurrentmap.h"

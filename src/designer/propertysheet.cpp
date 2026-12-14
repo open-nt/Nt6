@@ -265,7 +265,8 @@ DomPtr propertyElement(const QMetaProperty &property, const QVariant &value, con
         static const char *const roles[] = {
             "WindowText", "Button",      "Light",         "Midlight", "Dark",        "Mid",         "Text",
             "BrightText", "ButtonText",  "Base",          "Window",   "Shadow",      "Highlight",   "HighlightedText",
-            "Link",       "LinkVisited", "AlternateBase", "NoRole",   "ToolTipBase", "ToolTipText", "PlaceholderText"};
+            "Link",       "LinkVisited", "AlternateBase", "NoRole",   "ToolTipBase", "ToolTipText", "PlaceholderText",
+            "Accent"};
         const auto pal = value.value<QPalette>();
         auto root = element(QStringLiteral("palette"));
         const std::pair<const char *, QPalette::ColorGroup> groups[] = {

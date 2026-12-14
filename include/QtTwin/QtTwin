@@ -1,3 +1,4 @@
+#include <QtPositioning/QtPositioning>
 #include "qtwinatmosphere.h"
 #include "qtwinclock.h"
 #include "qtwindeadreckoning.h"

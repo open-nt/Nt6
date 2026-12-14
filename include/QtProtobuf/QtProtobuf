@@ -1,3 +1,4 @@
+#include <QtCore/QtCore>
 #include "qabstractprotobufserializer.h"
 #include "qprotobufjsonserializer.h"
 #include "qprotobufmessage.h"

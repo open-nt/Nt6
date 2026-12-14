@@ -1116,7 +1116,8 @@ static QByteArray generate(QSvgGenerator &generator, void (*paint)(QPainter &)) 
 
 static void paintScene(QPainter &painter) {
     painter.fillRect(0, 0, 60, 40, QColor(240, 240, 200));
-    painter.setPen(QPen(QColor(0, 0, 160), 3));
+    // A miter join, so that the corners of the outline are whole pixels in the renderer, which antialiases.
+    painter.setPen(QPen(QColor(0, 0, 160), 3, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
     painter.setBrush(QColor(200, 60, 60));
     painter.drawRect(5, 5, 20, 12);
     painter.setPen(QColor(0, 120, 0));
@@ -1202,6 +1203,20 @@ static void testGenerator() {
         }
     }
     CHECK(different == 0);
+
+    // The outline of a rectangle keeps the join of the pen; a pen of an even width is centred on the edges.
+    QSvgGenerator joins;
+    joins.setSize(QSize(20, 20));
+    const QByteArray joined = generate(joins, [](QPainter &painter) {
+        painter.setPen(QPen(QColor(0, 0, 0), 3));
+        painter.drawRect(2, 2, 10, 10);
+        painter.setPen(QPen(QColor(0, 0, 0), 2));
+        painter.drawRect(4, 4, 6, 6);
+    });
+    CHECK(joined.contains("<rect x=\"2.5\" y=\"2.5\" width=\"10\" height=\"10\" fill=\"none\" stroke=\"#000000\" "
+                          "stroke-width=\"3\" stroke-linejoin=\"bevel\"/>"));
+    CHECK(joined.contains("<rect x=\"4\" y=\"4\" width=\"6\" height=\"6\" fill=\"none\" stroke=\"#000000\" "
+                          "stroke-width=\"2\" stroke-linejoin=\"bevel\"/>"));
 
     // Ellipses lie inside their rectangle, outline and all.
     QSvgGenerator shapes;

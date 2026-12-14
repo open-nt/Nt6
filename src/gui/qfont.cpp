@@ -18,7 +18,7 @@ bool g_fontPlatform = false; // the default is the desktop's
 
 QFont &storedDefault() {
     static QFont *font = [] {
-        auto *f = new QFont(QString::fromLatin1("Sans Serif"), 10);
+        auto *f = new QFont(QString::fromLatin1("Sans Serif"), 9);
         return f;
     }();
     return *font;
@@ -71,8 +71,9 @@ int fromLegacyWeight(int weight) {
     with setPixelSize().
 
     \differences
-    There is no underline, strike-out or \c resolve(); the hinting preference is remembered but not used. Letter and word spacing are applied
-    to the advances of single characters, not to shaped clusters. The style hint only chooses a generic fontconfig
+    There is no \c resolve(); the hinting preference is remembered but not used. Text is not shaped: letter and word
+    spacing are applied to the advances of single characters, and kerning adjusts pairs of neighbouring characters
+    drawn from the same font, without the font's other positioning or its ligatures. The style hint only chooses a generic fontconfig
     family (\c monospace, \c serif, \c sans-serif, \c cursive, \c fantasy)
     that is tried after the families of the font. A character that the chosen font lacks is drawn from another font of
     the system that has it, one with outlines, so not from a font of color bitmaps such as an emoji font may be; lines
@@ -383,6 +384,26 @@ void QFont::setFixedPitch(bool enable) {
 */
 
 /*!
+    \fn bool QFont::kerning() const
+    \since 6.3
+
+    Returns \c true if text in the font is kerned, which it is by default.
+
+    \sa setKerning()
+*/
+
+/*!
+    \fn void QFont::setKerning(bool enable)
+    \since 6.3
+
+    Kerns text in the font if \a enable is \c true: the advance of a character changes by what the font gives for the
+    pair it makes with the next one, as from \c T to \c e. The pairs come from the \c kern feature of the font's
+    \c GPOS table or from its \c kern table.
+
+    \sa kerning()
+*/
+
+/*!
     Returns the font as a comma-separated description: family, point size, pixel size, style hint, weight, style
     (0 upright, 1 italic), underline, strike-out and fixed pitch, as Qt writes them. fromString() reads it back.
 
@@ -443,7 +464,7 @@ bool QFont::fromString(const QString &description) {
 
 /*!
     Constructs a font that is a copy of the application font, which is the one
-    QGuiApplication::setFont() set, and otherwise \c{"Sans Serif"} at 10 points.
+    QGuiApplication::setFont() set, and otherwise \c{"Sans Serif"} at 9 points, as in Qt without a desktop theme.
 
     \sa QGuiApplication::font()
 */
@@ -650,7 +671,7 @@ void setPlatformFont(const QFont &font) {
 void resetPlatformFont() {
     std::lock_guard<std::mutex> lock(g_defaultMutex);
     if (g_fontPlatform)
-        storedDefault() = QFont(QString::fromLatin1("Sans Serif"), 10);
+        storedDefault() = QFont(QString::fromLatin1("Sans Serif"), 9);
     g_fontPlatform = false;
 }
 

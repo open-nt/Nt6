@@ -10,6 +10,9 @@ duplInheritedMember:src/qrandom.cpp
 duplInheritedMember:include/QtCore/qrandom.h
 // QLEInteger and QBEInteger return their own type from operator=, hiding SpecialInteger's, as in Qt.
 duplInheritedMember:include/QtCore/qendian.h
+// QImage and QPixmap hide QPaintDevice::devicePixelRatio() with the exact ratio that was set, as in Qt.
+duplInheritedMember:include/QtGui/qimage.h
+duplInheritedMember:include/QtGui/qpixmap.h
 // QCborValueRef's operator[] returns a reference where QCborValueConstRef's returns a value, as in Qt.
 duplInheritedMember:include/QtCore/qcborvalue.h
 // cppcheck cannot parse a ternary with a value-initialised temporary in the associative containers.

@@ -1939,7 +1939,8 @@ static void testPlainTextEdit() {
     // Wrapping and scrolling
     edit.clear();
     const QString words =
-        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma";
+        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon "
+        "phi chi psi omega";
     edit.setPlainText(words);
     settle(&top);
     CHECK(edit.blockCount() == 1 && edit.horizontalScrollBar()->isHidden());

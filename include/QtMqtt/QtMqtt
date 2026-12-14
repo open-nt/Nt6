@@ -1,3 +1,4 @@
+#include <QtNetwork/QtNetwork>
 #include "qmqttauthenticationproperties.h"
 #include "qmqttclient.h"
 #include "qmqttconnectionproperties.h"

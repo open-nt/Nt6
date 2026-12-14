@@ -1,3 +1,5 @@
+#include <QtPositioning/QtPositioning>
+#include <QtNetwork/QtNetwork>
 #include "qgeocodereply.h"
 #include "qgeocodingmanager.h"
 #include "qgeocodingmanagerengine.h"

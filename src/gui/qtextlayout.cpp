@@ -13,22 +13,34 @@ int advance64(QFontEngine &engine, char32_t codePoint) {
     return engine.spacedAdvance64(codePoint, engine.glyph(codePoint).advance64);
 }
 
-double textWidthF(QFontEngine &engine, const QString &text) {
+int kerning64(QFontEngine &engine, char32_t previous, char32_t codePoint) {
+    if (previous < 0x20 || codePoint < 0x20)
+        return 0;
+    return engine.kerning64(previous, codePoint);
+}
+
+namespace {
+
+long long textWidth64(QFontEngine &engine, const QString &text) {
     long long total = 0;
+    char32_t previous = 0;
     forEachCodePoint(text, [&](char32_t cp) {
-        if (cp >= 0x20 || cp == '\t')
-            total += advance64(engine, cp);
+        if (cp >= 0x20 || cp == '\t') {
+            total += kerning64(engine, previous, cp) + advance64(engine, cp);
+            previous = cp;
+        }
     });
-    return static_cast<double>(total) / 64.0;
+    return total;
+}
+
+} // namespace
+
+double textWidthF(QFontEngine &engine, const QString &text) {
+    return static_cast<double>(textWidth64(engine, text)) / 64.0;
 }
 
 int textWidth(QFontEngine &engine, const QString &text) {
-    int total = 0;
-    forEachCodePoint(text, [&](char32_t cp) {
-        if (cp >= 0x20 || cp == '\t')
-            total += advance64(engine, cp);
-    });
-    return (total + 32) >> 6;
+    return static_cast<int>((textWidth64(engine, text) + 32) >> 6);
 }
 
 namespace {

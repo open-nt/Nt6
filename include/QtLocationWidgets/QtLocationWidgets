@@ -1,1 +1,3 @@
+#include <QtLocation/QtLocation>
+#include <QtWidgets/QtWidgets>
 #include "qgeomapwidget.h"

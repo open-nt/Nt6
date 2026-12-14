@@ -599,10 +599,13 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   Status: `QFusionStyle` draws `CE_ToolBar`, `PE_IndicatorToolBarHandle` and `CE_DockWidgetTitle`, has those icons in
   `standardIcon()` and Qt's `CT_ToolButton`; `QToolBar`, `QDockWidget` and `QMainWindow` use them when the style is
   Fusion itself (`QtPrivate::fusionStyle()`, not NtAdwaita or windows11, which derive from it), and
-  `testFusionToolBarAndDock` checks the sizes and colours. Offscreen every pixel is within 2 of Qt's. Left: on xcb at
-  scale 2 Nt's painter puts a one-pixel pen line half a pixel later than Qt's (the text edit frame too), Nt's QIcon
-  scales a 16-pixel pixmap up to the 24 of a tool button where Qt keeps 16, Qt dims the dock title of an inactive
-  window in the dark scheme (#b5b5b5 for white text), and the offscreen font is a pixel taller in Nt. 7e is done.
+  `testFusionToolBarAndDock` checks the sizes and colours. Offscreen every pixel is within 2 of Qt's. 7e is done.
+  The differences it left were fixed afterwards (2026-12-14): aliased pens follow Qt's pixel rule at every scale, QIcon
+  never scales a pixmap up, an inactive window paints with the palette's inactive group (the dark dock title is
+  #b5b5b5), the default font is 9 points, point sizes become whole pixels, text is kerned, and the module headers
+  include the modules they need. On the harness at scale 2 the differing pixels went from 10881 to 2828. Still
+  different: Qt draws xcb text with subpixel antialiasing, and on GNOME it takes its palette from the GTK theme
+  (Yaru's selection colour #e95420 where Nt uses the portal's accent, and Yaru's or Adwaita's light colours).
 
 Milestone 8 (2026-12-14). Most of it came early, with the milestones it served: the four tools are their own
 components (`Tool_ntlupdate`, `Tool_ntlrelease`, `Tool_ntlconvert`, `Tool_ntlinguist`), grouped into the

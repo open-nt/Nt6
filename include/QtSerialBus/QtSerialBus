@@ -1,3 +1,4 @@
+#include <QtCore/QtCore>
 #include "qcanbus.h"
 #include "qcanbusdevice.h"
 #include "qcanbusdeviceinfo.h"

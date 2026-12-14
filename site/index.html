@@ -57,6 +57,7 @@
       <a href="#graphics">Graphics</a>
       <a href="@DOCS@">Documentation</a>
       <a href="#examples">Examples</a>
+      <a href="#tools">Tools</a>
       <a href="downloads.html">Downloads</a>
     </nav>
     <a class="btn btn-primary" href="#get-nt">Get Nt</a>
@@ -162,7 +163,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <div class="reason">
         <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><path d="M10 10h24v24H10z" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M10 18h24M18 18v16" stroke="#13977F" stroke-width="2.5"/></svg>
         <h3>Your own tools, also MIT</h3>
-        <p><code>ntmoc</code>, <code>ntrcc</code> and <code>ndoc</code> replace moc, rcc and qdoc with matching command lines and CMake functions, so a build needs nothing from Qt.</p>
+        <p><code>ntmoc</code>, <code>ntrcc</code>, <code>ntuic</code> and <code>ndoc</code> replace moc, rcc, uic and qdoc with matching command lines and CMake functions, so a build needs nothing from Qt. <a href="#tools">Nt Designer and Nt Linguist</a> stand in for Qt's Designer and Linguist.</p>
         <a href="https://github.com/open-nt/Nt6#ntmoc-mit-moc-replacement">About the tools &rarr;</a>
       </div>
     </div>
@@ -409,6 +410,34 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
   </div>
 </section>
 
+<section class="band" id="tools">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Designer and Linguist</p>
+      <h2>Design the forms, translate the texts</h2>
+      <p class="lede">Nt Designer edits the <code>.ui</code> forms of Qt Widgets Designer, and Nt Linguist takes an application through translation as Qt Linguist does. Both read and write Qt's own file formats, so a project moves between Qt's tools and Nt's in either direction, and both are MIT licensed.</p>
+    </div>
+    <div class="pair">
+      <a class="mod" href="@DOCS@nt-designer.html">
+        <img src="@DOCS@images/ntdesigner-light.png" width="1280" height="800" loading="lazy" decoding="async" alt="ntdesigner on a light desktop: a settings dialog open in the form window, with the widget box, the object inspector, the property editor and the signal/slot editor around it">
+        <span class="tag">Nt Designer</span>
+        <h3>A form editor for Qt Widgets Designer files</h3>
+        <p><code>ntdesigner</code> lays out widgets with the widget box, the object inspector, the property editor and the signal/slot editor, and previews the form. A form it saves opens in Qt's Designer, and what it does not edit is written back as it was. <code>ntuic</code> compiles forms to C++, and <code>QUiLoader</code> builds them at run time.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-linguist.html">
+        <img src="@DOCS@images/ntlinguist-light.png" width="1100" height="800" loading="lazy" decoding="async" alt="ntlinguist on a light desktop: a German TS file open, with the contexts on the left, the texts of MainWindow, the translation of the current text and a guess below it">
+        <span class="tag">Nt Linguist</span>
+        <h3>Translation, from tr() to the .qm file</h3>
+        <p><code>ntlupdate</code> collects the texts of C++, <code>.ui</code>, QML and JavaScript files into TS files, translators fill them in with the <code>ntlinguist</code> window, and <code>ntlrelease</code> compiles them for <code>QTranslator</code>. The command lines and files are those of Qt's <code>lupdate</code>, <code>lrelease</code> and <code>lconvert</code>, and <code>qt_add_translations()</code> works in CMake.</p>
+      </a>
+    </div>
+    <div class="more">
+      <a class="btn btn-primary" href="@DOCS@nt-designer.html">Using Nt Designer</a>
+      <a class="btn btn-line" href="@DOCS@nt-linguist.html">Using Nt Linguist</a>
+    </div>
+  </div>
+</section>
+
 <section class="band gfx dark" id="graphics">
   <div class="wrap split flip">
     <div class="visual">
@@ -497,7 +526,8 @@ https://packages.open-nt.org \
 $(. /etc/os-release &amp;&amp; echo $VERSION_CODENAME) main" \
   | sudo tee /etc/apt/sources.list.d/nt6.list
 sudo apt update
-sudo apt install g++ cmake libnt6-dev nt6-tools nt6-linguist</pre>
+sudo apt install g++ cmake libnt6-dev nt6-tools nt6-linguist \
+  nt6-designer</pre>
         <p class="panel-note">Headers go to <code>/usr/include/nt6</code>, so Nt can sit next to Qt. <code>apt upgrade</code> picks up each release. <a href="https://packages.open-nt.org/">packages.open-nt.org</a></p>
       </div>
       <div role="tabpanel" id="p-dnf" aria-labelledby="t-dnf" hidden>
@@ -505,7 +535,8 @@ sudo apt install g++ cmake libnt6-dev nt6-tools nt6-linguist</pre>
 <span class="c"># x86_64 and aarch64</span>
 sudo curl -fsSLo /etc/yum.repos.d/nt6.repo \
   https://packages.open-nt.org/nt6.repo
-sudo dnf install gcc-c++ cmake nt6-devel nt6-tools nt6-linguist</pre>
+sudo dnf install gcc-c++ cmake nt6-devel nt6-tools nt6-linguist \
+  nt6-designer</pre>
         <p class="panel-note">dnf asks once to import the signing key. The libraries go to <code>/usr/lib64</code>. <a href="https://packages.open-nt.org/">packages.open-nt.org</a></p>
       </div>
       <div role="tabpanel" id="p-pacman" aria-labelledby="t-pacman" hidden>

@@ -786,8 +786,8 @@ QRect QStyle::itemPixmapRect(const QRect &rectangle, int alignment, const QPixma
 
 /*!
     Draws \a text with \a painter in \a rectangle, aligned as \a alignment says, in the color of the role
-    \a textRole of \a palette, or in the pen of \a painter if \a textRole is QPalette::NoRole. If \a enabled
-    is \c false, the color is taken from the disabled group of \a palette.
+    \a textRole of \a palette, or in the pen of \a painter if \a textRole is QPalette::NoRole. The color is that of
+    the current group of \a palette, or of its disabled group if \a enabled is \c false.
 
     \sa drawItemPixmap(), itemTextRect()
 */
@@ -797,7 +797,7 @@ void QStyle::drawItemText(QPainter *painter, const QRect &rectangle, int alignme
         return;
     painter->save();
     if (textRole != QPalette::NoRole)
-        painter->setPen(palette.color(enabled ? QPalette::Active : QPalette::Disabled, textRole));
+        painter->setPen(palette.color(enabled ? palette.currentColorGroup() : QPalette::Disabled, textRole));
     painter->drawText(rectangle, alignment, text);
     painter->restore();
 }

@@ -1648,6 +1648,8 @@ QPalette QFusionStyle::standardPalette() const {
     if (accent.isValid())
         palette.setColor(QPalette::Highlight, accent);
     for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::ButtonText, QPalette::Text})
-        palette.setColor(QPalette::Disabled, role, QColor(0x7f, 0x7f, 0x7f));
+        palette.setColor(QPalette::Disabled, role, QColor(0x94, 0x94, 0x94));
+    // The text of an inactive window is dimmed, as the title of a dock widget shows.
+    palette.setColor(QPalette::Inactive, QPalette::WindowText, QColor(0xff, 0xff, 0xff, 0xa6));
     return palette;
 }

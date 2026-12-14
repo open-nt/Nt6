@@ -132,7 +132,8 @@ QPalette editPalette(QWidget *parent, QPalette palette) {
     static const char *const roleNames[] = {
         "WindowText", "Button",      "Light",         "Midlight", "Dark",        "Mid",         "Text",
         "BrightText", "ButtonText",  "Base",          "Window",   "Shadow",      "Highlight",   "HighlightedText",
-        "Link",       "LinkVisited", "AlternateBase", "NoRole",   "ToolTipBase", "ToolTipText", "PlaceholderText"};
+        "Link",       "LinkVisited", "AlternateBase", "NoRole",   "ToolTipBase", "ToolTipText", "PlaceholderText",
+        "Accent"};
     const QPalette::ColorGroup groups[] = {QPalette::Active, QPalette::Inactive, QPalette::Disabled};
     QDialog dialog(parent);
     dialog.setWindowTitle(QObject::tr("Edit Palette"));

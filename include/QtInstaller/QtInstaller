@@ -1,3 +1,4 @@
+#include <QtCore/QtCore>
 // MIT License - see LICENSE
 #pragma once
 

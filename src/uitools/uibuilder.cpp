@@ -172,7 +172,8 @@ QPalette paletteOf(const DomNode &node) {
     static const char *const roles[] = {
         "WindowText", "Button",      "Light",         "Midlight", "Dark",        "Mid",         "Text",
         "BrightText", "ButtonText",  "Base",          "Window",   "Shadow",      "Highlight",   "HighlightedText",
-        "Link",       "LinkVisited", "AlternateBase", "NoRole",   "ToolTipBase", "ToolTipText", "PlaceholderText"};
+        "Link",       "LinkVisited", "AlternateBase", "NoRole",   "ToolTipBase", "ToolTipText", "PlaceholderText",
+        "Accent"};
     for (const auto &g : groups) {
         const DomNode *group = node.child(QLatin1String(g.tag));
         if (!group)

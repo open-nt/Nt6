@@ -293,7 +293,7 @@ public:
         const QBrush brush = m_state.brush();
         const bool stroke = pen.style() != Qt::NoPen;
         const int pw = std::max(1, pen.width());
-        const int half = (pw - 1) / 2;
+        const int half = pw / 2; // the pixels of the outline outside the rectangle, as the raster engine draws it
         std::string out;
         for (int i = 0; i < rectCount; ++i) {
             const QRect r = rects[i].normalized();
@@ -306,10 +306,11 @@ public:
                         "<rect" + box(area.x(), area.y(), area.width(), area.height()) + fill(brush.color()) + "/>\n";
             }
             if (stroke) {
-                // The outline covers `pw` pixels around the rectangle; its center line is what SVG strokes.
+                // The outline covers `pw` pixels around the rectangle; its center line is what SVG strokes. A
+                // bevel join (Qt's default) cuts the outer corners, as the raster engine does.
                 const double c = pw / 2.0 - half;
                 out += "<rect" + box(r.x() + c, r.y() + c, r.width(), r.height()) + " fill=\"none\"" +
-                       this->stroke(pen.color(), pw) + "/>\n";
+                       this->stroke(pen.color(), pw) + join(pen) + "/>\n";
             }
         }
         write(out);
@@ -320,7 +321,7 @@ public:
         if (pen.style() == Qt::NoPen)
             return;
         const int pw = std::max(1, pen.width());
-        const int half = (pw - 1) / 2;
+        const int half = pw / 2;
         const double c = pw / 2.0 - half;
         std::string out;
         for (int i = 0; i < lineCount; ++i) {
@@ -336,7 +337,7 @@ public:
         if (pen.style() == Qt::NoPen)
             return;
         const int pw = std::max(1, pen.width());
-        const int half = (pw - 1) / 2;
+        const int half = pw / 2;
         std::string out;
         for (int i = 0; i < pointCount; ++i)
             out += "<rect" + box(points[i].x() - half, points[i].y() - half, pw, pw) + fill(pen.color()) + "/>\n";
@@ -522,6 +523,15 @@ private:
     }
 
     std::string fill(const QColor &color) const { return paint("fill", color); }
+
+    // The join of the outline of a rectangle wider than a pixel, unless it is SVG's own (a miter).
+    static std::string join(const QPen &pen) {
+        if (pen.width() <= 1)
+            return std::string();
+        return pen.joinStyle() == Qt::RoundJoin   ? " stroke-linejoin=\"round\""
+               : pen.joinStyle() == Qt::BevelJoin ? " stroke-linejoin=\"bevel\""
+                                                  : std::string();
+    }
 
     std::string stroke(const QColor &color, int width) const {
         return paint("stroke", color) + " stroke-width=\"" + std::to_string(width) + "\"";

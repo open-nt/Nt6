@@ -124,13 +124,14 @@ if [ -n "$installer" ]; then
     installer_commit=$(git -C "$root" rev-parse HEAD)
 fi
 
-# The pages of site/: a link to @DOCS@<page> goes to the latest release's copy of the page if it has
-# one and to dev/ otherwise, and a bare @DOCS@ to the start page of the latest docs.
+# The pages of site/: a link to @DOCS@<page>, or to an image such as @DOCS@images/<file>.png, goes to
+# the latest release's copy if it has one and to dev/ otherwise, and a bare @DOCS@ to the start page
+# of the latest docs.
 docs=dev/
 [ -n "$latest" ] && docs=$latest/
 for source in "$root"/site/*.html; do
     landing=$(cat "$source")
-    for page in $(grep -o '@DOCS@[A-Za-z0-9._-]*\.html' <<< "$landing" | sort -u); do
+    for page in $(grep -oE '@DOCS@[A-Za-z0-9._/-]*\.(html|png|svg|jpg)' <<< "$landing" | sort -u); do
         page=${page#@DOCS@}
         dir=dev/
         [ -n "$latest" ] && [ -f "$output/$latest/$page" ] && dir=$latest/

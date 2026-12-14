@@ -932,6 +932,63 @@ void Surface::fill(const Polygons &polygons, FillRule rule, const Shader &shader
     }
 }
 
+void Surface::fillAliased(const Polygons &polygons, FillRule rule, const Shader &shader) {
+    if (width <= 0 || height <= 0 || polygons.points.empty())
+        return;
+    // Where each edge crosses the centre line of a row: the row, x, and the direction of the edge. An edge counts
+    // for the rows whose centre lies within its ends, the top one excluded and the bottom one included.
+    struct Crossing {
+        int row;
+        double x;
+        int dir;
+    };
+    std::vector<Crossing> crossings;
+    const auto addEdge = [&](Pt p0, Pt p1) {
+        if (!std::isfinite(p0.x) || !std::isfinite(p0.y) || !std::isfinite(p1.x) || !std::isfinite(p1.y) ||
+            p0.y == p1.y)
+            return;
+        const int dir = p0.y < p1.y ? 1 : -1;
+        if (p0.y > p1.y)
+            std::swap(p0, p1);
+        // Rows y with p0.y < y + 0.5 <= p1.y.
+        const int first = std::max(0, static_cast<int>(std::floor(p0.y + 0.5)));
+        const int last = std::min(height - 1, static_cast<int>(std::floor(p1.y - 0.5)));
+        const double dxdy = (p1.x - p0.x) / (p1.y - p0.y);
+        for (int y = first; y <= last; ++y)
+            crossings.push_back({y, p0.x + (y + 0.5 - p0.y) * dxdy, dir});
+    };
+    std::size_t begin = 0;
+    for (const std::size_t end : polygons.ends) {
+        for (std::size_t i = begin; i < end; ++i)
+            addEdge(polygons.points[i], polygons.points[i + 1 < end ? i + 1 : begin]);
+        begin = end;
+    }
+    std::sort(crossings.begin(), crossings.end(),
+              [](const Crossing &a, const Crossing &b) { return a.row != b.row ? a.row < b.row : a.x < b.x; });
+    const bool solid = !shader.gradient;
+    const std::uint32_t full = solid ? scalePixel(shader.color, 255u) : 0u;
+    for (std::size_t i = 0; i < crossings.size();) {
+        const int y = crossings[i].row;
+        std::uint32_t *line = pixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+        int winding = 0;
+        int filledTo = 0; // the pixels before it are filled already
+        for (; i < crossings.size() && crossings[i].row == y; ++i) {
+            const double from = crossings[i].x;
+            winding += crossings[i].dir;
+            const bool inside = rule == FillRule::EvenOdd ? (winding % 2) != 0 : winding != 0;
+            if (!inside || i + 1 >= crossings.size() || crossings[i + 1].row != y)
+                continue;
+            // The pixels whose centres lie after `from` and up to the next crossing: x + 0.5 in (from, to].
+            const double to = crossings[i + 1].x;
+            const int a = std::max({0, filledTo, clampInt(std::floor(from + 0.5), 0, width)});
+            const int b = clampInt(std::floor(to + 0.5), 0, width);
+            for (int x = a; x < b; ++x)
+                blendPixel(line + x, solid ? full : scalePixel(shader.at(x + 0.5, y + 0.5), 255u));
+            filledTo = std::max(filledTo, b);
+        }
+    }
+}
+
 void Surface::composite(const Surface &layer, double opacity, const Surface *mask) {
     if (layer.width != width || layer.height != height)
         return;

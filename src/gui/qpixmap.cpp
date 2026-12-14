@@ -397,6 +397,16 @@ bool QPixmap::save(QIODevice *device, const char *format, int quality) const {
 QPaintEngine *QPixmap::paintEngine() const { return m_image.paintEngine(); }
 
 /*!
+    \fn qreal QPixmap::devicePixelRatio() const
+    \since 6.0
+
+    Returns the number of image pixels per device-independent pixel, as setDevicePixelRatio() set it: 1 unless it
+    was set. Unlike QPaintDevice::devicePixelRatio(), it is the value that was set, not rounded.
+
+    \sa setDevicePixelRatio()
+*/
+
+/*!
     \fn void QPixmap::setDevicePixelRatio(qreal scaleFactor)
     \since 6.0
 

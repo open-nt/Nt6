@@ -23,7 +23,7 @@
 
 **Write Qt. Ship MIT.** Nt is a small, MIT-licensed, clean-room implementation of the Qt 6 API in C++17. It keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`, `QHttpServer`), so code written for Qt compiles against Nt, and it links statically by default.
 
-- **MIT, all the way down.** The libraries and the tools (`ntmoc`, `ntrcc`, `ntprotobufgen`, `ndoc`, `ntgltfview`) are MIT licensed, so you can link Nt statically into any program, open or closed. There is one exception, which you have to ask for: [Nt Material Symbols](#material-symbols-not-mit), an optional icon library whose icons are Google's, under Apache 2.0. Nothing else in Nt uses it.
+- **MIT, all the way down.** The libraries and the tools (`ntmoc`, `ntrcc`, `ntuic`, `ntprotobufgen`, `ndoc`, `ntgltfview`, `ntdesigner`, `ntlinguist` and the Linguist tools) are MIT licensed, so you can link Nt statically into any program, open or closed. There is one exception, which you have to ask for: [Nt Material Symbols](#material-symbols-not-mit), an optional icon library whose icons are Google's, under Apache 2.0. Nothing else in Nt uses it.
 - **Source compatible.** `#include <QTimer>`, `Q_OBJECT`, `signals:`, `connect()` and the `Qt6::` CMake targets work as they do in Qt.
 - **Built module by module.** `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt Location` (geocoding, routing and a map widget), `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Installer`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test` so far; [Status](#status) lists what each one has and what is missing.
 - **Checked on every commit.** Tests run under AddressSanitizer, UBSan and ThreadSanitizer, and release packages carry SLSA level 3 provenance.
@@ -93,7 +93,7 @@ Classes with `Q_OBJECT` need one more line, `nt_enable_automoc(hello)`; see [ntm
 
 | System | Command |
 |---|---|
-| Ubuntu 22.04, 24.04, 26.04 | add the signed [apt repository](https://open-nt.github.io/Nt6/install.html), then `sudo apt install libnt6-dev nt6-tools nt6-linguist` |
+| Ubuntu 22.04, 24.04, 26.04 | add the signed [apt repository](https://open-nt.github.io/Nt6/install.html), then `sudo apt install libnt6-dev nt6-tools nt6-linguist nt6-designer` |
 | Any Linux with snapd | `sudo snap install open-nt6 --channel=candidate` ([Snap Store](https://snapcraft.io/open-nt6); pass `-DCMAKE_PREFIX_PATH=/snap/open-nt6/current/usr` to CMake) |
 | Enterprise Linux 9 and 10, Arch Linux | `.rpm` and pacman packages from the [releases](https://github.com/open-nt/Nt6/releases); see [Packages](#packages) |
 | From source | `cmake -S . -B build && cmake --build build && sudo cmake --install build` |
@@ -479,13 +479,17 @@ It makes the widgets of the Designer widget box and the box, grid, form and stac
 
 Differences from Qt: there are no Designer plug-ins to load; the `locale` property, the `resources` element and language change handling are not used. `ntuic` compiles a `.ui` file to C++ (see [ntuic](#ntuic-mit-uic-replacement)).
 
-### Nt Designer: in progress
+### Nt Designer: implemented
 
-`ntdesigner` is a form editor for Qt Widgets Designer forms (`.ui` files), and `Nt::Designer` (or `Qt6::Designer`) is the library under it. Forms it saves open in Qt's Designer and the other way round; the plan is `doc/internal/designer-plan.md`. What works: the New Form dialog with templates, opening and saving, recent files, form windows in an MDI area, the widget box (drag a class onto a form, or double click), select, rubber band, move and resize with the mouse and the keys (arrows by the grid, `Ctrl` by one pixel, `Shift` resizes), the grid with snapping, cut, copy, paste (the text that Designer puts on the clipboard), delete, raise and lower, the object inspector, the property editor (strings, numbers, booleans, enumerations, flags, sizes, rectangles, size policies, reset, changed values in bold), undo and redo for all of it, and preview with `QUiLoader`. Forms keep everything the editor does not know (layouts, icons, palettes, actions, connections), so a form that is only edited in part is written back whole. Layouts: lay out horizontally, vertically, in a grid, a form layout or a splitter, break layout, adjust size, simplify grid, drop with the insertion indicator, spacers, and layout margins, spacing and stretch. The guide is [Using Nt Designer](https://open-nt.github.io/Nt6/nt-designer.html); it is also a component of the installer (Nt Designer) and the `nt6-designer` package.
+`ntdesigner` is a form editor for Qt Widgets Designer forms (`.ui` files), and `Nt::Designer` (or `Qt6::Designer`) is the library under it. A form it saves opens in Qt's Designer and the other way round, and what the editor does not touch is written back as it was read. It has the New Form dialog with templates, form windows in an MDI area, the widget box, the object inspector, the property editor (with the dialogs for fonts, colours, palettes, style sheets, icons, key sequences, locales and translation attributes), and undo and redo for every edit. Widgets are placed, moved and resized with the mouse or the keys on a snapping grid, laid out in boxes, grids, form layouts and splitters, and copied to and from Qt's Designer through the clipboard. The signal/slot, buddy and tab order modes edit on the form, next to the Signal/Slot Editor, the Action Editor (actions dragged onto menus and tool bars) and the Resource Browser (`.qrc` files). It edits pages of tab widgets, stacked widgets, tool boxes and wizards, main windows with menus ("Type Here"), tool bars, dock widgets and status bars, the items of list, tree and table widgets, and promoted widgets, and loads custom widget plugins (`QDesignerCustomWidgetInterface`, with task menu extensions). Forms are previewed with `QUiLoader`; the window keeps its layout, offers a reload when another program changes a form, and restores unsaved forms after a crash.
 
-### Nt Linguist: in progress
+The guide is [Using Nt Designer](https://open-nt.github.io/Nt6/nt-designer.html); Nt Designer is a component of the installer and the `nt6-designer` package. Not yet: the container, property sheet and member sheet extensions of plugins, and `Qt6::UiPlugin` as a CMake target; the plan is `doc/internal/designer-plan.md`.
 
-Nt Linguist translates an application as Qt Linguist does: `ntlupdate` collects the texts marked with `tr()` from C++ sources and `.ui` forms into TS files, `ntlrelease` compiles them into the `.qm` files that `QTranslator` loads, and `ntlconvert` converts and filters them (TS, XLIFF 1.2, gettext PO and POT, phrase books, `.qm`). Their output equals that of Qt's `lupdate`, `lrelease` and `lconvert`, and `find_package(Nt6 COMPONENTS LinguistTools)` gives the CMake functions of Qt's LinguistTools package (`qt_add_translations()`, `qt_add_lupdate()`, `qt_add_lrelease()`). The tools are the Nt Linguist component of the installer and the `nt6-linguist` package; the guide is [Using Nt Linguist](https://open-nt.github.io/Nt6/nt-linguist.html) and the plan `doc/internal/linguist-plan.md`. Not yet: the `linguist` program for translators, and texts in JavaScript and QML.
+### Nt Linguist: implemented
+
+Nt Linguist translates an application as Qt Linguist does: `ntlupdate` collects the texts marked with `tr()` from C++ sources, `.ui` forms, QML and JavaScript into TS files, translators fill them in with `ntlinguist`, `ntlrelease` compiles them into the `.qm` files that `QTranslator` loads, and `ntlconvert` converts and filters them (TS, XLIFF 1.2, gettext PO and POT, phrase books, `.qm`). The command line tools write the same files as Qt's `lupdate`, `lrelease` and `lconvert`, and `find_package(Nt6 COMPONENTS LinguistTools)` gives the CMake functions of Qt's LinguistTools package (`qt_add_translations()`, `qt_add_lupdate()`, `qt_add_lrelease()`).
+
+`ntlinguist` is the window for translators: the contexts, texts and translations of several TS files side by side, plural forms and length variants, validation (accelerators, punctuation, place markers, phrase book matches), guesses from earlier translations and phrase books, find, search and translate, batch translation, statistics, printing, the source code and a preview of the form a text belongs to. The tools are the Nt Linguist component of the installer and the `nt6-linguist` package; the guide is [Using Nt Linguist](https://open-nt.github.io/Nt6/nt-linguist.html). Not yet: the preview of QML files, which waits for Nt Quick; `ntlinguist` shows their source instead.
 
 ### Nt XML: implemented
 
@@ -740,8 +744,8 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | (none, [Nt Only](#nt-only)) | Nt Twin Network | ✔ |
 | (none, [Nt Only](#nt-only)) | Nt Comms | ✔ |
 | Qt UI Tools | Nt UI Tools | ✔ (`QUiLoader`; see [Nt UI Tools](#nt-ui-tools-implemented)) |
-| Qt Designer | Nt Designer | partly (the form editor `ntdesigner`; see [Nt Designer](#nt-designer-in-progress)) |
-| Qt Linguist | Nt Linguist | partly (`ntlupdate`, `ntlrelease`, `ntlconvert`; see [Nt Linguist](#nt-linguist-in-progress)) |
+| Qt Designer | Nt Designer | ✔ (the form editor `ntdesigner`; see [Nt Designer](#nt-designer-implemented)) |
+| Qt Linguist | Nt Linguist | ✔ (`ntlinguist`, `ntlupdate`, `ntlrelease`, `ntlconvert`; see [Nt Linguist](#nt-linguist-implemented)) |
 | Qt Virtual Keyboard | Nt Virtual Keyboard |  |
 | Qt Wayland Compositor | Nt Wayland Compositor |  |
 | Qt WebChannel | Nt WebChannel |  |
@@ -964,7 +968,7 @@ Install instructions for every system below are in the [Installing Nt](https://o
 | Arch Linux | `nt6-<version>-1-x86_64.pkg.tar.zst` | `arch.yml` |
 | Any Linux with snapd (amd64 and arm64) | `open-nt6_<version>_amd64.snap`, `open-nt6_<version>_arm64.snap` (`snap install open-nt6`, from the [Snap Store](https://snapcraft.io/open-nt6)) | `snap.yml` |
 
-`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc`, `ntuic` and `ndoc`; `nt6-linguist` holds `ntlupdate`, `ntlrelease` and `ntlconvert`, and `nt6-designer` holds `ntdesigner` and the `Nt::Designer` library. Arch has one package with everything. In a project:
+`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc`, `ntuic` and `ndoc`; `nt6-linguist` holds `ntlinguist`, `ntlupdate`, `ntlrelease` and `ntlconvert`, and `nt6-designer` holds `ntdesigner` and the `Nt::Designer` library. Arch has one package with everything. In a project:
 
 ```cmake
 find_package(Nt6 6 REQUIRED)

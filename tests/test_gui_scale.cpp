@@ -16,6 +16,7 @@
 #include "platforms/offscreen/qoffscreenintegration_p.h"
 
 #include <cstdio>
+#include <functional>
 #include <cstdlib>
 
 static int g_failures = 0;
@@ -98,7 +99,8 @@ void testPrimitives() {
     CHECK(image.pixel(2, 3) == kWhite && image.pixel(2, 8) == kWhite);
     CHECK(inkCount(image) == 6 * 4);
 
-    // The outline of a rectangle covers one more pixel to the right and below, now two device pixels
+    // The outline of a rectangle is centred on its edges, two device pixels wide; the bevel join cuts the pixel at
+    // the outer corner on the left, whose centre lies on its edge, and keeps the one on the right, as in Qt.
     image.fill(Qt::white);
     {
         QPainter p(&image);
@@ -106,10 +108,12 @@ void testPrimitives() {
         p.setBrush(Qt::NoBrush);
         p.drawRect(1, 1, 5, 4);
     }
-    CHECK(image.pixel(2, 2) == kRed && image.pixel(13, 2) == kRed && image.pixel(2, 11) == kRed);
-    CHECK(image.pixel(13, 11) == kRed && image.pixel(1, 2) == kWhite && image.pixel(14, 2) == kWhite);
+    CHECK(image.pixel(1, 2) == kRed && image.pixel(12, 2) == kRed && image.pixel(1, 9) == kRed);
+    CHECK(image.pixel(12, 10) == kRed && image.pixel(12, 1) == kRed && image.pixel(2, 1) == kRed);
+    CHECK(image.pixel(1, 1) == kWhite && image.pixel(1, 10) == kWhite && image.pixel(0, 2) == kWhite &&
+          image.pixel(13, 2) == kWhite);
     CHECK(image.pixel(6, 6) == kWhite);
-    CHECK(inkCount(image) == 12 * 10 - 8 * 6);
+    CHECK(inkCount(image) == 12 * 10 - 8 * 6 - 2);
 
     // Lines, points and the pen width
     image.fill(Qt::white);
@@ -119,10 +123,13 @@ void testPrimitives() {
         p.drawLine(0, 3, 4, 3);
         p.drawPoint(7, 7);
     }
-    CHECK(image.pixel(0, 6) == kRed && image.pixel(9, 7) == kRed && image.pixel(10, 6) == kWhite &&
-          image.pixel(0, 5) == kWhite && image.pixel(0, 8) == kWhite);
-    CHECK(image.pixel(14, 14) == kRed && image.pixel(15, 15) == kRed && image.pixel(13, 14) == kWhite);
-    CHECK(inkCount(image) == 10 * 2 + 4);
+    // A pen of one unit is two device pixels wide, centred on the line, as in Qt; the cap adds half the width at
+    // each end.
+    CHECK(image.pixel(0, 5) == kRed && image.pixel(8, 6) == kRed && image.pixel(9, 5) == kWhite &&
+          image.pixel(0, 4) == kWhite && image.pixel(0, 7) == kWhite);
+    CHECK(image.pixel(13, 13) == kRed && image.pixel(14, 14) == kRed && image.pixel(12, 13) == kWhite &&
+          image.pixel(15, 14) == kWhite);
+    CHECK(inkCount(image) == 9 * 2 + 4);
 
     // Translation and clipping work in the painter's coordinates
     image.fill(Qt::white);
@@ -298,6 +305,93 @@ void testWidgets() {
     CHECK(clicks == 1);
 }
 
+// The device pixels a pen covers, as Qt covers them, at device pixel ratios of 1, 1.5 and 2: the outline of the stroke
+// takes the pixels whose centres it holds, and a pen of one device pixel or less walks along the line.
+void testAliasedPens() {
+    struct Ink {
+        int left = 1 << 20, top = 1 << 20, right = -1, bottom = -1, count = 0;
+    };
+    const auto draw = [](qreal ratio, const std::function<void(QPainter &)> &paint) {
+        QImage image(qCeil(24 * ratio), qCeil(24 * ratio), QImage::Format_ARGB32_Premultiplied);
+        image.setDevicePixelRatio(ratio);
+        image.fill(Qt::white);
+        {
+            QPainter p(&image);
+            paint(p);
+        }
+        Ink ink;
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                if (image.pixel(x, y) == kWhite)
+                    continue;
+                ink.left = std::min(ink.left, x);
+                ink.top = std::min(ink.top, y);
+                ink.right = std::max(ink.right, x);
+                ink.bottom = std::max(ink.bottom, y);
+                ++ink.count;
+            }
+        }
+        return ink;
+    };
+    const auto line = [](int width) {
+        return [width](QPainter &p) {
+            p.setPen(QPen(Qt::red, width));
+            p.drawLine(2, 3, 12, 3);
+        };
+    };
+    // A pen of two pixels lies across the line, one pixel each side.
+    Ink ink = draw(1.0, line(2));
+    CHECK(ink.left == 1 && ink.right == 12 && ink.top == 2 && ink.bottom == 3);
+    // A cosmetic pen is one device pixel wide, whatever the ratio.
+    ink = draw(2.0, line(0));
+    CHECK(ink.left == 4 && ink.right == 24 && ink.top == 6 && ink.bottom == 6);
+    ink = draw(2.0, line(1));
+    CHECK(ink.left == 3 && ink.right == 24 && ink.top == 5 && ink.bottom == 6);
+    ink = draw(1.5, line(1));
+    CHECK(ink.left == 2 && ink.right == 18 && ink.top == 4 && ink.bottom == 4);
+    ink = draw(1.5, line(2));
+    CHECK(ink.left == 2 && ink.right == 19 && ink.top == 3 && ink.bottom == 5);
+    // A flat cap ends where the line does.
+    ink = draw(1.0, [](QPainter &p) {
+        p.setPen(QPen(Qt::red, 1, Qt::SolidLine, Qt::FlatCap));
+        p.drawLine(3, 5, 15, 5);
+    });
+    CHECK(ink.left == 3 && ink.right == 14 && ink.count == 12);
+    // Points, cosmetic and not.
+    ink = draw(2.0, [](QPainter &p) {
+        p.setPen(QPen(Qt::red, 0));
+        p.drawPoint(5, 5);
+    });
+    CHECK(ink.left == 10 && ink.top == 10 && ink.count == 1);
+    ink = draw(1.0, [](QPainter &p) {
+        p.setPen(QPen(Qt::red, 2));
+        p.drawPoint(QPointF(5, 5));
+    });
+    CHECK(ink.left == 4 && ink.top == 4 && ink.right == 5 && ink.bottom == 5);
+    // A slanted cosmetic line has one pixel in each column, in both directions.
+    ink = draw(1.0, [](QPainter &p) {
+        p.setPen(Qt::red);
+        p.drawLine(19, 0, 10, 9);
+        p.drawLine(3, 11, 15, 5);
+    });
+    CHECK(ink.count == 10 + 13 - 2); // they share two pixels
+    QImage image(20, 20, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    {
+        QPainter p(&image);
+        p.setPen(Qt::red);
+        p.drawLine(3, 5, 15, 11);
+    }
+    CHECK(image.pixel(3, 5) == kRed && image.pixel(4, 5) == kRed && image.pixel(5, 6) == kRed &&
+          image.pixel(15, 11) == kRed && image.pixel(14, 11) == kWhite);
+    // A rectangle outlined with a pen of three pixels keeps one outer corner of four, as Qt's bevel join does.
+    ink = draw(1.0, [](QPainter &p) {
+        p.setPen(QPen(Qt::red, 3));
+        p.drawRect(3, 4, 10, 6);
+    });
+    CHECK(ink.left == 2 && ink.top == 3 && ink.right == 14 && ink.bottom == 11 && ink.count == 91);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -308,6 +402,7 @@ int main(int argc, char **argv) {
     testImage();
     testPrimitives();
     testPathPens();
+    testAliasedPens();
     testImages();
     testText();
     testWindow();

@@ -527,7 +527,9 @@ static void testWidgetExtras() {
     CHECK(font.italic() && font.style() == QFont::StyleItalic);
     QFontInfo info(font);
     CHECK(info.pixelSize() == 16 && info.pointSize() == 12 && info.underline() && info.strikeOut() && !info.overline());
-    CHECK(info.italic() && info.styleName() == QStringLiteral("Italic") && info.family() == QStringLiteral("Sans Serif"));
+    // The family is that of the font drawn (such as "Noto Sans"), which a generic family does not match exactly.
+    CHECK(info.italic() && info.styleName() == QStringLiteral("Italic") && !info.family().isEmpty() &&
+          !info.exactMatch());
     {
         QImage plain(60, 30, QImage::Format_ARGB32);
         plain.fill(Qt::white);
@@ -830,14 +832,15 @@ static void testLineEditExtras() {
 }
 
 static void testIconAtHigherRatio() {
-    // A small fixed-size icon is drawn as large on a screen of ratio 2 as on one of ratio 1, not half as large.
+    // A small fixed-size icon is drawn as large on a screen of ratio 2 as on one of ratio 1, not half as large: as in
+    // Qt, its pixels are not scaled up, and its ratio is set so that it fills the size.
     QPixmap glyph(18, 18);
     glyph.fill(Qt::red);
     const QIcon icon(glyph);
     const QPixmap one = icon.pixmap(QSize(16, 16), 1.0);
     CHECK(one.width() == 16 && one.devicePixelRatio() == 1.0);
     const QPixmap two = icon.pixmap(QSize(16, 16), 2.0);
-    CHECK(two.width() == 32 && two.height() == 32 && two.devicePixelRatio() == 2.0);
+    CHECK(two.width() == 18 && two.height() == 18 && two.devicePixelRatio() == 1.13);
     // A pixmap that is smaller than the size still is not blown up at ratio 1.
     CHECK(QIcon(QPixmap(8, 8)).pixmap(QSize(16, 16), 1.0).width() == 8);
 }

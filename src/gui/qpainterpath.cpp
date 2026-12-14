@@ -637,7 +637,12 @@ void QPainterPath::addRoundedRect(const QRectF &rect, qreal xRadius, qreal yRadi
 void QPainterPath::addText(const QPointF &point, const QFont &font, const QString &text) {
     const std::shared_ptr<QFontEngine> engine = QFontEngine::create(font);
     double x = point.x();
+    char32_t previous = 0;
     QtPrivate::forEachCodePoint(text, [&](char32_t cp) {
+        if (cp >= 0x20 || cp == '\t') {
+            x += QtPrivate::kerning64(*engine, previous, cp) / 64.0;
+            previous = cp;
+        }
         if (cp == '\t') {
             x += QtPrivate::advance64(*engine, cp) / 64.0;
             return;

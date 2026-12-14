@@ -72,7 +72,9 @@
 QStyleOption::~QStyleOption() = default;
 
 /*!
-    Sets the state, rectangle, palette and font metrics of the option from \a widget.
+    Sets the state, rectangle, palette and font metrics of the option from \a widget. The current color group of
+    the palette is QPalette::Disabled for a disabled widget, QPalette::Inactive for one in a shown window that is not
+    the active window, and QPalette::Active otherwise.
 */
 void QStyleOption::initFrom(const QWidget *widget) {
     state = QStyle::State();
@@ -86,6 +88,13 @@ void QStyleOption::initFrom(const QWidget *widget) {
         state |= QStyle::State_Active;
     rect = widget->rect();
     palette = widget->palette();
+    // As in Qt, the colors are those of the widget's state: disabled, or in a shown window that is not active.
+    if (!widget->isEnabled())
+        palette.setCurrentColorGroup(QPalette::Disabled);
+    else if (widget->isVisible() && !widget->isActiveWindow())
+        palette.setCurrentColorGroup(QPalette::Inactive);
+    else
+        palette.setCurrentColorGroup(QPalette::Active);
     fontMetrics = widget->fontMetrics();
     // Nt has no right-to-left layout of widgets yet.
     direction = Qt::LeftToRight;

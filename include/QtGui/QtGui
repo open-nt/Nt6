@@ -1,3 +1,4 @@
+#include <QtCore/QtCore>
 #include "qaction.h"
 #include "qactiongroup.h"
 #include "qbackingstore.h"

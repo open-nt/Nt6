@@ -206,6 +206,27 @@ static void testIcons(const QString &dir) {
     icon.addPixmap(blue);
     CHECK(icon.pixmap(16).toImage().pixel(8, 8) == qRgb(0, 0, 255)); // the size that fits
     CHECK(icon.pixmap(QSize(16, 16), 2.0).devicePixelRatio() == 2.0);
+    // At a higher ratio a smaller pixmap is not scaled up, as in Qt: it keeps its pixels and a ratio that draws it
+    // no larger than the size asked for, nor than its pixels.
+    {
+        QPixmap small(QSize(16, 16));
+        small.fill(Qt::blue);
+        const QIcon one(small);
+        const QPixmap at24 = one.pixmap(QSize(24, 24), 2.0);
+        CHECK(at24.size() == QSize(16, 16) && at24.devicePixelRatio() == 1.0);
+        const QPixmap at12 = one.pixmap(QSize(12, 12), 2.0);
+        CHECK(at12.size() == QSize(16, 16) && at12.devicePixelRatio() == 1.33);
+        const QPixmap at8 = one.pixmap(QSize(8, 8), 2.0);
+        CHECK(at8.size() == QSize(16, 16) && at8.devicePixelRatio() == 2.0);
+        QPixmap wide(QSize(40, 20));
+        wide.fill(Qt::blue);
+        const QPixmap at24w = QIcon(wide).pixmap(QSize(24, 24), 2.0);
+        CHECK(at24w.size() == QSize(40, 20) && at24w.devicePixelRatio() == 1.25);
+        QPixmap doubled(QSize(32, 32));
+        doubled.fill(Qt::blue);
+        doubled.setDevicePixelRatio(2.0);
+        CHECK(QIcon(doubled).pixmap(QSize(32, 32), 1.0).devicePixelRatio() == 1.0); // the ratio asked for
+    }
     QIcon copy = icon;
     CHECK(copy.cacheKey() == icon.cacheKey());
     copy.addPixmap(red, QIcon::Selected);

@@ -1020,6 +1020,7 @@ add_library(NtGui
     src/gui/qfontinfo.cpp
     src/gui/qfontdatabase.cpp
     src/gui/qfontengine.cpp
+    src/gui/qopentypekerning.cpp
     src/gui/qfontmetrics.cpp
     src/gui/qguiapplication.cpp
     src/gui/qclipboard.cpp
@@ -3451,6 +3452,12 @@ if(NT_BUILD_TESTS)
         set_tests_properties(nt_rhi_vulkan_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
         nt_set_compile_options(nt_rhi_vulkan_tests)
     endif()
+
+    # The module headers include those of the modules they build on.
+    add_executable(nt_umbrella_headers_tests tests/test_umbrella_headers.cpp)
+    target_link_libraries(nt_umbrella_headers_tests PRIVATE Nt::SvgWidgets Nt::Network)
+    add_test(NAME nt_umbrella_headers_tests COMMAND nt_umbrella_headers_tests)
+    nt_set_compile_options(nt_umbrella_headers_tests)
 
     # Nt SVG: the reader, the rasterizer, the generator and the widget, on the offscreen platform.
     add_executable(nt_svg_tests tests/test_svg.cpp)

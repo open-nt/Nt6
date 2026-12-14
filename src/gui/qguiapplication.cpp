@@ -426,8 +426,9 @@ QString QGuiApplication::applicationDisplayName() {
 Qt::MouseButtons QGuiApplication::mouseButtons() { return g_state ? g_state->buttons : Qt::MouseButtons(); }
 
 /*!
-    Returns the default font of the application: the font that QFont() constructs. It is
-    \c{"Sans Serif"} at 10 points until setFont() changes it.
+    Returns the default font of the application: the font that QFont() constructs. It is the desktop's interface
+    font where the platform knows it, and otherwise \c{"Sans Serif"} at 9 points, as in Qt, until setFont() changes
+    it.
 
     \sa setFont()
 */

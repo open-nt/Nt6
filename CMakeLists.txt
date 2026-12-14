@@ -1985,6 +1985,37 @@ target_include_directories(NtComms
 target_link_libraries(NtComms PUBLIC NtCore NtNetwork)
 nt_set_compile_options(NtComms)
 
+# Nt Tsn (Nt only): time-sensitive networking. QTsnClock (PTP hardware clocks), QTsnCycleTimer, QTsnUdpSocket with
+# launch times, the gate schedule, credit-based shapers and their JSON configuration, installed as Linux tc qdiscs
+# (taprio, mqprio, etf, cbs) over rtnetlink. Linux only for now; the platform part is in src/tsn/*_linux.cpp.
+if(NOT NT_ZEPHYR AND NOT NT_ANDROID AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+add_library(NtTsn
+    src/tsn/qtsnclock.cpp
+    src/tsn/qtsnconfiguration.cpp
+    src/tsn/qtsncreditshaper.cpp
+    src/tsn/qtsncycletimer.cpp
+    src/tsn/qtsninterface.cpp
+    src/tsn/qtsnmonitor.cpp
+    src/tsn/qtsnnetlink_linux.cpp
+    src/tsn/qtsnplatform_linux.cpp
+    src/tsn/qtsnschedule.cpp
+    src/tsn/qtsnstatistics.cpp
+    src/tsn/qtsnstream.cpp
+    src/tsn/qtsnudpsocket.cpp
+)
+add_library(Nt::Tsn ALIAS NtTsn)
+target_include_directories(NtTsn
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtTsn>
+        $<INSTALL_INTERFACE:include/nt6/QtTsn>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/tsn
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/network
+)
+target_link_libraries(NtTsn PUBLIC NtCore NtNetwork)
+nt_set_compile_options(NtTsn)
+endif()
+
 # Nt Twin Network: shares Nt Twin entities between the peers of an Nt Comms session as DIS 7 Entity State PDUs,
 # with the host's model admission checks. It joins the two so that Nt Twin itself needs no network.
 add_library(NtTwinNetwork src/twinnetwork/qtwinreplicator.cpp)
@@ -2251,6 +2282,9 @@ nt_moc_library(NtPositioning include/QtPositioning)
 nt_moc_library(NtTextToSpeech include/QtTextToSpeech)
 nt_moc_library(NtTwin include/QtTwin)
 nt_moc_library(NtComms include/QtComms)
+if(TARGET NtTsn)
+nt_moc_library(NtTsn include/QtTsn)
+endif()
 nt_moc_library(NtTwinNetwork include/QtTwinNetwork)
 nt_moc_library(NtMultimedia include/QtMultimedia)
 nt_moc_library(NtMultimediaWidgets include/QtMultimediaWidgets)
@@ -3705,6 +3739,16 @@ if(NT_BUILD_TESTS)
     target_include_directories(nt_comms_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/comms)
     add_test(NAME nt_comms_tests COMMAND nt_comms_tests)
     nt_set_compile_options(nt_comms_tests)
+
+    # Nt Tsn: schedule and shaper arithmetic, the JSON configuration, the rtnetlink messages, clocks, the cycle timer,
+    # the ring buffer across threads and launch-time datagrams on the loopback interface.
+    if(TARGET NtTsn)
+        add_executable(nt_tsn_tests tests/test_tsn.cpp)
+        target_link_libraries(nt_tsn_tests PRIVATE Nt::Tsn)
+        target_include_directories(nt_tsn_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/tsn)
+        add_test(NAME nt_tsn_tests COMMAND nt_tsn_tests)
+        nt_set_compile_options(nt_tsn_tests)
+    endif()
 
     # Nt Twin Network: entities shared between sessions on the loopback interface, model admission, heartbeats,
     # staleness and host migration.

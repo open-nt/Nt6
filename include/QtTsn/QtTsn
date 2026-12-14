@@ -1,0 +1,12 @@
+#include <QtNetwork/QtNetwork>
+#include "qtsnclock.h"
+#include "qtsnconfiguration.h"
+#include "qtsncreditshaper.h"
+#include "qtsncycletimer.h"
+#include "qtsninterface.h"
+#include "qtsnmonitor.h"
+#include "qtsnringbuffer.h"
+#include "qtsnschedule.h"
+#include "qtsnstatistics.h"
+#include "qtsnstream.h"
+#include "qtsnudpsocket.h"

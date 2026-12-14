@@ -7,11 +7,21 @@
 #   jobs:
 #     build:
 #       runs-on: ubuntu-latest
-#       container: ghcr.io/open-nt/nt6:latest      # or :6.2.1, :6.2, :26.04, :alma9, :6.2.1-alma10
+#       container: ghcr.io/open-nt/nt6:6.2-24.04   # or :6.2.3-alma10, :6-arch, :latest, ...
 #
-# Tags: <version>-<os> and <os> for each system (22.04, 24.04 and 26.04 for Ubuntu, alma9 and
-# alma10 for AlmaLinux 9 and 10, arch for Arch Linux), and on 24.04 also <version>,
-# <major>.<minor> and latest. slsa.yml calls this after r2-repos.yml has put a final release on
+# Tags, for each system <os> (22.04, 24.04 and 26.04 for Ubuntu, alma9 and alma10 for AlmaLinux 9
+# and 10, arch for Arch Linux):
+#
+#   <version>-<os>          6.2.3-alma10   that release; never moves
+#   <major>.<minor>-<os>    6.2-alma10     the newest release of 6.2
+#   <major>-<os>            6-alma10       the newest release of 6
+#   <os>                    alma10         the newest release
+#
+# and the same without -<os> for Ubuntu 24.04 (6.2.3, 6.2, 6), with latest for its newest release.
+# A tag that moves goes to a release only when it is the newest final release (v* tag without a
+# hyphen) of that series, so rebuilding an older release by hand leaves them where they are.
+# Pin a project to <major>.<minor>-<os> to get the fixes of that series and no new minor
+# version, or to <version>-<os> to keep one release. slsa.yml calls this after r2-repos.yml has put a final release on
 # packages.open-nt.org; run it by hand to rebuild, for example for a new Ubuntu base image.
 # After the first push, make the package public once (org Packages > nt6 > Package settings).
 name: CI image
@@ -56,8 +66,24 @@ jobs:
             *) base=ubuntu:$OS ;;
           esac
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
-          tags="$img:$ver-$OS,$img:$OS"
-          [ "$OS" = 24.04 ] && tags="$tags,$img:$ver,$img:${ver%.*},$img:latest"
+          # The newest final release whose version starts with $1 (6.2., 6., or nothing).
+          newest() {
+            git ls-remote --tags --refs "https://github.com/$GITHUB_REPOSITORY" 'v*' |
+              sed -n 's|.*refs/tags/v||p' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' |
+              awk -v p="$1" 'index($0, p) == 1' | sort -V | tail -n 1
+          }
+          minor=${ver%.*} major=${ver%%.*}
+          tags="$img:$ver-$OS"
+          [ "$(newest "$minor.")" = "$ver" ] && tags="$tags,$img:$minor-$OS"
+          [ "$(newest "$major.")" = "$ver" ] && tags="$tags,$img:$major-$OS"
+          [ "$(newest '')" = "$ver" ] && tags="$tags,$img:$OS"
+          if [ "$OS" = 24.04 ]; then
+            tags="$tags,$img:$ver"
+            [ "$(newest "$minor.")" = "$ver" ] && tags="$tags,$img:$minor"
+            [ "$(newest "$major.")" = "$ver" ] && tags="$tags,$img:$major"
+            [ "$(newest '')" = "$ver" ] && tags="$tags,$img:latest"
+          fi
+          echo "Tags: $tags"
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           echo "tags=$tags" >> "$GITHUB_OUTPUT"

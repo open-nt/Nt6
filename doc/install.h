@@ -302,11 +302,14 @@
           - run: cmake -S . -B build -G Ninja && cmake --build build
     \endcode
 
-    \c latest is the latest release on Ubuntu 24.04. A release (\c 6.2.1),
-    its minor series (\c 6.2), a system or both (\c 6.2.1-alma10) pick
-    another. The systems are \c 22.04, \c 24.04 and \c 26.04 for Ubuntu,
-    \c alma9 and \c alma10 for AlmaLinux 9 and 10, and \c arch for Arch
-    Linux. The images are for amd64 and arm64, Arch Linux's for amd64
+    The tags name a version of Nt and a system. \c 6.2.3-alma10 is that
+    release and never changes; \c 6.2-alma10 follows the newest 6.2.x
+    release, \c 6-alma10 the newest 6.x and \c alma10 the newest of all.
+    Without the system (\c 6.2.3, \c 6.2, \c 6, \c latest) they are
+    Ubuntu 24.04. To get the fixes of a minor version and nothing newer,
+    pin a project to \c{<major>.<minor>-<system>}. The systems are
+    \c 22.04, \c 24.04 and \c 26.04 for Ubuntu, \c alma9 and \c alma10
+    for AlmaLinux 9 and 10, and \c arch for Arch Linux. The images are for amd64 and arm64, Arch Linux's for amd64
     only; \c alma10 has no Xvfb, since Enterprise Linux 10 has no X
     server (use \c{QT_QPA_PLATFORM=offscreen}). Both hold final releases
     only.

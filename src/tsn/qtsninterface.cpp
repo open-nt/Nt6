@@ -15,7 +15,7 @@ using namespace QtTsnPrivate;
     and QTsnCreditShaper, describes an interface's set-up with QTsnConfiguration and installs it with
     QTsnInterface. Its real-time thread wakes at each cycle with QTsnCycleTimer by a QTsnClock and
     sends with launch times through QTsnUdpSocket, while QTsnRingBuffer, QTsnStatistics and
-    QTsnMonitor carry what it does to the event loop. It needs Linux; see \l{Using Nt Tsn}.
+    QTsnMonitor carry what it does to the event loop. It needs Linux; see \l{Using Nt Tsn}, and \l{Time-Sensitive Networking Explained} for an introduction to TSN.
 */
 
 /*!

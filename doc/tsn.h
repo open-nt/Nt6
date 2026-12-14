@@ -16,21 +16,68 @@
     shapers (IEEE 802.1Qav); and a frame can carry the moment it should leave. Nt Tsn gives an
     application all of that. Link with \c Nt::Tsn; it is Nt only, as Qt has no TSN support.
 
-    \section1 The design: Qt plans, a real-time thread sends
+    New to TSN? \l{Time-Sensitive Networking Explained} introduces the ideas, the standards and
+    their benefits before this page puts them to work.
 
-    An event loop is late by however long it is busy, often milliseconds, while a TSN budget is
-    measured in microseconds. So the time-critical path never goes through the event loop:
+    \section1 Architecture
+
+    A TSN application has two very different jobs. Planning, configuring and watching the network
+    can take milliseconds and fits naturally in Qt's event loop. Sending a frame at the right moment
+    of each cycle cannot: an event loop is late by however long it is busy, often milliseconds, while
+    a TSN window is measured in microseconds. Nt Tsn therefore splits an application into a control
+    plane and a data plane, joined by structures that need no locks:
+
+    \image tsn/architecture.svg The application on top; the control plane in the event loop and the data plane in a real-time thread side by side; the Linux kernel's qdiscs and PTP clock below them; the network interface at the bottom
+
+    \section2 The control plane
+
+    The control plane runs in the event loop, with signals and slots as usual.
 
     \list
-    \li \b{The control plane}, in the event loop: QTsnInterface reports what a NIC can do and
-        installs a QTsnConfiguration (traffic classes, QTsnSchedule, QTsnCreditShaper, launch-time
-        qdiscs), and QTsnMonitor watches clock offset and missed deadlines.
-    \li \b{The data plane}, in a thread of its own with \c SCHED_FIFO, a CPU of its own and locked
-        memory: QTsnCycleTimer wakes it at each cycle by a QTsnClock, and QTsnUdpSocket sends each
-        frame with a launch time. Neither locks, allocates nor emits signals.
-    \li Between the two, QTsnRingBuffer passes values without locks, and QTsnStatistics counts
-        what the real-time thread did for the monitor to read.
+    \li QTsnConfiguration is the plan for one interface: how many traffic classes, which socket
+        priority goes to which class, which hardware queues each class uses, the gate schedule
+        (QTsnSchedule), launch-time and credit-based shaping (QTsnCreditShaper) per class, and the
+        streams (QTsnStream) it was planned for. It reads and writes JSON, so a planning tool can
+        produce it, and validate() checks it before it reaches the kernel, including whether each
+        stream fits its windows.
+    \li QTsnInterface reports what a network card can do (queues, link speed, hardware timestamps,
+        PTP hardware clock) and apply() installs a configuration: it replaces the root qdisc with
+        \c taprio (or \c mqprio without a schedule) and adds \c etf and \c cbs to the queues that
+        need them, over rtnetlink. Depending on QTsnConfiguration::Offload, the kernel or the card
+        runs the schedule.
+    \li QTsnMonitor samples what the real-time thread reports, and the offset between the card's
+        clock and the system's, and emits signals when deadlines are missed or the clocks drift.
     \endlist
+
+    \section2 The data plane
+
+    The data plane is a thread of the application's own, with a real-time policy (\c SCHED_FIFO),
+    a CPU of its own and its memory locked, so that nothing else delays it. Its classes take no
+    locks, make no allocations when sending and emit no signals.
+
+    \list
+    \li QTsnClock reads the network's time: the system's TAI clock, which phc2sys keeps in step,
+        or a card's PTP hardware clock directly.
+    \li QTsnCycleTimer sleeps until the next cycle of the schedule, optionally a little early,
+        and counts how late it woke and any cycles it had to skip.
+    \li QTsnUdpSocket sends each datagram with a priority, which chooses its traffic class, and a
+        launch time, at which the kernel or the card sends it. QTsnSchedule::nextGateOpen() gives
+        the start of the next window to use as that time. Received datagrams come with the time
+        they arrived.
+    \endlist
+
+    \section2 Between the two
+
+    QTsnStatistics is a set of atomic counters that the real-time thread writes and QTsnMonitor
+    reads. QTsnRingBuffer carries values, such as samples for a plot or commands from the user
+    interface, from one thread to the other without locks; use one buffer for each direction.
+
+    \section2 The platform layer
+
+    Everything that depends on the operating system sits behind one private interface, in
+    \c{src/tsn/*_linux.cpp}: POSIX and PTP clocks, ethtool and sysfs queries, the rtnetlink
+    messages of the qdiscs, and the socket options. A Zephyr port provides the same functions for
+    microcontrollers, which is how the same application code will run on Linux and on an RTOS.
 
     \section1 Configuring an interface
 
@@ -110,5 +157,5 @@
     switches over NETCONF and YANG (802.1Qcc), tools to plan schedules and streams and to watch them
     run, and a backend for the TSN ioctl of the Jetson AGX Orin's \c nvethernet driver.
 
-    \sa {Nt Tsn C++ Classes}
+    \sa {Time-Sensitive Networking Explained}, {Nt Tsn C++ Classes}
 */

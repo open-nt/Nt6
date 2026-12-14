@@ -37,6 +37,7 @@
 #include "qpa/qwindowsysteminterface_p.h"
 #include "qtooltip_p.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -953,7 +954,7 @@ static void testGroupBox() {
     option.checkable = true;
     const QRect title = box.style()->subElementRect(QStyle::SE_GroupBoxTitle, &option, &box);
     const QRect indicator = box.style()->subElementRect(QStyle::SE_GroupBoxIndicator, &option, &box);
-    CHECK(title.top() == 0 && title.height() == box.fontMetrics().height() && title.contains(indicator));
+    CHECK(title.top() == 0 && title.height() == std::max(box.fontMetrics().height(), 14) && title.contains(indicator));
     CHECK(box.style()->subElementRect(QStyle::SE_GroupBoxContents, &option, &box).top() > title.height());
     click(&box, indicator.center());
     CHECK(box.isChecked() && first.isEnabled() && clicked == QList<int>({1}) && toggled.last() == 1);

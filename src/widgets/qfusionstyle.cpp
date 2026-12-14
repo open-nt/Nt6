@@ -159,7 +159,9 @@ QRect groupTitleRect(const QStyleOptionGroupBox *box) {
         left = box->rect.right() + 1 - width;
     else if (box->textAlignment & Qt::AlignHCenter)
         left = box->rect.left() + (box->rect.width() - width) / 2;
-    return QRect(left, box->rect.top(), width, box->fontMetrics.height());
+    // The check box is not cut off by a font smaller than it, as in Qt.
+    const int height = box->checkable ? std::max(box->fontMetrics.height(), 14) : box->fontMetrics.height();
+    return QRect(left, box->rect.top(), width, height);
 }
 
 } // namespace

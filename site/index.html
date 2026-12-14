@@ -116,7 +116,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
 <section class="stats" aria-label="Nt at a glance">
   <div class="wrap">
     <div class="stat"><b>MIT</b><span>License for the libraries and tools</span></div>
-    <div class="stat"><b>51</b><span>Modules, from Core to Installer Framework</span></div>
+    <div class="stat"><b>52</b><span>Modules, from Core to Installer Framework</span></div>
     <div class="stat"><b>~920&nbsp;KB</b><span>Core + Network on an i.MX RT1170</span></div>
     <div class="stat"><b>0</b><span>Runtime dependencies on Qt</span></div>
   </div>
@@ -133,7 +133,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <div class="reason">
         <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><path d="M22 4 38 13v18L22 40 6 31V13Z" fill="none" stroke="#13977F" stroke-width="2.5" stroke-linejoin="round"/><path d="M15 22h14M22 15v14" stroke="#13977F" stroke-width="2.5"/></svg>
         <h3>MIT license, statically linked</h3>
-        <p>Every library is a static archive under the MIT license. Link it into closed firmware, ship one binary and keep the license notice. There is no relinking clause and no commercial seat to buy.</p>
+        <p>Every library is a static archive under the MIT license, except the optional icon libraries, which keep the licenses of their icons. Link it into closed firmware, ship one binary and keep the license notice. There is no relinking clause and no commercial seat to buy.</p>
         <a href="https://github.com/open-nt/Nt6/blob/main/LICENSE">Read the license &rarr;</a>
       </div>
       <div class="reason">
@@ -145,7 +145,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <div class="reason">
         <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="12" y="12" width="20" height="20" rx="2" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M17 12V6M22 12V6M27 12V6M17 38v-6M22 38v-6M27 38v-6M12 17H6M12 22H6M12 27H6M38 17h-6M38 22h-6M38 27h-6" stroke="#13977F" stroke-width="2.5"/></svg>
         <h3>Microcontrollers with Zephyr</h3>
-        <p>Nt Core and Nt Network build as a Zephyr module for Cortex-M class boards. The same event loop, timers, TCP and TLS run headless on an RTOS.</p>
+        <p>Nt Core, Nt Network and the device modules (GPIO, serial ports, CAN, MQTT, sensors, audio) build as a Zephyr module for Cortex-M class boards. The same event loop, timers, TCP and TLS run headless on an RTOS.</p>
         <a href="@DOCS@nt-zephyr.html">Nt on Zephyr &rarr;</a>
       </div>
       <div class="reason">
@@ -175,7 +175,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
     <div class="section-head">
       <p class="eyebrow">Styles and platforms</p>
       <h2>Looks right on Linux, Windows and Android</h2>
-      <p class="lede">The same Nt Widgets code is drawn in the style of each desktop. An application can follow the system, or ask for a style by name.</p>
+      <p class="lede">The same Nt Widgets code is drawn in the style of each desktop. An application can follow the system, or ask for a style by name. Nt Core and Nt GUI also run in the browser, built with Emscripten for WebAssembly (<a href="@DOCS@nt-wasm.html">Nt on the web</a>).</p>
     </div>
     <div class="reasons four">
       <div class="reason">
@@ -207,7 +207,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <div class="reason">
         <img class="ico" src="logos/Tux.svg" alt="Tux, the Linux mascot" width="44" height="44" loading="lazy">
         <h3>Linux</h3>
-        <p>Developed and tested here first: desktop X11 and Wayland, embedded Linux on arm64, and Raspberry Pi class boards.</p>
+        <p>Developed and tested here first: X11 desktops, and Wayland desktops through XWayland, embedded Linux on arm64, and Raspberry Pi class boards.</p>
         <a href="@DOCS@install.html">Install on Linux &rarr;</a>
       </div>
       <div class="reason">
@@ -225,7 +225,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <div class="reason">
         <img class="ico" src="logos/Zephyr_logo.svg" alt="Zephyr logo" width="86" height="44" loading="lazy">
         <h3>Zephyr</h3>
-        <p>Nt Core and Nt Network build as a Zephyr module for Cortex-M boards, with the same event loop, timers, TCP and TLS, headless on an RTOS.</p>
+        <p>Nt Core, Nt Network and the device modules build as a Zephyr module for Cortex-M boards, with the same event loop, timers, TCP and TLS, headless on an RTOS.</p>
         <a href="@DOCS@nt-zephyr.html">Zephyr port &rarr;</a>
       </div>
     </div>
@@ -479,7 +479,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <span class="chip">Nt OpenGL Widgets</span><span class="chip">Nt Mqtt</span><span class="chip">Nt Positioning</span><span class="chip">Nt Protobuf</span>
       <span class="chip">Nt Sensors</span><span class="chip">Nt Serial Bus</span><span class="chip">Nt Text To Speech</span><span class="chip">Nt Print Support</span>
       <span class="chip">Nt Location</span><span class="chip">Nt Protobuf Well-Known Types</span><span class="chip">Nt UI Tools</span>
-      <span class="chip">Nt Installer</span><span class="chip">Nt Installer GUI</span>
+      <span class="chip">Nt Installer</span><span class="chip">Nt Installer GUI</span><span class="chip">Nt Designer</span>
       <span class="chip only">Nt Gamepad</span><span class="chip only">Nt FM</span><span class="chip only">Nt FM QML</span><span class="chip only">Nt glTF</span><span class="chip only">Nt GPIO</span><span class="chip only">Nt Barcode</span>
       <span class="chip only">Nt Cast</span><span class="chip only">Nt Device</span><span class="chip only">Nt Twin</span><span class="chip only">Nt Twin Network</span><span class="chip only">Nt Comms</span><span class="chip only">Nt Material Symbols</span>
       <span class="chip only">Nt Location Widgets</span><span class="chip only">Nt Flags</span><span class="chip only">Nt Icons</span><span class="chip only">Nt Icon Packs</span><span class="chip only">Nt Brand Icons</span><span class="chip only">Nt Font Awesome</span>
@@ -510,7 +510,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       </div>
       <div role="tabpanel" id="p-snap" aria-labelledby="t-snap">
 <pre><span class="c"># amd64 and arm64, any Linux with snapd</span>
-sudo snap install open-nt6 --channel=candidate
+sudo snap install open-nt6
 
 <span class="c"># build against it</span>
 cmake -S . -B build \
@@ -638,7 +638,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
     <div class="legal">
       <span>&copy; 2026 The Nt project. Released under the MIT License.</span>
       <span>Nt is not affiliated with The Qt Company. Qt is a trademark of The Qt Company Ltd.</span>
-      <span>Logos belong to their owners and name platforms only; Nt is not endorsed by them. Linux is the registered trademark of Linus Torvalds. Tux by Larry Ewing, Simon Budig and Garrett LeSage. Windows is a trademark of the Microsoft group of companies. Android is a trademark of Google LLC; the Android robot is reproduced from work created and shared by Google under the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>. The Zephyr logo is a trademark of the Zephyr Project, a Series of LF Projects, LLC, and is used under the Apache License 2.0.</span>
+      <span>Logos belong to their owners and name platforms only; Nt is not endorsed by them. Linux is the registered trademark of Linus Torvalds. Tux by Larry Ewing, Simon Budig and Garrett LeSage (<a href="logos/README.md">notices</a>). Windows is a trademark of the Microsoft group of companies. Android is a trademark of Google LLC; the Android robot is reproduced from work created and shared by Google under the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>. The Zephyr logo is a trademark of the Zephyr Project, a Series of LF Projects, LLC, and is used under the Apache License 2.0.</span>
     </div>
   </div>
 </footer>

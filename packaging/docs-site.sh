@@ -163,6 +163,8 @@ cp "$root/assets/social/nt-social-14-landing-1200x630.png" "$output/"
 # The OS logos of the platform cards.
 mkdir -p "$output/logos"
 cp "$root"/third_party/os-logos/*.svg "$output/logos/"
+# Their notices: the Tux license asks for them to come with the file.
+cp "$root/third_party/os-logos/README.md" "$output/logos/"
 
 printf '{"latest": %s, "versions": [%s]}\n' "$(json_string "${latest:-dev}")" "$entries" > "$output/versions.json"
 

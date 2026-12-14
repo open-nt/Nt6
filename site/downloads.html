@@ -86,8 +86,8 @@
         </dl>
 <!-- @ENDIF_INSTALLER -->
 <!-- @IF_NO_INSTALLER -->
-        <h3>Coming with the next release</h3>
-        <p>The installer is attached to each release from the next one on.</p>
+        <h3>Attached to each release</h3>
+        <p>The installer is attached to each release from 6.2.3 on.</p>
         <a class="btn btn-line" href="https://github.com/open-nt/Nt6/releases">See the releases</a>
 <!-- @ENDIF_NO_INSTALLER -->
         <ul class="checks">
@@ -158,7 +158,7 @@ cmake -S . -B build -DCMAKE_PREFIX_PATH=~/Nt/@INSTALLER_VERSION@
     <div class="section-head">
       <p class="eyebrow">Verify</p>
       <h2>Check what you downloaded</h2>
-      <p class="lede">Every release carries SLSA level 3 provenance for its packages in <code>multiple.intoto.jsonl</code>, and for the installer from the next release on.</p>
+      <p class="lede">Every release carries SLSA level 3 provenance for its packages in <code>multiple.intoto.jsonl</code>, and, from 6.2.3 on, for the installer.</p>
     </div>
     <div class="code">
 <pre><span class="c"># the checksum above</span>

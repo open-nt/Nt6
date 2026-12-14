@@ -4,6 +4,7 @@
 
 <p align="center">
 
+[![Check](https://github.com/open-nt/Nt6/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/open-nt/Nt6/actions/workflows/check.yml)
 [![Ubuntu 22.04](https://github.com/open-nt/Nt6/actions/workflows/ubuntu-22.04.yml/badge.svg?branch=main)](https://github.com/open-nt/Nt6/actions/workflows/ubuntu-22.04.yml)
 [![Ubuntu 24.04](https://github.com/open-nt/Nt6/actions/workflows/ubuntu-24.04.yml/badge.svg?branch=main)](https://github.com/open-nt/Nt6/actions/workflows/ubuntu-24.04.yml)
 [![Ubuntu 26.04](https://github.com/open-nt/Nt6/actions/workflows/ubuntu-26.04.yml/badge.svg?branch=main)](https://github.com/open-nt/Nt6/actions/workflows/ubuntu-26.04.yml)
@@ -11,6 +12,7 @@
 [![Enterprise Linux 10](https://github.com/open-nt/Nt6/actions/workflows/el10.yml/badge.svg?branch=main)](https://github.com/open-nt/Nt6/actions/workflows/el10.yml)
 [![Arch Linux](https://github.com/open-nt/Nt6/actions/workflows/arch.yml/badge.svg?branch=main)](https://github.com/open-nt/Nt6/actions/workflows/arch.yml)
 [![Android](https://github.com/open-nt/Nt6/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/open-nt/Nt6/actions/workflows/android.yml)
+[![WebAssembly](https://github.com/open-nt/Nt6/actions/workflows/wasm.yml/badge.svg?branch=main)](https://github.com/open-nt/Nt6/actions/workflows/wasm.yml)
 [![Docs](https://github.com/open-nt/Nt6/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/open-nt/Nt6/actions/workflows/docs.yml)
 [![SLSA 3](https://slsa.dev/images/gh-badge-level3.svg)](https://slsa.dev)
 [![Snap Store](https://snapcraft.io/open-nt6/badge.svg)](https://snapcraft.io/open-nt6)
@@ -23,14 +25,14 @@
 
 **Write Qt. Ship MIT.** Nt is a small, MIT-licensed, clean-room implementation of the Qt 6 API in C++17. It keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`, `QHttpServer`), so code written for Qt compiles against Nt, and it links statically by default.
 
-- **MIT, all the way down.** The libraries and the tools (`ntmoc`, `ntrcc`, `ntuic`, `ntprotobufgen`, `ndoc`, `ntgltfview`, `ntdesigner`, `ntlinguist` and the Linguist tools) are MIT licensed, so you can link Nt statically into any program, open or closed. There is one exception, which you have to ask for: [Nt Material Symbols](#material-symbols-not-mit), an optional icon library whose icons are Google's, under Apache 2.0. Nothing else in Nt uses it.
+- **MIT, all the way down.** The libraries and the tools (`ntmoc`, `ntrcc`, `ntuic`, `ntprotobufgen`, `ndoc`, `ntgltfview`, `ntdesigner`, `ntlinguist` and the Linguist tools) are MIT licensed, so you can link Nt statically into any program, open or closed. The exceptions are optional icon libraries that keep the licenses of their icons, each a package of its own that nothing else in Nt uses: [Nt Material Symbols](#material-symbols-not-mit) (Apache 2.0), Nt Brand Icons (CC0; the logos are trademarks of their owners), Nt Font Awesome (SIL OFL 1.1 and CC BY 4.0) and Nt Icon Packs (ISC, Apache 2.0, MIT and CC BY 4.0). Nt Flags draws flags that are in the public domain (Oman's is under the Open Government Licence - Oman), and about 240 Nt Icons follow Lucide's strokes (ISC); see `third_party/` and `assets/icons/NOTICE.md`.
 - **Source compatible.** `#include <QTimer>`, `Q_OBJECT`, `signals:`, `connect()` and the `Qt6::` CMake targets work as they do in Qt.
-- **Built module by module.** `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt Location` (geocoding, routing and a map widget), `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Installer`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test` so far; [Status](#status) lists what each one has and what is missing.
+- **Built module by module.** More than 50 modules, among them `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt Location` (geocoding, routing and a map widget), `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Installer`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test`; [Status](#status) lists what each one has and what is missing.
 - **Checked on every commit.** Tests run under AddressSanitizer, UBSan and ThreadSanitizer, and release packages carry SLSA level 3 provenance.
 
-Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android), [Windows](#windows) and, headless, [Zephyr](#zephyr-embedded-headless) are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
+Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android), [Windows](#windows), the web ([WebAssembly](https://open-nt.github.io/Nt6/nt-wasm.html), Core and GUI) and, headless, [Zephyr](#zephyr-embedded-headless) are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
 
-**[Documentation](https://open-nt.github.io/Nt6/)** · **[Install](https://open-nt.github.io/Nt6/install.html)** · **[Examples](examples)** · **[Contributing](CONTRIBUTING.md)** · **[Discussions](https://github.com/open-nt/Nt6/discussions)**
+**[Documentation](https://open-nt.github.io/Nt6/)** · **[Install](https://open-nt.github.io/Nt6/install.html)** · **[Examples](https://open-nt.github.io/nt6-examples/)** · **[Contributing](CONTRIBUTING.md)** · **[Discussions](https://github.com/open-nt/Nt6/discussions)**
 
 ## Supported hardware
 
@@ -94,8 +96,9 @@ Classes with `Q_OBJECT` need one more line, `nt_enable_automoc(hello)`; see [ntm
 | System | Command |
 |---|---|
 | Ubuntu 22.04, 24.04, 26.04 | add the signed [apt repository](https://open-nt.github.io/Nt6/install.html), then `sudo apt install libnt6-dev nt6-tools nt6-linguist nt6-designer` |
-| Any Linux with snapd | `sudo snap install open-nt6 --channel=candidate` ([Snap Store](https://snapcraft.io/open-nt6); pass `-DCMAKE_PREFIX_PATH=/snap/open-nt6/current/usr` to CMake) |
-| Enterprise Linux 9 and 10, Arch Linux | `.rpm` and pacman packages from the [releases](https://github.com/open-nt/Nt6/releases); see [Packages](#packages) |
+| Any Linux with snapd | `sudo snap install open-nt6` ([Snap Store](https://snapcraft.io/open-nt6); pass `-DCMAKE_PREFIX_PATH=/snap/open-nt6/current/usr` to CMake) |
+| Enterprise Linux 9 and 10 | add the signed [dnf repository](https://open-nt.github.io/Nt6/install.html), then `sudo dnf install nt6-devel nt6-tools nt6-linguist nt6-designer` |
+| Arch Linux | add the signed [pacman repository](https://open-nt.github.io/Nt6/install.html), then `sudo pacman -S nt6` |
 | From source | `cmake -S . -B build && cmake --build build && sudo cmake --install build` |
 
 Or use Nt without installing it: `add_subdirectory(Nt6)` in your project and link `Nt::HttpServer`.
@@ -158,7 +161,7 @@ Known limits: `QDataStream` has no 64-bit container sizes; `QDir` name filters a
 
 ### Nt Core: not implemented yet
 
-- **System and misc:** JNI and Windows-only classes
+- **System and misc:** Windows-only classes (`QWinEventNotifier` and the like)
 
 ### Nt Network: implemented
 
@@ -181,7 +184,7 @@ Differences from Qt: `QAbstractSocket::connectToHost` resolves names synchronous
 
 ### Nt Network: not implemented yet
 
-`QDnsLookup`, `QNetworkProxy`, DTLS, `QSctpSocket`, `QAuthenticator`, `QNetworkCookie`/`QNetworkCookieJar`, `QHttpMultiPart`, HTTP/2, connection reuse and response compression.
+`QDnsLookup`, `QNetworkProxy`, DTLS, `QSctpSocket`, `QNetworkCookie`/`QNetworkCookieJar`, `QHttpMultiPart`, HTTP/2, connection reuse and response compression.
 
 ### Nt SQL: implemented
 
@@ -279,7 +282,7 @@ Header names match Qt: `#include <QObject>`, `#include <QtCore/QTimer>`, `#inclu
 
 ### Nt GUI: implemented
 
-Nt GUI is layered like Qt GUI: a `QGuiApplication` loads a platform integration (QPA), which creates the windows and delivers input. The platforms are `xcb` (X11, including XWayland), `android` (see [Android](#android)), `windows` (see [Windows](#windows)) and `offscreen` (no display, for tests); pick one with `-platform` or `QT_QPA_PLATFORM`.
+Nt GUI is layered like Qt GUI: a `QGuiApplication` loads a platform integration (QPA), which creates the windows and delivers input. The platforms are `xcb` (X11, including XWayland), `android` (see [Android](#android)), `windows` (see [Windows](#windows)), `wasm` (a canvas in the browser; see [Nt on the web](https://open-nt.github.io/Nt6/nt-wasm.html)), `ssd1322` (an SSD1322 OLED display; see [Nt GUI](https://open-nt.github.io/Nt6/nt-gui.html)) and `offscreen` (no display, for tests); pick one with `-platform` or `QT_QPA_PLATFORM`.
 
 | Class | Notes |
 |---|---|
@@ -301,7 +304,7 @@ Nt GUI is layered like Qt GUI: a `QGuiApplication` loads a platform integration 
 
 Guides: [Using Nt GUI](https://open-nt.github.io/Nt6/nt-gui.html) and [Using Nt Vulkan](https://open-nt.github.io/Nt6/nt-vulkan.html). The [`hello_window`](https://github.com/open-nt/nt6-examples/blob/main/gui/hello_window.cpp) example paints a window and follows the mouse; [`rtriangle`](https://github.com/open-nt/nt6-examples/blob/main/vulkan/rtriangle.cpp) renders a turning triangle with hardware ray tracing in a `QVulkanWindow`, on an RTX, RDNA 2 or Arc GPU or Mesa's lavapipe in software.
 
-Not implemented yet: QRhi, `QVulkanWindow` on platforms other than `xcb` and `android` (the `offscreen` platform has `QVulkanInstance` for headless rendering and compute), text shaping (HarfBuzz) and font fallback, `QFontDatabase`, editing of a `QTextDocument` (`QTextCursor` over it, tables, images, style sheets), other image formats and `QImageReader`/`QImageWriter`, cursors made of pixmaps and themed cursors (`QCursor` has the standard shapes, from the cursor font of the X server), RandR multi-screen, and Wayland.
+Not implemented yet: `QVulkanWindow` on platforms other than `xcb` and `android` (the `offscreen` platform has `QVulkanInstance` for headless rendering and compute), text shaping (HarfBuzz; text is kerned, but there are no ligatures or complex scripts), editing of a `QTextDocument` (`QTextCursor` over it, tables, images, style sheets), cursors made of pixmaps and themed cursors (`QCursor` has the standard shapes, from the cursor font of the X server), RandR multi-screen, and Wayland.
 
 ### Nt Widgets: implemented
 
@@ -354,7 +357,7 @@ Guide: [Using Nt Widgets](https://open-nt.github.io/Nt6/nt-widgets.html). The [`
 
 The examples follow the desktop: it uses twice as many pixels on a high-resolution screen (`QScreen::devicePixelRatio()`, from `Xft.dpi` or `QT_SCALE_FACTOR`) and the dark or light colors of the desktop (`QStyleHints::colorScheme()`, read from the desktop portal). The widget examples use only API that Qt has too, so the `qt` directory of [nt6-examples](https://github.com/open-nt/nt6-examples) builds them against Qt 6 as well (`hello_widgets_qt`, `gallery_qt` in `qt-examples/`) to compare the two side by side.
 
-Not implemented yet: editing of rich text and the clipboard, spanned cells in `QTableView`, `QColumnView`, `QListWidget` and `QTableWidget` deriving from `QListView` and `QTableView` as in Qt, persistent editors and `QItemEditorFactory`, effects on widgets, `QSystemTrayIcon`, gestures and `QScroller`, right-to-left layouts, `QIcon` and the icon members of the style options, native dialogs, dragging tool bars and dock widgets, drag and drop, style sheets.
+Not implemented yet: editing of rich text, `QListWidget` and `QTableWidget` deriving from `QListView` and `QTableView` as in Qt, gesture recognition (the `QGesture` classes are there for a recognizer of the application), right-to-left layouts, native dialogs other than the file dialog (which uses the desktop's file chooser through the XDG portal), and dragging tool bars and dock widgets to other areas.
 
 ## Nt Only
 
@@ -400,7 +403,7 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::MaterialSymbols)
 
 ### Icon fonts: Nt Icons and Nt Brand Icons (Nt only)
 
-`Nt::Icons` is an icon font drawn for Nt (MIT) in the look of the GNOME symbolic icons, with the freedesktop icon names (`list-add`, `go-next`, `dialog-warning`). It comes in three styles, regular and light outlines and solid, as glyphs for any text, or as a `QIcon` or `QPixmap`:
+`Nt::Icons` is an icon font drawn for Nt (MIT) in the look of the GNOME symbolic icons, with the freedesktop icon names (`list-add`, `go-next`, `dialog-warning`). It comes in four styles, regular, light and thin outlines and solid, as glyphs for any text, or as a `QIcon` or `QPixmap`:
 
 ```cpp
 #include <QIconFont>
@@ -431,14 +434,15 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::Icons Nt6::BrandIcons Nt6::F
 ### Platforms and tools
 
 - **Zephyr.** Nt Core, Nt Network, Nt HTTP Server, Nt Mqtt, Nt GPIO, Nt Serial Port, Nt Sensors, Nt SerialBus (CAN), the audio part of Nt Multimedia and Nt FM build as a Zephyr module for microcontrollers, headless; see [Zephyr](#zephyr-embedded-headless).
-- **Windows.** Nt Core, GUI, Widgets, Svg, Xml, Concurrent and Test cross build with MinGW-w64, with a `windows` platform for Nt GUI and the Fluent style (`windows11`), the look of Windows 11, which is the default there; tested on Windows and under Wine; see [Windows](#windows).
+- **Windows.** Nt Core, GUI, Widgets, Svg, Svg Widgets, Xml, Concurrent and Test cross build with MinGW-w64, with a `windows` platform for Nt GUI and the Fluent style (`windows11`), the look of Windows 11, which is the default there; tested on Windows and under Wine; see [Windows](#windows).
+- **The web.** Nt Core and Nt GUI build with Emscripten into WebAssembly, with a `wasm` platform that draws into a canvas and an event loop that yields to the browser; see [Nt on the web](https://open-nt.github.io/Nt6/nt-wasm.html).
 - **Android.** Projects written for Qt 6 build with the NDK into APKs with their `CMakeLists.txt` unchanged (`find_package(Qt6)`, `qt_add_executable()`); see [Android](#android).
 - **Headset microphones.** `QAudioHeadset` matches the codec's input to a headset microphone by its impedance, and reports the microphone and the headset's button; see [Nt Multimedia](#nt-multimedia-audio-and-cameras).
 - **MIT tools.** `ntmoc`, `ntrcc`, `ntprotobufgen` and `ndoc` replace moc, rcc, qtprotobufgen and qdoc; `ntprotobufgen` parses `.proto` files itself, so it needs no `protoc`. Their command lines and CMake functions match Qt's, but the `.rcc` format is Nt's own; see [ntmoc](#ntmoc-mit-moc-replacement), [ntrcc](#ntrcc-mit-rcc-replacement) and [NDoc](#ndoc-mit-documentation-generator). `ntgltfview FILE` shows a glTF 2.0 scene with hardware ray tracing in a `QVulkanWindow`: the metallic-roughness materials with their textures, normal maps and alpha cut-outs, under a camera that orbits, walks inside (`--view`) and is moved with the mouse, keyboard and a gamepad via Nt Gamepad, with ray traced shadows, reflections and glass (`--raytrace on|off`, `--environment FILE.hdr` for the background and what the glass and metal reflect) and optional NVIDIA DLSS Super Resolution (`--dlss`, a build with `-DNT_DLSS_SDK_DIR=<a checkout of NVIDIA/DLSS>`) (`--grab FILE.png` saves a frame, `--devices` lists the GPUs); it is built when Vulkan is found. The driving simulation (`ntsim`) is part of ntmapgen.
 
 ## Qt 6 modules and their Nt names
 
-The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (`Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::PrintSupport`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Location`, `Nt::LocationWidgets`, `Nt::Concurrent`, `Nt::Xml` and `Nt::Test` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
+The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (for example `Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::PrintSupport`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Location`, `Nt::LocationWidgets`, `Nt::Concurrent`, `Nt::Xml` and `Nt::Test` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
 
 ✔ = Nt has a version (partial unless noted). Blank = not started. Module list checked against the Qt 6 module overview.
 
@@ -483,7 +487,7 @@ Differences from Qt: there are no Designer plug-ins to load; the `locale` proper
 
 `ntdesigner` is a form editor for Qt Widgets Designer forms (`.ui` files), and `Nt::Designer` (or `Qt6::Designer`) is the library under it. A form it saves opens in Qt's Designer and the other way round, and what the editor does not touch is written back as it was read. It has the New Form dialog with templates, form windows in an MDI area, the widget box, the object inspector, the property editor (with the dialogs for fonts, colours, palettes, style sheets, icons, key sequences, locales and translation attributes), and undo and redo for every edit. Widgets are placed, moved and resized with the mouse or the keys on a snapping grid, laid out in boxes, grids, form layouts and splitters, and copied to and from Qt's Designer through the clipboard. The signal/slot, buddy and tab order modes edit on the form, next to the Signal/Slot Editor, the Action Editor (actions dragged onto menus and tool bars) and the Resource Browser (`.qrc` files). It edits pages of tab widgets, stacked widgets, tool boxes and wizards, main windows with menus ("Type Here"), tool bars, dock widgets and status bars, the items of list, tree and table widgets, and promoted widgets, and loads custom widget plugins (`QDesignerCustomWidgetInterface`, with task menu extensions). Forms are previewed with `QUiLoader`; the window keeps its layout, offers a reload when another program changes a form, and restores unsaved forms after a crash.
 
-The guide is [Using Nt Designer](https://open-nt.github.io/Nt6/nt-designer.html); Nt Designer is a component of the installer and the `nt6-designer` package. Not yet: the container, property sheet and member sheet extensions of plugins, and `Qt6::UiPlugin` as a CMake target; the plan is `doc/internal/designer-plan.md`.
+The guide is [Using Nt Designer](https://open-nt.github.io/Nt6/nt-designer.html); Nt Designer is a component of the installer and the `nt6-designer` package. Not yet: the container, property sheet and member sheet extensions of plugins; the plan is `doc/internal/designer-plan.md`.
 
 ### Nt Linguist: implemented
 
@@ -705,7 +709,6 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt HTTP Server | Nt HTTP Server | ✔ (see Status) |
 | Qt Image Formats | Nt Image Formats |  |
 | Qt Lottie Animation | Nt Lottie Animation |  |
-| Qt MQTT | Nt MQTT |  |
 | Qt Multimedia | Nt Multimedia | ✔ (audio and cameras, Linux; see Status) |
 | Qt Network Authorization | Nt Network Authorization |  |
 | Qt NFC | Nt NFC |  |
@@ -747,7 +750,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Designer | Nt Designer | ✔ (the form editor `ntdesigner`; see [Nt Designer](#nt-designer-implemented)) |
 | Qt Linguist | Nt Linguist | ✔ (`ntlinguist`, `ntlupdate`, `ntlrelease`, `ntlconvert`; see [Nt Linguist](#nt-linguist-implemented)) |
 | Qt Virtual Keyboard | Nt Virtual Keyboard |  |
-| Qt Wayland Compositor | Nt Wayland Compositor |  |
+| Qt Wayland Compositor | Nt Wayland Compositor | ✔ (core and xdg-shell; see [Using Nt Wayland Compositor](https://open-nt.github.io/Nt6/nt-waylandcompositor.html)) |
 | Qt WebChannel | Nt WebChannel |  |
 | Qt WebSockets | Nt WebSockets | ✔ (see Status) |
 | Qt WebView | Nt WebView |  |
@@ -869,7 +872,7 @@ bool QTimer::isActive() const { return m_id != 0; }
 cmake --build build --target docs      # writes build/doc/html
 ```
 
-The documentation is published to <https://open-nt.github.io/Nt6/> on every push to `main`.
+The documentation is published at <https://open-nt.org/>: the latest release at the root, each release under `/<version>/`, and `main` under `/dev/` on every push.
 
 The class pages of the widgets show how each widget is drawn, in its states, in the light color scheme. The pictures in `doc/images/widgets` come from the real widgets: `render_widgets doc/images`, from [nt6-examples](https://github.com/open-nt/nt6-examples), renders them with `QWidget::render()` on the offscreen platform (no display needed), so run it again after changing how a widget or the style draws, and commit the result; `render_material doc/images` writes those of the Material 3 Expressive page to `doc/images/material3`, and `render_charts doc/images` and `painting --write doc/images` do the same for the charts and the painter pictures. The `docs` target fails on any broken link or bad parameter name. `coverage.txt` in the output lists public API that has no documentation yet. See [tools/ndoc/README.md](tools/ndoc/README.md) for the comment syntax. Write documentation from Nt's behaviour: Qt's documentation text is not MIT licensed, so it must not be copied or reworded.
 
@@ -879,7 +882,7 @@ The class pages of the widgets show how each widget is drawn, in its states, in 
 cmake -S . -B build && cmake --build build && ctest --test-dir build
 ```
 
-Requires C++17 and a POSIX system. Link with the modules you use, such as `Nt::Core`, `Nt::Network`, `Nt::HttpServer` or `Nt::WebSockets` (or the `Qt6::` aliases, `Qt6::Core`, `Qt6::Network`, `Qt6::HttpServer`, `Qt6::WebSockets`).
+Requires C++17; Linux is the main platform (Windows builds with MinGW-w64, the web with Emscripten). Link with the modules you use, such as `Nt::Core`, `Nt::Network`, `Nt::HttpServer` or `Nt::WebSockets` (or the `Qt6::` aliases, `Qt6::Core`, `Qt6::Network`, `Qt6::HttpServer`, `Qt6::WebSockets`).
 
 ### Android
 
@@ -908,7 +911,7 @@ adb install build/<target>.apk
 
 - **Works:** Nt Widgets and Nt GUI (raster, OpenGL ES with `QOpenGLWindow` and `QOpenGLWidget`, and `QVulkanWindow`), multi-touch (`QTouchEvent`), the on-screen keyboard, the system clipboard (plain text), rotation and returning from the background, and calls into Java with `QJniObject`, `QJniEnvironment` and `QNativeInterface::QAndroidApplication`. An application can bring its own activity, Java sources, services and prebuilt libraries, declare permissions and ask for them with `QCoreApplication::requestPermission()`, and read its APK's assets as `assets:/<path>` (the `nt_android_add_apk()` options). Nt Multimedia has the cameras, Nt Positioning the system's position source, Nt TextToSpeech the system's speech engine and Nt Sensors the device's sensors. Programs without a GUI can run from `adb shell`.
 - **No TLS yet:** the NDK has no OpenSSL, so the build described here has no `QSslSocket` or `https:`. Nt SQL has the `QSQLITE` driver on the SQLite amalgamation that comes with Nt (`third_party/sqlite`); there is no `QPSQL` driver.
-- **Not yet:** gestures (`QGesture`, `QPinchGesture`), composing text and suggestions in the on-screen keyboard, and audio devices in Nt Multimedia. Nt Serial Port, Gamepad, Gltf, Barcode, Flags and the Wayland compositor are not built; other modules build, but only some have been run on Android.
+- **Not yet:** gesture recognition (no `QPinchGesture` from touch), composing text and suggestions in the on-screen keyboard, and audio devices in Nt Multimedia. Nt Serial Port, Gamepad, Gltf, Barcode, Flags and the Wayland compositor are not built; other modules build, but only some have been run on Android.
 - **Different from Qt:** a top-level window fills the screen (a dialog is a card over the dimmed window below), there are no title bars, and OpenGL and Vulkan windows draw behind the system bars. `QSharedMemory` is not built and `QThread::terminate()` only warns.
 
 The guide [Nt on Android](https://open-nt.github.io/Nt6/nt-android.html) has the details. CI (`android.yml`) builds Nt and an application for `arm64-v8a` and `x86_64`.
@@ -963,12 +966,12 @@ Install instructions for every system below are in the [Installing Nt](https://o
 
 | Distribution | Packages | Workflow |
 |---|---|---|
-| Ubuntu 22.04, 24.04, 26.04 | `libnt6-dev_<version>-1~ubuntu<release>_amd64.deb`, `nt6-tools_...deb` | `ubuntu-22.04.yml`, `ubuntu-24.04.yml`, `ubuntu-26.04.yml` |
-| Enterprise Linux 9 and 10 (RHEL, Rocky, Alma) | `nt6-devel-<version>-1.el<N>.x86_64.rpm`, `nt6-tools-...rpm` | `el9.yml`, `el10.yml` |
+| Ubuntu 22.04, 24.04, 26.04 | `libnt6-dev_<version>-1~ubuntu<release>_<arch>.deb`, `nt6-tools_...deb` (amd64 and arm64) | `ubuntu-22.04.yml`, `ubuntu-24.04.yml`, `ubuntu-26.04.yml` |
+| Enterprise Linux 9 and 10 (RHEL, Rocky, Alma) | `nt6-devel-<version>-1.el<N>.<arch>.rpm`, `nt6-tools-...rpm` (x86_64 and aarch64) | `el9.yml`, `el10.yml` |
 | Arch Linux | `nt6-<version>-1-x86_64.pkg.tar.zst` | `arch.yml` |
 | Any Linux with snapd (amd64 and arm64) | `open-nt6_<version>_amd64.snap`, `open-nt6_<version>_arm64.snap` (`snap install open-nt6`, from the [Snap Store](https://snapcraft.io/open-nt6)) | `snap.yml` |
 
-`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc`, `ntuic` and `ndoc`; `nt6-linguist` holds `ntlinguist`, `ntlupdate`, `ntlrelease` and `ntlconvert`, and `nt6-designer` holds `ntdesigner` and the `Nt::Designer` library. Arch has one package with everything. In a project:
+`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc`, `ntuic`, `ndoc`, `ntpaths` and the other tools that were built (`ntprotobufgen`, `ntgltfview`, `ntcast`, `ntdisplayemu`, the installer tools `ntbinarycreator`, `ntarchivegen` and `ntinstallerbase`, ...); `nt6-linguist` holds `ntlinguist`, `ntlupdate`, `ntlrelease` and `ntlconvert`, and `nt6-designer` holds `ntdesigner` and the `Nt::Designer` library. Arch has one package with everything. In a project:
 
 ```cmake
 find_package(Nt6 6 REQUIRED)
@@ -986,15 +989,15 @@ packaging/build.sh                       # this machine only, no container
 
 Both write to `dist/`. Or run CPack directly: `cmake -S . -B build && cmake --build build && cpack --config build/CPackConfig.cmake` picks `.deb`, `.rpm` or pacman from `/etc/os-release`; use `-G DEB`, `-G RPM` or `-G External` (pacman, through `cmake/NtPacman.cmake`) to choose.
 
-The snap is on the Snap Store as [`open-nt6`](https://snapcraft.io/open-nt6). A pre-release version such as `6.0.0-rc2` is on the `candidate` channel until a final release reaches `stable`, so install it with `sudo snap install open-nt6 --channel=candidate`. The tools are `open-nt6.ntmoc` and `open-nt6.ndoc`, and the headers, libraries and CMake package are in `/snap/open-nt6/current/usr` (pass `-DCMAKE_PREFIX_PATH=/snap/open-nt6/current/usr` to CMake).
+The snap is on the Snap Store as [`open-nt6`](https://snapcraft.io/open-nt6). Final releases are on the `stable` channel (`sudo snap install open-nt6`); a pre-release such as `6.3.0-rc.1` goes to `candidate` (`--channel=candidate`). The tools are `open-nt6.ntmoc` and `open-nt6.ndoc`, and the headers, libraries and CMake package are in `/snap/open-nt6/current/usr` (pass `-DCMAKE_PREFIX_PATH=/snap/open-nt6/current/usr` to CMake).
 
 The snap has its own target, `cmake --build build --target snap`, which runs `snapcraft pack` (in LXD or Multipass) and writes `open-nt6_<version>_<arch>.snap` to the build directory. Pass more options with `-DNT_SNAPCRAFT_ARGS="..."`. In CI each architecture is built natively, the arm64 snap on GitHub's hosted `ubuntu-24.04-arm` runner. On a machine without a container runtime, such as a Jetson running Ubuntu 24.04, pass `-DNT_SNAPCRAFT_ARGS=--destructive-mode`.
 
 ### Release provenance
 
-Pushing a `v*` tag runs `slsa.yml`: it builds the packages for all six systems and the snap, generates [SLSA](https://slsa.dev) level 3 provenance with the [SLSA GitHub generator](https://github.com/slsa-framework/slsa-github-generator), and attaches the packages and `multiple.intoto.jsonl` to the GitHub release, and publishes the snap to the Snap Store (the `candidate` channel for a pre-release version such as `6.1.0-rc1`, otherwise `stable`; this needs the `SNAPCRAFT_STORE_CREDENTIALS` secret, see `snap.yml`). Check a download with [slsa-verifier](https://github.com/slsa-framework/slsa-verifier):
+Pushing a `v*` tag runs `slsa.yml`: it builds the packages for all six systems and the snap, generates [SLSA](https://slsa.dev) level 3 provenance with the [SLSA GitHub generator](https://github.com/slsa-framework/slsa-github-generator), and attaches the packages and `multiple.intoto.jsonl` to the GitHub release, and publishes the snap to the Snap Store (the `candidate` channel for a pre-release version such as `6.3.0-rc.1`, otherwise `stable`; this needs the `SNAPCRAFT_STORE_CREDENTIALS` secret, see `snap.yml`). Check a download with [slsa-verifier](https://github.com/slsa-framework/slsa-verifier):
 
 ```sh
-slsa-verifier verify-artifact libnt6-dev_6.1.0-1~ubuntu24.04_amd64.deb \
-    --provenance-path multiple.intoto.jsonl --source-uri github.com/open-nt/Nt6 --source-tag v6.1.0
+slsa-verifier verify-artifact libnt6-dev_6.2.3-1.ubuntu24.04_amd64.deb \
+    --provenance-path multiple.intoto.jsonl --source-uri github.com/open-nt/Nt6 --source-tag v6.2.3
 ```

@@ -103,7 +103,7 @@ foreach(_nt_component IN LISTS NT_LIBRARY_COMPONENTS)
 endforeach()
 foreach(_nt_component IN LISTS NT_TOOL_COMPONENTS)
     # A project that finds Nt runs ntmoc and ntrcc.
-    if(_nt_component MATCHES "^(ntmoc|ntrcc)$")
+    if(_nt_component MATCHES "^Tool_(ntmoc|ntrcc)$")
         set(_nt_required REQUIRED)
     else()
         set(_nt_required)

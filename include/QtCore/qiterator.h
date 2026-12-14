@@ -426,9 +426,11 @@ public:
     \sa findPrevious()
     */
     bool findNext(const V &v) {
-        while (i != c->end())
-            if (*(n = i++) == v)
+        while (i != c->end()) {
+            n = i++;
+            if (*n == v)
                 return true;
+        }
         n = i;
         return false;
     }
@@ -469,9 +471,11 @@ public:
     */
     template <bool B = Bidirectional, typename = std::enable_if_t<B>>
     bool findPrevious(const V &v) {
-        while (i != c->begin())
-            if (*(n = --i) == v)
+        while (i != c->begin()) {
+            n = --i;
+            if (*n == v)
                 return true;
+        }
         n = i;
         return false;
     }
@@ -604,9 +608,11 @@ public:
     \sa findPrevious()
     */
     bool findNext(const V &v) {
-        while (i != c->end())
-            if (*(n = i++) == v)
+        while (i != c->end()) {
+            n = i++;
+            if (*n == v)
                 return true;
+        }
         n = c->end();
         return false;
     }
@@ -647,9 +653,11 @@ public:
     */
     template <bool B = Bidirectional, typename = std::enable_if_t<B>>
     bool findPrevious(const V &v) {
-        while (i != c->begin())
-            if (*(n = --i) == v)
+        while (i != c->begin()) {
+            n = --i;
+            if (*n == v)
                 return true;
+        }
         n = c->end();
         return false;
     }

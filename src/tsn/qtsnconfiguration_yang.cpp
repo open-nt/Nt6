@@ -53,7 +53,7 @@ QString identityName(const QString &value) { return value.mid(value.indexOf(QLat
 // A member of a node from the same module may be written without its module's name, and one augmented from another
 // module with it.
 QJsonValue member(const QJsonObject &o, const QLatin1String &qualified) {
-    const QJsonValue v = o.value(qualified);
+    QJsonValue v = o.value(qualified);
     if (!v.isUndefined())
         return v;
     const QString name(qualified);
@@ -125,11 +125,12 @@ QByteArray QTsnConfiguration::toYang() const {
         gates.insert(QLatin1String("admin-control-list"), QJsonObject{{QLatin1String("gate-control-entry"), entries}});
         const qint64 cycle = m_schedule.effectiveCycleTime();
         const qint64 divisor = std::gcd(cycle, NanosecondsPerSecond);
-        if (cycle > 0 && cycle / divisor <= Uint32Max)
-            gates.insert(
-                QLatin1String("admin-cycle-time"),
-                QJsonObject{{QLatin1String("numerator"), static_cast<double>(cycle / divisor)},
-                            {QLatin1String("denominator"), static_cast<double>(NanosecondsPerSecond / divisor)}});
+        const qint64 numerator = cycle / divisor;
+        const qint64 denominator = NanosecondsPerSecond / divisor;
+        if (cycle > 0 && numerator <= Uint32Max)
+            gates.insert(QLatin1String("admin-cycle-time"),
+                         QJsonObject{{QLatin1String("numerator"), static_cast<double>(numerator)},
+                                     {QLatin1String("denominator"), static_cast<double>(denominator)}});
         gates.insert(QLatin1String("admin-cycle-time-extension"),
                      static_cast<double>(qBound<qint64>(0, m_schedule.cycleTimeExtension(), Uint32Max)));
         const qint64 base = qMax<qint64>(0, m_schedule.baseTime());

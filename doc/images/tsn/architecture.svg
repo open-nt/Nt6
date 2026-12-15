@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="600" viewBox="0 0 860 600" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#374151"/>
+    </marker>
+  </defs>
+  <rect width="860" height="600" fill="#ffffff"/>
+  <text x="20" y="30" font-size="16" font-weight="bold" fill="#1f2937">Nt Tsn: Qt plans in the event loop, a real-time thread sends on time</text>
+
+  <!-- application layer -->
+  <rect x="20" y="50" width="820" height="56" rx="8" fill="#f3f4f6" stroke="#d1d5db"/>
+  <text x="36" y="74" font-weight="bold" fill="#1f2937">Your application</text>
+  <text x="36" y="94" fill="#4b5563">HMI, video, voice, control loops, DDS: what has to arrive on time, and how often</text>
+
+  <!-- control plane -->
+  <rect x="20" y="126" width="390" height="210" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="36" y="150" font-weight="bold" fill="#1e3a8a">Control plane: the Qt event loop</text>
+  <text x="36" y="168" fill="#1e40af" font-size="12">milliseconds of jitter are fine here</text>
+  <rect x="36" y="180" width="170" height="64" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="48" y="203" font-weight="bold" fill="#1f2937">QTsnConfiguration</text>
+  <text x="48" y="222" fill="#4b5563" font-size="12">the plan, from JSON;</text>
+  <text x="48" y="237" fill="#4b5563" font-size="12">validate() checks it</text>
+  <rect x="222" y="180" width="172" height="64" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="234" y="203" font-weight="bold" fill="#1f2937">QTsnMonitor</text>
+  <text x="234" y="222" fill="#4b5563" font-size="12">missed deadlines and</text>
+  <text x="234" y="237" fill="#4b5563" font-size="12">clock offset, as signals</text>
+  <rect x="36" y="256" width="358" height="64" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="48" y="279" font-weight="bold" fill="#1f2937">QTsnInterface</text>
+  <text x="48" y="298" fill="#4b5563" font-size="12">what the NIC can do (queues, clock, timestamps);</text>
+  <text x="48" y="313" fill="#4b5563" font-size="12">apply() installs the plan in the kernel</text>
+
+  <!-- data plane -->
+  <rect x="450" y="126" width="390" height="210" rx="8" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="466" y="150" font-weight="bold" fill="#7c2d12">Data plane: a real-time thread</text>
+  <text x="466" y="168" fill="#9a3412" font-size="12">SCHED_FIFO, own CPU, locked memory; no locks or allocation</text>
+  <rect x="466" y="180" width="358" height="64" rx="6" fill="#ffffff" stroke="#fdba74"/>
+  <text x="478" y="203" font-weight="bold" fill="#1f2937">QTsnCycleTimer + QTsnClock</text>
+  <text x="478" y="222" fill="#4b5563" font-size="12">wakes at each cycle by the network's time (gPTP),</text>
+  <text x="478" y="237" fill="#4b5563" font-size="12">counts late wake-ups and skipped cycles</text>
+  <rect x="466" y="256" width="358" height="64" rx="6" fill="#ffffff" stroke="#fdba74"/>
+  <text x="478" y="279" font-weight="bold" fill="#1f2937">QTsnUdpSocket</text>
+  <text x="478" y="298" fill="#4b5563" font-size="12">each frame carries its launch time and priority;</text>
+  <text x="478" y="313" fill="#4b5563" font-size="12">received frames carry their arrival time</text>
+
+  <!-- bridge between planes -->
+  <line x1="410" y1="230" x2="450" y2="230" stroke="#374151" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text x="430" y="358" text-anchor="middle" fill="#374151" font-size="12">QTsnRingBuffer, QTsnStatistics: lock-free hand-over between the threads (the arrow above)</text>
+
+  <!-- kernel -->
+  <rect x="20" y="376" width="820" height="110" rx="8" fill="#f0fdf4" stroke="#86efac"/>
+  <text x="36" y="400" font-weight="bold" fill="#14532d">Linux kernel</text>
+  <rect x="36" y="412" width="250" height="60" rx="6" fill="#ffffff" stroke="#86efac"/>
+  <text x="48" y="434" font-weight="bold" fill="#1f2937">taprio / mqprio</text>
+  <text x="48" y="452" fill="#4b5563" font-size="12">traffic classes, queues, gate schedule</text>
+  <rect x="300" y="412" width="250" height="60" rx="6" fill="#ffffff" stroke="#86efac"/>
+  <text x="312" y="434" font-weight="bold" fill="#1f2937">PTP clock, ptp4l, phc2sys</text>
+  <text x="312" y="452" fill="#4b5563" font-size="12">the network's time, kept in step</text>
+  <rect x="564" y="412" width="260" height="60" rx="6" fill="#ffffff" stroke="#86efac"/>
+  <text x="576" y="434" font-weight="bold" fill="#1f2937">etf / cbs on the queues</text>
+  <text x="576" y="452" fill="#4b5563" font-size="12">launch times, credit-based shaping</text>
+
+  <line x1="120" y1="320" x2="120" y2="410" stroke="#374151" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="128" y="372" fill="#374151" font-size="12">rtnetlink</text>
+  <line x1="740" y1="320" x2="740" y2="410" stroke="#374151" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="748" y="372" fill="#374151" font-size="12">SO_TXTIME</text>
+
+  <!-- hardware -->
+  <rect x="20" y="506" width="820" height="76" rx="8" fill="#f5f3ff" stroke="#c4b5fd"/>
+  <text x="36" y="530" font-weight="bold" fill="#3b0764">Network interface and network</text>
+  <text x="36" y="550" fill="#4b5563" font-size="12">Any multi-queue NIC in software; launch time in hardware on the Intel i210; the whole schedule in hardware on the</text>
+  <text x="36" y="566" fill="#4b5563" font-size="12">Intel i225/i226 and NXP i.MX 95; TSN switches between devices; a gPTP grandmaster for the whole network's time.</text>
+</svg>

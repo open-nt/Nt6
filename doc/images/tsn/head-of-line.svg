@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="270" viewBox="0 0 800 270" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="800" height="270" fill="#ffffff"/>
+  <text x="20" y="28" font-size="16" font-weight="bold" fill="#1f2937">Why a priority alone is not enough: the frame already on the wire</text>
+
+  <!-- ordinary ethernet -->
+  <text x="20" y="66" font-weight="bold" fill="#1f2937">Ordinary Ethernet</text>
+  <text x="20" y="84" fill="#6b7280" font-size="12">a 64-byte control frame arrives</text>
+  <text x="20" y="99" fill="#6b7280" font-size="12">just after a 1500-byte frame left</text>
+  <rect x="240" y="60" width="370" height="40" fill="#6b7280"/>
+  <text x="425" y="85" fill="#ffffff" text-anchor="middle">1500-byte file transfer frame: 12.3 µs at 1 Gbit/s</text>
+  <rect x="610" y="60" width="22" height="40" fill="#d97706"/>
+  <text x="640" y="85" fill="#92400e" font-size="12">control frame</text>
+  <line x1="240" y1="112" x2="610" y2="112" stroke="#dc2626" stroke-width="2"/>
+  <line x1="240" y1="106" x2="240" y2="118" stroke="#dc2626" stroke-width="2"/>
+  <line x1="610" y1="106" x2="610" y2="118" stroke="#dc2626" stroke-width="2"/>
+  <text x="425" y="132" fill="#dc2626" text-anchor="middle">the control frame waits, however high its priority, at every switch on the path</text>
+
+  <!-- TSN -->
+  <text x="20" y="176" font-weight="bold" fill="#1f2937">With a gate schedule</text>
+  <text x="20" y="194" fill="#6b7280" font-size="12">the other gates close before</text>
+  <text x="20" y="209" fill="#6b7280" font-size="12">the control window opens</text>
+  <rect x="240" y="170" width="250" height="40" fill="#6b7280"/>
+  <text x="365" y="195" fill="#ffffff" text-anchor="middle">best effort</text>
+  <rect x="490" y="170" width="60" height="40" fill="#f3f4f6" stroke="#9ca3af" stroke-dasharray="4 3"/>
+  <text x="520" y="194" fill="#374151" font-size="11" text-anchor="middle">guard</text>
+  <rect x="550" y="170" width="22" height="40" fill="#d97706"/>
+  <text x="640" y="195" fill="#92400e" font-size="12">control frame, on time</text>
+  <rect x="572" y="170" width="60" height="40" fill="#fde68a"/>
+  <text x="602" y="194" fill="#92400e" font-size="11" text-anchor="middle">window</text>
+  <text x="20" y="240" fill="#374151">The guard band stops a large frame starting if it could not finish before the window opens, so the control frame</text>
+  <text x="20" y="256" fill="#374151">leaves at the start of its window, every cycle, on every hop: bounded latency and almost no jitter.</text>
+</svg>

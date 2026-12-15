@@ -30,6 +30,8 @@
 
     \section1 The Window
 
+    \image tools/ntgltfview-redback.png The ntgltfview window: an AS21 Redback in the view, and the sidebar with its turret and sight joints and the drive that turns its tracks
+
     Started with no file, from the command line or the applications menu, \c ntgltfview reopens the model opened
     last. The first time, or when that file is gone, it shows three turning gears, as the old \c glxgears demo drew
     them; the sidebar's slider and play button turn them. \b{File > Open} (Ctrl+O) opens a \c .gltf or \c .glb file, and \b{File > Open Recent}

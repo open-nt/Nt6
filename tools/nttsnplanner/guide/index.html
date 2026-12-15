@@ -1,0 +1,62 @@
+<!-- MIT License - see LICENSE -->
+<html><head><title>TSN Guide</title></head><body>
+<h1>Time-Sensitive Networking: a guide</h1>
+
+<p>This guide teaches the basics of Time-Sensitive Networking (TSN) and shows how each idea appears in this
+planner. Read it from start to end the first time; afterwards press <b>F1</b> in the planner to open the chapter
+about the tab you are working on.</p>
+
+<h2>Why TSN?</h2>
+
+<p>Ordinary Ethernet is fast but makes no promises about <i>when</i> a frame arrives. A switch or a network card sends
+frames from a queue as soon as the link is free. If a large file transfer has just started a 1500-byte frame, a
+control message has to wait behind it, and behind any other frames already queued. Most of the time the wait is
+tiny, but every so often it is long, and it is never the same twice. That variation is called <b>jitter</b>.</p>
+
+<p>Many systems cannot live with it: a motor controller that must receive its set point every millisecond, a vehicle
+whose cameras, sensors and actuators share one network, an audio system whose speakers must play in step. In the past
+these used separate field buses or dedicated cables. TSN lets them share one standard Ethernet network with everything
+else, while the critical traffic still arrives on time, every time.</p>
+
+<h2>What TSN is</h2>
+
+<p>TSN is not one protocol but a family of IEEE 802.1 standards that add timing guarantees to Ethernet. The most
+important ones:</p>
+
+<ul>
+<li><b>IEEE 802.1AS (gPTP)</b>: Gives every device the same clock, accurate to well under a microsecond. <a href="timing.html">Time</a></li>
+<li><b>IEEE 802.1Qbv</b>: Scheduled traffic: opens and closes a <i>gate</i> in front of each traffic class on a repeating timetable, so that critical frames find the link free. <b>This is what the planner plans.</b> <a href="gates.html">Gates</a></li>
+<li><b>IEEE 802.1Qbu and 802.3br</b>: Frame preemption: a critical frame may interrupt a long ordinary frame, which is finished afterwards.</li>
+<li><b>IEEE 802.1Qav</b>: The credit-based shaper: spreads a class's frames evenly, for audio and video.</li>
+<li><b>IEEE 802.1Qci</b>: Per-stream filtering and policing: drops traffic that breaks its contract.</li>
+<li><b>IEEE 802.1CB</b>: Frame replication and elimination: sends critical frames over two paths at once.</li>
+<li><b>IEEE 802.1Qcc</b>: Configuration: how streams are requested and schedules worked out across a network.</li>
+</ul>
+
+<p>All of these build on ordinary IEEE 802.1Q Ethernet with VLAN tags and priorities, which is why a TSN network can
+carry ordinary traffic too.</p>
+
+<h2>The big idea in one paragraph</h2>
+
+<p>Every device agrees on the time. Time is cut into a repeating <b>cycle</b>, for example 1&nbsp;ms. Within the
+cycle, each kind of traffic gets its own slots, its <b>windows</b>. During the control loop's window only control
+frames may be sent, so they never queue behind anything else. Outside it, everything else may use the link. Because the
+cycle repeats exactly, and every device agrees on when it starts, the worst-case delay of a critical frame is known in
+advance and does not depend on how busy the rest of the network is.</p>
+
+<h2>The chapters</h2>
+
+<ol>
+<li><a href="timing.html">Time and synchronisation</a>: gPTP, hardware clocks, TAI and the base time.</li>
+<li><a href="classes.html">Priorities, traffic classes and queues</a>: how a frame is sorted, and the priority
+  map.</li>
+<li><a href="gates.html">Gates and the gate control list</a>: the cycle, entries, gate masks and commands.</li>
+<li><a href="frames.html">Frame times and guard bands</a>: the arithmetic behind every window.</li>
+<li><a href="streams.html">Streams, latency and sizing a schedule</a>: from what applications send to a
+  schedule.</li>
+<li><a href="linux.html">TSN on Linux</a>: taprio, offload modes, the tc commands, and sending with a
+  priority.</li>
+<li><a href="tutorial.html">Tutorial: planning a schedule</a>: a worked example with this planner.</li>
+<li><a href="glossary.html">Glossary</a>.</li>
+</ol>
+</body></html>

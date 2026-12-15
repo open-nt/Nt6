@@ -20,11 +20,11 @@
     \row
         \li Ubuntu 22.04, 24.04 and 26.04
         \li \c .deb
-        \li \c libnt6-dev, \c nt6-tools, \c nt6-linguist and \c nt6-designer
+        \li \c libnt6-dev, \c nt6-tools, \c nt6-linguist, \c nt6-designer and \c nt6-tsnplanner
     \row
         \li Enterprise Linux 9 and 10 (RHEL, Rocky Linux, AlmaLinux)
         \li \c .rpm
-        \li \c nt6-devel, \c nt6-tools, \c nt6-linguist and \c nt6-designer
+        \li \c nt6-devel, \c nt6-tools, \c nt6-linguist, \c nt6-designer and \c nt6-tsnplanner
     \row
         \li Arch Linux
         \li \c .pkg.tar.zst (pacman)
@@ -38,7 +38,9 @@
     \c nt6-linguist holds \c ntlupdate, \c ntlrelease and \c ntlconvert, which
     \c qt_add_translations() runs (see \l{nt-linguist.html}{Using Nt Linguist}),
     and \c nt6-designer holds the form editor \c ntdesigner and its library
-    (see \l{nt-designer.html}{Using Nt Designer}).
+    (see \l{nt-designer.html}{Using Nt Designer}). \c nt6-tsnplanner holds \c nttsnplanner, the window that plans
+    the gate schedule and streams of a time-sensitive network interface (see \l{nttsnplanner.html}{The TSN Planner});
+    it needs no other Nt package.
 
     The packages need a C++17 compiler and CMake 3.18 or newer to be useful, which
     the sections below install too. Nt is statically linked, so a program built with
@@ -141,7 +143,7 @@
     Use the file names for your release. To remove them again:
 
     \code
-    sudo apt remove libnt6-dev nt6-tools nt6-linguist nt6-designer
+    sudo apt remove libnt6-dev nt6-tools nt6-linguist nt6-designer nt6-tsnplanner
     \endcode
 
     On Ubuntu 22.04 the packaged CMake is 3.22, which is new enough. The libraries
@@ -180,7 +182,7 @@
     On Enterprise Linux 10 use the \c el10 files. To remove them again:
 
     \code
-    sudo dnf remove nt6-devel nt6-tools nt6-linguist nt6-designer
+    sudo dnf remove nt6-devel nt6-tools nt6-linguist nt6-designer nt6-tsnplanner
     \endcode
 
     The libraries are installed in \c{/usr/lib64}.

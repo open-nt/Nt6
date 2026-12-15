@@ -412,6 +412,12 @@ if(TARGET ntdesigner AND NOT CMAKE_CROSSCOMPILING)
         RENAME copyright
         COMPONENT Tool_ntdesigner)
 endif()
+if(TARGET nttsnplanner AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nt6-tsnplanner
+        RENAME copyright
+        COMPONENT Tool_nttsnplanner)
+endif()
 # The desktop tools on the desktops of Linux and the BSDs: their desktop entries, which open their files, and their
 # icon, the Nt logo, under the name of each entry (so that each package holds its own file). ntgltfview needs a file,
 # so its entry is only offered to open one.
@@ -428,6 +434,16 @@ if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
             RENAME org.open_nt.${_nt_tool}.svg
             COMPONENT Tool_${_nt_tool})
     endforeach()
+endif()
+# And nttsnplanner, which opens the JSON of a QTsnConfiguration, with an icon of its own under the same kind of name.
+if(TARGET nttsnplanner AND UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/org.open_nt.nttsnplanner.desktop
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
+        COMPONENT Tool_nttsnplanner)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/tsnplanner-icons/nttsnplanner.svg
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
+        RENAME org.open_nt.nttsnplanner.svg
+        COMPONENT Tool_nttsnplanner)
 endif()
 
 # "make uninstall" removes the files listed in install_manifest*.txt.

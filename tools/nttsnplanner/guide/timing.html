@@ -1,0 +1,51 @@
+<!-- MIT License - see LICENSE -->
+<html><head><title>Time and synchronisation</title></head><body>
+<h1>1. Time and synchronisation</h1>
+
+<p>A timetable only works if everyone's watch agrees. A gate schedule says "class 0 may send from 0 to 14&nbsp;µs of
+every millisecond". If a talker and the switch it is connected to disagree about when a millisecond starts by even
+20&nbsp;µs, the talker sends while the switch's gate is closed, and the frame waits a whole cycle. So the first job of
+every TSN network is to give all devices the same time.</p>
+
+<h2>gPTP (IEEE 802.1AS)</h2>
+
+<p>The <b>generalized Precision Time Protocol</b> is a profile of IEEE 1588 PTP. One device, the
+<b>grandmaster</b>, is chosen as the source of time (the best clock wins an election, the <i>best master clock
+algorithm</i>). It sends its time in <i>Sync</i> messages. Every link measures its own delay with
+<i>peer delay</i> messages, and every switch adds the time a Sync spent inside it, so each device can correct for the
+path. The result is typically agreement to within tens of nanoseconds across several hops.</p>
+
+<p>This precision needs <b>hardware timestamping</b>: the network card notes the exact moment a PTP frame passes
+the wire, instead of when software gets round to looking. Cards that do this have their own clock, the <b>PTP
+hardware clock</b> (PHC).</p>
+
+<h2>Clocks on Linux</h2>
+
+<ul>
+<li><b>The PHC</b> lives on the network card (<tt>/dev/ptp0</tt> and so on). <tt>ptp4l</tt>, from the linuxptp
+  project, runs gPTP and steers the PHC to the grandmaster's time. Run it with the gPTP profile, for example
+  <tt>ptp4l -i eth0 -f gPTP.cfg</tt>.</li>
+<li><b>The system clocks</b> live in the kernel. <tt>phc2sys</tt> copies the PHC's time to them, so that software
+  and the kernel's own schedulers see the network's time.</li>
+<li><b>CLOCK_TAI</b> is the system clock TSN uses. TAI (International Atomic Time) has no leap seconds, so a
+  schedule never jumps; it is currently 37 seconds ahead of UTC. When the kernel itself runs the schedule (software
+  scheduling), it reads CLOCK_TAI; when the card runs it (full offload), the card uses its PHC.</li>
+</ul>
+
+<p>Check that a card timestamps in hardware with <tt>ethtool -T eth0</tt>: look for
+<i>hardware-transmit</i>, <i>hardware-receive</i> and a <i>PTP Hardware Clock</i> number.</p>
+
+<h2>The base time</h2>
+
+<p>The schedule repeats every cycle, but it must also start at an agreed moment, so that every device's cycles line
+up. That moment is the <b>base time</b>, in nanoseconds of TAI since 1970. The cycles start at the base time and at
+every whole number of cycles after it. If the base time is in the past, as it usually is, the schedule simply starts
+at the next of those moments; this is why a base time of 0 means "line up with whole cycles of TAI", which every
+device with the same cycle time agrees on without further coordination.</p>
+
+<p>In the planner, the base time is on the <b>Interface</b> tab. Leave it at 0 unless you need the cycles of
+different devices offset from each other, for example to let a frame travel one hop before the next switch opens its
+window.</p>
+
+<p><i>Next:</i> <a href="classes.html">Priorities, traffic classes and queues</a></p>
+</body></html>

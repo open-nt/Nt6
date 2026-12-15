@@ -1,0 +1,72 @@
+<!-- MIT License - see LICENSE -->
+<html><head><title>TSN on Linux</title></head><body>
+<h1>6. TSN on Linux</h1>
+
+<p>On Linux, a gate schedule is installed on a network interface as a <b>queueing discipline</b> (qdisc) with the
+<tt>tc</tt> command. The <b>tc Commands</b> tab shows the commands for your plan; <b>File ▸ Export tc
+Commands</b> saves them as a shell script. Programs built with Nt can apply the same configuration directly with
+<tt>QTsnInterface::apply()</tt>.</p>
+
+<h2>The taprio qdisc</h2>
+
+<p><b>taprio</b> (time-aware priority) is Linux's 802.1Qbv scheduler. A typical command from the planner:</p>
+
+<pre>tc qdisc replace dev eth0 parent root handle 100 taprio num_tc 3 \
+    map 2 2 2 0 1 2 2 2 2 2 2 2 2 2 2 2 queues 1@0 1@1 1@2 \
+    base-time 0 sched-entry S 01 14000 sched-entry S 02 105000 \
+    sched-entry S 04 881000 cycle-time 1000000 flags 0x2</pre>
+
+<ul>
+<li><tt>num_tc 3</tt>: three traffic classes <i>(Interface: Traffic classes)</i></li>
+<li><tt>map …</tt>: the class of each priority 0 to 15 <i>(Interface: Priority map)</i></li>
+<li><tt>queues 1@0 …</tt>: the queues of each class <i>(Interface: Queues)</i></li>
+<li><tt>base-time 0</tt>: when the cycles start, in TAI nanoseconds <i>(Interface: Base time)</i></li>
+<li><tt>sched-entry S 01 14000</tt>: an entry: command, gate mask in hexadecimal, interval in nanoseconds <i>(Gate Control List)</i></li>
+<li><tt>cycle-time 1000000</tt>: the cycle, in nanoseconds <i>(Interface: Cycle time)</i></li>
+<li><tt>flags 0x2</tt>: the offload mode <i>(Interface: Offload)</i></li>
+</ul>
+
+<h2>Offload modes</h2>
+
+<ul>
+<li><b>Software scheduling</b> (no flags, <tt>clockid CLOCK_TAI</tt>): the kernel opens and closes the gates with
+  timers. It works with any card, but timer jitter of some microseconds blurs the edges of the windows. Good for
+  learning and for testing a plan.</li>
+<li><b>TxTime assist</b> (<tt>flags 0x1</tt> with a <b>TxTime delay</b>): the kernel works out when each frame
+  may go and stamps it with a launch time; an <b>ETF</b> qdisc on each queue then hands the frame to the card, which
+  sends it at that time. Needs a card with launch time support (such as an Intel i210).</li>
+<li><b>Full offload</b> (<tt>flags 0x2</tt>): the card runs the gate control list itself from its PTP hardware clock,
+  with nanosecond edges and no load on the processor. Needs a card and driver that support taprio offload (such as an
+  Intel i225 or i226, and many system-on-chip Ethernet controllers). If the command fails with "Operation not
+  supported", the card cannot do it.</li>
+</ul>
+
+<h2>Applying and checking</h2>
+
+<ol>
+<li>Synchronise the time first (see <a href="timing.html">Time and synchronisation</a>): <tt>ptp4l</tt> for the card's
+  clock and, for software and TxTime modes, <tt>phc2sys</tt> for CLOCK_TAI.</li>
+<li>Run the commands as root, or with the <tt>CAP_NET_ADMIN</tt> capability.</li>
+<li>Check what is installed with <tt>tc qdisc show dev eth0</tt>, and the counters with <tt>tc -s qdisc show dev
+  eth0</tt>.</li>
+<li>To go back to the default, <tt>tc qdisc del dev eth0 root</tt>.</li>
+</ol>
+
+<h2>Sending with a priority</h2>
+
+<p>The schedule only helps if each program's frames carry the right priority. In C or C++, before sending:</p>
+
+<pre>int priority = 3;   // the control loop: class 0 through the map
+setsockopt(fd, SOL_SOCKET, SO_PRIORITY, &amp;priority, sizeof priority);</pre>
+
+<p>With Nt, <tt>QTsnUdpSocket::setPriority()</tt> does the same, and <tt>QTsnUdpSocket</tt> also sends with launch
+times. Priorities 7 and above need <tt>CAP_NET_ADMIN</tt>. To carry the priority on the
+wire for switches, send through a VLAN interface whose egress QoS map turns it into a PCP value, for example
+<tt>ip link add link eth0 name eth0.10 type vlan id 10 egress-qos-map 3:3 4:4</tt>.</p>
+
+<p>A program with a period equal to the cycle should time its sends to just before its window opens: wake on
+CLOCK_TAI with <tt>clock_nanosleep()</tt> at the base time plus the window's offset, plus a whole number of cycles.
+With ETF, it can instead stamp each frame with its exact launch time (<tt>SO_TXTIME</tt>).</p>
+
+<p><i>Next:</i> <a href="tutorial.html">Tutorial: planning a schedule</a></p>
+</body></html>

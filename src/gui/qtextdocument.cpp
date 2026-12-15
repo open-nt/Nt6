@@ -57,8 +57,9 @@
         \c font with \c color, \c face and \c size, \c span, and \c a with
         \c href for a link.
     \li Tables become QTextTable frames: a row is a paragraph, with tabs
-        between its cells, laid out in columns. \c border, \c cellpadding
-        and \c cellspacing set the format of the table.
+        between its cells, laid out in columns whose text wraps to fit the
+        text width. \c border, \c cellpadding and \c cellspacing set the
+        format of the table.
     \li An \c img is an image in the text, with \c src, \c width,
         \c height, \c alt and \c title: one
         QChar::ObjectReplacementCharacter with a QTextImageFormat.
@@ -180,8 +181,9 @@ struct TableInfo {
     int column = 0; // while reading HTML: the cells of the current row so far
     QTextTableFormat format;
     // As laid out:
-    qreal x = 0;    // the left edge
-    qreal cell = 0; // the width of a column
+    qreal x = 0;               // the left edge
+    std::vector<qreal> edges;  // the left edge of each column, from the left edge of the table, and its right edge
+    std::vector<qreal> widths; // the width of the text of each column
     qreal bottom = 0;
     std::vector<qreal> rowTops;
 };
@@ -453,17 +455,54 @@ void QTextDocumentPrivate::ensureLayout() {
     const qreal available = wraps ? std::max<qreal>(1, textWidth - 2 * margin) : 1e7;
     qreal y = margin;
     qreal widest = 0;
-    // The columns of a table are as wide as its widest cell.
+    // The columns of a table, as in Qt and in browsers: each is at least as wide as its longest word and at most as
+    // wide as its longest cell. When the cells fit unwrapped they are not wrapped; when they do not, the width beyond
+    // the longest words goes to the columns in proportion to what they would need for their cells, and their text
+    // wraps. Cells are measured in bold, for the header cells.
     QFont bold = font;
     bold.setBold(true);
     const QFontMetricsF boldMetrics(bold);
     for (TableInfo &table : tables) {
-        qreal cell = 0;
-        for (int b = table.first; b <= table.last; ++b)
-            for (const QString &text : blocks[static_cast<std::size_t>(b)].text.split(QChar('\t')))
-                cell = std::max(cell, boldMetrics.horizontalAdvance(text));
+        const auto columns = static_cast<std::size_t>(std::max(1, table.columns));
+        std::vector<qreal> least(columns, 0), most(columns, 0);
+        for (int b = table.first; b <= table.last; ++b) {
+            const QStringList cells = blocks[static_cast<std::size_t>(b)].text.split(QChar('\t'));
+            for (qsizetype c = 0; c < cells.size() && static_cast<std::size_t>(c) < columns; ++c) {
+                const auto column = static_cast<std::size_t>(c);
+                for (const QString &line : cells.at(c).split(QChar(0x2028))) {
+                    most[column] = std::max(most[column], boldMetrics.horizontalAdvance(line));
+                    for (const QString &word : line.split(QChar(' '), Qt::SkipEmptyParts))
+                        least[column] = std::max(least[column], boldMetrics.horizontalAdvance(word));
+                }
+            }
+        }
         const qreal padding = table.format.cellPadding() + table.format.cellSpacing() / 2;
-        table.cell = std::ceil(cell + 2 * padding + table.format.border());
+        const qreal around = 2 * padding + table.format.border(); // what a column has beside its text
+        const QTextBlockFormat &rowFormat = blocks[static_cast<std::size_t>(table.first)].format;
+        const qreal indent =
+            rowFormat.leftMargin() +
+            (rowFormat.indent() + blocks[static_cast<std::size_t>(table.first)].listLevel) * kIndentStep;
+        const qreal room =
+            available - indent - rowFormat.rightMargin() - table.format.border() - around * static_cast<qreal>(columns);
+        qreal leastTotal = 0, mostTotal = 0;
+        for (std::size_t c = 0; c < columns; ++c) {
+            most[c] = std::max(most[c], least[c]);
+            leastTotal += least[c];
+            mostTotal += most[c];
+        }
+        table.widths.assign(columns, 0);
+        for (std::size_t c = 0; c < columns; ++c) {
+            if (!wraps || mostTotal <= room)
+                table.widths[c] = most[c];
+            else if (leastTotal >= room || mostTotal <= leastTotal)
+                table.widths[c] = least[c];
+            else
+                table.widths[c] = least[c] + (room - leastTotal) * (most[c] - least[c]) / (mostTotal - leastTotal);
+            table.widths[c] = std::ceil(table.widths[c]);
+        }
+        table.edges.assign(columns + 1, 0);
+        for (std::size_t c = 0; c < columns; ++c)
+            table.edges[c + 1] = table.edges[c] + table.widths[c] + around;
         table.rowTops.clear();
     }
     for (std::size_t index = 0; index < blocks.size(); ++index) {
@@ -483,8 +522,13 @@ void QTextDocumentPrivate::ensureLayout() {
         if (!block.layout)
             block.layout = std::make_unique<QTextLayout>();
         QTextLayout &layout = *block.layout;
-        if (layout.text() != block.text)
-            layout.setText(block.text);
+        // The cells of a table's row start new lines: their tabs are line breaks to the layout. Both are one
+        // character, so the positions in the text stay the same.
+        QString layoutText = block.text;
+        if (table)
+            layoutText.replace(QChar('\t'), QChar(0x2028));
+        if (layout.text() != layoutText)
+            layout.setText(layoutText);
         layout.setFont(font);
         if (block.text.contains(QChar::ObjectReplacementCharacter)) {
             // The layout gets the size that each image is shown at.
@@ -504,24 +548,40 @@ void QTextDocumentPrivate::ensureLayout() {
         }
         QTextOption blockOption = option;
         blockOption.setAlignment(format.alignment());
-        if (!wraps || table)
+        if (!wraps)
             blockOption.setWrapMode(QTextOption::NoWrap);
-        if (table)
-            blockOption.setTabStopDistance(table->cell);
+        else if (table) // a long word breaks rather than leave its cell
+            blockOption.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
         layout.setTextOption(blockOption);
         y += cellInset;
         layout.setPosition(QPointF(left, y));
         layout.beginLayout();
         qreal dy = 0;
-        bool first = true;
-        for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
-            const qreal indent = first ? format.textIndent() : 0;
-            // Without a text width a line is as wide as its text, so that nothing is moved by the alignment.
-            line.setLineWidth(std::max<qreal>(1, width - indent));
-            line.setPosition(QPointF(indent, dy));
-            dy += line.height();
-            widest = std::max(widest, left - margin + indent + line.naturalTextWidth() + format.rightMargin());
-            first = false;
+        if (table) {
+            // Each line in the column of its cell, under the lines of the cell before it; the row is as tall as its
+            // tallest cell.
+            const auto columns = table->widths.size();
+            std::vector<qreal> cellHeights(columns, 0);
+            for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+                const auto tabs = static_cast<std::size_t>(block.text.left(line.textStart()).count(QChar('\t')));
+                const std::size_t c = std::min(tabs, columns - 1);
+                line.setLineWidth(std::max<qreal>(1, table->widths[c]));
+                line.setPosition(QPointF(table->edges[c], cellHeights[c]));
+                cellHeights[c] += line.height();
+            }
+            for (const qreal h : cellHeights)
+                dy = std::max(dy, h);
+        } else {
+            bool first = true;
+            for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
+                const qreal indent = first ? format.textIndent() : 0;
+                // Without a text width a line is as wide as its text, so that nothing is moved by the alignment.
+                line.setLineWidth(std::max<qreal>(1, width - indent));
+                line.setPosition(QPointF(indent, dy));
+                dy += line.height();
+                widest = std::max(widest, left - margin + indent + line.naturalTextWidth() + format.rightMargin());
+                first = false;
+            }
         }
         layout.endLayout();
         if (block.rule)
@@ -533,7 +593,7 @@ void QTextDocumentPrivate::ensureLayout() {
         if (table) {
             y += cellInset - table->format.border();
             table->bottom = y;
-            widest = std::max(widest, table->x - margin + table->cell * table->columns);
+            widest = std::max(widest, table->x - margin + table->edges.back());
             if (static_cast<int>(index) == table->last)
                 y += table->format.border();
         }
@@ -2775,12 +2835,12 @@ void QTextDocument::drawContents(QPainter *painter, const QRectF &rect) {
         painter->setPen(QPen(brush.style() != Qt::NoBrush ? brush.color() : QColor(128, 128, 128), border));
         painter->setBrush(Qt::NoBrush);
         const qreal top = table.rowTops.front();
-        const qreal width = table.cell * table.columns;
+        const qreal width = table.edges.back();
         painter->drawRect(QRectF(table.x, top, width, table.bottom - top));
         for (std::size_t i = 1; i < table.rowTops.size(); ++i)
             painter->drawLine(QPointF(table.x, table.rowTops[i]), QPointF(table.x + width, table.rowTops[i]));
-        for (int c = 1; c < table.columns; ++c)
-            painter->drawLine(QPointF(table.x + c * table.cell, top), QPointF(table.x + c * table.cell, table.bottom));
+        for (std::size_t c = 1; c + 1 < table.edges.size(); ++c)
+            painter->drawLine(QPointF(table.x + table.edges[c], top), QPointF(table.x + table.edges[c], table.bottom));
     }
     painter->restore();
 }
@@ -3030,8 +3090,10 @@ QTextFrame *QTextFrame::parentFrame() const { return qobject_cast<QTextFrame *>(
 
     \differences
     The cells are not objects: there is no \c cellAt(), and rows and columns cannot be inserted, removed, merged
-    or split. All columns are as wide as the widest cell, cells do not wrap, and a row is one paragraph of the
-    document whose cells are parted by tabs.
+    or split. A row is one paragraph of the document whose cells are parted by tabs. The columns are sized as in
+    Qt: each is at least as wide as its longest word, and when the cells do not fit the text width the rest of the
+    width goes to the columns in proportion to their text, which wraps in its cell. The \c width of a table or a
+    cell is not read, and a cell is not given a background.
     \enddifferences
 
     \sa QTextTableFormat, QTextFrame

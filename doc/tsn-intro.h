@@ -229,5 +229,5 @@
     \row \li Traffic class \li A class of frames that share a queue, a gate and a shaper.
     \endtable
 
-    \sa {Using Nt Tsn}, {Nt Tsn C++ Classes}
+    \sa {TSN Concepts}, {Using Nt Tsn}, {nttsnplanner}, {Nt Tsn C++ Classes}
 */

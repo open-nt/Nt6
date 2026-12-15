@@ -1,0 +1,57 @@
+<!-- MIT License - see LICENSE -->
+<html><head><title>Frame times and guard bands</title></head><body>
+<h1>4. Frame times and guard bands</h1>
+
+<p>Every window must be long enough for the frames it carries. This chapter is the arithmetic.</p>
+
+<h2>How long a frame takes</h2>
+
+<p>A frame takes <i>bits ÷ link speed</i> to send. Ethernet adds to every frame more than its payload: the
+preamble and start delimiter (8 bytes), the header (14), the VLAN tag (4), the frame check sequence (4) and the
+gap that must follow every frame (12). That is 42 bytes, which the planner adds to each stream's <b>Frame (bytes)</b>.
+At 1&nbsp;Gbit/s one bit takes 1&nbsp;ns, so one byte takes 8&nbsp;ns:</p>
+
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th>Frame</th><th>On the wire</th><th>100 Mbit/s</th><th>1 Gbit/s</th><th>10 Gbit/s</th></tr>
+<tr><td>128 B</td><td>170 B</td><td>13.6 µs</td><td>1.36 µs</td><td>0.136 µs</td></tr>
+<tr><td>1400 B</td><td>1442 B</td><td>115.4 µs</td><td>11.54 µs</td><td>1.154 µs</td></tr>
+<tr><td>1522 B</td><td>1542 B*</td><td>123.4 µs</td><td>12.34 µs</td><td>1.234 µs</td></tr>
+</table>
+<p><small>128 bytes is a typical control message, 1400 bytes a video packet, and 1522 bytes the largest tagged frame.
+* 1522 bytes already include the header, tag and check sequence, so only the preamble and gap are added.</small></p>
+
+
+<p>Set the speed the planner works with as <b>Link speed</b> on the <b>Interface</b> tab. It is only used for this
+arithmetic, and is not saved in the plan.</p>
+
+<h2>Bandwidth</h2>
+
+<p>A stream's <b>bandwidth</b> is the bits of its frames per second: frame bytes on the wire × 8 × frames per period ÷
+the period. The Streams tab shows it in Mbit/s. A camera sending one 1400-byte frame every 125&nbsp;µs uses
+1442 × 8 ÷ 125&nbsp;µs = 92.3&nbsp;Mbit/s.</p>
+
+<h2>The guard band</h2>
+
+<p>A gate controls when a frame may <i>start</i>. Once started, a frame is sent to the end. Suppose the best-effort
+class starts a 1522-byte frame 5&nbsp;µs before the control window opens: at 1&nbsp;Gbit/s that frame runs 7&nbsp;µs
+into the control window, and the control frame waits for it. The protection is lost.</p>
+
+<p>The cure is a <b>guard band</b>: a time before each critical window in which no frame may start that would not
+finish in time. Cards that support 802.1Qbv work this out themselves for the frames in their queues, but the time is
+still lost from the link: in the worst case, a whole largest frame's time, 12.34&nbsp;µs at 1&nbsp;Gbit/s. The
+planner therefore sizes each window as the class's frames <i>plus</i> one guard band, and warns when a window is
+shorter than that.</p>
+
+<p>Guard bands are why very short cycles are expensive. At 1&nbsp;Gbit/s with a 100&nbsp;µs cycle and two critical
+windows, about a quarter of the link goes on guard bands alone. Frame preemption (IEEE 802.1Qbu with 802.3br)
+shrinks the guard band to the time of a short fragment, if the card and the switch both support it.</p>
+
+<h2>Putting it together</h2>
+
+<p>For each class, the planner adds up the time the class's streams need in one cycle (each stream's frames × the
+number of its periods that start in the cycle), adds a guard band for each window the class has, and compares that
+with the time the class's gate is open. The <b>Problems</b> list says when it does not fit, and the summary below it
+shows, for each class, how long its gate is open and how long its frames take.</p>
+
+<p><i>Next:</i> <a href="streams.html">Streams, latency and sizing a schedule</a></p>
+</body></html>

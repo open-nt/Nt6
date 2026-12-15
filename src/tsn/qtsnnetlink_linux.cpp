@@ -545,6 +545,9 @@ QList<std::pair<quint16, QByteArray>> attributesOf(const QByteArray &data, qsize
     return list;
 }
 
+// Where a generic netlink reply's attributes start: after the netlink and the generic netlink headers.
+constexpr qsizetype GenericPayload = static_cast<qsizetype>(MessageHeader) + static_cast<qsizetype>(GENL_HDRLEN);
+
 template <typename T> T valueOf(const QByteArray &data) {
     T v{};
     std::memcpy(&v, data.constData(), qMin(sizeof v, static_cast<std::size_t>(data.size())));
@@ -562,7 +565,7 @@ int ethtoolFamily(NetlinkSocket &socket, QString *error) {
     const int rc = socket.transact(familyQueryMessage("ethtool"), &reply, error);
     if (rc != 0)
         return -(rc < 0 ? EIO : rc);
-    for (const auto &a : attributesOf(reply, static_cast<qsizetype>(MessageHeader + GENL_HDRLEN))) {
+    for (const auto &a : attributesOf(reply, GenericPayload)) {
         if (a.first == CTRL_ATTR_FAMILY_ID)
             return valueOf<quint16>(a.second);
     }
@@ -627,10 +630,10 @@ QByteArray macMergeGetMessage(quint16 family, const QString &name) {
 }
 
 bool parseMacMergeReply(const QByteArray &reply, MacMergeState *state) {
-    if (reply.size() < static_cast<qsizetype>(MessageHeader + GENL_HDRLEN))
+    if (reply.size() < GenericPayload)
         return false;
     *state = MacMergeState();
-    for (const auto &a : attributesOf(reply, static_cast<qsizetype>(MessageHeader + GENL_HDRLEN))) {
+    for (const auto &a : attributesOf(reply, GenericPayload)) {
         switch (a.first) {
         case Netlink::EthtoolMmPmacEnabled:
             state->pmacEnabled = valueOf<quint8>(a.second) != 0;

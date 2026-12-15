@@ -302,6 +302,17 @@ static void testSmallerClasses() {
     CHECK(toolButton.whatsThis() == QStringLiteral("Opens a file"));
     open->setWhatsThis("Opens a file for editing");
     CHECK(toolButton.whatsThis() == QStringLiteral("Opens a file for editing"));
+    {
+        // A default action that is destroyed leaves the button without one (and is never read as a QAction while it
+        // is half destroyed).
+        QToolButton other;
+        auto *doomed = new QAction(QStringLiteral("Doomed"));
+        other.setDefaultAction(doomed);
+        CHECK(other.defaultAction() == doomed);
+        delete doomed;
+        CHECK(other.defaultAction() == nullptr);
+        CHECK(other.actions().isEmpty());
+    }
     QMenu menu;
     menu.addAction(open);
     int opened = 0;
@@ -410,12 +421,12 @@ static void testSystemTrayIcon() {
             if (name.startsWith(prefix))
                 service = name;
         CHECK(!service.isEmpty());
-        QDBusMessage get = QDBusMessage::createMethodCall(service, "/StatusNotifierItem",
-                                                          "org.freedesktop.DBus.Properties", "Get");
+        QDBusMessage get =
+            QDBusMessage::createMethodCall(service, "/StatusNotifierItem", "org.freedesktop.DBus.Properties", "Get");
         get.setArguments({QStringLiteral("org.kde.StatusNotifierItem"), QStringLiteral("Category")});
         QDBusPendingCallWatcher getWatcher(bus.asyncCall(get));
-        QDBusMessage activate = QDBusMessage::createMethodCall(service, "/StatusNotifierItem",
-                                                               "org.kde.StatusNotifierItem", "Activate");
+        QDBusMessage activate =
+            QDBusMessage::createMethodCall(service, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "Activate");
         activate.setArguments({0, 0});
         QDBusPendingCallWatcher activateWatcher(bus.asyncCall(activate));
         QElapsedTimer clock;
@@ -771,7 +782,8 @@ static void testLineEditExtras() {
     left.setCursorPosition(0);
     // Right aligned, the text sits at the right end: a point at the left is before it
     CHECK(edit.cursorPositionAt(QPoint(20, 15)) == 0 && left.cursorPositionAt(QPoint(20, 15)) == 1);
-    CHECK(edit.cursorPositionAt(QPoint(199, 15)) == 1 && edit.inputMethodQuery(Qt::ImCursorRectangle).toRect().left() > 150);
+    CHECK(edit.cursorPositionAt(QPoint(199, 15)) == 1 &&
+          edit.inputMethodQuery(Qt::ImCursorRectangle).toRect().left() > 150);
     const QSize before = left.sizeHint();
     left.setTextMargins(4, 2, 6, 3);
     CHECK(left.textMargins() == QMargins(4, 2, 6, 3) && left.sizeHint() == before + QSize(10, 5));
@@ -1019,7 +1031,8 @@ static void testMenuBarCornersAndTreeAnimation() {
     auto *right = new QWidget;
     right->setFixedSize(40, plain.height() + 10);
     bar.setCornerWidget(right);
-    CHECK(bar.cornerWidget() == right && bar.cornerWidget(Qt::TopRightCorner) == right && right->parentWidget() == &bar);
+    CHECK(bar.cornerWidget() == right && bar.cornerWidget(Qt::TopRightCorner) == right &&
+          right->parentWidget() == &bar);
     CHECK(bar.sizeHint() == QSize(plain.width() + 40, plain.height() + 10));
     auto *left = new QWidget;
     left->setFixedSize(30, 10);

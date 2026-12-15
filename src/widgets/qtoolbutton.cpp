@@ -136,6 +136,7 @@ void QToolButton::setDefaultAction(QAction *action) {
         return;
     QObject::disconnect(m_triggered);
     m_defaultAction = action;
+    m_defaultActionAddress = action;
     if (!action)
         return;
     if (!actions().contains(action))
@@ -167,11 +168,16 @@ void QToolButton::syncAction() {
     \reimp
 */
 void QToolButton::actionEvent(QActionEvent *event) {
-    if (event->type() == QEvent::ActionChanged && event->action() == m_defaultAction)
+    if (event->type() == QEvent::ActionChanged && m_defaultActionAddress && event->action() == m_defaultActionAddress)
         syncAction();
-    if (event->type() == QEvent::ActionRemoved && event->action() == m_defaultAction) {
+    // An action that is destroyed is removed with no action in the event: the default action went if the button no
+    // longer has it. Only addresses are compared, as the action may already be half destroyed.
+    if (event->type() == QEvent::ActionRemoved && m_defaultActionAddress &&
+        (event->action() == m_defaultActionAddress ||
+         (!event->action() && !actions().contains(const_cast<QAction *>(m_defaultActionAddress))))) {
         QObject::disconnect(m_triggered);
         m_defaultAction = nullptr;
+        m_defaultActionAddress = nullptr;
     }
     QAbstractButton::actionEvent(event);
 }

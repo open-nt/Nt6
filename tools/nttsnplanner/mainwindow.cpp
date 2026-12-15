@@ -75,6 +75,30 @@ QColor tint(int trafficClass) {
     return c;
 }
 
+// The text of an editable column of a stream's row.
+QString streamText(const QTsnStream &s, int column) {
+    switch (column) {
+    case NameColumn:
+        return s.name();
+    case DestinationColumn:
+        return s.destination().toString();
+    case PortColumn:
+        return QString::number(s.port());
+    case PriorityColumn:
+        return QString::number(s.priority());
+    case PeriodColumn:
+        return micro(s.period());
+    case FrameColumn:
+        return QString::number(s.maxFrameSize());
+    case FramesColumn:
+        return QString::number(s.framesPerPeriod());
+    case LatencyColumn:
+        return micro(s.maxLatency());
+    default:
+        return QString();
+    }
+}
+
 QTableWidgetItem *readOnly(const QString &text) {
     auto *item = new QTableWidgetItem(text);
     item->setFlags(item->flags() & ~Qt::ItemIsEditable);
@@ -290,14 +314,8 @@ void MainWindow::refresh() {
     m_streams->setRowCount(static_cast<int>(streams.size()));
     for (int row = 0; row < streams.size(); ++row) {
         const QTsnStream &s = streams.at(row);
-        m_streams->setItem(row, NameColumn, new QTableWidgetItem(s.name()));
-        m_streams->setItem(row, DestinationColumn, new QTableWidgetItem(s.destination().toString()));
-        m_streams->setItem(row, PortColumn, new QTableWidgetItem(QString::number(s.port())));
-        m_streams->setItem(row, PriorityColumn, new QTableWidgetItem(QString::number(s.priority())));
-        m_streams->setItem(row, PeriodColumn, new QTableWidgetItem(micro(s.period())));
-        m_streams->setItem(row, FrameColumn, new QTableWidgetItem(QString::number(s.maxFrameSize())));
-        m_streams->setItem(row, FramesColumn, new QTableWidgetItem(QString::number(s.framesPerPeriod())));
-        m_streams->setItem(row, LatencyColumn, new QTableWidgetItem(micro(s.maxLatency())));
+        for (int column = NameColumn; column <= LatencyColumn; ++column)
+            m_streams->setItem(row, column, new QTableWidgetItem(streamText(s, column)));
         const int tc = m_config.trafficClassForPriority(s.priority());
         auto *cls = readOnly(tc >= 0 ? QString::number(tc) : QStringLiteral("—"));
         if (tc >= 0)
@@ -402,7 +420,13 @@ void MainWindow::entryChanged(QTableWidgetItem *item) {
     }
     if (!ok) {
         statusBar()->showMessage(QStringLiteral("\"%1\" is not valid here").arg(item->text()), 4000);
-        refresh();
+        // Put the old value back in this item: the table is in the middle of telling us about it, so it must not be
+        // rebuilt here.
+        const QTsnSchedule::Entry old = m_config.schedule().entries().at(row);
+        m_updating = true;
+        item->setText(column == CommandColumn ? QLatin1String(commandNames[static_cast<int>(old.command)])
+                                              : micro(old.interval));
+        m_updating = false;
         return;
     }
     schedule.setEntries(entries);
@@ -476,13 +500,26 @@ void MainWindow::streamChanged(QTableWidgetItem *item) {
     }
     if (!ok) {
         statusBar()->showMessage(QStringLiteral("\"%1\" is not valid here").arg(text), 4000);
-        refresh();
+        // Put the old value back in this item; the table must not be rebuilt while it is telling us about it.
+        m_updating = true;
+        item->setText(streamText(m_config.streams().at(row), item->column()));
+        m_updating = false;
         return;
     }
     m_config.setStreams(streams);
     m_modified = true;
     updateTitle();
-    refresh(); // the class and bandwidth columns follow from what changed
+    // The class and bandwidth columns follow from what changed: update them in place.
+    m_updating = true;
+    const int tc = m_config.trafficClassForPriority(s.priority());
+    if (QTableWidgetItem *cls = m_streams->item(row, ClassColumn)) {
+        cls->setText(tc >= 0 ? QString::number(tc) : QStringLiteral("—"));
+        cls->setBackground(tc >= 0 ? QBrush(tint(tc)) : QBrush());
+    }
+    if (QTableWidgetItem *bw = m_streams->item(row, BandwidthColumn))
+        bw->setText(QString::number(static_cast<double>(s.bandwidth()) / 1e6, 'f', 1));
+    m_updating = false;
+    refreshDerived();
 }
 
 void MainWindow::settingsChanged() {

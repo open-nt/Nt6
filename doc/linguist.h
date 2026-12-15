@@ -29,7 +29,7 @@
 
     \image ntlinguist-light.png ntlinguist on a light desktop: a German TS file open, with the contexts on the left, the texts of MainWindow, the translation of the current text and a guess below it
 
-    The picture shows \l{ntlinguist}, the window in which translators fill in the TS files.
+    The picture shows \l{Using the Nt Linguist Window}{\c ntlinguist}, the window in which translators fill in the TS files.
 
     The tools are the \b{Nt Linguist} entry of the installer, which is selected by default, and the
     \c nt6-linguist package of the Linux distributions (\c{sudo apt install nt6-linguist} or
@@ -186,9 +186,9 @@
     \section1 Differences from Qt Linguist
 
     \list
-    \li \l{ntlinguist}, the Linguist window, does what Qt's Linguist does except the QML preview: Nt has no Qt Quick
+    \li \l{Using the Nt Linguist Window}{\c ntlinguist}, the Linguist window, does what Qt's Linguist does except the QML preview: Nt has no Qt Quick
         yet, so it shows the source of a \c .qml file with the message's line highlighted, as Qt's Linguist does with
-        the preview turned off. Its Help > Manual opens \l{ntlinguist}{its page} instead of Qt Assistant, and it keeps
+        the preview turned off. Its Help > Manual opens \l{Using the Nt Linguist Window}{its page} instead of Qt Assistant, and it keeps
         its settings under \c open-nt/ntlinguist. It is installed with Nt Linguist (\c nt6-linguist, and an option of
         its own in the installer), with a desktop entry that opens TS files.
     \li The language lists of the translation file and phrase book settings in \c ntlinguist are the languages and

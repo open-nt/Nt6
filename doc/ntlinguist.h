@@ -5,9 +5,11 @@
 
 /*!
     \page ntlinguist.html
-    \title ntlinguist
+    \title Using the Nt Linguist Window
     \ingroup tools
     \brief The Linguist window of Nt: translating TS files, as with Qt's Linguist.
+
+    \image tools/ntlinguist.svg The ntlinguist icon: two speech bubbles on the teal hexagon of the Nt logo
 
     \c ntlinguist is Nt's counterpart of Qt's Linguist, the window in which a translator fills in the TS files that
     \c ntlupdate writes. It reads and writes the same TS files as Qt's Linguist, so a translator can use either one.

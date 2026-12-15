@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Nt TSN Planner">
+<title>Nt TSN Planner</title>
+<polygon points="128,24 218,76 218,180 128,232 38,180 38,76" fill="#13977f" stroke="#13977f" stroke-width="24" stroke-linejoin="round"/>
+<rect x="58" y="85" width="140" height="6" rx="3" fill="#ffffff"/>
+<rect x="58" y="115" width="140" height="6" rx="3" fill="#ffffff"/>
+<rect x="58" y="145" width="140" height="6" rx="3" fill="#ffffff"/>
+<rect x="58" y="78" width="40" height="20" rx="6" fill="#ffffff"/>
+<rect x="102" y="108" width="52" height="20" rx="6" fill="#ffffff"/>
+<rect x="158" y="138" width="40" height="20" rx="6" fill="#ffffff"/>
+<circle cx="166" cy="166" r="32" fill="#ffffff" stroke="#13977f" stroke-width="9"/>
+<path d="M166 166V146M166 166h14" fill="none" stroke="#13977f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

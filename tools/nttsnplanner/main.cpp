@@ -3,6 +3,7 @@
 // nttsnplanner: plans the time-sensitive networking of an interface. It draws the gate schedule, sizes it from the
 // streams, checks the plan, and opens and saves the JSON that QTsnConfiguration reads on the device.
 #include "mainwindow.h"
+#include "ntapplogo.h"
 
 #include <QtCore/qcommandlineparser.h>
 #include <QtWidgets/qapplication.h>
@@ -13,6 +14,7 @@ int main(int argc, char **argv) {
     QApplication::setOrganizationName(QStringLiteral("open-nt"));
     QApplication::setApplicationDisplayName(QStringLiteral("TSN Planner"));
     QApplication::setApplicationVersion(QStringLiteral(NT_VERSION_STRING));
+    QApplication::setWindowIcon(NtTools::ntLogoIcon());
     QCommandLineParser parser;
     parser.setApplicationDescription(
         QStringLiteral("Plan the gate schedule and streams of a TSN interface, as JSON for QTsnConfiguration."));

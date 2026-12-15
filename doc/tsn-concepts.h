@@ -17,7 +17,7 @@
     it. It ends with a tutorial that plans a schedule step by step.
 
     Read \l{Time-Sensitive Networking Explained} first for the problem TSN solves, the family of standards and a
-    glossary. The examples use \l{nttsnplanner}, which has these chapters built in as its TSN guide: press \b F1 there
+    glossary. The examples use \l{Using Nt TSN Planner}{\c nttsnplanner}, which has these chapters built in as its TSN guide: press \b F1 there
     to open the chapter about the tab you are working on. \l{Using Nt Tsn} shows how to do the same from an Nt
     application.
 
@@ -581,5 +581,5 @@
     \li Make each program send with its priority, and check the counters with \c{tc -s qdisc}.
     \endlist
 
-    \sa {Time-Sensitive Networking Explained}, {Using Nt Tsn}, {nttsnplanner}
+    \sa {Time-Sensitive Networking Explained}, {Using Nt Tsn}, {Using Nt TSN Planner}
 */

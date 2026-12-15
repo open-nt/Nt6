@@ -1585,11 +1585,19 @@ target_include_directories(NtDesigner
 target_link_libraries(NtDesigner PUBLIC NtWidgets NtUiTools NtIcons PRIVATE NtSvg)
 nt_set_compile_options(NtDesigner)
 
-# The Nt logo (assets/nt-logo.svg) compiled into a desktop tool at :/nt/logo/nt-logo.svg, for its window icon
-# (tools/common/ntapplogo.h).
+# The Nt logo (assets/nt-logo.svg) compiled into a desktop tool at :/nt/logo/nt-logo.svg, for its about box, and the
+# tool's window icon (tools/common/ntapplogo.h): its own icon from assets/tool-icons/<icon>.svg when ICON names one,
+# drawn like the logo, or else the logo.
 function(nt_add_tool_logo target)
+    cmake_parse_arguments(_nt_logo "" "ICON" "" ${ARGN})
     nt_add_resources(${target} ntapplogo_${target} PREFIX /nt/logo
         BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/nt-logo.svg)
+    if(_nt_logo_ICON)
+        nt_add_resources(${target} ntappicon_${target} PREFIX /nt/logo
+            BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/tool-icons
+            FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/tool-icons/${_nt_logo_ICON}.svg)
+        target_compile_definitions(${target} PRIVATE NT_APP_ICON=":/nt/logo/${_nt_logo_ICON}.svg")
+    endif()
 endfunction()
 
 # ntdesigner: the form editor, a main window of form windows around NtDesigner. Its window is tested too.
@@ -2388,7 +2396,7 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
             tools/ntlinguist/validator.cpp)
         add_executable(ntlinguist tools/ntlinguist/main.cpp ${NT_LINGUIST_APP_SOURCES})
         target_include_directories(ntlinguist PRIVATE tools/ntlinguist tools/common)
-        nt_add_tool_logo(ntlinguist)
+        nt_add_tool_logo(ntlinguist ICON ntlinguist)
         target_compile_definitions(ntlinguist PRIVATE NT_VERSION_STRING="${NT_VERSION}")
         target_link_libraries(ntlinguist PRIVATE NtLinguistPrivate NtWidgets NtPrintSupport NtUiTools NtIcons NtSvg)
         # The tool bar icons, drawn by assets/linguist-icons/make_icons.py in the style of Nt Designer's.
@@ -2400,7 +2408,7 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
 
         add_executable(nt_linguist_app_tests tests/test_linguist_app.cpp ${NT_LINGUIST_APP_SOURCES})
         target_include_directories(nt_linguist_app_tests PRIVATE tools/ntlinguist tools/common)
-        nt_add_tool_logo(nt_linguist_app_tests)
+        nt_add_tool_logo(nt_linguist_app_tests ICON ntlinguist)
         target_compile_definitions(nt_linguist_app_tests PRIVATE NT_VERSION_STRING="${NT_VERSION}")
         target_link_libraries(nt_linguist_app_tests PRIVATE NtLinguistPrivate NtWidgets NtPrintSupport NtUiTools NtIcons NtSvg)
         nt_add_resources(nt_linguist_app_tests ntlinguisticons PREFIX /nt/linguist-icons
@@ -2421,9 +2429,10 @@ if(TARGET NtWidgets AND TARGET NtTsn AND NOT NT_ZEPHYR)
     # The TSN guide (Help > TSN Guide), compiled in.
     file(GLOB _nt_tsnplanner_guide CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/guide/*.html)
     add_executable(nttsnplanner tools/nttsnplanner/main.cpp ${NT_TSNPLANNER_APP_SOURCES})
-    target_include_directories(nttsnplanner PRIVATE tools/nttsnplanner)
+    target_include_directories(nttsnplanner PRIVATE tools/nttsnplanner tools/common)
     target_compile_definitions(nttsnplanner PRIVATE NT_VERSION_STRING="${NT_VERSION}")
-    target_link_libraries(nttsnplanner PRIVATE NtWidgets NtTsn)
+    target_link_libraries(nttsnplanner PRIVATE NtWidgets NtTsn NtSvg)
+    nt_add_tool_logo(nttsnplanner ICON nttsnplanner)
     nt_add_resources(nttsnplanner nttsnplannerguide PREFIX /nttsnplanner/guide
         BASE ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/guide FILES ${_nt_tsnplanner_guide})
     nt_set_compile_options(nttsnplanner)
@@ -2488,7 +2497,7 @@ if(TARGET NtDesigner)
 file(GLOB _nt_designer_icons CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons/*.svg)
 nt_add_resources(NtDesigner ntdesignericons PREFIX /nt/designer-icons
     BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons FILES ${_nt_designer_icons})
-nt_add_tool_logo(ntdesigner)
+nt_add_tool_logo(ntdesigner ICON ntdesigner)
 endif()
 
 # Nt Brand Icons: logos of social networks, operating systems and Linux distributions from Simple Icons (CC0, the logos are

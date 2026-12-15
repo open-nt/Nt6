@@ -5,9 +5,11 @@
 
 /*!
     \page nttsnplanner.html
-    \title nttsnplanner
+    \title Using Nt TSN Planner
     \ingroup tools
     \brief The TSN Planner: designing the gate schedule and streams of an interface, and checking them.
+
+    \image tools/nttsnplanner.svg The TSN Planner icon: three gate lanes and a clock on the teal hexagon of the Nt logo
 
     \c nttsnplanner plans the time-sensitive networking of one network interface. It draws one cycle of the gate
     schedule, sizes the schedule from the streams it has to carry, checks the plan as it changes, and opens and saves

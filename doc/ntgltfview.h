@@ -5,9 +5,11 @@
 
 /*!
     \page ntgltfview.html
-    \title ntgltfview
+    \title Using Nt glTF Viewer
     \ingroup tools
     \brief A viewer that shows a glTF 2.0 scene with hardware ray tracing, to check what Nt glTF loaded.
+
+    \image tools/ntgltfview.svg The ntgltfview icon: the Nt logo
 
     \c ntgltfview loads a \c .gltf or \c .glb file with \l{Using Nt glTF}{Nt glTF} and traces it with the Vulkan
     ray tracing pipeline (\c VK_KHR_ray_tracing_pipeline) in a QVulkanWindow. Each mesh of the default scene becomes
@@ -28,7 +30,14 @@
 
     \section1 The Window
 
-    The view sits in a main window. The \b File menu saves a screenshot (Ctrl+S asks where; F12 saves to the
+    Started with no file, from the command line or the applications menu, \c ntgltfview reopens the model opened
+    last. The first time, or when that file is gone, it shows three turning gears, as the old \c glxgears demo drew
+    them; the sidebar's slider and play button turn them. \b{File > Open} (Ctrl+O) opens a \c .gltf or \c .glb file, and \b{File > Open Recent}
+    lists the last ten files opened, newest first; the new scene takes the place of the old one in the same window.
+    The command line's pose, \c{--time}, \c{--rig} and \c{--joint} apply to the file given on it; a file opened from
+    the menu starts with the default view and its own rig, if one is next to it.
+
+    The view sits in a main window. The \b File menu also saves a screenshot (Ctrl+S asks where; F12 saves to the
     Pictures folder) and copies the camera pose as command line options (Ctrl+Shift+C). The \b View menu turns
     the ray traced shadows and reflections and DLSS on and off, turns the sun, switches between orbiting and
     flying, picks the start view, resets the camera, stops the automatic motion and sets its speed, sets the

@@ -11,6 +11,8 @@
 #include <QtCore/qstring.h>
 #include <QtCore/qstringlist.h>
 
+#include <QtTsn/qtsntimesync.h>
+
 class QTsnConfiguration;
 
 // The shared state of QTsnClock.
@@ -93,6 +95,12 @@ struct PreemptionState {
     int minFragmentSize = 0;
 };
 bool preemptionState(const QString &name, PreemptionState *state, QString *error);
+// --- Time synchronisation -----------------------------------------------------------------------
+
+// Asks the platform's gPTP daemon (ptp4l on Linux, Zephyr's gPTP stack) how the clock is synchronised. `serverPath`
+// and `domain` are for ptp4l; `timeoutMs` bounds each request.
+bool queryTimeSync(const QString &serverPath, int domain, int timeoutMs, QTsnTimeSync::Status *status, QString *error);
+
 // The tc command lines that would install `configuration` on Linux.
 QStringList trafficControlCommands(const QTsnConfiguration &configuration);
 

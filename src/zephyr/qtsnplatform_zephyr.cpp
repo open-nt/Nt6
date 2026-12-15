@@ -20,6 +20,9 @@
 #if defined(CONFIG_PTP_CLOCK)
 #include <zephyr/drivers/ptp_clock.h>
 #endif
+#if defined(CONFIG_NET_GPTP)
+#include <zephyr/net/gptp.h>
+#endif
 
 #include <cerrno>
 #include <cstring>
@@ -531,6 +534,35 @@ bool preemptionState(const QString &name, PreemptionState *state, QString *error
         state->minFragmentSize = (params.qbu_param.additional_fragment_size + 1) * 64 - 4;
 #endif
     return true;
+}
+
+// --- Time synchronisation -----------------------------------------------------------------------
+
+bool queryTimeSync(const QString &serverPath, int domain, int timeoutMs, QTsnTimeSync::Status *status, QString *error) {
+    // Zephyr's gPTP runs in the network stack; there is no daemon to ask.
+    ARG_UNUSED(serverPath);
+    ARG_UNUSED(domain);
+    ARG_UNUSED(timeoutMs);
+    *status = QTsnTimeSync::Status();
+#if defined(CONFIG_NET_GPTP)
+    net_ptp_time slaveTime{};
+    bool present = false;
+    if (gptp_event_capture(&slaveTime, &present) != 0) {
+        *error = QStringLiteral("gPTP has not synchronised the clock");
+        status->valid = true;
+        status->portState = QTsnTimeSync::Listening;
+        return true;
+    }
+    status->valid = true;
+    status->grandmasterPresent = present;
+    status->portState = present ? QTsnTimeSync::Slave : QTsnTimeSync::Master;
+    status->ingressTime =
+        static_cast<qint64>(slaveTime.second) * NanosecondsPerSecond + static_cast<qint64>(slaveTime.nanosecond);
+    return true;
+#else
+    *error = QStringLiteral("Zephyr was built without gPTP (CONFIG_NET_GPTP)");
+    return false;
+#endif
 }
 
 // --- Sockets --------------------------------------------------------------------------------------

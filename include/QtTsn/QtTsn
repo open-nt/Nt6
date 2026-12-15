@@ -12,4 +12,5 @@
 #include "qtsnstatistics.h"
 #include "qtsnstream.h"
 #include "qtsnstreamfilter.h"
+#include "qtsntimesync.h"
 #include "qtsnudpsocket.h"

@@ -781,12 +781,14 @@ add_library(NtTsn
     src/tsn/qtsncycletimer.cpp
     src/tsn/qtsninterface.cpp
     src/tsn/qtsnmonitor.cpp
+    src/tsn/qtsnptpmanagement.cpp
     src/tsn/qtsnredundantudpsocket.cpp
     src/tsn/qtsnschedule.cpp
     src/tsn/qtsnsequencerecovery.cpp
     src/tsn/qtsnstatistics.cpp
     src/tsn/qtsnstream.cpp
     src/tsn/qtsnstreamfilter.cpp
+    src/tsn/qtsntimesync.cpp
     src/tsn/qtsntrafficcontrol.cpp
     src/tsn/qtsnudpsocket.cpp
 )
@@ -810,7 +812,8 @@ if(NT_ZEPHYR)
 else()
     target_sources(NtTsn PRIVATE
         src/tsn/qtsnnetlink_linux.cpp
-        src/tsn/qtsnplatform_linux.cpp)
+        src/tsn/qtsnplatform_linux.cpp
+        src/tsn/qtsntimesync_linux.cpp)
 endif()
 nt_set_compile_options(NtTsn)
 endif()

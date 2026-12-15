@@ -22,12 +22,16 @@
         qWarning() << "missed" << cycles << "cycles," << frames << "frames dropped late";
     });
     connect(&monitor, &QTsnMonitor::clockOffsetExceeded, [](qint64 ns) { qWarning() << "clock off by" << ns; });
+    QTsnTimeSync sync;                                  // ptp4l's view of the grandmaster
+    monitor.setTimeSync(&sync);
+    connect(&monitor, &QTsnMonitor::synchronizedChanged, [](bool on) { qInfo() << "gPTP synchronised:" << on; });
     monitor.start();
     \endcode
 
     \differences
-    This class is part of Nt only; Qt has no TSN support. It does not read the state of ptp4l; the
-    offset is that of the clock from the system's TAI clock.
+    This class is part of Nt only; Qt has no TSN support. clockOffset() is that of the clock from
+    the system's TAI clock, which phc2sys keeps; the state of ptp4l comes from the QTsnTimeSync
+    given to setTimeSync(), asked once a sample in the event loop.
     \enddifferences
 
     \sa QTsnStatistics, QTsnClock
@@ -38,7 +42,11 @@ public:
     QTimer timer;
     QTsnClock clock;
     QTsnStatistics *statistics = nullptr;
+    QTsnTimeSync *timeSync = nullptr;
+    QTsnTimeSync::Status syncStatus;
     QTsnStatistics::Snapshot last;
+    qint64 syncThreshold = 1000;
+    bool synchronized = false;
     qint64 offset = 0;
     qint64 threshold = 0;
     bool haveSample = false;
@@ -99,6 +107,40 @@ void QTsnMonitor::setClockOffsetThreshold(qint64 nanoseconds) { d->threshold = n
     Returns the offset beyond which clockOffsetExceeded() is emitted, in nanoseconds.
 */
 qint64 QTsnMonitor::clockOffsetThreshold() const { return d->threshold; }
+
+/*!
+    Makes the monitor ask \a timeSync for the state of gPTP at each sample, or nothing if it is
+    null. It must outlive the monitor. Each request can block the event loop for its timeout, so
+    keep QTsnTimeSync::timeout() short.
+*/
+void QTsnMonitor::setTimeSync(QTsnTimeSync *timeSync) { d->timeSync = timeSync; }
+
+/*!
+    Returns the QTsnTimeSync the monitor asks, or null.
+*/
+QTsnTimeSync *QTsnMonitor::timeSync() const { return d->timeSync; }
+
+/*!
+    Sets the largest offset from the master, in nanoseconds, at which the clock still counts as
+    synchronised to \a nanoseconds. The default is 1000.
+*/
+void QTsnMonitor::setSyncOffsetThreshold(qint64 nanoseconds) { d->syncThreshold = qMax<qint64>(0, nanoseconds); }
+
+/*!
+    Returns the largest offset from the master at which the clock counts as synchronised.
+*/
+qint64 QTsnMonitor::syncOffsetThreshold() const { return d->syncThreshold; }
+
+/*!
+    Returns \c true if the last sample found gPTP synchronised within syncOffsetThreshold(), as
+    QTsnTimeSync::Status::isSynchronized() decides. Without a QTsnTimeSync it is \c false.
+*/
+bool QTsnMonitor::isSynchronized() const { return d->synchronized; }
+
+/*!
+    Returns the state of gPTP at the last sample.
+*/
+QTsnTimeSync::Status QTsnMonitor::timeSyncStatus() const { return d->syncStatus; }
 
 /*!
     Returns \c true if the monitor is sampling.
@@ -164,6 +206,18 @@ void QTsnMonitor::sample() {
         if (d->threshold > 0 && qAbs(offset) > d->threshold)
             emit clockOffsetExceeded(offset);
     }
+    if (d->timeSync) {
+        const QTsnTimeSync::Status s = d->timeSync->status();
+        const quint64 before = d->syncStatus.grandmasterIdentity;
+        d->syncStatus = s;
+        if (s.valid && s.grandmasterIdentity != before)
+            emit grandmasterChanged(s.grandmasterIdentity);
+        const bool synchronized = s.isSynchronized(d->syncThreshold);
+        if (synchronized != d->synchronized) {
+            d->synchronized = synchronized;
+            emit synchronizedChanged(synchronized);
+        }
+    }
     emit sampled();
 }
 
@@ -189,6 +243,20 @@ void QTsnMonitor::sample() {
     \fn void QTsnMonitor::clockOffsetExceeded(qint64 offset)
 
     This signal is emitted after each sample whose clock \a offset is beyond clockOffsetThreshold().
+*/
+
+/*!
+    \fn void QTsnMonitor::synchronizedChanged(bool synchronized)
+
+    This signal is emitted when a sample finds that gPTP gained or lost synchronisation;
+    \a synchronized is the new state.
+*/
+
+/*!
+    \fn void QTsnMonitor::grandmasterChanged(quint64 identity)
+
+    This signal is emitted when a sample finds a new grandmaster, whose clock identity is
+    \a identity; 0 means that none is known.
 */
 
 /*!

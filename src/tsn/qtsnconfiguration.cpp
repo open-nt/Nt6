@@ -46,6 +46,23 @@
     \c launchTime entries may also have \c deadline and \c offload. Members that are left out keep
     their defaults.
 
+    Frame preemption, the largest frame of each class and the filters of arriving streams have
+    members of their own:
+
+    \code
+    "preemption": {"preemptibleClasses": "0x6", "verify": true, "minFragmentSize": 60, "verifyTime": 10},
+    "maxSdu": [0, 0, 1500],
+    "streamFilters": [{"name": "control", "destination": "239.0.0.1", "port": 7000,
+                       "rate": 1100, "burst": 170, "maxSdu": 156,
+                       "gate": {"cycleTime": 1000000,
+                                "entries": [{"open": true, "interval": 100000},
+                                            {"open": false, "interval": 900000}]}}]
+    \endcode
+
+    A stream filter may also have \c vlan, \c priority, \c chain and \c hardwareOnly, and a gate
+    entry \c internalPriority and \c maxOctets. toYang() writes the same configuration with the IEEE
+    YANG modules, for a TSN bridge.
+
     \section1 Offload and the i.MX 95
 
     With \c SoftwareScheduling the kernel opens and closes the gates; it is accurate to tens of
@@ -89,6 +106,42 @@
     \c delta is how many nanoseconds before a frame's launch time the qdisc hands it to the driver.
     With \c deadlineMode the launch time is a deadline and the frame is sent at once; with
     \c offload the NIC sends at the launch time.
+*/
+
+/*!
+    \class QTsnConfiguration::FramePreemption
+    \inmodule NtTsn
+    \brief Frame preemption (IEEE 802.1Qbu and 802.3br): which traffic classes may be interrupted, and how
+    the link checks that its partner can.
+
+    A frame of an \e express class can interrupt a frame of a \e preemptible class, which is sent
+    in fragments around it. A scheduled window then needs a guard band of only one fragment instead
+    of one full frame of another class. Both ends of the link must support it: with \c verify the
+    MAC merge layer checks that the partner does before it preempts.
+*/
+
+/*!
+    \variable QTsnConfiguration::FramePreemption::preemptibleClasses
+    The preemptible traffic classes, one bit for each class (bit 0 for class 0); the others are
+    express. 0, the default, turns preemption off.
+*/
+
+/*!
+    \variable QTsnConfiguration::FramePreemption::verify
+    Whether the MAC merge layer verifies that the link partner supports preemption before it
+    preempts; \c true by default.
+*/
+
+/*!
+    \variable QTsnConfiguration::FramePreemption::minFragmentSize
+    The smallest fragment, other than the last, that the link partner can take, in bytes: 60, 124,
+    188 or 252 (802.3br's \c addFragSize 0 to 3); 60 by default.
+*/
+
+/*!
+    \variable QTsnConfiguration::FramePreemption::verifyTime
+    How long the MAC merge layer waits between verification frames, 1 to 128 milliseconds; 10 by
+    default.
 */
 
 /*!
@@ -295,6 +348,59 @@ QTsnConfiguration QTsnConfiguration::fromJson(const QByteArray &json, QString *e
         stream.setFramesPerPeriod(st.value(QLatin1String("framesPerPeriod")).toInt(1));
         c.m_streams.append(stream);
     }
+    if (o.contains(QLatin1String("preemption"))) {
+        const QJsonObject p = o.value(QLatin1String("preemption")).toObject();
+        if (!readMask(p.value(QLatin1String("preemptibleClasses")), &c.m_preemption.preemptibleClasses))
+            return fail(QStringLiteral("preemption.preemptibleClasses is not a mask"));
+        c.m_preemption.verify = p.value(QLatin1String("verify")).toBool(true);
+        c.m_preemption.minFragmentSize = p.value(QLatin1String("minFragmentSize")).toInt(60);
+        c.m_preemption.verifyTime = p.value(QLatin1String("verifyTime")).toInt(10);
+    }
+    for (const QJsonValue v : o.value(QLatin1String("maxSdu")).toArray())
+        c.m_maxSdu.append(v.toInt(-1));
+    for (const QJsonValue v : o.value(QLatin1String("streamFilters")).toArray()) {
+        const QJsonObject fo = v.toObject();
+        QTsnStreamFilter f;
+        f.setName(fo.value(QLatin1String("name")).toString());
+        if (fo.contains(QLatin1String("destination")))
+            f.setDestination(QHostAddress(fo.value(QLatin1String("destination")).toString()));
+        f.setPort(static_cast<quint16>(fo.value(QLatin1String("port")).toInt()));
+        f.setVlanId(fo.value(QLatin1String("vlan")).toInt(-1));
+        f.setPriority(fo.value(QLatin1String("priority")).toInt(-1));
+        qint64 rate = 0;
+        qint64 burst = 0;
+        if (!readTime(fo.value(QLatin1String("rate")), &rate) || !readTime(fo.value(QLatin1String("burst")), &burst))
+            return fail(QStringLiteral("a stream filter's rate or burst is not a number"));
+        f.setRate(rate);
+        f.setBurst(burst);
+        f.setMaxSdu(fo.value(QLatin1String("maxSdu")).toInt());
+        f.setChain(fo.value(QLatin1String("chain")).toInt());
+        f.setHardwareOnly(fo.value(QLatin1String("hardwareOnly")).toBool());
+        const QJsonObject g = fo.value(QLatin1String("gate")).toObject();
+        qint64 gt = 0;
+        if (!readTime(g.value(QLatin1String("baseTime")), &gt))
+            return fail(QStringLiteral("a stream gate's baseTime is not a time"));
+        f.setGateBaseTime(gt);
+        gt = 0;
+        if (!readTime(g.value(QLatin1String("cycleTime")), &gt))
+            return fail(QStringLiteral("a stream gate's cycleTime is not a time"));
+        f.setGateCycleTime(gt);
+        gt = 0;
+        if (!readTime(g.value(QLatin1String("cycleTimeExtension")), &gt))
+            return fail(QStringLiteral("a stream gate's cycleTimeExtension is not a time"));
+        f.setGateCycleTimeExtension(gt);
+        for (const QJsonValue ev : g.value(QLatin1String("entries")).toArray()) {
+            const QJsonObject e = ev.toObject();
+            QTsnStreamFilter::GateEntry entry;
+            entry.open = e.value(QLatin1String("open")).toBool(true);
+            if (!readTime(e.value(QLatin1String("interval")), &entry.interval))
+                return fail(QStringLiteral("a stream gate entry's interval is not a time"));
+            entry.internalPriority = e.value(QLatin1String("internalPriority")).toInt(-1);
+            entry.maxOctets = static_cast<qint64>(e.value(QLatin1String("maxOctets")).toDouble(-1));
+            f.setGateEntries(f.gateEntries() << entry);
+        }
+        c.m_filters.append(f);
+    }
     if (errorString)
         errorString->clear();
     return c;
@@ -374,6 +480,67 @@ QByteArray QTsnConfiguration::toJson() const {
             streams.append(st);
         }
         o.insert(QLatin1String("streams"), streams);
+    }
+    if (m_preemption != FramePreemption()) {
+        o.insert(QLatin1String("preemption"),
+                 QJsonObject{{QLatin1String("preemptibleClasses"),
+                              QStringLiteral("0x%1").arg(m_preemption.preemptibleClasses, 0, 16)},
+                             {QLatin1String("verify"), m_preemption.verify},
+                             {QLatin1String("minFragmentSize"), m_preemption.minFragmentSize},
+                             {QLatin1String("verifyTime"), m_preemption.verifyTime}});
+    }
+    if (!m_maxSdu.isEmpty()) {
+        QJsonArray sdu;
+        for (int v : m_maxSdu)
+            sdu.append(v);
+        o.insert(QLatin1String("maxSdu"), sdu);
+    }
+    if (!m_filters.isEmpty()) {
+        QJsonArray filters;
+        for (const QTsnStreamFilter &f : m_filters) {
+            QJsonObject fo;
+            if (!f.name().isEmpty())
+                fo.insert(QLatin1String("name"), f.name());
+            if (!f.destination().isNull())
+                fo.insert(QLatin1String("destination"), f.destination().toString());
+            if (f.port())
+                fo.insert(QLatin1String("port"), f.port());
+            if (f.vlanId() != -1)
+                fo.insert(QLatin1String("vlan"), f.vlanId());
+            if (f.priority() != -1)
+                fo.insert(QLatin1String("priority"), f.priority());
+            if (f.rate())
+                fo.insert(QLatin1String("rate"), timeValue(f.rate()));
+            if (f.burst())
+                fo.insert(QLatin1String("burst"), timeValue(f.burst()));
+            if (f.maxSdu())
+                fo.insert(QLatin1String("maxSdu"), f.maxSdu());
+            if (f.chain())
+                fo.insert(QLatin1String("chain"), f.chain());
+            if (f.isHardwareOnly())
+                fo.insert(QLatin1String("hardwareOnly"), true);
+            if (f.hasGate() || f.gateBaseTime() || f.gateCycleTime()) {
+                QJsonObject g;
+                g.insert(QLatin1String("baseTime"), timeValue(f.gateBaseTime()));
+                if (f.gateCycleTime())
+                    g.insert(QLatin1String("cycleTime"), timeValue(f.gateCycleTime()));
+                if (f.gateCycleTimeExtension())
+                    g.insert(QLatin1String("cycleTimeExtension"), timeValue(f.gateCycleTimeExtension()));
+                QJsonArray entries;
+                for (const QTsnStreamFilter::GateEntry &e : f.gateEntries()) {
+                    QJsonObject eo{{QLatin1String("open"), e.open}, {QLatin1String("interval"), timeValue(e.interval)}};
+                    if (e.internalPriority != -1)
+                        eo.insert(QLatin1String("internalPriority"), e.internalPriority);
+                    if (e.maxOctets != -1)
+                        eo.insert(QLatin1String("maxOctets"), static_cast<double>(e.maxOctets));
+                    entries.append(eo);
+                }
+                g.insert(QLatin1String("entries"), entries);
+                fo.insert(QLatin1String("gate"), g);
+            }
+            filters.append(fo);
+        }
+        o.insert(QLatin1String("streamFilters"), filters);
     }
     return QJsonDocument(o).toJson(QJsonDocument::Indented);
 }
@@ -485,6 +652,54 @@ void QTsnConfiguration::setCreditShaper(int trafficClass, const QTsnCreditShaper
 void QTsnConfiguration::removeCreditShaper(int trafficClass) { m_shapers.remove(trafficClass); }
 
 /*!
+    Returns the frame preemption settings. By default no class is preemptible.
+*/
+QTsnConfiguration::FramePreemption QTsnConfiguration::framePreemption() const { return m_preemption; }
+
+/*!
+    Sets the frame preemption settings to \a preemption. On Linux, apply() marks the traffic classes
+    express or preemptible in taprio or mqprio and turns on the interface's MAC merge layer, with
+    ethtool's netlink interface; on Zephyr it hands them to the driver's 802.1Qbu support.
+*/
+void QTsnConfiguration::setFramePreemption(const FramePreemption &preemption) { m_preemption = preemption; }
+
+/*!
+    Returns \c true if \a trafficClass is preemptible.
+*/
+bool QTsnConfiguration::isPreemptible(int trafficClass) const {
+    return trafficClass >= 0 && trafficClass < 32 && (m_preemption.preemptibleClasses >> trafficClass) & 1U;
+}
+
+/*!
+    Returns the largest service data unit of each traffic class (802.1Qbv's \c queueMaxSDU), in
+    bytes, one entry for each class; 0 is no limit. The list is empty when no class has a limit.
+*/
+QList<int> QTsnConfiguration::maxSdu() const { return m_maxSdu; }
+
+/*!
+    Sets the largest service data unit of each traffic class to \a bytes, one entry for each class,
+    or none. A frame of a class that is longer is dropped rather than sent, so that it can never
+    overrun its window. It needs a schedule: on Linux it is an option of taprio.
+*/
+void QTsnConfiguration::setMaxSdu(const QList<int> &bytes) { m_maxSdu = bytes; }
+
+/*!
+    Returns the largest service data unit of \a trafficClass, or 0 if it has no limit.
+*/
+int QTsnConfiguration::maxSdu(int trafficClass) const { return m_maxSdu.value(trafficClass); }
+
+/*!
+    Returns the filters of arriving streams (IEEE 802.1Qci).
+*/
+QList<QTsnStreamFilter> QTsnConfiguration::streamFilters() const { return m_filters; }
+
+/*!
+    Sets the filters of arriving streams to \a filters. On Linux, apply() installs them on the
+    ingress of the interface's \c clsact qdisc, in place of the filters it had in their chains.
+*/
+void QTsnConfiguration::setStreamFilters(const QList<QTsnStreamFilter> &filters) { m_filters = filters; }
+
+/*!
     Returns the streams the configuration is planned for.
 */
 QList<QTsnStream> QTsnConfiguration::streams() const { return m_streams; }
@@ -552,6 +767,37 @@ QStringList QTsnConfiguration::validate() const {
         if (!it.value().isValid())
             problems << QStringLiteral("the shaper of traffic class %1 is not valid").arg(it.key());
     }
+    const quint32 allClasses = m_trafficClasses >= 32 ? 0xffffffffU : (1U << qBound(0, m_trafficClasses, 31)) - 1;
+    if (m_preemption.preemptibleClasses) {
+        if (m_preemption.preemptibleClasses & ~allClasses)
+            problems << QStringLiteral("preemptible classes 0x%1 name a traffic class that does not exist")
+                            .arg(m_preemption.preemptibleClasses, 0, 16);
+        if ((m_preemption.preemptibleClasses & allClasses) == allClasses)
+            problems << QStringLiteral("every traffic class is preemptible; at least one must be express");
+        if (m_preemption.minFragmentSize != 60 && m_preemption.minFragmentSize != 124 &&
+            m_preemption.minFragmentSize != 188 && m_preemption.minFragmentSize != 252)
+            problems << QStringLiteral("the minimum fragment size is %1; it must be 60, 124, 188 or 252")
+                            .arg(m_preemption.minFragmentSize);
+        if (m_preemption.verifyTime < 1 || m_preemption.verifyTime > 128)
+            problems << QStringLiteral("the verify time is %1 ms; it must be 1 to 128").arg(m_preemption.verifyTime);
+    }
+    if (!m_maxSdu.isEmpty()) {
+        if (m_maxSdu.size() != m_trafficClasses)
+            problems << QStringLiteral("%1 max SDU entries for %2 traffic classes")
+                            .arg(m_maxSdu.size())
+                            .arg(m_trafficClasses);
+        for (qsizetype i = 0; i < m_maxSdu.size(); ++i) {
+            if (m_maxSdu.at(i) < 0 || m_maxSdu.at(i) > 65535)
+                problems << QStringLiteral("the max SDU of traffic class %1 is %2").arg(i).arg(m_maxSdu.at(i));
+        }
+        bool any = false;
+        for (int v : m_maxSdu)
+            any = any || v > 0;
+        if (any && m_schedule.isEmpty())
+            problems << QStringLiteral("a max SDU needs a schedule");
+    }
+    for (const QTsnStreamFilter &f : m_filters)
+        problems << f.validate();
     for (const QTsnStream &s : m_streams) {
         if (!s.isValid()) {
             problems << QStringLiteral("stream \"%1\" is not valid").arg(s.name());
@@ -586,5 +832,6 @@ bool operator==(const QTsnConfiguration &a, const QTsnConfiguration &b) noexcept
     return a.m_interface == b.m_interface && a.m_trafficClasses == b.m_trafficClasses &&
            a.m_priorityMap == b.m_priorityMap && a.m_queues == b.m_queues && a.m_offload == b.m_offload &&
            a.m_txTimeDelay == b.m_txTimeDelay && a.m_schedule == b.m_schedule && a.m_launchTimes == b.m_launchTimes &&
-           a.m_shapers == b.m_shapers && a.m_streams == b.m_streams;
+           a.m_shapers == b.m_shapers && a.m_streams == b.m_streams && a.m_maxSdu == b.m_maxSdu &&
+           a.m_filters == b.m_filters && a.m_preemption == b.m_preemption;
 }

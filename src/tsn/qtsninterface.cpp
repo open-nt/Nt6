@@ -45,6 +45,22 @@ using namespace QtTsnPrivate;
     (\c sch_taprio, \c sch_mqprio, \c sch_etf and \c sch_cbs). trafficControlCommands() gives the
     tc(8) commands that do the same, for a log or a script.
 
+    \section1 Frame preemption and stream filters
+
+    A configuration that names preemptible traffic classes (QTsnConfiguration::FramePreemption)
+    marks them on the root qdisc and turns on the interface's MAC merge layer through ethtool's
+    netlink interface, with verification of the link partner if asked. preemptionStatus() reads
+    back whether frames are being preempted. Per-class maximum frame sizes
+    (QTsnConfiguration::setMaxSdu()) go to taprio.
+
+    Stream filters (QTsnStreamFilter, 802.1Qci) go to the interface's ingress: apply() adds the
+    \c clsact qdisc if it is missing, removes the filters already in each tc chain that the
+    configuration uses, and adds a flower filter with gate and police actions for each stream.
+    reset() leaves them in place, since other programs may use the same qdisc;
+    resetStreamFilters() removes them. Drivers that offload flower, gate and police (such as the
+    NXP ENETC and Microchip LAN966x switch drivers) run them in hardware; elsewhere they run in
+    software, except a filter marked hardware-only.
+
     \section1 On Zephyr
 
     Zephyr has no qdiscs: its Ethernet drivers do the shaping themselves, and apply() hands each part
@@ -56,6 +72,10 @@ using namespace QtTsnPrivate;
     \c SoftwareScheduling is taken as \c FullOffload. The priority map is fixed when Zephyr is
     built (\c CONFIG_NET_TC_TX_COUNT and the mapping chosen with it), so apply() checks that the
     configuration's map agrees with it for priorities 0 to 7.
+
+    Frame preemption goes to the driver's 802.1Qbu support (\c CONFIG_NET_QBU). Zephyr has no
+    request for per-class maximum frame sizes or stream filters, so apply() refuses a configuration
+    that has them.
 
     In Zephyr 4.5 the scheduling and shaping offloads come from the NETC switch of the NXP i.MX
     RT1180 and i.MX 95 (Qbv on its DSA ports, \c CONFIG_NET_QBV). The ENET controllers of the
@@ -86,9 +106,56 @@ using namespace QtTsnPrivate;
     \value HardwareScheduling The NIC runs a gate schedule (802.1Qbv) itself.
     \value HardwareCreditShaping The NIC runs credit-based shapers (802.1Qav) itself.
     \value HardwareLaunchTime The NIC sends each frame at its launch time.
+    \value FramePreemption The NIC has a MAC merge layer, so it can preempt frames (IEEE 802.1Qbu and 802.3br).
 
-    The last three are reported on Zephyr, whose Ethernet drivers say what they offload. On Linux
-    they are never set: a driver's support shows when apply() asks for it.
+    HardwareScheduling, HardwareCreditShaping and HardwareLaunchTime are reported on Zephyr, whose
+    Ethernet drivers say what they offload. On Linux they are never set: a driver's support shows
+    when apply() asks for it. FramePreemption is reported on both: on Linux when ethtool's netlink
+    interface answers for the interface's MAC merge layer.
+*/
+
+/*!
+    \enum QTsnInterface::VerifyStatus
+
+    Where the MAC merge layer is in checking that the link partner can take preempted frames.
+
+    \value VerifyUnknown The driver does not say.
+    \value VerifyInitial Verification has not started.
+    \value Verifying Verification frames are being sent.
+    \value VerifySucceeded The partner answered: frames are preempted.
+    \value VerifyFailed The partner did not answer: frames are not preempted.
+    \value VerifyDisabled Verification is off; frames are preempted without it.
+*/
+
+/*!
+    \class QTsnInterface::PreemptionStatus
+    \inmodule NtTsn
+    \brief The state of an interface's frame preemption, as preemptionStatus() reads it.
+*/
+
+/*!
+    \variable QTsnInterface::PreemptionStatus::supported
+    Whether the interface has a MAC merge layer.
+*/
+
+/*!
+    \variable QTsnInterface::PreemptionStatus::enabled
+    Whether preemption is turned on, for sending and receiving.
+*/
+
+/*!
+    \variable QTsnInterface::PreemptionStatus::active
+    Whether frames are being preempted now: preemption is on and verification succeeded or is off.
+*/
+
+/*!
+    \variable QTsnInterface::PreemptionStatus::verifyStatus
+    Where verification of the link partner is.
+*/
+
+/*!
+    \variable QTsnInterface::PreemptionStatus::minFragmentSize
+    The smallest fragment sent, in bytes, or 0 if it is not known.
 */
 
 /*!
@@ -184,6 +251,8 @@ QTsnInterface::Capabilities QTsnInterface::capabilities() const {
         caps |= HardwareCreditShaping;
     if (info.offloads & OffloadLaunchTime)
         caps |= HardwareLaunchTime;
+    if (info.offloads & OffloadPreemption)
+        caps |= FramePreemption;
     if (info.clockIndex >= 0)
         caps |= HardwareClock;
     if (info.transmitQueues > 1)
@@ -210,8 +279,9 @@ bool QTsnInterface::setHardwareTimestamping(bool transmit, bool receive) {
 /*!
     Replaces the interface's qdiscs with those of \a configuration and returns \c true, or returns
     \c false and sets errorString() if the configuration is not valid or the kernel refuses it. The
-    interface name of \a configuration is not used; this interface is. A failure part way can leave
-    the root qdisc in place without all of its children; reset() clears it.
+    interface name of \a configuration is not used; this interface is. Frame preemption and stream
+    filters in the configuration are applied too. A failure part way can leave the root qdisc in
+    place without all of its children; reset() clears it.
 */
 bool QTsnInterface::apply(const QTsnConfiguration &configuration) {
     m_errorString.clear();
@@ -239,8 +309,10 @@ bool QTsnInterface::apply(const QTsnConfiguration &configuration) {
 }
 
 /*!
-    Removes the interface's root qdisc, so that the kernel's default takes over again, and returns
-    \c true, or returns \c false and sets errorString(). Removing a qdisc that is not there succeeds.
+    Removes the interface's root qdisc, so that the kernel's default takes over again, turns frame
+    preemption off where the interface has it, and returns \c true, or returns \c false and sets
+    errorString(). Removing a qdisc that is not there succeeds. Stream filters stay; see
+    resetStreamFilters().
 */
 bool QTsnInterface::reset() {
     m_errorString.clear();
@@ -253,8 +325,44 @@ bool QTsnInterface::reset() {
 }
 
 /*!
+    Removes the stream filters (QTsnStreamFilter) of tc chain \a chain from the interface's ingress
+    and returns \c true, or returns \c false and sets errorString(). reset() leaves them in place,
+    as other programs may also use the \c clsact qdisc. On Zephyr, which has no stream filters,
+    there is nothing to remove.
+*/
+bool QTsnInterface::resetStreamFilters(int chain) {
+    m_errorString.clear();
+    InterfaceInfo info;
+    if (!interfaceInfo(m_name, &info)) {
+        m_errorString = QStringLiteral("%1: no such interface").arg(m_name);
+        return false;
+    }
+    return QtTsnPrivate::resetStreamFilters(m_name, info, chain, &m_errorString);
+}
+
+/*!
+    Returns the state of the interface's frame preemption: whether it has a MAC merge layer, whether
+    preemption is on, and whether the link partner was verified. On failure the status is empty and
+    errorString() says why; an interface without a MAC merge layer is not a failure.
+*/
+QTsnInterface::PreemptionStatus QTsnInterface::preemptionStatus() {
+    m_errorString.clear();
+    PreemptionState state;
+    PreemptionStatus status;
+    if (!QtTsnPrivate::preemptionState(m_name, &state, &m_errorString))
+        return status;
+    status.supported = state.supported;
+    status.enabled = state.enabled;
+    status.active = state.active;
+    status.verifyStatus = static_cast<VerifyStatus>(qBound(0, state.verifyStatus, 5));
+    status.minFragmentSize = state.minFragmentSize;
+    return status;
+}
+
+/*!
     Returns the tc(8) commands that install \a configuration on its interface on Linux, as apply()
-    does there. They are the same on every platform, for documentation and logs.
+    does there, with the ethtool(8) command that turns on frame preemption when it asks for it. They
+    are the same on every platform, for documentation and logs.
 */
 QStringList QTsnInterface::trafficControlCommands(const QTsnConfiguration &configuration) {
     return QtTsnPrivate::trafficControlCommands(configuration);

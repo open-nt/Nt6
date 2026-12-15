@@ -7,14 +7,17 @@
     \page nt-tsn.html
     \title Using Nt Tsn
     \ingroup guides
-    \brief Time-sensitive networking: gPTP time, gate schedules, credit-based shapers and launch-time sockets on Linux.
+    \brief Time-sensitive networking: gPTP time, gate schedules, shapers, frame preemption, stream filters, redundancy and launch-time sockets.
 
     Time-sensitive networking (TSN) lets control loops, voice and video share one Ethernet network
     with ordinary traffic and still arrive on time. Every device keeps the same time with gPTP
     (IEEE 802.1AS); each port opens and closes a gate for each traffic class on a schedule that
     repeats every cycle (IEEE 802.1Qbv); classes of audio and video are spread out by credit-based
-    shapers (IEEE 802.1Qav); and a frame can carry the moment it should leave. Nt Tsn gives an
-    application all of that, on Linux and on Zephyr. Link with \c Nt::Tsn; it is Nt only, as Qt
+    shapers (IEEE 802.1Qav); and a frame can carry the moment it should leave. Long frames can be
+    interrupted for urgent ones (frame preemption, IEEE 802.1Qbu and 802.3br), arriving streams are
+    held to their windows and rates (per-stream filtering and policing, IEEE 802.1Qci), and a stream
+    can be sent over two paths at once so that losing one costs nothing (frame replication and
+    elimination, IEEE 802.1CB). Nt Tsn gives an application all of that, on Linux and on Zephyr. Link with \c Nt::Tsn; it is Nt only, as Qt
     has no TSN support.
 
     New to TSN? \l{Time-Sensitive Networking Explained} introduces the ideas, the standards and
@@ -38,16 +41,24 @@
     \li QTsnConfiguration is the plan for one interface: how many traffic classes, which socket
         priority goes to which class, which hardware queues each class uses, the gate schedule
         (QTsnSchedule), launch-time and credit-based shaping (QTsnCreditShaper) per class, and the
-        streams (QTsnStream) it was planned for. It reads and writes JSON, so a planning tool can
-        produce it, and validate() checks it before it reaches the kernel, including whether each
-        stream fits its windows.
+        streams (QTsnStream) it was planned for. It also says which classes are preemptible, the
+        largest frame of each class, and the filters (QTsnStreamFilter) that police arriving
+        streams. It reads and writes JSON, so a planning tool can produce it, and YANG
+        (toYang(), fromYang()) for a TSN bridge configured over NETCONF or RESTCONF; validate()
+        checks it before it reaches the kernel, including whether each stream fits its windows.
     \li QTsnInterface reports what a network card can do (queues, link speed, hardware timestamps,
         PTP hardware clock) and apply() installs a configuration: it replaces the root qdisc with
         \c taprio (or \c mqprio without a schedule) and adds \c etf and \c cbs to the queues that
         need them, over rtnetlink. Depending on QTsnConfiguration::Offload, the kernel or the card
-        runs the schedule.
-    \li QTsnMonitor samples what the real-time thread reports, and the offset between the card's
-        clock and the system's, and emits signals when deadlines are missed or the clocks drift.
+        runs the schedule. It also turns on the MAC merge layer for frame preemption and installs
+        the stream filters on the ingress side, and preemptionStatus() reports whether the link
+        partner agreed to preemption.
+    \li QTsnTimeSync asks the gPTP daemon (ptp4l on Linux, the gPTP stack on Zephyr) whether the
+        clock is synchronised: the port state, the grandmaster, the offset from it and the path
+        delay.
+    \li QTsnMonitor samples what the real-time thread reports, the offset between the card's
+        clock and the system's and, with a QTsnTimeSync, the gPTP status, and emits signals when
+        deadlines are missed, the clocks drift, synchronisation is lost or the grandmaster changes.
     \endlist
 
     \section2 The data plane
@@ -64,7 +75,10 @@
     \li QTsnUdpSocket sends each datagram with a priority, which chooses its traffic class, and a
         launch time, at which the kernel or the card sends it. QTsnSchedule::nextGateOpen() gives
         the start of the next window to use as that time. Received datagrams come with the time
-        they arrived.
+        they arrived, and with transmit timestamps the socket reports when each datagram left.
+    \li QTsnRedundantUdpSocket sends each datagram over two or more paths with a sequence number,
+        and QTsnSequenceRecovery passes the first copy of each and drops the rest (802.1CB), so a
+        stream survives the loss of a path.
     \endlist
 
     \section2 Between the two
@@ -94,6 +108,21 @@
     \row \li Launch time
          \li \c SO_TXTIME by \c CLOCK_TAI, with drop reports
          \li \c SO_TXTIME by the PTP clock, on drivers with \c ETHERNET_TXTIME; no drop reports
+    \row \li Frame preemption
+         \li \c fp in taprio or mqprio, and the MAC merge layer through ethtool's netlink
+         \li The driver's 802.1Qbu offload (\c ETHERNET_QBU), on the i.MX RT1180 and i.MX 95 NETC switch
+    \row \li Largest frame of a class
+         \li taprio's \c max-sdu
+         \li Refused: no driver offers it
+    \row \li Stream filters (802.1Qci)
+         \li \c clsact with \c flower filters and the \c gate and \c police actions, offloaded where the switch can
+         \li Refused: Zephyr has no API for them
+    \row \li gPTP status
+         \li ptp4l's management messages over its Unix socket
+         \li Zephyr's gPTP stack
+    \row \li Transmit timestamps
+         \li \c SO_TIMESTAMPING from the error queue
+         \li Refused: Zephyr's sockets have no error queue
     \row \li Source \li \c{src/tsn/*_linux.cpp} \li \c{src/zephyr/qtsnplatform_zephyr.cpp}
     \endtable
 
@@ -121,6 +150,10 @@
     \c etf and \c cbs qdiscs on the queues that ask for them, over rtnetlink. The kernel's own
     message comes back in errorString() when it refuses, for example an offload the driver lacks.
     Run ptp4l on the interface and phc2sys to keep the system's TAI clock in step with it.
+
+    To hand the same plan to a TSN switch, write it with toYang() and send it with the switch's
+    NETCONF or RESTCONF client; the gate schedule, the largest frames, the priority map and which
+    priorities are preemptible go in the IEEE 802.1Q modules.
 
     \section1 The real-time loop
 
@@ -170,6 +203,10 @@
              802.1Qbv, 802.1Qav or launch time.
     \row \li NXP i.MX RT1180, i.MX 95 (Cortex-M), Zephyr \li 802.1Qbv on the DSA ports of the NETC
              switch (\c CONFIG_NET_QBV).
+    \row \li NXP i.MX 95 (NETC), Linux \li Also frame preemption on the ENETC ports and the switch, and
+             stream filters offloaded to the switch (\c hardwareOnly filters).
+    \row \li Microchip LAN966x, LAN969x \li gPTP, \c taprio and \c cbs offload, frame preemption and
+             stream filters with gates and policers through the switch's Linux driver: \c FullOffload.
     \row \li NVIDIA Jetson AGX Orin \li gPTP on the MGBE (10GbE) port with linuxptp. Its driver
              sets scheduled traffic through a private ioctl rather than tc, so Nt Tsn runs the
              schedule in software there.
@@ -177,8 +214,9 @@
 
     \section1 Plans
 
-    Linux and Zephyr are done. Next come the configuration of TSN switches over NETCONF and YANG
-    (802.1Qcc), tools to plan schedules and streams and to watch them run, and a backend for the TSN
+    Linux and Zephyr are done, with frame preemption, stream filters, frame replication and
+    elimination, gPTP status, transmit timestamps and YANG. Next come a NETCONF or RESTCONF client to
+    send the YANG to a switch, a raw Ethernet socket for IEEE 1722 streams, and a backend for the TSN
     ioctl of the Jetson AGX Orin's \c nvethernet driver.
 
     \sa {Time-Sensitive Networking Explained}, {TSN Concepts}, {Nt Tsn C++ Classes}

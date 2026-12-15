@@ -18,9 +18,20 @@ public:
         MultipleQueues = 0x10,
         HardwareScheduling = 0x20,
         HardwareCreditShaping = 0x40,
-        HardwareLaunchTime = 0x80
+        HardwareLaunchTime = 0x80,
+        FramePreemption = 0x100
     };
     Q_DECLARE_FLAGS(Capabilities, Capability)
+
+    enum VerifyStatus { VerifyUnknown, VerifyInitial, Verifying, VerifySucceeded, VerifyFailed, VerifyDisabled };
+
+    struct PreemptionStatus {
+        bool supported = false;
+        bool enabled = false;
+        bool active = false;
+        VerifyStatus verifyStatus = VerifyUnknown;
+        int minFragmentSize = 0;
+    };
 
     explicit QTsnInterface(const QString &name = QString());
 
@@ -39,6 +50,8 @@ public:
     bool setHardwareTimestamping(bool transmit, bool receive);
     bool apply(const QTsnConfiguration &configuration);
     bool reset();
+    bool resetStreamFilters(int chain = 0);
+    PreemptionStatus preemptionStatus();
     static QStringList trafficControlCommands(const QTsnConfiguration &configuration);
 
     QString errorString() const;

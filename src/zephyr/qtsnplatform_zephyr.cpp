@@ -20,6 +20,9 @@
 #if defined(CONFIG_PTP_CLOCK)
 #include <zephyr/drivers/ptp_clock.h>
 #endif
+#if defined(CONFIG_NET_GPTP)
+#include <zephyr/net/gptp.h>
+#endif
 
 #include <cerrno>
 #include <cstring>
@@ -96,6 +99,14 @@ int setQav(struct net_if *iface, struct ethernet_req_params *params) {
 
 int setTxTime(struct net_if *iface, struct ethernet_req_params *params) {
     return net_mgmt(NET_REQUEST_ETHERNET_SET_TXTIME_PARAM, iface, params, sizeof *params);
+}
+
+int setQbu(struct net_if *iface, struct ethernet_req_params *params) {
+    return net_mgmt(NET_REQUEST_ETHERNET_SET_QBU_PARAM, iface, params, sizeof *params);
+}
+
+int getQbu(struct net_if *iface, struct ethernet_req_params *params) {
+    return net_mgmt(NET_REQUEST_ETHERNET_GET_QBU_PARAM, iface, params, sizeof *params);
 }
 #endif
 
@@ -243,6 +254,8 @@ bool interfaceInfo(const QString &name, InterfaceInfo *info) {
         info->offloads |= OffloadCreditShaping;
     if (caps & ETHERNET_TXTIME)
         info->offloads |= OffloadLaunchTime;
+    if (caps & ETHERNET_QBU)
+        info->offloads |= OffloadPreemption;
 #endif
     if (ptpClockOf(iface)) {
         info->clockIndex = 0;
@@ -306,6 +319,21 @@ bool applyConfiguration(const QTsnConfiguration &c, const QString &name, const I
     }
     if (!c.creditShapers().isEmpty() && !(info.offloads & OffloadCreditShaping)) {
         *error = QStringLiteral("%1 does not offload 802.1Qav").arg(name);
+        return false;
+    }
+    const QTsnConfiguration::FramePreemption preemption = c.framePreemption();
+    if (preemption.preemptibleClasses && !(info.offloads & OffloadPreemption)) {
+        *error = QStringLiteral("%1 does not offload 802.1Qbu frame preemption").arg(name);
+        return false;
+    }
+    for (int size : c.maxSdu()) {
+        if (size > 0) {
+            *error = QStringLiteral("Zephyr has no per-class maximum frame size (queueMaxSDU)");
+            return false;
+        }
+    }
+    if (!c.streamFilters().isEmpty()) {
+        *error = QStringLiteral("Zephyr has no 802.1Qci stream filters");
         return false;
     }
 #if defined(CONFIG_NET_L2_ETHERNET_MGMT)
@@ -385,9 +413,34 @@ bool applyConfiguration(const QTsnConfiguration &c, const QString &name, const I
                 return failed("802.1Qav enable", rc);
         }
     }
+    if (preemption.preemptibleClasses) {
+        ethernet_req_params params{};
+        params.qbu_param.port_id = 0;
+        params.qbu_param.type = ETHERNET_QBU_PARAM_TYPE_PREEMPTION_STATUS_TABLE;
+        for (int tc = 0; tc < NET_TC_TX_COUNT; ++tc)
+            params.qbu_param.frame_preempt_statuses[tc] =
+                c.isPreemptible(tc) ? ETHERNET_QBU_STATUS_PREEMPTABLE : ETHERNET_QBU_STATUS_EXPRESS;
+        int rc = setQbu(iface, &params);
+        if (rc < 0)
+            return failed("802.1Qbu preemption table", rc);
+        params = ethernet_req_params{};
+        params.qbu_param.type = ETHERNET_QBR_PARAM_TYPE_ADDITIONAL_FRAGMENT_SIZE;
+        // Zephyr counts fragments with their FCS, in steps of 64 octets; the configuration counts without it.
+        params.qbu_param.additional_fragment_size = static_cast<uint8_t>((preemption.minFragmentSize + 4) / 64 - 1);
+        rc = setQbu(iface, &params);
+        if (rc < 0)
+            return failed("802.1Qbr fragment size", rc);
+        params = ethernet_req_params{};
+        params.qbu_param.type = ETHERNET_QBU_PARAM_TYPE_STATUS;
+        params.qbu_param.enabled = true;
+        rc = setQbu(iface, &params);
+        if (rc < 0)
+            return failed("802.1Qbu enable", rc);
+    }
     return true;
 #else
-    if (!schedule.isEmpty() || !c.launchTimes().isEmpty() || !c.creditShapers().isEmpty()) {
+    if (!schedule.isEmpty() || !c.launchTimes().isEmpty() || !c.creditShapers().isEmpty() ||
+        preemption.preemptibleClasses) {
         *error = QStringLiteral("offloads need CONFIG_NET_L2_ETHERNET_MGMT");
         return false;
     }
@@ -432,10 +485,83 @@ bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString 
             note("launch time disable", setTxTime(iface, &params));
         }
     }
+    if (info.offloads & OffloadPreemption) {
+        ethernet_req_params params{};
+        params.qbu_param.type = ETHERNET_QBU_PARAM_TYPE_STATUS;
+        params.qbu_param.enabled = false;
+        note("802.1Qbu disable", setQbu(iface, &params));
+    }
     return ok;
 #else
     ARG_UNUSED(error);
     return true;
+#endif
+}
+
+bool resetStreamFilters(const QString &name, const InterfaceInfo &info, int chain, QString *error) {
+    // Zephyr has no stream filters, so there are none to remove.
+    ARG_UNUSED(name);
+    ARG_UNUSED(info);
+    ARG_UNUSED(chain);
+    ARG_UNUSED(error);
+    return true;
+}
+
+bool preemptionState(const QString &name, PreemptionState *state, QString *error) {
+    *state = PreemptionState();
+    struct net_if *iface = interfaceByName(name);
+    if (!iface) {
+        *error = QStringLiteral("%1: no such interface").arg(name);
+        return false;
+    }
+    state->supported = (capabilitiesOf(iface) & ETHERNET_QBU) != 0;
+#if defined(CONFIG_NET_L2_ETHERNET_MGMT)
+    if (!state->supported)
+        return true;
+    ethernet_req_params params{};
+    params.qbu_param.type = ETHERNET_QBU_PARAM_TYPE_STATUS;
+    if (getQbu(iface, &params) == 0)
+        state->enabled = params.qbu_param.enabled;
+    params = ethernet_req_params{};
+    params.qbu_param.type = ETHERNET_QBR_PARAM_TYPE_LINK_PARTNER_STATUS;
+    const bool partner = getQbu(iface, &params) == 0 && params.qbu_param.link_partner_status;
+    // Zephyr reports the partner's support, not a verification in progress.
+    state->verifyStatus = !state->enabled ? 0 : partner ? 3 : 4;
+    state->active = state->enabled && partner;
+    params = ethernet_req_params{};
+    params.qbu_param.type = ETHERNET_QBR_PARAM_TYPE_ADDITIONAL_FRAGMENT_SIZE;
+    if (getQbu(iface, &params) == 0)
+        state->minFragmentSize = (params.qbu_param.additional_fragment_size + 1) * 64 - 4;
+#endif
+    return true;
+}
+
+// --- Time synchronisation -----------------------------------------------------------------------
+
+bool queryTimeSync(const QString &serverPath, int domain, int timeoutMs, QTsnTimeSync::Status *status, QString *error) {
+    // Zephyr's gPTP runs in the network stack; there is no daemon to ask.
+    ARG_UNUSED(serverPath);
+    ARG_UNUSED(domain);
+    ARG_UNUSED(timeoutMs);
+    *status = QTsnTimeSync::Status();
+#if defined(CONFIG_NET_GPTP)
+    net_ptp_time slaveTime{};
+    bool present = false;
+    if (gptp_event_capture(&slaveTime, &present) != 0) {
+        *error = QStringLiteral("gPTP has not synchronised the clock");
+        status->valid = true;
+        status->portState = QTsnTimeSync::Listening;
+        return true;
+    }
+    status->valid = true;
+    status->grandmasterPresent = present;
+    status->portState = present ? QTsnTimeSync::Slave : QTsnTimeSync::Master;
+    status->ingressTime =
+        static_cast<qint64>(slaveTime.second) * NanosecondsPerSecond + static_cast<qint64>(slaveTime.nanosecond);
+    return true;
+#else
+    *error = QStringLiteral("Zephyr was built without gPTP (CONFIG_NET_GPTP)");
+    return false;
 #endif
 }
 
@@ -467,7 +593,10 @@ int setLaunchTimeOption(int fd, const QTsnClockData &clock, bool deadlineMode, b
     return zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_TXTIME, &on, sizeof on) == 0 ? 0 : errno;
 }
 
-int setTimestampingOption(int fd, bool software, bool hardware) {
+int setTimestampingOption(int fd, bool software, bool hardware, bool transmitSoftware, bool transmitHardware) {
+    // Zephyr's sockets have no error queue to return transmit timestamps on.
+    if (transmitSoftware || transmitHardware)
+        return ENOTSUP;
     // The driver's timestamps are the only ones; ask for them when either kind is wanted.
     const uint8_t flags = (software || hardware) ? static_cast<uint8_t>(ZSOCK_SOF_TIMESTAMPING_RX_HARDWARE) : 0;
     return zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_TIMESTAMPING, &flags, sizeof flags) == 0 ? 0 : errno;
@@ -484,10 +613,11 @@ qint64 receiveTimestamp(const void *controlMessage) {
     return static_cast<qint64>(t.second) * NanosecondsPerSecond + static_cast<qint64>(t.nanosecond);
 }
 
-int takeLaunchTimeErrors(int fd) {
-    // Zephyr does not report frames dropped for their launch time.
+bool readErrorQueue(int fd, ErrorQueueEntry *entry) {
+    // Zephyr reports neither frames dropped for their launch time nor transmit timestamps.
     ARG_UNUSED(fd);
-    return 0;
+    ARG_UNUSED(entry);
+    return false;
 }
 
 } // namespace QtTsnPrivate

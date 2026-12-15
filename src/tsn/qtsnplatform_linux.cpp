@@ -190,6 +190,10 @@ bool interfaceInfo(const QString &name, InterfaceInfo *info) {
             info->clockIndex = ts.phc_index;
         }
     }
+    MacMergeState mm;
+    QString ignored;
+    if (queryMacMerge(name, &mm, &ignored))
+        info->offloads |= OffloadPreemption;
     return true;
 }
 
@@ -214,13 +218,50 @@ bool setHardwareTimestamping(const QString &name, bool transmit, bool receive, Q
 
 bool applyConfiguration(const QTsnConfiguration &configuration, const QString &name, const InterfaceInfo &info,
                         QString *error) {
-    Q_UNUSED(name);
-    return sendRouteMessages(qdiscMessages(configuration, info.index), true, error);
+    if (!sendRouteRequests(configurationRequests(configuration, info.index), error))
+        return false;
+    const QTsnConfiguration::FramePreemption preemption = configuration.framePreemption();
+    if (!preemption.preemptibleClasses)
+        return true;
+    int code = 0;
+    if (setMacMerge(name, preemption, true, error, &code))
+        return true;
+    if (code == EOPNOTSUPP)
+        *error = QStringLiteral("%1 has no MAC merge layer, so it cannot preempt frames").arg(name);
+    return false;
 }
 
 bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString *error) {
+    if (!sendRouteMessages({deleteRootQdiscMessage(info.index)}, true, error))
+        return false;
+    if (info.offloads & OffloadPreemption)
+        return setMacMerge(name, QTsnConfiguration::FramePreemption(), false, error);
+    return true;
+}
+
+bool resetStreamFilters(const QString &name, const InterfaceInfo &info, int chain, QString *error) {
     Q_UNUSED(name);
-    return sendRouteMessages({deleteRootQdiscMessage(info.index)}, true, error);
+    return sendRouteRequests({RouteRequest{deleteIngressFiltersMessage(info.index, chain), {ENOENT, EINVAL}}}, error);
+}
+
+bool preemptionState(const QString &name, PreemptionState *state, QString *error) {
+    *state = PreemptionState();
+    MacMergeState mm;
+    int code = 0;
+    if (!queryMacMerge(name, &mm, error, &code)) {
+        // A driver or kernel without a MAC merge layer is an answer, not a failure.
+        if (code == EOPNOTSUPP || code == ENOENT || code == EINVAL) {
+            error->clear();
+            return true;
+        }
+        return false;
+    }
+    state->supported = true;
+    state->enabled = mm.pmacEnabled && mm.transmitEnabled;
+    state->active = mm.transmitActive;
+    state->verifyStatus = mm.verifyStatus;
+    state->minFragmentSize = mm.transmitMinFragmentSize;
+    return true;
 }
 
 int setPriorityOption(int fd, int priority) {
@@ -243,12 +284,19 @@ int setLaunchTimeOption(int fd, const QTsnClockData &clock, bool deadlineMode, b
     return ::setsockopt(fd, SOL_SOCKET, SO_TXTIME, &txtime, sizeof txtime) == 0 ? 0 : errno;
 }
 
-int setTimestampingOption(int fd, bool software, bool hardware) {
+int setTimestampingOption(int fd, bool software, bool hardware, bool transmitSoftware, bool transmitHardware) {
     unsigned flags = 0;
     if (software)
         flags |= SOF_TIMESTAMPING_RX_SOFTWARE | SOF_TIMESTAMPING_SOFTWARE;
     if (hardware)
         flags |= SOF_TIMESTAMPING_RX_HARDWARE | SOF_TIMESTAMPING_RAW_HARDWARE;
+    if (transmitSoftware)
+        flags |= SOF_TIMESTAMPING_TX_SOFTWARE | SOF_TIMESTAMPING_SOFTWARE;
+    if (transmitHardware)
+        flags |= SOF_TIMESTAMPING_TX_HARDWARE | SOF_TIMESTAMPING_RAW_HARDWARE;
+    // Number the datagrams, and loop back only the timestamp, not the datagram, which needs no privileges.
+    if (transmitSoftware || transmitHardware)
+        flags |= SOF_TIMESTAMPING_OPT_ID | SOF_TIMESTAMPING_OPT_TSONLY;
     const int value = static_cast<int>(flags);
     return ::setsockopt(fd, SOL_SOCKET, SO_TIMESTAMPING, &value, sizeof value) == 0 ? 0 : errno;
 }
@@ -270,31 +318,46 @@ qint64 receiveTimestamp(const void *controlMessage) {
     return -1;
 }
 
-int takeLaunchTimeErrors(int fd) {
-    int errors = 0;
-    for (;;) {
-        char data[64];
-        iovec iov{data, sizeof data};
-        alignas(cmsghdr) char control[256];
-        msghdr msg{};
-        msg.msg_iov = &iov;
-        msg.msg_iovlen = 1;
-        msg.msg_control = control;
-        msg.msg_controllen = sizeof control;
-        if (::recvmsg(fd, &msg, MSG_ERRQUEUE | MSG_DONTWAIT) < 0)
-            break;
-        for (cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
-            const bool v4 = c->cmsg_level == SOL_IP && c->cmsg_type == IP_RECVERR;
-            const bool v6 = c->cmsg_level == SOL_IPV6 && c->cmsg_type == IPV6_RECVERR;
-            if (!v4 && !v6)
-                continue;
-            sock_extended_err ee{};
-            std::memcpy(&ee, CMSG_DATA(c), sizeof ee);
-            if (ee.ee_origin == SO_EE_ORIGIN_TXTIME)
-                ++errors;
+bool readErrorQueue(int fd, ErrorQueueEntry *entry) {
+    char data[64];
+    iovec iov{data, sizeof data};
+    alignas(cmsghdr) char control[256];
+    msghdr msg{};
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control;
+    msg.msg_controllen = sizeof control;
+    if (::recvmsg(fd, &msg, MSG_ERRQUEUE | MSG_DONTWAIT) < 0)
+        return false;
+    *entry = ErrorQueueEntry();
+    qint64 time = -1;
+    bool hardware = false;
+    for (cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
+        if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SO_TIMESTAMPING) {
+            scm_timestamping ts{};
+            std::memcpy(&ts, CMSG_DATA(c), sizeof ts);
+            hardware = ts.ts[2].tv_sec || ts.ts[2].tv_nsec;
+            time = receiveTimestamp(c);
+            continue;
+        }
+        const bool v4 = c->cmsg_level == SOL_IP && c->cmsg_type == IP_RECVERR;
+        const bool v6 = c->cmsg_level == SOL_IPV6 && c->cmsg_type == IPV6_RECVERR;
+        if (!v4 && !v6)
+            continue;
+        sock_extended_err ee{};
+        std::memcpy(&ee, CMSG_DATA(c), sizeof ee);
+        if (ee.ee_origin == SO_EE_ORIGIN_TXTIME) {
+            entry->kind = ErrorQueueEntry::LaunchTimeError;
+        } else if (ee.ee_origin == SO_EE_ORIGIN_TIMESTAMPING && ee.ee_info == SCM_TSTAMP_SND) {
+            entry->kind = ErrorQueueEntry::TransmitTimestamp;
+            entry->id = ee.ee_data;
         }
     }
-    return errors;
+    if (entry->kind == ErrorQueueEntry::TransmitTimestamp) {
+        entry->time = time;
+        entry->hardware = hardware;
+    }
+    return true;
 }
 
 } // namespace QtTsnPrivate

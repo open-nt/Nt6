@@ -9,6 +9,7 @@
 #include <QtTsn/qtsncreditshaper.h>
 #include <QtTsn/qtsnschedule.h>
 #include <QtTsn/qtsnstream.h>
+#include <QtTsn/qtsnstreamfilter.h>
 
 class QTsnConfiguration {
 public:
@@ -37,6 +38,19 @@ public:
         friend bool operator!=(const LaunchTime &a, const LaunchTime &b) noexcept { return !(a == b); }
     };
 
+    struct FramePreemption {
+        quint32 preemptibleClasses = 0;
+        bool verify = true;
+        int minFragmentSize = 60;
+        int verifyTime = 10;
+
+        friend bool operator==(const FramePreemption &a, const FramePreemption &b) noexcept {
+            return a.preemptibleClasses == b.preemptibleClasses && a.verify == b.verify &&
+                   a.minFragmentSize == b.minFragmentSize && a.verifyTime == b.verifyTime;
+        }
+        friend bool operator!=(const FramePreemption &a, const FramePreemption &b) noexcept { return !(a == b); }
+    };
+
     QTsnConfiguration();
 
     static QTsnConfiguration fromJson(const QByteArray &json, QString *errorString = nullptr);
@@ -62,6 +76,17 @@ public:
     QMap<int, QTsnCreditShaper> creditShapers() const;
     void setCreditShaper(int trafficClass, const QTsnCreditShaper &shaper);
     void removeCreditShaper(int trafficClass);
+    FramePreemption framePreemption() const;
+    void setFramePreemption(const FramePreemption &preemption);
+    bool isPreemptible(int trafficClass) const;
+
+    QList<int> maxSdu() const;
+    void setMaxSdu(const QList<int> &bytes);
+    int maxSdu(int trafficClass) const;
+
+    QList<QTsnStreamFilter> streamFilters() const;
+    void setStreamFilters(const QList<QTsnStreamFilter> &filters);
+
     QList<QTsnStream> streams() const;
     void setStreams(const QList<QTsnStream> &streams);
 
@@ -79,6 +104,9 @@ private:
     QList<LaunchTime> m_launchTimes;
     QMap<int, QTsnCreditShaper> m_shapers;
     QList<QTsnStream> m_streams;
+    QList<int> m_maxSdu;
+    QList<QTsnStreamFilter> m_filters;
+    FramePreemption m_preemption;
     qint64 m_txTimeDelay = 0;
     int m_trafficClasses = 1;
     Offload m_offload = SoftwareScheduling;

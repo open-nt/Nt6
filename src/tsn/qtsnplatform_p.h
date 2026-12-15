@@ -56,6 +56,7 @@ enum Offload : unsigned {
     OffloadScheduling = 0x1,    // 802.1Qbv in hardware
     OffloadCreditShaping = 0x2, // 802.1Qav in hardware
     OffloadLaunchTime = 0x4,    // per-frame launch time
+    OffloadPreemption = 0x8,    // 802.1Qbu/802.3br frame preemption (a MAC merge layer)
     OffloadKnown = 0x80000000U  // the platform reports offloads at all
 };
 
@@ -80,6 +81,18 @@ bool applyConfiguration(const QTsnConfiguration &configuration, const QString &n
                         QString *error);
 // Takes the interface back to the platform's defaults.
 bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString *error);
+// Removes the stream filters of `chain` from the interface.
+bool resetStreamFilters(const QString &name, const InterfaceInfo &info, int chain, QString *error);
+
+// The state of an interface's frame preemption.
+struct PreemptionState {
+    bool supported = false;
+    bool enabled = false;
+    bool active = false;
+    int verifyStatus = 0; // QTsnInterface::VerifyStatus
+    int minFragmentSize = 0;
+};
+bool preemptionState(const QString &name, PreemptionState *state, QString *error);
 // The tc command lines that would install `configuration` on Linux.
 QStringList trafficControlCommands(const QTsnConfiguration &configuration);
 

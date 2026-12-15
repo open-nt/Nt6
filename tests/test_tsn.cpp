@@ -9,9 +9,14 @@
 
 #include "qtsnnetlink_linux_p.h"
 
+#include <arpa/inet.h>
+#include <linux/genetlink.h>
+#include <linux/if_ether.h>
 #include <linux/netlink.h>
+#include <linux/pkt_cls.h>
 #include <linux/pkt_sched.h>
 #include <linux/rtnetlink.h>
+#include <linux/tc_act/tc_gate.h>
 
 #include <cstdio>
 #include <cstring>
@@ -297,6 +302,262 @@ void testNetlink() {
                                               "-907712 hicredit 141 locredit -1309 offload 0"));
 }
 
+QTsnConfiguration preemptionConfiguration() {
+    QTsnConfiguration c = sampleConfiguration();
+    c.setOffload(QTsnConfiguration::FullOffload);
+    c.setLaunchTimes({});
+    QTsnConfiguration::FramePreemption fp;
+    fp.preemptibleClasses = 0x4; // best effort
+    fp.minFragmentSize = 124;
+    fp.verifyTime = 20;
+    c.setFramePreemption(fp);
+    c.setMaxSdu({0, 1400, 1500});
+    QTsnStreamFilter filter = QTsnStreamFilter::forStream(c.streams().at(0));
+    filter.setGateBaseTime(1000);
+    filter.setGateCycleTime(1000000);
+    filter.appendGateEntry(true, 100000, 3);
+    filter.appendGateEntry(false, 900000);
+    filter.setChain(2);
+    QTsnStreamFilter tagged;
+    tagged.setName(QStringLiteral("sensor"));
+    tagged.setVlanId(100);
+    tagged.setPriority(5);
+    tagged.setRate(2000);
+    tagged.setBurst(3000);
+    tagged.setMaxSdu(256);
+    tagged.setHardwareOnly(true);
+    c.setStreamFilters({filter, tagged});
+    return c;
+}
+
+void testPreemptionAndFilters() {
+    const QTsnConfiguration c = preemptionConfiguration();
+    CHECK(c.validate().isEmpty());
+    CHECK(c.isPreemptible(2) && !c.isPreemptible(0));
+    CHECK(c.maxSdu(1) == 1400 && c.maxSdu(5) == 0);
+
+    // The stream's filter: its rate, a burst of one frame, the frame size and its priority.
+    const QTsnStreamFilter control = c.streamFilters().at(0);
+    CHECK(control.rate() == 1360 && control.burst() == 170 && control.maxSdu() == 156);
+    CHECK(control.priority() == -1 && control.effectiveGateCycleTime() == 1000000);
+
+    QString error;
+    const QTsnConfiguration back = QTsnConfiguration::fromJson(c.toJson(), &error);
+    CHECK(error.isEmpty());
+    CHECK(back == c);
+    CHECK(back.framePreemption() == c.framePreemption());
+    CHECK(back.streamFilters() == c.streamFilters());
+
+    const QTsnConfiguration parsed = QTsnConfiguration::fromJson(R"({
+        "interface": "eth2", "trafficClasses": 2, "priorityMap": [1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1],
+        "queues": [{"count": 1, "offset": 0}, {"count": 1, "offset": 1}],
+        "preemption": {"preemptibleClasses": "0x2", "verify": false, "minFragmentSize": 252, "verifyTime": 5},
+        "streamFilters": [{"name": "s", "destination": "ff02::5", "port": 9000, "rate": 500, "burst": 1500,
+                           "gate": {"cycleTime": "500000", "entries": [{"open": true, "interval": 250000},
+                                                                      {"open": false, "interval": 250000}]}}]
+    })",
+                                                                 &error);
+    CHECK(error.isEmpty());
+    CHECK(parsed.isValid());
+    CHECK(parsed.framePreemption().preemptibleClasses == 0x2 && !parsed.framePreemption().verify);
+    CHECK(parsed.framePreemption().minFragmentSize == 252);
+    CHECK(parsed.streamFilters().size() == 1);
+    if (parsed.streamFilters().size() == 1) {
+        const QTsnStreamFilter f = parsed.streamFilters().at(0);
+        CHECK(f.destination() == QHostAddress(QStringLiteral("ff02::5")) && f.port() == 9000);
+        CHECK(f.gateEntries().size() == 2 && f.gateEntries().at(0).interval == 250000 && !f.gateEntries().at(1).open);
+        CHECK(f.gateCycleTime() == 500000 && f.rate() == 500 && f.burst() == 1500);
+    }
+
+    // What validate() refuses.
+    QTsnConfiguration allPreemptible = c;
+    QTsnConfiguration::FramePreemption all = c.framePreemption();
+    all.preemptibleClasses = 0x7;
+    allPreemptible.setFramePreemption(all);
+    CHECK(!allPreemptible.isValid());
+    QTsnConfiguration badFragment = c;
+    QTsnConfiguration::FramePreemption odd = c.framePreemption();
+    odd.minFragmentSize = 100;
+    badFragment.setFramePreemption(odd);
+    CHECK(!badFragment.isValid());
+    QTsnConfiguration shortSdu = c;
+    shortSdu.setMaxSdu({0, 1400});
+    CHECK(!shortSdu.isValid());
+    QTsnConfiguration noSchedule = c;
+    noSchedule.setSchedule(QTsnSchedule());
+    CHECK(!noSchedule.isValid()); // a max SDU needs taprio
+    QTsnStreamFilter empty;
+    empty.setDestination(QHostAddress(QStringLiteral("239.1.1.1")));
+    CHECK(!empty.isValid()); // neither gate nor meter
+    QTsnStreamFilter badVlan = c.streamFilters().at(1);
+    badVlan.setVlanId(4095);
+    CHECK(!badVlan.isValid());
+    QTsnStreamFilter priorityOnly = c.streamFilters().at(1);
+    priorityOnly.setVlanId(-1);
+    CHECK(!priorityOnly.isValid());
+    QTsnStreamFilter shortCycle = control;
+    shortCycle.setGateCycleTime(500000);
+    CHECK(!shortCycle.isValid());
+    QTsnStreamFilter noBurst = control;
+    noBurst.setBurst(0);
+    CHECK(!noBurst.isValid());
+
+    // taprio carries a max SDU and a preemption mark for every class.
+    const QList<QtTsnPrivate::RouteRequest> requests = QtTsnPrivate::configurationRequests(c, 9);
+    // Remove the root, taprio, cbs; clsact, flush chains 2 and 0, two filters.
+    CHECK(requests.size() == 8);
+    if (requests.size() != 8)
+        return;
+    const QList<Attribute> options =
+        attributes(find(attributes(requests.at(1).message.mid(sizeof(nlmsghdr) + sizeof(tcmsg))), TCA_OPTIONS).data);
+    QList<Attribute> classes;
+    for (const Attribute &a : options)
+        if (a.type == QtTsnPrivate::Netlink::TaprioAttrTcEntry)
+            classes.append(a);
+    CHECK(classes.size() == 3);
+    if (classes.size() == 3) {
+        const QList<Attribute> third = attributes(classes.at(2).data);
+        CHECK(as<quint32>(find(third, QtTsnPrivate::Netlink::TaprioTcEntryIndex).data) == 2);
+        CHECK(as<quint32>(find(third, QtTsnPrivate::Netlink::TaprioTcEntryMaxSdu).data) == 1500);
+        CHECK(as<quint32>(find(third, QtTsnPrivate::Netlink::TaprioTcEntryFp).data) ==
+              QtTsnPrivate::Netlink::FpPreemptible);
+        CHECK(as<quint32>(find(attributes(classes.at(0).data), QtTsnPrivate::Netlink::TaprioTcEntryFp).data) ==
+              QtTsnPrivate::Netlink::FpExpress);
+    }
+    CHECK(requests.at(0).tolerated.contains(ENOENT));
+
+    const QByteArray clsact = requests.at(3).message;
+    CHECK(as<nlmsghdr>(clsact).nlmsg_type == RTM_NEWQDISC);
+    CHECK(as<tcmsg>(clsact.mid(sizeof(nlmsghdr))).tcm_parent == TC_H_CLSACT);
+    CHECK(find(attributes(clsact.mid(sizeof(nlmsghdr) + sizeof(tcmsg))), TCA_KIND).data == QByteArray("clsact", 7));
+    CHECK(requests.at(3).tolerated.contains(EEXIST));
+    const QByteArray flush = requests.at(4).message;
+    CHECK(as<nlmsghdr>(flush).nlmsg_type == RTM_DELTFILTER);
+    CHECK(as<quint32>(find(attributes(flush.mid(sizeof(nlmsghdr) + sizeof(tcmsg))), TCA_CHAIN).data) == 2);
+
+    const QByteArray filter = requests.at(6).message;
+    CHECK(as<nlmsghdr>(filter).nlmsg_type == RTM_NEWTFILTER);
+    const auto ftc = as<tcmsg>(filter.mid(sizeof(nlmsghdr)));
+    CHECK(ftc.tcm_ifindex == 9 && ftc.tcm_parent == TC_H_MAKE(TC_H_CLSACT, TC_H_MIN_INGRESS));
+    CHECK(TC_H_MIN(ftc.tcm_info) == htons(ETH_P_IP) && TC_H_MAJ(ftc.tcm_info) >> 16 == 1);
+    const QList<Attribute> ftop = attributes(filter.mid(sizeof(nlmsghdr) + sizeof(tcmsg)));
+    CHECK(find(ftop, TCA_KIND).data == QByteArray("flower", 7));
+    CHECK(as<quint32>(find(ftop, TCA_CHAIN).data) == 2);
+    const QList<Attribute> flower = attributes(find(ftop, TCA_OPTIONS).data);
+    CHECK(as<quint32>(find(flower, TCA_FLOWER_KEY_IPV4_DST).data) == htonl(0xef000001U));
+    CHECK(as<quint16>(find(flower, TCA_FLOWER_KEY_UDP_DST).data) == htons(7000));
+    CHECK(as<quint8>(find(flower, TCA_FLOWER_KEY_IP_PROTO).data) == IPPROTO_UDP);
+    const QList<Attribute> actions = attributes(find(flower, TCA_FLOWER_ACT).data);
+    CHECK(actions.size() == 2);
+    if (actions.size() == 2) {
+        const QList<Attribute> gate = attributes(actions.at(0).data);
+        CHECK(find(gate, TCA_ACT_KIND).data == QByteArray("gate", 5));
+        const QList<Attribute> gateOptions = attributes(find(gate, TCA_ACT_OPTIONS).data);
+        CHECK(as<qint64>(find(gateOptions, TCA_GATE_BASE_TIME).data) == 1000);
+        CHECK(as<qint64>(find(gateOptions, TCA_GATE_CYCLE_TIME).data) == 1000000);
+        CHECK(as<qint32>(find(gateOptions, TCA_GATE_CLOCKID).data) == CLOCK_TAI);
+        const QList<Attribute> gateEntries = attributes(find(gateOptions, TCA_GATE_ENTRY_LIST).data);
+        CHECK(gateEntries.size() == 2);
+        if (gateEntries.size() == 2) {
+            const QList<Attribute> first = attributes(gateEntries.at(0).data);
+            CHECK(find(first, TCA_GATE_ENTRY_GATE).type == TCA_GATE_ENTRY_GATE);
+            CHECK(as<quint32>(find(first, TCA_GATE_ENTRY_INTERVAL).data) == 100000);
+            CHECK(as<qint32>(find(first, TCA_GATE_ENTRY_IPV).data) == 3);
+            CHECK(find(attributes(gateEntries.at(1).data), TCA_GATE_ENTRY_GATE).type == 0); // closed: no flag
+        }
+        const QList<Attribute> police = attributes(actions.at(1).data);
+        CHECK(find(police, TCA_ACT_KIND).data == QByteArray("police", 7));
+        const QList<Attribute> policeOptions = attributes(find(police, TCA_ACT_OPTIONS).data);
+        const auto tbf = as<tc_police>(find(policeOptions, TCA_POLICE_TBF).data);
+        CHECK(tbf.rate.rate == 1360000 / 8 && tbf.mtu == 170 && tbf.action == TC_ACT_SHOT);
+        CHECK(find(policeOptions, TCA_POLICE_RATE).data.size() == 1024);
+    }
+    const QList<Attribute> tagged =
+        attributes(find(attributes(requests.at(7).message.mid(sizeof(nlmsghdr) + sizeof(tcmsg))), TCA_OPTIONS).data);
+    CHECK(as<quint32>(find(tagged, TCA_FLOWER_FLAGS).data) == TCA_CLS_FLAGS_SKIP_SW);
+    CHECK(as<quint16>(find(tagged, TCA_FLOWER_KEY_ETH_TYPE).data) == htons(ETH_P_8021Q));
+    CHECK(as<quint16>(find(tagged, TCA_FLOWER_KEY_VLAN_ID).data) == 100);
+    CHECK(as<quint8>(find(tagged, TCA_FLOWER_KEY_VLAN_PRIO).data) == 5);
+    CHECK(attributes(find(tagged, TCA_FLOWER_ACT).data).size() == 1); // the meter alone
+
+    // Without a schedule, preemption goes to mqprio as attributes after its structure.
+    QTsnConfiguration plain = c;
+    plain.setSchedule(QTsnSchedule());
+    plain.setMaxSdu({});
+    plain.setStreamFilters({});
+    const QByteArray mqprio = QtTsnPrivate::qdiscMessages(plain, 9).at(1);
+    const QByteArray mqOptions = find(attributes(mqprio.mid(sizeof(nlmsghdr) + sizeof(tcmsg))), TCA_OPTIONS).data;
+    CHECK(as<tc_mqprio_qopt>(mqOptions).num_tc == 3);
+    const QList<Attribute> mqClasses = attributes(mqOptions.mid((sizeof(tc_mqprio_qopt) + 3) & ~std::size_t(3)));
+    CHECK(mqClasses.size() == 3);
+    if (mqClasses.size() == 3)
+        CHECK(as<quint32>(find(attributes(mqClasses.at(2).data), QtTsnPrivate::Netlink::MqprioTcEntryFp).data) ==
+              QtTsnPrivate::Netlink::FpPreemptible);
+    CHECK(QtTsnPrivate::configurationRequests(plain, 9).size() == 3); // no filters, no clsact
+
+    // ethtool's MAC merge request and the parsing of its reply.
+    const QByteArray set = QtTsnPrivate::macMergeSetMessage(27, QStringLiteral("eth0"), c.framePreemption(), true);
+    CHECK(as<nlmsghdr>(set).nlmsg_type == 27 && (as<nlmsghdr>(set).nlmsg_flags & NLM_F_ACK));
+    CHECK(as<genlmsghdr>(set.mid(sizeof(nlmsghdr))).cmd == QtTsnPrivate::Netlink::EthtoolMmSet);
+    const QList<Attribute> mm = attributes(set.mid(sizeof(nlmsghdr) + GENL_HDRLEN));
+    CHECK(find(attributes(find(mm, QtTsnPrivate::Netlink::EthtoolMmHeader).data),
+               QtTsnPrivate::Netlink::EthtoolHeaderDevName)
+              .data == QByteArray("eth0", 5));
+    CHECK(as<quint32>(find(mm, QtTsnPrivate::Netlink::EthtoolMmTxMinFrag).data) == 124);
+    CHECK(as<quint32>(find(mm, QtTsnPrivate::Netlink::EthtoolMmVerifyTime).data) == 20);
+    CHECK(as<quint8>(find(mm, QtTsnPrivate::Netlink::EthtoolMmTxEnabled).data) == 1);
+    const QList<Attribute> off =
+        attributes(QtTsnPrivate::macMergeSetMessage(27, QStringLiteral("eth0"), c.framePreemption(), false)
+                       .mid(sizeof(nlmsghdr) + GENL_HDRLEN));
+    CHECK(as<quint8>(find(off, QtTsnPrivate::Netlink::EthtoolMmTxEnabled).data) == 0);
+
+    QByteArray reply = QtTsnPrivate::macMergeGetMessage(27, QStringLiteral("eth0"));
+    auto add = [&reply](quint16 type, quint32 value, qsizetype size) {
+        nlattr a{};
+        a.nla_type = type;
+        a.nla_len = static_cast<quint16>(static_cast<qsizetype>(sizeof a) + size);
+        reply.append(reinterpret_cast<const char *>(&a), sizeof a);
+        reply.append(reinterpret_cast<const char *>(&value), size);
+        while (reply.size() % 4)
+            reply.append('\0');
+    };
+    add(QtTsnPrivate::Netlink::EthtoolMmTxEnabled, 1, 1);
+    add(QtTsnPrivate::Netlink::EthtoolMmTxActive, 1, 1);
+    add(QtTsnPrivate::Netlink::EthtoolMmVerifyStatus, 3, 1);
+    add(QtTsnPrivate::Netlink::EthtoolMmTxMinFrag, 124, 4);
+    QtTsnPrivate::MacMergeState state;
+    CHECK(QtTsnPrivate::parseMacMergeReply(reply, &state));
+    CHECK(state.transmitEnabled && state.transmitActive && state.verifyStatus == 3);
+    CHECK(state.transmitMinFragmentSize == 124 && !state.pmacEnabled);
+    CHECK(!QtTsnPrivate::parseMacMergeReply(QByteArray(8, '\0'), &state));
+
+    // The same as commands.
+    const QStringList commands = QTsnInterface::trafficControlCommands(c);
+    CHECK(commands.size() == 8);
+    CHECK(commands.value(0).endsWith(QStringLiteral(" max-sdu 0 1400 1500 fp E E P flags 0x2")));
+    CHECK(commands.value(2) == QStringLiteral("ethtool --set-mm eth0 verify-enabled on verify-time 20 "
+                                              "tx-min-frag-size 124 pmac-enabled on tx-enabled on"));
+    CHECK(commands.value(3) == QStringLiteral("tc qdisc add dev eth0 clsact"));
+    CHECK(commands.value(4) == QStringLiteral("tc filter del dev eth0 ingress chain 2"));
+    CHECK(commands.value(6) ==
+          QStringLiteral("tc filter add dev eth0 ingress chain 2 pref 1 handle 1 protocol ip flower dst_ip 239.0.0.1 "
+                         "ip_proto udp dst_port 7000 action gate clockid CLOCK_TAI base-time 1000 cycle-time 1000000 "
+                         "sched-entry open 100000 3 -1 sched-entry close 900000 -1 -1 action police rate 1360kbit "
+                         "burst 170 mtu 170 conform-exceed drop/ok"));
+    CHECK(commands.value(7) == QStringLiteral("tc filter add dev eth0 ingress pref 2 handle 2 protocol 802.1Q flower "
+                                              "skip_sw vlan_id 100 vlan_prio 5 action police rate 2000kbit burst 3000 "
+                                              "mtu 274 conform-exceed drop/ok"));
+
+    // lo has no MAC merge layer: that is a state, not an error.
+    QTsnInterface lo(QStringLiteral("lo"));
+    CHECK(!(lo.capabilities() & QTsnInterface::FramePreemption));
+    const QTsnInterface::PreemptionStatus status = lo.preemptionStatus();
+    CHECK(!status.supported && !status.active);
+    QTsnInterface missing(QStringLiteral("nt-no-such0"));
+    CHECK(!missing.resetStreamFilters());
+    CHECK(missing.errorString().contains(QStringLiteral("no such interface")));
+}
+
 void testInterface() {
     QTsnInterface lo(QStringLiteral("lo"));
     CHECK(lo.exists());
@@ -544,6 +805,7 @@ int main(int argc, char **argv) {
     testStreamAndShaper();
     testConfiguration();
     testNetlink();
+    testPreemptionAndFilters();
     testInterface();
     testClock();
     testCycleTimer();

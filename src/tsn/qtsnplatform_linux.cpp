@@ -190,6 +190,10 @@ bool interfaceInfo(const QString &name, InterfaceInfo *info) {
             info->clockIndex = ts.phc_index;
         }
     }
+    MacMergeState mm;
+    QString ignored;
+    if (queryMacMerge(name, &mm, &ignored))
+        info->offloads |= OffloadPreemption;
     return true;
 }
 
@@ -214,13 +218,50 @@ bool setHardwareTimestamping(const QString &name, bool transmit, bool receive, Q
 
 bool applyConfiguration(const QTsnConfiguration &configuration, const QString &name, const InterfaceInfo &info,
                         QString *error) {
-    Q_UNUSED(name);
-    return sendRouteMessages(qdiscMessages(configuration, info.index), true, error);
+    if (!sendRouteRequests(configurationRequests(configuration, info.index), error))
+        return false;
+    const QTsnConfiguration::FramePreemption preemption = configuration.framePreemption();
+    if (!preemption.preemptibleClasses)
+        return true;
+    int code = 0;
+    if (setMacMerge(name, preemption, true, error, &code))
+        return true;
+    if (code == EOPNOTSUPP)
+        *error = QStringLiteral("%1 has no MAC merge layer, so it cannot preempt frames").arg(name);
+    return false;
 }
 
 bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString *error) {
+    if (!sendRouteMessages({deleteRootQdiscMessage(info.index)}, true, error))
+        return false;
+    if (info.offloads & OffloadPreemption)
+        return setMacMerge(name, QTsnConfiguration::FramePreemption(), false, error);
+    return true;
+}
+
+bool resetStreamFilters(const QString &name, const InterfaceInfo &info, int chain, QString *error) {
     Q_UNUSED(name);
-    return sendRouteMessages({deleteRootQdiscMessage(info.index)}, true, error);
+    return sendRouteRequests({RouteRequest{deleteIngressFiltersMessage(info.index, chain), {ENOENT, EINVAL}}}, error);
+}
+
+bool preemptionState(const QString &name, PreemptionState *state, QString *error) {
+    *state = PreemptionState();
+    MacMergeState mm;
+    int code = 0;
+    if (!queryMacMerge(name, &mm, error, &code)) {
+        // A driver or kernel without a MAC merge layer is an answer, not a failure.
+        if (code == EOPNOTSUPP || code == ENOENT || code == EINVAL) {
+            error->clear();
+            return true;
+        }
+        return false;
+    }
+    state->supported = true;
+    state->enabled = mm.pmacEnabled && mm.transmitEnabled;
+    state->active = mm.transmitActive;
+    state->verifyStatus = mm.verifyStatus;
+    state->minFragmentSize = mm.transmitMinFragmentSize;
+    return true;
 }
 
 int setPriorityOption(int fd, int priority) {

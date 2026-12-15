@@ -9,4 +9,5 @@
 #include "qtsnschedule.h"
 #include "qtsnstatistics.h"
 #include "qtsnstream.h"
+#include "qtsnstreamfilter.h"
 #include "qtsnudpsocket.h"

@@ -784,6 +784,7 @@ add_library(NtTsn
     src/tsn/qtsnschedule.cpp
     src/tsn/qtsnstatistics.cpp
     src/tsn/qtsnstream.cpp
+    src/tsn/qtsnstreamfilter.cpp
     src/tsn/qtsntrafficcontrol.cpp
     src/tsn/qtsnudpsocket.cpp
 )

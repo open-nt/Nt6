@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Nt Designer
+GenericName=Interface Designer
+Comment=Design the forms of Qt and Nt Widgets applications
+Exec=ntdesigner %F
+Icon=org.open_nt.ntdesigner
+Terminal=false
+Categories=Development;GUIDesigner;Qt;
+MimeType=application/x-designer;
+Keywords=form;ui;designer;widgets;
+StartupWMClass=ntdesigner

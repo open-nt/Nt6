@@ -44,7 +44,7 @@ public:
 
     // Opens the TS files; reports what cannot be read. Returns true if all were opened.
     bool openFiles(const QStringList &files, bool readOnly = false);
-    // The icon of Nt Linguist (assets/linguist-icons/ntlinguist.svg), drawn at the sizes desktops ask for.
+    // The icon of Nt Linguist, the Nt logo (assets/nt-logo.svg), drawn at the sizes desktops ask for.
     static QIcon applicationIcon();
 
     MultiDataModel *dataModel() const { return m_data; }

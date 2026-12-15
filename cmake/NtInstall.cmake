@@ -412,14 +412,22 @@ if(TARGET ntdesigner AND NOT CMAKE_CROSSCOMPILING)
         RENAME copyright
         COMPONENT Tool_ntdesigner)
 endif()
-# ntlinguist on the desktops of Linux and the BSDs: its desktop entry, which opens TS files, and its icon.
-if(TARGET ntlinguist AND UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
-    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/tools/ntlinguist/org.open_nt.ntlinguist.desktop
-        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
-        COMPONENT Tool_ntlinguist)
-    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/linguist-icons/ntlinguist.svg
-        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
-        COMPONENT Tool_ntlinguist)
+# The desktop tools on the desktops of Linux and the BSDs: their desktop entries, which open their files, and their
+# icon, the Nt logo, under the name of each entry (so that each package holds its own file). ntgltfview needs a file,
+# so its entry is only offered to open one.
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
+    foreach(_nt_tool ntlinguist ntdesigner ntgltfview)
+        if(NOT TARGET ${_nt_tool})
+            continue()
+        endif()
+        install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/tools/${_nt_tool}/org.open_nt.${_nt_tool}.desktop
+            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
+            COMPONENT Tool_${_nt_tool})
+        install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/nt-logo.svg
+            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
+            RENAME org.open_nt.${_nt_tool}.svg
+            COMPONENT Tool_${_nt_tool})
+    endforeach()
 endif()
 
 # "make uninstall" removes the files listed in install_manifest*.txt.

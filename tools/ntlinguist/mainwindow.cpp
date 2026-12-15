@@ -12,6 +12,8 @@
 #include "statisticsdialog.h"
 #include "translationsettingsdialog.h"
 
+#include "ntapplogo.h"
+
 #include <QIconFont>
 #include <QtCore/qdir.h>
 #include <QtCore/qfile.h>
@@ -135,23 +137,8 @@ QIcon drawnIcon(const QString &name) {
 
 } // namespace
 
-// The application icon, assets/linguist-icons/ntlinguist.svg, at the sizes of a title bar, a task bar and a launcher.
-QIcon MainWindow::applicationIcon() {
-    QSvgRenderer renderer(QStringLiteral(":/nt/linguist-icons/ntlinguist.svg"));
-    QIcon icon;
-    if (!renderer.isValid())
-        return icon;
-    for (int extent : {16, 22, 24, 32, 48, 64, 128, 256}) {
-        QPixmap pixmap(extent, extent);
-        pixmap.fill(Qt::transparent);
-        QPainter painter(&pixmap);
-        painter.setRenderHint(QPainter::Antialiasing);
-        renderer.render(&painter, QRectF(0, 0, extent, extent));
-        painter.end();
-        icon.addPixmap(pixmap);
-    }
-    return icon;
-}
+// The application icon: the Nt logo, as the dock and the task bar show it.
+QIcon MainWindow::applicationIcon() { return NtTools::ntLogoIcon(); }
 
 namespace {
 

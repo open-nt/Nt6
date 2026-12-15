@@ -3,6 +3,7 @@
 // ntdesigner: a form editor for Qt Widgets Designer forms (.ui files).
 #include "formwindow_p.h"
 #include "mainwindow.h"
+#include "ntapplogo.h"
 
 #include <QtCore/qcommandlineparser.h>
 #include <QtCore/qtimer.h>
@@ -17,6 +18,9 @@ int main(int argc, char **argv) {
     QApplication::setApplicationName(QStringLiteral("ntdesigner"));
     QApplication::setOrganizationName(QStringLiteral("Nt"));
     QApplication::setApplicationVersion(QStringLiteral(NT_VERSION_STRING));
+    // The desktop entry, org.open_nt.ntdesigner.desktop, and the Nt logo in the dock and the task bar.
+    QApplication::setDesktopFileName(QStringLiteral("org.open_nt.ntdesigner"));
+    QApplication::setWindowIcon(NtTools::ntLogoIcon());
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("A form editor for Qt Widgets Designer forms"));
     parser.addHelpOption();

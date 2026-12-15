@@ -1542,6 +1542,13 @@ target_include_directories(NtDesigner
 target_link_libraries(NtDesigner PUBLIC NtWidgets NtUiTools NtIcons PRIVATE NtSvg)
 nt_set_compile_options(NtDesigner)
 
+# The Nt logo (assets/nt-logo.svg) compiled into a desktop tool at :/nt/logo/nt-logo.svg, for its window icon
+# (tools/common/ntapplogo.h).
+function(nt_add_tool_logo target)
+    nt_add_resources(${target} ntapplogo_${target} PREFIX /nt/logo
+        BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/nt-logo.svg)
+endfunction()
+
 # ntdesigner: the form editor, a main window of form windows around NtDesigner. Its window is tested too.
 set(NT_DESIGNER_APP_SOURCES tools/ntdesigner/mainwindow.cpp tools/ntdesigner/templates.cpp
     tools/ntdesigner/ntwidgets.cpp)
@@ -1549,9 +1556,9 @@ add_executable(ntdesigner
     tools/ntdesigner/main.cpp
     ${NT_DESIGNER_APP_SOURCES}
 )
-target_include_directories(ntdesigner PRIVATE src/designer src/uitools tools/ntdesigner)
+target_include_directories(ntdesigner PRIVATE src/designer src/uitools tools/ntdesigner tools/common)
 target_compile_definitions(ntdesigner PRIVATE NT_VERSION_STRING="${NT_VERSION}")
-target_link_libraries(ntdesigner PRIVATE NtDesigner)
+target_link_libraries(ntdesigner PRIVATE NtDesigner NtSvg)
 nt_set_compile_options(ntdesigner)
 
 # Nt Print Support: QPrinter paints PDF with the engine of QPdfWriter, through the private headers of Nt GUI, and
@@ -2333,7 +2340,8 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
             tools/ntlinguist/sourcecodeview.cpp tools/ntlinguist/statisticsdialog.cpp tools/ntlinguist/translationsettingsdialog.cpp
             tools/ntlinguist/validator.cpp)
         add_executable(ntlinguist tools/ntlinguist/main.cpp ${NT_LINGUIST_APP_SOURCES})
-        target_include_directories(ntlinguist PRIVATE tools/ntlinguist)
+        target_include_directories(ntlinguist PRIVATE tools/ntlinguist tools/common)
+        nt_add_tool_logo(ntlinguist)
         target_compile_definitions(ntlinguist PRIVATE NT_VERSION_STRING="${NT_VERSION}")
         target_link_libraries(ntlinguist PRIVATE NtLinguistPrivate NtWidgets NtPrintSupport NtUiTools NtIcons NtSvg)
         # The tool bar icons, drawn by assets/linguist-icons/make_icons.py in the style of Nt Designer's.
@@ -2344,7 +2352,8 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
         nt_enable_automoc(ntlinguist)
 
         add_executable(nt_linguist_app_tests tests/test_linguist_app.cpp ${NT_LINGUIST_APP_SOURCES})
-        target_include_directories(nt_linguist_app_tests PRIVATE tools/ntlinguist)
+        target_include_directories(nt_linguist_app_tests PRIVATE tools/ntlinguist tools/common)
+        nt_add_tool_logo(nt_linguist_app_tests)
         target_compile_definitions(nt_linguist_app_tests PRIVATE NT_VERSION_STRING="${NT_VERSION}")
         target_link_libraries(nt_linguist_app_tests PRIVATE NtLinguistPrivate NtWidgets NtPrintSupport NtUiTools NtIcons NtSvg)
         nt_add_resources(nt_linguist_app_tests ntlinguisticons PREFIX /nt/linguist-icons
@@ -2400,6 +2409,7 @@ endif()
 file(GLOB _nt_designer_icons CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons/*.svg)
 nt_add_resources(NtDesigner ntdesignericons PREFIX /nt/designer-icons
     BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons FILES ${_nt_designer_icons})
+nt_add_tool_logo(ntdesigner)
 
 # Nt Brand Icons: logos of social networks, operating systems and Linux distributions from Simple Icons (CC0, the logos are
 # trademarks of their owners, see third_party/simple-icons), in a library of its own that nothing else in Nt links with. It
@@ -2610,7 +2620,9 @@ add_executable(Nt::paths ALIAS ntpaths)
 if(NT_HAVE_VULKAN)
     nt_add_resources(ntgltfview_resources tools/ntgltfview/shaders/ntgltfview.qrc)
     add_executable(ntgltfview tools/ntgltfview/main.cpp tools/ntgltfview/dlss.cpp ${ntgltfview_resources})
-    target_link_libraries(ntgltfview PRIVATE Nt::Gltf Nt::Gui Nt::Widgets Nt::Gamepad)
+    target_link_libraries(ntgltfview PRIVATE Nt::Gltf Nt::Gui Nt::Widgets Nt::Gamepad Nt::Svg)
+    target_include_directories(ntgltfview PRIVATE tools/common)
+    nt_add_tool_logo(ntgltfview)
     nt_set_compile_options(ntgltfview)
     # DLSS Super Resolution is opt-in: NVIDIA's SDK is proprietary (its licence applies, and its libraries must not be
     # redistributed), so Nt neither bundles nor finds it. Pass a checkout of github.com/NVIDIA/DLSS to build it in.

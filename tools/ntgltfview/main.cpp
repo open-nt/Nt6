@@ -92,6 +92,7 @@
 
 #include "dlss.h"
 #include "environment.h"
+#include "ntapplogo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -3044,6 +3045,10 @@ int main(int argc, char *argv[]) {
             qputenv("QT_QPA_PLATFORM", "offscreen");
     }
     QApplication app(argc, argv);
+    QApplication::setApplicationName(QStringLiteral("ntgltfview"));
+    // The desktop entry, org.open_nt.ntgltfview.desktop, and the Nt logo in the dock and the task bar.
+    QApplication::setDesktopFileName(QStringLiteral("org.open_nt.ntgltfview"));
+    QApplication::setWindowIcon(NtTools::ntLogoIcon());
     QCommandLineParser parser;
     parser.setApplicationDescription(
         QStringLiteral("Shows a glTF 2.0 scene with hardware ray tracing.\n\n"

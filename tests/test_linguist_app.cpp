@@ -1574,7 +1574,7 @@ static void testHelp() {
     whatsThis->trigger();
     CHECK(QWhatsThis::inWhatsThisMode());
     QWhatsThis::leaveWhatsThisMode();
-    // The application icon (assets/linguist-icons/ntlinguist.svg) is the window's.
+    // The application icon, the Nt logo (assets/nt-logo.svg), is the window's.
     CHECK(!MainWindow::applicationIcon().isNull() && !window.windowIcon().isNull());
     CHECK(MainWindow::applicationIcon().pixmap(QSize(48, 48)).width() == 48);
     // Help > Manual opens the page in the browser; it is not triggered here.

@@ -558,6 +558,101 @@ void testPreemptionAndFilters() {
     CHECK(missing.errorString().contains(QStringLiteral("no such interface")));
 }
 
+void testSequenceRecovery() {
+    QTsnSequenceRecovery vector(QTsnSequenceRecovery::VectorAlgorithm, 8);
+    CHECK(vector.isTakingAny());
+    CHECK(vector.accept(100));
+    CHECK(!vector.accept(100)); // the copy from the second path
+    CHECK(vector.accept(102));  // 101 is late
+    CHECK(vector.accept(101));
+    CHECK(!vector.accept(101));
+    CHECK(!vector.accept(102));
+    CHECK(vector.recoverySequenceNumber() == 102);
+    CHECK(!vector.accept(90)); // outside the window of 8: rogue
+    CHECK(vector.roguePackets() == 1);
+    CHECK(vector.outOfOrderPackets() == 2);
+    CHECK(vector.passedPackets() == 3 && vector.discardedPackets() == 4);
+    // 103 and 104 never come; they are lost when they leave the window.
+    CHECK(vector.accept(105));
+    CHECK(vector.lostPackets() == 0);
+    CHECK(vector.accept(112));
+    CHECK(vector.lostPackets() == 2);
+    // Numbers wrap.
+    QTsnSequenceRecovery wrap;
+    CHECK(wrap.accept(65535));
+    CHECK(wrap.accept(0));
+    CHECK(!wrap.accept(65535));
+    CHECK(wrap.outOfOrderPackets() == 0);
+    // The reset timeout takes any number again.
+    QTsnSequenceRecovery timed(QTsnSequenceRecovery::VectorAlgorithm, 4);
+    timed.setResetTimeout(1000);
+    CHECK(timed.accept(10, 0));
+    CHECK(!timed.accept(500, 500));
+    CHECK(timed.accept(500, 2000));
+    CHECK(timed.resets() == 1);
+
+    QTsnSequenceRecovery match(QTsnSequenceRecovery::MatchAlgorithm);
+    CHECK(match.accept(7));
+    CHECK(!match.accept(7));
+    CHECK(match.accept(9));
+    CHECK(match.accept(7)); // the match algorithm only refuses the last number
+    CHECK(match.outOfOrderPackets() == 2);
+    match.clearCounters();
+    CHECK(match.passedPackets() == 0);
+
+    // Two paths on the loopback interface: every datagram arrives twice and is passed once.
+    QTsnRedundantUdpSocket listener;
+    const int first = listener.addPath(QHostAddress(QHostAddress::LocalHost), 0);
+    const int second = listener.addPath(QHostAddress(QHostAddress::LocalHost), 0);
+    CHECK(first == 0 && second == 1);
+    QTsnRedundantUdpSocket talker;
+    const int a = talker.addPath(QHostAddress(QHostAddress::LocalHost), 0);
+    const int b = talker.addPath(QHostAddress(QHostAddress::LocalHost), 0);
+    CHECK(a >= 0 && b >= 0);
+    talker.setDestination(a, QHostAddress(QHostAddress::LocalHost), listener.path(first)->localPort());
+    talker.setDestination(b, QHostAddress(QHostAddress::LocalHost), listener.path(second)->localPort());
+    talker.setNextSequenceNumber(65534);
+    for (int i = 0; i < 4; ++i) {
+        const char payload[] = {'f', 'r', 'e', static_cast<char>('0' + i)};
+        CHECK(talker.writeDatagram(payload, sizeof payload) == 4);
+    }
+    CHECK(talker.nextSequenceNumber() == 2);
+    QList<quint16> numbers;
+    QList<int> paths;
+    char buffer[64];
+    for (int round = 0; round < 50 && numbers.size() < 4; ++round) {
+        if (!listener.waitForReadyRead(100))
+            continue;
+        int path = -1;
+        quint16 number = 0;
+        qint64 n = 0;
+        while ((n = listener.readDatagram(buffer, sizeof buffer, &path, nullptr, &number)) >= 0) {
+            CHECK(n == 4 && buffer[0] == 'f');
+            numbers.append(number);
+            paths.append(path);
+        }
+    }
+    // Drain the duplicates still queued.
+    while (listener.waitForReadyRead(20) && listener.readDatagram(buffer, sizeof buffer) >= 0)
+        CHECK(false);
+    CHECK((numbers == QList<quint16>{65534, 65535, 0, 1}));
+    CHECK(listener.recovery().passedPackets() == 4);
+    CHECK(listener.recovery().discardedPackets() == 4);
+    CHECK(paths.contains(0) || paths.contains(1));
+
+    // A datagram without the tag is dropped.
+    QTsnUdpSocket plain;
+    CHECK(plain.bind(QHostAddress(QHostAddress::LocalHost), 0));
+    plain.writeDatagram("hello!!", 7, QHostAddress(QHostAddress::LocalHost), listener.path(0)->localPort());
+    CHECK(listener.waitForReadyRead(1000));
+    CHECK(listener.readDatagram(buffer, sizeof buffer) == -1);
+    CHECK(listener.malformedDatagrams() == 1);
+
+    QTsnRedundantUdpSocket lonely;
+    CHECK(lonely.writeDatagram("x", 1) == -1);
+    CHECK(!lonely.errorString().isEmpty());
+}
+
 void testInterface() {
     QTsnInterface lo(QStringLiteral("lo"));
     CHECK(lo.exists());
@@ -806,6 +901,7 @@ int main(int argc, char **argv) {
     testConfiguration();
     testNetlink();
     testPreemptionAndFilters();
+    testSequenceRecovery();
     testInterface();
     testClock();
     testCycleTimer();

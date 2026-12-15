@@ -1,0 +1,162 @@
+// MIT License - see LICENSE
+#include <QtPdfWidgets/qpdfpageselector.h>
+
+#include <QtCore/qpointer.h>
+#include <QtPdf/qpdfdocument.h>
+#include <QtWidgets/qboxlayout.h>
+#include <QtWidgets/qspinbox.h>
+
+/*!
+    \class QPdfPageSelector
+    \brief The QPdfPageSelector class is a widget that picks a page of a PDF document by its label.
+    \since 6.6
+
+    It shows the label of the current page in a spin box; the user steps through the pages or types a label.
+    Connect it to the navigator of a QPdfView:
+
+    \code
+    auto *selector = new QPdfPageSelector(toolBar);
+    selector->setDocument(document);
+    connect(selector, &QPdfPageSelector::currentPageChanged, view, [view](int page) {
+        view->pageNavigator()->jump(page, QPointF());
+    });
+    connect(view->pageNavigator(), &QPdfPageNavigator::currentPageChanged, selector,
+            &QPdfPageSelector::setCurrentPage);
+    \endcode
+
+    \differences
+    None.
+    \enddifferences
+*/
+
+namespace {
+
+// A spin box over the page indices that shows and reads page labels.
+class LabelSpinBox : public QSpinBox {
+public:
+    explicit LabelSpinBox(QWidget *parent) : QSpinBox(parent) {}
+    QPointer<QPdfDocument> document;
+
+    QString textFromValue(int value) const override {
+        if (!document)
+            return QString::number(value + 1);
+        return document->pageLabel(value);
+    }
+    int valueFromText(const QString &text) const override {
+        if (!document)
+            return text.toInt() - 1;
+        const int index = document->pageIndexForLabel(text.trimmed());
+        if (index >= 0)
+            return index;
+        bool ok = false;
+        const int number = text.trimmed().toInt(&ok);
+        return ok ? number - 1 : value();
+    }
+    QValidator::State validate(QString &input, int &pos) const override {
+        Q_UNUSED(input);
+        Q_UNUSED(pos);
+        return QValidator::Acceptable;
+    }
+};
+
+} // namespace
+
+struct QPdfPageSelector::Data {
+    QPointer<QPdfDocument> document;
+    QMetaObject::Connection connection;
+    LabelSpinBox *spinBox = nullptr;
+};
+
+/*!
+    \fn QPdfPageSelector::QPdfPageSelector()
+
+    Constructs a page selector without a parent.
+*/
+
+/*!
+    Constructs a page selector with the given \a parent.
+*/
+QPdfPageSelector::QPdfPageSelector(QWidget *parent) : QWidget(parent), d(std::make_unique<Data>()) {
+    auto *layout = new QHBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    d->spinBox = new LabelSpinBox(this);
+    d->spinBox->setRange(0, 0);
+    d->spinBox->setEnabled(false);
+    layout->addWidget(d->spinBox);
+    connect(d->spinBox, &QSpinBox::valueChanged, this, [this](int value) {
+        emit currentPageChanged(value);
+        emit currentPageLabelChanged(currentPageLabel());
+    });
+}
+
+/*!
+    Destroys the page selector.
+*/
+QPdfPageSelector::~QPdfPageSelector() = default;
+
+void QPdfPageSelector::documentStatusChanged() {
+    const int count = d->document ? d->document->pageCount() : 0;
+    d->spinBox->document = d->document;
+    d->spinBox->setRange(0, std::max(0, count - 1));
+    d->spinBox->setEnabled(count > 0);
+    d->spinBox->setValue(0);
+    // The labels may have changed even if the value did not.
+    d->spinBox->setSpecialValueText(QString());
+    emit currentPageLabelChanged(currentPageLabel());
+}
+
+/*!
+    Sets the document whose pages are picked to \a document.
+*/
+void QPdfPageSelector::setDocument(QPdfDocument *document) {
+    if (d->document == document)
+        return;
+    QObject::disconnect(d->connection);
+    d->document = document;
+    if (document)
+        d->connection = connect(document, &QPdfDocument::statusChanged, this, [this] { documentStatusChanged(); });
+    emit documentChanged(document);
+    documentStatusChanged();
+}
+
+/*!
+    Returns the document whose pages are picked.
+*/
+QPdfDocument *QPdfPageSelector::document() const { return d->document; }
+
+/*!
+    Returns the index of the page that is picked.
+*/
+int QPdfPageSelector::currentPage() const { return d->spinBox->value(); }
+
+/*!
+    Returns the label of the page that is picked.
+*/
+QString QPdfPageSelector::currentPageLabel() const {
+    return d->document ? d->document->pageLabel(currentPage()) : QString();
+}
+
+/*!
+    Picks the page with the index \a index.
+*/
+void QPdfPageSelector::setCurrentPage(int index) { d->spinBox->setValue(index); }
+
+/*!
+    \fn void QPdfPageSelector::documentChanged(QPdfDocument *document)
+
+    This signal is emitted when the document changes to \a document.
+*/
+
+/*!
+    \fn void QPdfPageSelector::currentPageChanged(int index)
+
+    This signal is emitted when the page that is picked changes to \a index.
+*/
+
+/*!
+    \fn void QPdfPageSelector::currentPageLabelChanged(const QString &label)
+
+    This signal is emitted when the label of the page that is picked changes to \a label.
+*/
+
+#include "moc_qpdfpageselector.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

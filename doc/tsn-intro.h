@@ -113,7 +113,8 @@
          \li QTsnUdpSocket::writeDatagram() with a launch time.
     \row \li IEEE 802.1Qbu, 802.3br \li Frame preemption
          \li Lets an urgent frame interrupt a large one and resume it afterwards.
-         \li Gate commands \c SetAndHold and \c SetAndRelease of QTsnSchedule.
+         \li QTsnConfiguration::setFramePreemption() and QTsnInterface::preemptionStatus(), with the gate
+             commands \c SetAndHold and \c SetAndRelease of QTsnSchedule.
     \row \li IEEE 802.1Qci \li Per-stream filtering and policing
          \li Drops frames that break their stream's contract, at the switch they enter.
          \li Not yet; a switch feature, planned with switch configuration.

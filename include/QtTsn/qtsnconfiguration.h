@@ -37,6 +37,20 @@ public:
         friend bool operator!=(const LaunchTime &a, const LaunchTime &b) noexcept { return !(a == b); }
     };
 
+    struct FramePreemption {
+        bool enabled = false;
+        bool verify = true;
+        int verifyTime = 10;
+        int minimumFragmentSize = 60;
+        QList<int> preemptibleClasses;
+
+        friend bool operator==(const FramePreemption &a, const FramePreemption &b) noexcept {
+            return a.enabled == b.enabled && a.verify == b.verify && a.verifyTime == b.verifyTime &&
+                   a.minimumFragmentSize == b.minimumFragmentSize && a.preemptibleClasses == b.preemptibleClasses;
+        }
+        friend bool operator!=(const FramePreemption &a, const FramePreemption &b) noexcept { return !(a == b); }
+    };
+
     QTsnConfiguration();
 
     static QTsnConfiguration fromJson(const QByteArray &json, QString *errorString = nullptr);
@@ -64,6 +78,9 @@ public:
     void removeCreditShaper(int trafficClass);
     QList<QTsnStream> streams() const;
     void setStreams(const QList<QTsnStream> &streams);
+    FramePreemption framePreemption() const;
+    void setFramePreemption(const FramePreemption &preemption);
+    bool isPreemptible(int trafficClass) const;
 
     QStringList validate() const;
     bool isValid() const;
@@ -79,6 +96,7 @@ private:
     QList<LaunchTime> m_launchTimes;
     QMap<int, QTsnCreditShaper> m_shapers;
     QList<QTsnStream> m_streams;
+    FramePreemption m_preemption;
     qint64 m_txTimeDelay = 0;
     int m_trafficClasses = 1;
     Offload m_offload = SoftwareScheduling;

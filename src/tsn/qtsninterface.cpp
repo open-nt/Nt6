@@ -86,9 +86,61 @@ using namespace QtTsnPrivate;
     \value HardwareScheduling The NIC runs a gate schedule (802.1Qbv) itself.
     \value HardwareCreditShaping The NIC runs credit-based shapers (802.1Qav) itself.
     \value HardwareLaunchTime The NIC sends each frame at its launch time.
+    \value FramePreemption The NIC has a MAC merge layer (IEEE 802.3br), so the frames of
+           preemptible traffic classes can be interrupted by express ones (since 6.3).
 
-    The last three are reported on Zephyr, whose Ethernet drivers say what they offload. On Linux
-    they are never set: a driver's support shows when apply() asks for it.
+    HardwareScheduling, HardwareCreditShaping and HardwareLaunchTime are reported on Zephyr, whose
+    Ethernet drivers say what they offload. On Linux they are never set: a driver's support shows
+    when apply() asks for it. FramePreemption is reported on both: on Linux when the driver answers
+    ethtool's MAC merge request (Linux 6.3 or newer).
+*/
+
+/*!
+    \enum QTsnInterface::Verification
+    \since 6.3
+
+    Where the MAC is in checking that the link partner supports frame preemption (IEEE 802.3br
+    verification).
+
+    \value VerificationUnknown The MAC does not say.
+    \value VerificationInitial Verification has not started.
+    \value VerificationVerifying The MAC is sending verify frames and waiting for the answer.
+    \value VerificationSucceeded The link partner answered: frames are preempted.
+    \value VerificationFailed The link partner did not answer: frames are not preempted.
+    \value VerificationDisabled Verification is off: frames are preempted without it.
+*/
+
+/*!
+    \class QTsnInterface::PreemptionStatus
+    \inmodule NtTsn
+    \brief The state of an interface's frame preemption, as preemptionStatus() reads it.
+    \since 6.3
+*/
+
+/*!
+    \variable QTsnInterface::PreemptionStatus::supported
+    Whether the interface has a MAC merge layer at all.
+*/
+
+/*!
+    \variable QTsnInterface::PreemptionStatus::enabled
+    Whether frame preemption is turned on.
+*/
+
+/*!
+    \variable QTsnInterface::PreemptionStatus::active
+    Whether the MAC preempts frames now: preemption is on and, with verification, the link partner
+    answered.
+*/
+
+/*!
+    \variable QTsnInterface::PreemptionStatus::verification
+    Where verification of the link partner is.
+*/
+
+/*!
+    \variable QTsnInterface::PreemptionStatus::minimumFragmentSize
+    The smallest fragment the MAC sends, in bytes without its check sequence; 0 when unknown.
 */
 
 /*!
@@ -184,6 +236,8 @@ QTsnInterface::Capabilities QTsnInterface::capabilities() const {
         caps |= HardwareCreditShaping;
     if (info.offloads & OffloadLaunchTime)
         caps |= HardwareLaunchTime;
+    if ((info.offloads & OffloadPreemption) || QtTsnPrivate::preemptionStatus(m_name, info).supported)
+        caps |= FramePreemption;
     if (info.clockIndex >= 0)
         caps |= HardwareClock;
     if (info.transmitQueues > 1)
@@ -195,6 +249,30 @@ QTsnInterface::Capabilities QTsnInterface::capabilities() const {
     Returns the interface's PTP hardware clock, which is not valid if it has none.
 */
 QTsnClock QTsnInterface::clock() const { return QTsnClock::fromInterface(m_name); }
+
+/*!
+    \since 6.3
+    Returns the state of the interface's frame preemption: whether it has a MAC merge layer, whether
+    preemption is on, and whether the MAC preempts frames now, after verifying the link partner.
+    An interface without preemption returns a status whose \c supported is \c false.
+
+    \code
+    const QTsnInterface::PreemptionStatus fp = nic.preemptionStatus();
+    if (fp.enabled && !fp.active)
+        qWarning() << "the link partner does not answer preemption's verify frames";
+    \endcode
+
+    On Zephyr the driver reports whether preemption is on and whether the link partner supports it;
+    \c verification stays \c VerificationUnknown.
+
+    \sa QTsnConfiguration::setFramePreemption()
+*/
+QTsnInterface::PreemptionStatus QTsnInterface::preemptionStatus() const {
+    InterfaceInfo info;
+    if (!interfaceInfo(m_name, &info))
+        return PreemptionStatus();
+    return QtTsnPrivate::preemptionStatus(m_name, info);
+}
 
 /*!
     Turns hardware timestamping of the interface on for frames it sends if \a transmit is \c true and
@@ -212,6 +290,10 @@ bool QTsnInterface::setHardwareTimestamping(bool transmit, bool receive) {
     \c false and sets errorString() if the configuration is not valid or the kernel refuses it. The
     interface name of \a configuration is not used; this interface is. A failure part way can leave
     the root qdisc in place without all of its children; reset() clears it.
+
+    When the configuration turns frame preemption on, apply() first sets the interface's MAC merge
+    layer, as \c{ethtool --set-mm} does, and fails if the interface has none. A configuration with
+    preemption off leaves the MAC merge layer as it is.
 */
 bool QTsnInterface::apply(const QTsnConfiguration &configuration) {
     m_errorString.clear();
@@ -239,8 +321,9 @@ bool QTsnInterface::apply(const QTsnConfiguration &configuration) {
 }
 
 /*!
-    Removes the interface's root qdisc, so that the kernel's default takes over again, and returns
-    \c true, or returns \c false and sets errorString(). Removing a qdisc that is not there succeeds.
+    Removes the interface's root qdisc, so that the kernel's default takes over again, and turns frame
+    preemption off if it is on. Returns \c true, or returns \c false and sets errorString(). Removing
+    a qdisc that is not there succeeds.
 */
 bool QTsnInterface::reset() {
     m_errorString.clear();
@@ -254,7 +337,8 @@ bool QTsnInterface::reset() {
 
 /*!
     Returns the tc(8) commands that install \a configuration on its interface on Linux, as apply()
-    does there. They are the same on every platform, for documentation and logs.
+    does there, after the ethtool(8) command that turns frame preemption on when the configuration
+    asks for it. They are the same on every platform, for documentation and logs.
 */
 QStringList QTsnInterface::trafficControlCommands(const QTsnConfiguration &configuration) {
     return QtTsnPrivate::trafficControlCommands(configuration);

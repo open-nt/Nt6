@@ -194,7 +194,7 @@
     Each entry also has a \b{command}. Usually it is \b{set} (\c{S}): set the gates to the mask. The other two
     belong to frame preemption (IEEE 802.1Qbu): \b{hold} (\c{H}) sets the gates and holds preemptable frames, so
     that express frames get the link, and \b{release} (\c{R}) sets the gates and lets preemptable frames go
-    again. Use them only on cards that support preemption.
+    again. Use them only with frame preemption on (see \l{Frame preemption}).
 
     \section2 Reading the schedule view
 
@@ -278,8 +278,37 @@
     is shorter than that.
 
     Guard bands are why very short cycles are expensive. At 1 Gbit/s with a 100 µs cycle and two critical
-    windows, about a quarter of the link goes on guard bands alone. Frame preemption (IEEE 802.1Qbu with
-    802.3br) shrinks the guard band to the time of a short fragment, if the card and the switch both support it.
+    windows, about a quarter of the link goes on guard bands alone. Frame preemption shrinks the guard band to the
+    time of a short fragment, if the card and the switch both support it.
+
+    \section2 Frame preemption
+
+    With \b{frame preemption} (IEEE 802.1Qbu, with the MAC merge layer of 802.3br) the traffic classes are split
+    into \b{express} and \b{preemptible} ones. When an express frame is waiting, the MAC stops a preemptible frame
+    part way, sends the express frame, and then sends the rest of the preempted frame as another fragment. The
+    receiving MAC puts the fragments back together, so nothing above the MAC notices.
+
+    A frame cannot be cut just anywhere: the first fragment must be at least the \b{smallest fragment} (60 bytes
+    by default, or 124, 188 or 252 if the other end needs larger ones) and at least 64 bytes must be left over. So
+    an express frame waits for at most about 147 bytes instead of 1542: \b{1.18 µs} instead of \b{12.34 µs} at
+    1 Gbit/s. In a 100 µs cycle with two critical windows, that gives back about a fifth of the link.
+
+    In code, QTsnConfiguration::setFramePreemption() turns it on and names the preemptible classes, and
+    QTsnInterface::preemptionStatus() says whether the MAC preempts now. In the planner, tick \b{Preempt frames}
+    on the \b{Interface} tab and mark the preemptible classes; usually the best-effort ones, the classes without
+    streams. The planner then sizes the windows of express classes with the shorter guard band, as long as every
+    class without streams is preemptible. Preemption needs:
+
+    \list
+    \li \b{Full offload}: the MAC preempts frames, not the kernel.
+    \li A card with a MAC merge layer, such as the NXP i.MX 95's ENETC or an Intel i226 (\c{ethtool --show-mm eth0}
+        says whether it has one), and Linux 6.3 or newer.
+    \li A link partner that supports it too. With verification the MAC sends verify frames first and only preempts
+        once the other end answers.
+    \endlist
+
+    The commands then start with \c{ethtool --set-mm}, which turns the MAC merge layer on, and the taprio command gets
+    an \c fp list with \c E (express) or \c P (preemptible) for each class.
 
     \section2 Putting it together
 

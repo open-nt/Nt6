@@ -48,9 +48,14 @@
         holds the same map as tc writes it. The queues are a grid too: a box for how many transmit queues each class
         has, and a column for each of the card's queues, marked in the colour of the class that owns it; the classes'
         queues follow on from each other. The card's own number of queues (\c{ethtool -l}) is only for checking, and
-        is not saved: queues past it are marked \b{!} and listed as a problem.
-    \li \b{tc Commands} shows the tc(8) commands that install the plan on Linux, as QTsnInterface::apply() does;
+        is not saved: queues past it are marked \b{!} and listed as a problem. Under \b{Frame preemption}, tick
+        \b{Preempt frames} and the classes that may be interrupted; with every class that has no streams
+        preemptible, the windows of the express classes need only a fragment's guard band (see \l{Frame preemption}).
+    \li \b{tc Commands} shows the tc(8) commands that install the plan on Linux, as QTsnInterface::apply() does, after
+        the ethtool(8) command that turns frame preemption on when the plan uses it;
         File > Export tc Commands saves them as a shell script.
+    \li \b{C++} shows the plan as a C++ header that builds it with QTsnConfiguration's setters, for a device that
+        does not read JSON; File > Export C++ Header saves it (see \l{On a device without JSON}).
     \li \b{Problems} lists what QTsnConfiguration::validate() finds, and what the planner finds besides: a stream whose
         class has no window, a window too short for its frames and a guard band, and a stream that sends more than once
         a cycle and may wait between windows longer than its latency limit. Under it, each class's open time and the
@@ -93,6 +98,25 @@
     if (!nic.apply(QTsnConfiguration::fromJson(file.readAll())))
         qWarning() << nic.errorString();
     \endcode
+
+    \section1 On a device without JSON
+
+    A small device, such as a Zephyr board with no file system, can have the plan built into its program instead.
+    File > Export C++ Header writes a header with one inline function, named after the plan's file
+    (\c vehicle-eth0.json gives \c vehicleEth0TsnConfiguration()), that builds the same QTsnConfiguration with
+    its setters, so the device needs neither the file nor a JSON parser:
+
+    \code
+    #include "vehicle-eth0.h"
+
+    QTsnInterface nic(QStringLiteral("eth0"));
+    if (!nic.apply(vehicleEth0TsnConfiguration()))
+        qWarning() << nic.errorString();
+    \endcode
+
+    The header holds the whole plan: the classes, the priority map and queues, the schedule, launch times, shapers,
+    frame preemption and the streams, whose priorities and periods the device's sockets and cycle timer use. It is
+    made from the plan, so export it again after changing the plan, rather than editing it.
 
     \section1 Command line
 

@@ -10,6 +10,7 @@
 #include <QtCore/qlist.h>
 #include <QtCore/qstring.h>
 #include <QtCore/qstringlist.h>
+#include <QtTsn/qtsninterface.h>
 
 class QTsnConfiguration;
 
@@ -56,6 +57,7 @@ enum Offload : unsigned {
     OffloadScheduling = 0x1,    // 802.1Qbv in hardware
     OffloadCreditShaping = 0x2, // 802.1Qav in hardware
     OffloadLaunchTime = 0x4,    // per-frame launch time
+    OffloadPreemption = 0x8,    // 802.1Qbu and 802.3br, reported on Zephyr; Linux asks preemptionStatus()
     OffloadKnown = 0x80000000U  // the platform reports offloads at all
 };
 
@@ -78,9 +80,11 @@ bool setHardwareTimestamping(const QString &name, bool transmit, bool receive, Q
 // Installs `configuration` on the interface `name`, which `info` describes, after it was validated.
 bool applyConfiguration(const QTsnConfiguration &configuration, const QString &name, const InterfaceInfo &info,
                         QString *error);
-// Takes the interface back to the platform's defaults.
+// Takes the interface back to the platform's defaults, frame preemption off.
 bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString *error);
-// The tc command lines that would install `configuration` on Linux.
+// The state of the interface's frame preemption; `supported` stays false when it has none.
+QTsnInterface::PreemptionStatus preemptionStatus(const QString &name, const InterfaceInfo &info);
+// The ethtool and tc command lines that would install `configuration` on Linux.
 QStringList trafficControlCommands(const QTsnConfiguration &configuration);
 
 // --- Sockets --------------------------------------------------------------------------------------

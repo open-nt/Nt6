@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 //
-// The tc(8) command lines that do what QTsnInterface::apply() does on Linux, for a log, a script or the documentation.
+// The ethtool(8) and tc(8) command lines that do what QTsnInterface::apply() does on Linux, for a log, a script or the
+// documentation.
 #include "qtsnplatform_p.h"
 
 #include <QtTsn/qtsnconfiguration.h>
@@ -10,6 +11,16 @@ namespace QtTsnPrivate {
 namespace {
 
 QString tcHandle(int queue) { return QStringLiteral("100:%1").arg(QString::number(queue + 1, 16)); }
+
+// " fp E E P P": which classes are express and which preemptible, when frame preemption is on.
+QString preemptionList(const QTsnConfiguration &c) {
+    if (!c.framePreemption().enabled)
+        return QString();
+    QString list = QStringLiteral(" fp");
+    for (int tc = 0; tc < c.trafficClassCount(); ++tc)
+        list += c.isPreemptible(tc) ? QStringLiteral(" P") : QStringLiteral(" E");
+    return list;
+}
 
 } // namespace
 
@@ -24,6 +35,7 @@ QStringList trafficControlCommands(const QTsnConfiguration &c) {
     root += QStringLiteral(" queues");
     for (const QTsnConfiguration::QueueRange &q : c.queues())
         root += QStringLiteral(" %1@%2").arg(q.count).arg(q.offset);
+    root += preemptionList(c);
     if (schedule.isEmpty()) {
         root += QStringLiteral(" hw %1").arg(c.offload() == QTsnConfiguration::FullOffload ? 1 : 0);
     } else {
@@ -46,7 +58,15 @@ QStringList trafficControlCommands(const QTsnConfiguration &c) {
         if (c.offload() != QTsnConfiguration::FullOffload)
             root += QStringLiteral(" clockid CLOCK_TAI");
     }
-    QStringList commands{root};
+    QStringList commands;
+    const QTsnConfiguration::FramePreemption fp = c.framePreemption();
+    if (fp.enabled)
+        commands.append(QStringLiteral("ethtool --set-mm %1 pmac-enabled on tx-enabled on verify-enabled %2 "
+                                       "verify-time %3 tx-min-frag-size %4")
+                            .arg(c.interfaceName(), fp.verify ? QStringLiteral("on") : QStringLiteral("off"))
+                            .arg(fp.verifyTime)
+                            .arg(fp.minimumFragmentSize));
+    commands.append(root);
     const QList<QTsnConfiguration::QueueRange> queues = c.queues();
     for (const QTsnConfiguration::LaunchTime &l : c.launchTimes()) {
         const QTsnConfiguration::QueueRange r = queues.value(l.trafficClass);

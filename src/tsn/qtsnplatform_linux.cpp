@@ -214,13 +214,31 @@ bool setHardwareTimestamping(const QString &name, bool transmit, bool receive, Q
 
 bool applyConfiguration(const QTsnConfiguration &configuration, const QString &name, const InterfaceInfo &info,
                         QString *error) {
-    Q_UNUSED(name);
+    // The MAC merge layer first, so that the qdisc can make its classes preemptible.
+    if (configuration.framePreemption().enabled && !setMacMerge(info.index, configuration.framePreemption(), error)) {
+        *error = name + QStringLiteral(": ") + *error;
+        return false;
+    }
     return sendRouteMessages(qdiscMessages(configuration, info.index), true, error);
 }
 
 bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString *error) {
+    if (!sendRouteMessages({deleteRootQdiscMessage(info.index)}, true, error))
+        return false;
+    if (preemptionStatus(name, info).enabled && !setMacMerge(info.index, {}, error)) {
+        *error = name + QStringLiteral(": ") + *error;
+        return false;
+    }
+    return true;
+}
+
+QTsnInterface::PreemptionStatus preemptionStatus(const QString &name, const InterfaceInfo &info) {
     Q_UNUSED(name);
-    return sendRouteMessages({deleteRootQdiscMessage(info.index)}, true, error);
+    QTsnInterface::PreemptionStatus status;
+    QString error;
+    // A driver without a MAC merge layer, or a kernel older than 6.3, refuses: no preemption.
+    (void)macMergeStatus(info.index, &status, &error);
+    return status;
 }
 
 int setPriorityOption(int fd, int priority) {

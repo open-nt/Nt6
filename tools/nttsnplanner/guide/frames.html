@@ -43,8 +43,36 @@ planner therefore sizes each window as the class's frames <i>plus</i> one guard 
 shorter than that.</p>
 
 <p>Guard bands are why very short cycles are expensive. At 1&nbsp;Gbit/s with a 100&nbsp;µs cycle and two critical
-windows, about a quarter of the link goes on guard bands alone. Frame preemption (IEEE 802.1Qbu with 802.3br)
-shrinks the guard band to the time of a short fragment, if the card and the switch both support it.</p>
+windows, about a quarter of the link goes on guard bands alone. Frame preemption shrinks the guard band to the time
+of a short fragment, if the card and the switch both support it.</p>
+
+<h2>Frame preemption</h2>
+
+<p>With <b>frame preemption</b> (IEEE 802.1Qbu, with the MAC merge layer of 802.3br) the traffic classes are split
+into <b>express</b> and <b>preemptible</b> ones. When an express frame is waiting, the MAC stops a preemptible frame
+part way, sends the express frame, and then sends the rest of the preempted frame as another fragment. The receiving
+MAC puts the fragments back together, so nothing above the MAC notices.</p>
+
+<p>A frame cannot be cut just anywhere: the first fragment must be at least the <b>smallest fragment</b> (60 bytes
+by default, or 124, 188 or 252 if the other end needs larger ones) and at least 64 bytes must be left over. So an
+express frame waits for at most about 147 bytes instead of 1542: <b>1.18&nbsp;µs</b> instead of
+<b>12.34&nbsp;µs</b> at 1&nbsp;Gbit/s. In a 100&nbsp;µs cycle with two critical windows, that gives back about a
+fifth of the link.</p>
+
+<p>On the <b>Interface</b> tab, tick <b>Preempt frames</b> and mark which classes are preemptible; usually the
+best-effort classes, the ones without streams. The planner then sizes the windows of express classes with the
+shorter guard band, as long as every class without streams is preemptible (an express best-effort frame could still
+run into a window whole). Preemption needs:</p>
+<ul>
+<li><b>Full offload</b>: the MAC preempts frames, not the kernel.</li>
+<li>A card with a MAC merge layer, such as the NXP i.MX 95's ENETC or an Intel i226; <tt>ethtool --show-mm eth0</tt>
+says whether it has one, and Linux 6.3 or newer.</li>
+<li>A link partner that supports it too. With <b>Verify the link partner</b> the MAC sends verify frames first and
+only preempts once the other end answers; <tt>ethtool --show-mm</tt> shows the result as <i>verify-status</i>.</li>
+</ul>
+<p>The <b>tc Commands</b> tab then starts with the <tt>ethtool --set-mm</tt> command that turns the MAC merge layer
+on, and the taprio command gets an <tt>fp</tt> list with <tt>E</tt> (express) or <tt>P</tt> (preemptible) for each
+class.</p>
 
 <h2>Putting it together</h2>
 

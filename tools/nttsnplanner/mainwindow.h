@@ -8,7 +8,9 @@
 #include <QtTsn/qtsnconfiguration.h>
 #include <QtWidgets/qmainwindow.h>
 
+class QCheckBox;
 class QComboBox;
+class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -46,6 +48,10 @@ public:
 
     QStringList problems() const;
     QString trafficControlText() const;
+    // The plan as a C++ header that builds it with QTsnConfiguration's setters, for a device that does not read JSON;
+    // the C++ tab shows it and File > Export C++ Header saves it.
+    QString cppText() const;
+    QPlainTextEdit *cppView() const { return m_cpp; }
     ScheduleView *scheduleView() const { return m_view; }
     QTableWidget *entriesTable() const { return m_entries; }
     QTableWidget *streamsTable() const { return m_streams; }
@@ -62,6 +68,12 @@ public:
     int cardQueues() const { return m_cardQueueCount; }
     void setCardQueues(int count);
     QTabWidget *tabs() const { return m_tabs; }
+    // Frame preemption on the Interface tab: the switch, a box for each class that makes it preemptible, verification
+    // and the smallest fragment.
+    QCheckBox *preemptionCheck() const { return m_preemption; }
+    QList<QCheckBox *> preemptibleChecks() const { return m_preemptibleChecks; }
+    QCheckBox *preemptionVerifyCheck() const { return m_preemptVerify; }
+    QComboBox *fragmentSizeBox() const { return m_fragmentSize; }
 
     // Opens the TSN guide (Help > TSN Guide, F1) at `chapter` ("gates.html"), or, if empty, at the chapter about the
     // tab that is showing. Returns the guide's window, which stays open beside the planner.
@@ -86,6 +98,7 @@ private:
     void settingsChanged();
     void refreshMapGrid();
     void refreshQueueGrid();
+    void refreshPreemption();
     void mapCellClicked(int row, int column);
     void addEntry();
     void removeEntry();
@@ -96,6 +109,7 @@ private:
     bool save();
     bool saveAs();
     void exportCommands();
+    void exportCpp();
 
     QTsnConfiguration m_config;
     QString m_fileName;
@@ -109,6 +123,7 @@ private:
     QTableWidget *m_streams = nullptr;
     QListWidget *m_problems = nullptr;
     QPlainTextEdit *m_commands = nullptr;
+    QPlainTextEdit *m_cpp = nullptr;
     QLineEdit *m_interface = nullptr;
     QSpinBox *m_classes = nullptr;
     QLineEdit *m_priorityMap = nullptr;
@@ -118,6 +133,12 @@ private:
     QSpinBox *m_cardQueues = nullptr;
     int m_cardQueueCount = 4;
     QComboBox *m_offload = nullptr;
+    QCheckBox *m_preemption = nullptr;
+    QList<QCheckBox *> m_preemptibleChecks;
+    QHBoxLayout *m_preemptibleRow = nullptr;
+    QCheckBox *m_preemptVerify = nullptr;
+    QComboBox *m_fragmentSize = nullptr;
+    QLabel *m_preemptionNote = nullptr;
     QSpinBox *m_txTimeDelay = nullptr;
     QSpinBox *m_cycleTime = nullptr;
     QLineEdit *m_baseTime = nullptr;

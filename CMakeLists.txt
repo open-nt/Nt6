@@ -2430,7 +2430,10 @@ if(TARGET NtWidgets AND TARGET NtTsn AND NOT NT_ZEPHYR)
     nt_enable_automoc(nttsnplanner)
     if(NT_BUILD_TESTS)
         add_executable(nt_tsnplanner_app_tests tests/test_tsnplanner_app.cpp ${NT_TSNPLANNER_APP_SOURCES})
-        target_include_directories(nt_tsnplanner_app_tests PRIVATE tools/nttsnplanner)
+        target_include_directories(nt_tsnplanner_app_tests PRIVATE tools/nttsnplanner tests/data)
+        # The C++ header the planner wrote for the test's plan, compiled into the test and compared with what it writes now.
+        target_compile_definitions(nt_tsnplanner_app_tests
+            PRIVATE NT_TSNPLANNER_RICH_PLAN="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/tsnplanner_rich_plan.inc")
         target_link_libraries(nt_tsnplanner_app_tests PRIVATE NtWidgets NtTsn)
         nt_add_resources(nt_tsnplanner_app_tests nttsnplannerguidetests PREFIX /nttsnplanner/guide
             BASE ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/guide FILES ${_nt_tsnplanner_guide})

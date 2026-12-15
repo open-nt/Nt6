@@ -43,8 +43,37 @@
 
     \c offload is \c software, \c txtime-assist or \c full. A shaper is an object of the \c shapers
     array with \c trafficClass, \c idleSlope, \c sendSlope, \c hiCredit, \c loCredit and \c offload;
-    \c launchTime entries may also have \c deadline and \c offload. Members that are left out keep
-    their defaults.
+    \c launchTime entries may also have \c deadline and \c offload. Frame preemption is an object,
+    written only when it is set:
+
+    \code
+    "framePreemption": {"enabled": true, "verify": true, "verifyTime": 10,
+                        "minimumFragmentSize": 60, "preemptibleClasses": [2]}
+    \endcode
+
+    Members that are left out keep their defaults.
+
+    \section1 Frame preemption
+
+    A large frame of a best-effort class that starts just before an express window holds the link
+    until it is sent, which is why each window needs a guard band as long as a full-size frame
+    (12.3 µs at 1 Gbit/s). With frame preemption (IEEE 802.1Qbu and 802.3br) the MAC interrupts a
+    frame of a \e preemptible class to send an express frame, and sends the rest as another fragment
+    after it, so a window only has to wait for the smallest fragment: about 1.2 µs at 1 Gbit/s.
+    setFramePreemption() turns on the MAC merge layer and names the preemptible classes; the
+    others are express. Both ends of the link must support it, which verification checks:
+
+    \code
+    QTsnConfiguration::FramePreemption preemption;
+    preemption.enabled = true;
+    preemption.preemptibleClasses = {2};          // best effort may be interrupted
+    config.setFramePreemption(preemption);
+    config.setOffload(QTsnConfiguration::FullOffload);
+    \endcode
+
+    Preemption is done by the MAC, so it needs full offload, and QTsnInterface::capabilities() to
+    report QTsnInterface::FramePreemption. The hold and release commands of a schedule
+    (QTsnSchedule::SetAndHold and QTsnSchedule::SetAndRelease) act on the preemptible frames.
 
     \section1 Offload and the i.MX 95
 
@@ -89,6 +118,45 @@
     \c delta is how many nanoseconds before a frame's launch time the qdisc hands it to the driver.
     With \c deadlineMode the launch time is a deadline and the frame is sent at once; with
     \c offload the NIC sends at the launch time.
+*/
+
+/*!
+    \class QTsnConfiguration::FramePreemption
+    \inmodule NtTsn
+    \brief Frame preemption (IEEE 802.1Qbu and 802.3br): the MAC merge layer and the preemptible traffic classes.
+    \since 6.3
+
+    \sa QTsnConfiguration::setFramePreemption(), QTsnInterface::preemptionStatus()
+*/
+
+/*!
+    \variable QTsnConfiguration::FramePreemption::enabled
+    Whether the MAC merge layer is on, so that frames of the preemptible classes can be preempted;
+    \c false by default.
+*/
+
+/*!
+    \variable QTsnConfiguration::FramePreemption::verify
+    Whether the MAC checks that the link partner supports preemption before it preempts; \c true by
+    default. Without verification the MAC preempts as soon as it is enabled.
+*/
+
+/*!
+    \variable QTsnConfiguration::FramePreemption::verifyTime
+    How long the MAC waits between verification attempts, in milliseconds, from 1 to 128; 10 by
+    default.
+*/
+
+/*!
+    \variable QTsnConfiguration::FramePreemption::minimumFragmentSize
+    The smallest fragment the MAC sends before it preempts a frame, in bytes without the fragment's
+    check sequence: 60, 124, 188 or 252; 60 by default. A link partner that cannot reassemble small
+    fragments needs a larger one.
+*/
+
+/*!
+    \variable QTsnConfiguration::FramePreemption::preemptibleClasses
+    The traffic classes whose frames may be preempted; every other class is express.
 */
 
 /*!
@@ -295,6 +363,15 @@ QTsnConfiguration QTsnConfiguration::fromJson(const QByteArray &json, QString *e
         stream.setFramesPerPeriod(st.value(QLatin1String("framesPerPeriod")).toInt(1));
         c.m_streams.append(stream);
     }
+    if (o.contains(QLatin1String("framePreemption"))) {
+        const QJsonObject fp = o.value(QLatin1String("framePreemption")).toObject();
+        c.m_preemption.enabled = fp.value(QLatin1String("enabled")).toBool();
+        c.m_preemption.verify = fp.value(QLatin1String("verify")).toBool(true);
+        c.m_preemption.verifyTime = fp.value(QLatin1String("verifyTime")).toInt(10);
+        c.m_preemption.minimumFragmentSize = fp.value(QLatin1String("minimumFragmentSize")).toInt(60);
+        for (const QJsonValue v : fp.value(QLatin1String("preemptibleClasses")).toArray())
+            c.m_preemption.preemptibleClasses.append(v.toInt(-1));
+    }
     if (errorString)
         errorString->clear();
     return c;
@@ -374,6 +451,17 @@ QByteArray QTsnConfiguration::toJson() const {
             streams.append(st);
         }
         o.insert(QLatin1String("streams"), streams);
+    }
+    if (m_preemption != FramePreemption()) {
+        QJsonArray classes;
+        for (int tc : m_preemption.preemptibleClasses)
+            classes.append(tc);
+        o.insert(QLatin1String("framePreemption"),
+                 QJsonObject{{QLatin1String("enabled"), m_preemption.enabled},
+                             {QLatin1String("verify"), m_preemption.verify},
+                             {QLatin1String("verifyTime"), m_preemption.verifyTime},
+                             {QLatin1String("minimumFragmentSize"), m_preemption.minimumFragmentSize},
+                             {QLatin1String("preemptibleClasses"), classes}});
     }
     return QJsonDocument(o).toJson(QJsonDocument::Indented);
 }
@@ -495,6 +583,31 @@ QList<QTsnStream> QTsnConfiguration::streams() const { return m_streams; }
 void QTsnConfiguration::setStreams(const QList<QTsnStream> &streams) { m_streams = streams; }
 
 /*!
+    \since 6.3
+    Returns the frame preemption of the interface: off, with no preemptible class, by default.
+
+    \sa setFramePreemption(), isPreemptible()
+*/
+QTsnConfiguration::FramePreemption QTsnConfiguration::framePreemption() const { return m_preemption; }
+
+/*!
+    \since 6.3
+    Sets the frame preemption of the interface to \a preemption.
+
+    \sa {Frame preemption}
+*/
+void QTsnConfiguration::setFramePreemption(const FramePreemption &preemption) { m_preemption = preemption; }
+
+/*!
+    \since 6.3
+    Returns \c true if frame preemption is on and the frames of \a trafficClass may be preempted;
+    otherwise the class is express and returns \c false.
+*/
+bool QTsnConfiguration::isPreemptible(int trafficClass) const {
+    return m_preemption.enabled && m_preemption.preemptibleClasses.contains(trafficClass);
+}
+
+/*!
     Returns a list of what is wrong with the configuration, one problem a line, or an empty list.
     It checks the classes, priority map and queues against each other, the schedule, the gate masks,
     the launch times and shapers, and that each stream's class has its gate open long enough in each
@@ -552,6 +665,28 @@ QStringList QTsnConfiguration::validate() const {
         if (!it.value().isValid())
             problems << QStringLiteral("the shaper of traffic class %1 is not valid").arg(it.key());
     }
+    const FramePreemption &fp = m_preemption;
+    for (int tc : fp.preemptibleClasses) {
+        if (tc < 0 || tc >= m_trafficClasses)
+            problems << QStringLiteral("traffic class %1 is preemptible, but it does not exist").arg(tc);
+    }
+    if (fp.enabled) {
+        if (fp.verifyTime < 1 || fp.verifyTime > 128)
+            problems << QStringLiteral("the preemption verify time is %1 ms; it must be 1 to 128").arg(fp.verifyTime);
+        if (fp.minimumFragmentSize != 60 && fp.minimumFragmentSize != 124 && fp.minimumFragmentSize != 188 &&
+            fp.minimumFragmentSize != 252)
+            problems << QStringLiteral("the minimum fragment size is %1 bytes; it must be 60, 124, 188 or 252")
+                            .arg(fp.minimumFragmentSize);
+        int preemptible = 0;
+        for (int tc = 0; tc < m_trafficClasses; ++tc)
+            preemptible += fp.preemptibleClasses.contains(tc) ? 1 : 0;
+        if (preemptible == 0)
+            problems << QStringLiteral("frame preemption is on, but no traffic class is preemptible");
+        else if (preemptible == m_trafficClasses)
+            problems << QStringLiteral("every traffic class is preemptible; at least one must be express");
+        if (m_offload != FullOffload)
+            problems << QStringLiteral("frame preemption needs full offload: the MAC preempts frames, not the kernel");
+    }
     for (const QTsnStream &s : m_streams) {
         if (!s.isValid()) {
             problems << QStringLiteral("stream \"%1\" is not valid").arg(s.name());
@@ -586,5 +721,5 @@ bool operator==(const QTsnConfiguration &a, const QTsnConfiguration &b) noexcept
     return a.m_interface == b.m_interface && a.m_trafficClasses == b.m_trafficClasses &&
            a.m_priorityMap == b.m_priorityMap && a.m_queues == b.m_queues && a.m_offload == b.m_offload &&
            a.m_txTimeDelay == b.m_txTimeDelay && a.m_schedule == b.m_schedule && a.m_launchTimes == b.m_launchTimes &&
-           a.m_shapers == b.m_shapers && a.m_streams == b.m_streams;
+           a.m_shapers == b.m_shapers && a.m_streams == b.m_streams && a.m_preemption == b.m_preemption;
 }

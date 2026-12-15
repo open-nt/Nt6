@@ -97,6 +97,14 @@ int setQav(struct net_if *iface, struct ethernet_req_params *params) {
 int setTxTime(struct net_if *iface, struct ethernet_req_params *params) {
     return net_mgmt(NET_REQUEST_ETHERNET_SET_TXTIME_PARAM, iface, params, sizeof *params);
 }
+
+int setQbu(struct net_if *iface, struct ethernet_req_params *params) {
+    return net_mgmt(NET_REQUEST_ETHERNET_SET_QBU_PARAM, iface, params, sizeof *params);
+}
+
+int getQbu(struct net_if *iface, struct ethernet_req_params *params) {
+    return net_mgmt(NET_REQUEST_ETHERNET_GET_QBU_PARAM, iface, params, sizeof *params);
+}
 #endif
 
 } // namespace
@@ -243,6 +251,8 @@ bool interfaceInfo(const QString &name, InterfaceInfo *info) {
         info->offloads |= OffloadCreditShaping;
     if (caps & ETHERNET_TXTIME)
         info->offloads |= OffloadLaunchTime;
+    if (caps & ETHERNET_QBU)
+        info->offloads |= OffloadPreemption;
 #endif
     if (ptpClockOf(iface)) {
         info->clockIndex = 0;
@@ -308,11 +318,41 @@ bool applyConfiguration(const QTsnConfiguration &c, const QString &name, const I
         *error = QStringLiteral("%1 does not offload 802.1Qav").arg(name);
         return false;
     }
+    const QTsnConfiguration::FramePreemption fp = c.framePreemption();
+    if (fp.enabled && !(info.offloads & OffloadPreemption)) {
+        *error = QStringLiteral("%1 does not offload 802.1Qbu (frame preemption)").arg(name);
+        return false;
+    }
 #if defined(CONFIG_NET_L2_ETHERNET_MGMT)
     auto failed = [error, &name](const char *what, int rc) {
         *error = QStringLiteral("%1: %2: %3").arg(name, QLatin1String(what), errnoText(-rc));
         return false;
     };
+    // Preemption first, so that the hold and release commands of the schedule find the classes set.
+    if (fp.enabled) {
+        ethernet_req_params params{};
+        params.qbu_param.type = ETHERNET_QBU_PARAM_TYPE_PREEMPTION_STATUS_TABLE;
+        for (int tc = 0; tc < NET_TC_TX_COUNT; ++tc)
+            params.qbu_param.frame_preempt_statuses[tc] =
+                c.isPreemptible(tc) ? ETHERNET_QBU_STATUS_PREEMPTABLE : ETHERNET_QBU_STATUS_EXPRESS;
+        int rc = setQbu(iface, &params);
+        if (rc < 0)
+            return failed("802.1Qbu preemptible classes", rc);
+        params = {};
+        params.qbu_param.type = ETHERNET_QBR_PARAM_TYPE_ADDITIONAL_FRAGMENT_SIZE;
+        // The smallest fragment is (additional_fragment_size + 1) * 64 bytes with its check sequence.
+        params.qbu_param.additional_fragment_size =
+            static_cast<unsigned>((fp.minimumFragmentSize + 4) / 64 - 1) & 3U; // a 2-bit field
+        rc = setQbu(iface, &params);
+        if (rc < 0)
+            return failed("802.3br fragment size", rc);
+        params = {};
+        params.qbu_param.type = ETHERNET_QBU_PARAM_TYPE_STATUS;
+        params.qbu_param.enabled = true;
+        rc = setQbu(iface, &params);
+        if (rc < 0)
+            return failed("802.1Qbu enable", rc);
+    }
     if (!schedule.isEmpty()) {
         ethernet_req_params params{};
         params.qbv_param.port_id = 0;
@@ -387,7 +427,7 @@ bool applyConfiguration(const QTsnConfiguration &c, const QString &name, const I
     }
     return true;
 #else
-    if (!schedule.isEmpty() || !c.launchTimes().isEmpty() || !c.creditShapers().isEmpty()) {
+    if (!schedule.isEmpty() || !c.launchTimes().isEmpty() || !c.creditShapers().isEmpty() || fp.enabled) {
         *error = QStringLiteral("offloads need CONFIG_NET_L2_ETHERNET_MGMT");
         return false;
     }
@@ -416,6 +456,12 @@ bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString 
         params.qbv_param.enabled = false;
         note("802.1Qbv disable", setQbv(iface, &params));
     }
+    if (info.offloads & OffloadPreemption) {
+        ethernet_req_params params{};
+        params.qbu_param.type = ETHERNET_QBU_PARAM_TYPE_STATUS;
+        params.qbu_param.enabled = false;
+        note("802.1Qbu disable", setQbu(iface, &params));
+    }
     for (int q = 0; q < info.transmitQueues; ++q) {
         if (info.offloads & OffloadCreditShaping) {
             ethernet_req_params params{};
@@ -437,6 +483,32 @@ bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString 
     ARG_UNUSED(error);
     return true;
 #endif
+}
+
+QTsnInterface::PreemptionStatus preemptionStatus(const QString &name, const InterfaceInfo &info) {
+    Q_UNUSED(name);
+    QTsnInterface::PreemptionStatus status;
+    if (!(info.offloads & OffloadPreemption))
+        return status;
+    status.supported = true;
+#if defined(CONFIG_NET_L2_ETHERNET_MGMT)
+    struct net_if *iface = net_if_get_by_index(info.index);
+    if (!iface)
+        return status;
+    ethernet_req_params params{};
+    params.qbu_param.type = ETHERNET_QBU_PARAM_TYPE_STATUS;
+    if (getQbu(iface, &params) == 0)
+        status.enabled = params.qbu_param.enabled;
+    params = {};
+    params.qbu_param.type = ETHERNET_QBR_PARAM_TYPE_LINK_PARTNER_STATUS;
+    if (getQbu(iface, &params) == 0)
+        status.active = status.enabled && params.qbu_param.link_partner_status;
+    params = {};
+    params.qbu_param.type = ETHERNET_QBR_PARAM_TYPE_ADDITIONAL_FRAGMENT_SIZE;
+    if (getQbu(iface, &params) == 0)
+        status.minimumFragmentSize = (params.qbu_param.additional_fragment_size + 1) * 64 - 4;
+#endif
+    return status;
 }
 
 // --- Sockets --------------------------------------------------------------------------------------

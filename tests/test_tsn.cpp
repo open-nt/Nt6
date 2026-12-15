@@ -2,13 +2,16 @@
 //
 // Nt Tsn: the arithmetic of schedules, streams and credit-based shapers, the JSON configuration and its checks, the
 // rtnetlink messages and tc commands for taprio, mqprio, etf and cbs, the clocks and the cycle timer, statistics and
-// the ring buffer across two threads, the monitor's signals, and launch-time datagrams on the loopback interface. No
-// qdisc is installed: that needs a multi-queue interface and CAP_NET_ADMIN.
+// the ring buffer across two threads, the monitor's signals, and launch-time datagrams on the loopback interface. Frame
+// preemption: its settings and checks, the per-class entries of taprio and mqprio, and ethtool's MAC merge messages,
+// with the kernel's answer for an interface that has none. No qdisc is installed: that needs a multi-queue interface
+// and CAP_NET_ADMIN.
 #include <QtCore>
 #include <QtTsn>
 
 #include "qtsnnetlink_linux_p.h"
 
+#include <linux/genetlink.h>
 #include <linux/netlink.h>
 #include <linux/pkt_sched.h>
 #include <linux/rtnetlink.h>
@@ -297,6 +300,176 @@ void testNetlink() {
                                               "-907712 hicredit 141 locredit -1309 offload 0"));
 }
 
+QTsnConfiguration preemptingConfiguration() {
+    QTsnConfiguration c = sampleConfiguration();
+    c.setOffload(QTsnConfiguration::FullOffload);
+    QTsnConfiguration::FramePreemption fp;
+    fp.enabled = true;
+    fp.minimumFragmentSize = 124;
+    fp.preemptibleClasses = {2};
+    c.setFramePreemption(fp);
+    return c;
+}
+
+// A generic netlink message's command and attributes.
+std::pair<quint8, QList<Attribute>> genericMessage(const QByteArray &m) {
+    const auto g = as<genlmsghdr>(m.mid(sizeof(nlmsghdr)));
+    return {g.cmd, attributes(m.mid(sizeof(nlmsghdr) + sizeof(genlmsghdr)))};
+}
+
+void testPreemption() {
+    // Off by default, and then not written to the JSON.
+    QTsnConfiguration plain = sampleConfiguration();
+    CHECK(!plain.framePreemption().enabled && plain.framePreemption().preemptibleClasses.isEmpty());
+    CHECK(!plain.toJson().contains("framePreemption"));
+    CHECK(!plain.isPreemptible(2));
+
+    const QTsnConfiguration c = preemptingConfiguration();
+    CHECK(c.isValid());
+    CHECK(c.isPreemptible(2) && !c.isPreemptible(0) && !c.isPreemptible(1));
+    const QByteArray json = c.toJson();
+    CHECK(json.contains("\"framePreemption\""));
+    QString error;
+    const QTsnConfiguration back = QTsnConfiguration::fromJson(json, &error);
+    CHECK(error.isEmpty());
+    CHECK(back == c);
+    CHECK(back.framePreemption().minimumFragmentSize == 124);
+    QTsnConfiguration differs = c;
+    QTsnConfiguration::FramePreemption other = c.framePreemption();
+    other.verify = false;
+    differs.setFramePreemption(other);
+    CHECK(differs != c);
+
+    // What validate() says.
+    auto problemsWith = [](void (*change)(QTsnConfiguration::FramePreemption *, QTsnConfiguration *)) {
+        QTsnConfiguration t = preemptingConfiguration();
+        QTsnConfiguration::FramePreemption fp = t.framePreemption();
+        change(&fp, &t);
+        t.setFramePreemption(fp);
+        return t.validate().join(QLatin1Char('\n'));
+    };
+    CHECK(problemsWith([](QTsnConfiguration::FramePreemption *, QTsnConfiguration *t) {
+              t->setOffload(QTsnConfiguration::TxTimeAssist);
+          }).contains(QStringLiteral("full offload")));
+    CHECK(problemsWith([](QTsnConfiguration::FramePreemption *fp, QTsnConfiguration *) {
+              fp->preemptibleClasses.clear();
+          }).contains(QStringLiteral("no traffic class is preemptible")));
+    CHECK(problemsWith([](QTsnConfiguration::FramePreemption *fp, QTsnConfiguration *) {
+              fp->preemptibleClasses = {0, 1, 2};
+          }).contains(QStringLiteral("at least one must be express")));
+    CHECK(problemsWith([](QTsnConfiguration::FramePreemption *fp, QTsnConfiguration *) {
+              fp->minimumFragmentSize = 100;
+          }).contains(QStringLiteral("60, 124, 188 or 252")));
+    CHECK(problemsWith([](QTsnConfiguration::FramePreemption *fp, QTsnConfiguration *) {
+              fp->verifyTime = 0;
+          }).contains(QStringLiteral("1 to 128")));
+    CHECK(problemsWith([](QTsnConfiguration::FramePreemption *fp, QTsnConfiguration *) {
+              fp->preemptibleClasses = {2, 5};
+          }).contains(QStringLiteral("traffic class 5 is preemptible, but it does not exist")));
+
+    // taprio: one entry for each class, express (1) or preemptible (2). TCA_TAPRIO_ATTR_TC_ENTRY is 12, its index 1
+    // and its fp 3.
+    const QList<Attribute> options = attributes(
+        find(attributes(QtTsnPrivate::qdiscMessages(c, 7).at(1).mid(sizeof(nlmsghdr) + sizeof(tcmsg))), TCA_OPTIONS)
+            .data);
+    QList<quint32> fpOfClass;
+    for (const Attribute &a : options) {
+        if (a.type != 12)
+            continue;
+        const QList<Attribute> entry = attributes(a.data);
+        CHECK(as<quint32>(find(entry, 1).data) == static_cast<quint32>(fpOfClass.size()));
+        fpOfClass.append(as<quint32>(find(entry, 3).data));
+    }
+    CHECK(fpOfClass == QList<quint32>({1, 1, 2}));
+    // Without preemption there are none.
+    bool any = false;
+    for (const Attribute &a :
+         attributes(find(attributes(QtTsnPrivate::qdiscMessages(plain, 7).at(1).mid(sizeof(nlmsghdr) + sizeof(tcmsg))),
+                         TCA_OPTIONS)
+                        .data))
+        any = any || a.type == 12;
+    CHECK(!any);
+
+    // mqprio: the structure, then the entries (TCA_MQPRIO_TC_ENTRY is 5, its index 1 and its fp 2).
+    QTsnConfiguration mq = c;
+    mq.setSchedule(QTsnSchedule());
+    mq.setLaunchTimes({});
+    const QByteArray mqOptions =
+        find(attributes(QtTsnPrivate::qdiscMessages(mq, 7).at(1).mid(sizeof(nlmsghdr) + sizeof(tcmsg))), TCA_OPTIONS)
+            .data;
+    CHECK(as<tc_mqprio_qopt>(mqOptions).num_tc == 3 && as<tc_mqprio_qopt>(mqOptions).hw == 1);
+    const QList<Attribute> mqEntries =
+        attributes(mqOptions.mid(static_cast<qsizetype>((sizeof(tc_mqprio_qopt) + 3) & ~std::size_t(3))));
+    CHECK(mqEntries.size() == 3);
+    if (mqEntries.size() == 3) {
+        CHECK(mqEntries.at(2).type == 5);
+        CHECK(as<quint32>(find(attributes(mqEntries.at(2).data), 1).data) == 2);
+        CHECK(as<quint32>(find(attributes(mqEntries.at(2).data), 2).data) == 2);
+        CHECK(as<quint32>(find(attributes(mqEntries.at(0).data), 2).data) == 1);
+    }
+
+    // ethtool's MAC merge request (ETHTOOL_MSG_MM_SET is 43): the interface in the header, then pmac-enabled (2),
+    // tx-enabled (3), verify-enabled (7), verify-time (9) and tx-min-frag-size (5).
+    const QByteArray set = QtTsnPrivate::macMergeSetMessage(0x1d, 7, c.framePreemption());
+    CHECK(as<nlmsghdr>(set).nlmsg_type == 0x1d);
+    CHECK(as<nlmsghdr>(set).nlmsg_len == static_cast<quint32>(set.size()));
+    const auto [setCommand, setAttributes] = genericMessage(set);
+    CHECK(setCommand == 43);
+    CHECK(as<quint32>(find(attributes(find(setAttributes, 1).data), 1).data) == 7);
+    CHECK(as<quint8>(find(setAttributes, 2).data) == 1 && as<quint8>(find(setAttributes, 3).data) == 1);
+    CHECK(as<quint8>(find(setAttributes, 7).data) == 1);
+    CHECK(as<quint32>(find(setAttributes, 9).data) == 10);
+    CHECK(as<quint32>(find(setAttributes, 5).data) == 124);
+    const auto [offCommand, offAttributes] = genericMessage(QtTsnPrivate::macMergeSetMessage(0x1d, 7, {}));
+    CHECK(offCommand == 43);
+    CHECK(as<quint8>(find(offAttributes, 2).data) == 0 && as<quint8>(find(offAttributes, 3).data) == 0);
+    CHECK(genericMessage(QtTsnPrivate::macMergeGetMessage(0x1d, 7)).first == 42);
+
+    // The kernel's reply: pmac and tx on, tx active (4), 60-byte fragments, verification succeeded (8 = 3).
+    QByteArray reply(static_cast<qsizetype>(sizeof(nlmsghdr) + sizeof(genlmsghdr)), '\0');
+    auto attribute = [&reply](quint16 type, const QByteArray &value) {
+        nlattr a{};
+        a.nla_len = static_cast<quint16>(sizeof a + static_cast<std::size_t>(value.size()));
+        a.nla_type = type;
+        reply.append(reinterpret_cast<const char *>(&a), sizeof a);
+        reply.append(value);
+        while (reply.size() % 4)
+            reply.append('\0');
+    };
+    attribute(2, QByteArray(1, '\1'));
+    attribute(3, QByteArray(1, '\1'));
+    attribute(4, QByteArray(1, '\1'));
+    const quint32 sixty = 60;
+    attribute(5, QByteArray(reinterpret_cast<const char *>(&sixty), sizeof sixty));
+    attribute(8, QByteArray(1, '\3'));
+    const QTsnInterface::PreemptionStatus status = QtTsnPrivate::macMergeStatusFromReply(reply);
+    CHECK(status.supported && status.enabled && status.active);
+    CHECK(status.verification == QTsnInterface::VerificationSucceeded);
+    CHECK(status.minimumFragmentSize == 60);
+    CHECK(!QtTsnPrivate::macMergeStatusFromReply(QByteArray()).supported);
+
+    // The commands: ethtool first, then taprio with fp.
+    const QStringList commands = QTsnInterface::trafficControlCommands(c);
+    CHECK(commands.value(0) == QStringLiteral("ethtool --set-mm eth0 pmac-enabled on tx-enabled on verify-enabled on "
+                                              "verify-time 10 tx-min-frag-size 124"));
+    CHECK(commands.value(1).contains(QStringLiteral(" queues 1@0 1@1 2@2 fp E E P base-time ")));
+    CHECK(commands.value(1).endsWith(QStringLiteral(" flags 0x2")));
+    CHECK(!QTsnInterface::trafficControlCommands(plain).join(QLatin1Char(' ')).contains(QStringLiteral("ethtool")));
+
+    // The loopback interface has no MAC merge layer: the kernel says so (or refuses a request without
+    // CAP_NET_ADMIN), and the interface reports no preemption.
+    QTsnInterface lo(QStringLiteral("lo"));
+    CHECK(!lo.preemptionStatus().supported);
+    CHECK(!(lo.capabilities() & QTsnInterface::FramePreemption));
+    QTsnInterface::PreemptionStatus loStatus;
+    QString loError;
+    CHECK(!QtTsnPrivate::macMergeStatus(lo.index(), &loStatus, &loError));
+    CHECK(!loError.isEmpty());
+    CHECK(!QtTsnPrivate::setMacMerge(lo.index(), c.framePreemption(), &loError));
+    CHECK(!loError.isEmpty());
+    CHECK(!QTsnInterface(QStringLiteral("nt-no-such0")).preemptionStatus().supported);
+}
+
 void testInterface() {
     QTsnInterface lo(QStringLiteral("lo"));
     CHECK(lo.exists());
@@ -544,6 +717,7 @@ int main(int argc, char **argv) {
     testStreamAndShaper();
     testConfiguration();
     testNetlink();
+    testPreemption();
     testInterface();
     testClock();
     testCycleTimer();

@@ -15,6 +15,13 @@ namespace NtTsnPlannerApp {
 // The time a full-size frame of another class takes on the link (1522 bytes and the Ethernet overhead): a window
 // needs this much more, as a guard band, unless frame preemption cuts it short.
 qint64 guardBand(qint64 linkSpeed);
+// The time the longest piece of a preempted frame takes, with fragments of at least `minimumFragmentSize` bytes: the
+// fragment itself, its check sequence, the 63 bytes that may be too few to split off, the preamble and the gap.
+qint64 preemptionGuardBand(qint64 linkSpeed, int minimumFragmentSize);
+// The guard band before a window of `trafficClass`: preemptionGuardBand() when frame preemption is on, the class is
+// express and every class that carries no streams (the ones that may be sending when the window opens) is
+// preemptible; otherwise guardBand().
+qint64 guardBand(const QTsnConfiguration &configuration, int trafficClass, qint64 linkSpeed);
 
 // The time, in nanoseconds, that the streams of `trafficClass` need on the link in each cycle of `cycle`.
 qint64 classDemand(const QTsnConfiguration &configuration, int trafficClass, qint64 cycle, qint64 linkSpeed);
@@ -40,6 +47,12 @@ QList<std::pair<qint64, qint64>> windows(const QTsnSchedule &schedule, int traff
 // guard band.
 QStringList plannerWarnings(const QTsnConfiguration &configuration, qint64 linkSpeed);
 
+// The name of the function that cppHeader() writes for the plan saved as `fileName`: "vehicle-eth0.json" gives
+// vehicleEth0TsnConfiguration, and no name gives tsnConfiguration.
+QString cppFunctionName(const QString &fileName);
+// A C++ header with an inline function `function` that builds `configuration` with QTsnConfiguration's setters, for a
+// device that does not read JSON. `source` names the plan in the header's comment.
+QString cppHeader(const QTsnConfiguration &configuration, const QString &function, const QString &source);
 // "1.25 ms", "300 µs", "750 ns": a duration as people read it.
 QString formatDuration(qint64 nanoseconds);
 

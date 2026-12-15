@@ -18,9 +18,27 @@ public:
         MultipleQueues = 0x10,
         HardwareScheduling = 0x20,
         HardwareCreditShaping = 0x40,
-        HardwareLaunchTime = 0x80
+        HardwareLaunchTime = 0x80,
+        FramePreemption = 0x100
     };
     Q_DECLARE_FLAGS(Capabilities, Capability)
+
+    enum Verification {
+        VerificationUnknown,
+        VerificationInitial,
+        VerificationVerifying,
+        VerificationSucceeded,
+        VerificationFailed,
+        VerificationDisabled
+    };
+
+    struct PreemptionStatus {
+        bool supported = false;
+        bool enabled = false;
+        bool active = false;
+        Verification verification = VerificationUnknown;
+        int minimumFragmentSize = 0;
+    };
 
     explicit QTsnInterface(const QString &name = QString());
 
@@ -35,6 +53,7 @@ public:
     int clockIndex() const;
     Capabilities capabilities() const;
     QTsnClock clock() const;
+    PreemptionStatus preemptionStatus() const;
 
     bool setHardwareTimestamping(bool transmit, bool receive);
     bool apply(const QTsnConfiguration &configuration);

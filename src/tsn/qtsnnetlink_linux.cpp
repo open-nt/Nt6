@@ -5,6 +5,7 @@
 // and police actions on the clsact qdisc for per-stream filtering and policing, as tc(8) would set them. The MAC merge
 // layer of frame preemption is set over ethtool's generic netlink family, as ethtool(8) would.
 #include "qtsnnetlink_linux_p.h"
+#include "qtsntc_linux_p.h"
 
 #include <QtTsn/qtsnconfiguration.h>
 
@@ -17,14 +18,14 @@
 #include <linux/genetlink.h>
 #include <linux/if_ether.h>
 #include <linux/netlink.h>
-#include <linux/pkt_cls.h>
 #include <linux/pkt_sched.h>
 #include <linux/rtnetlink.h>
-#include <linux/tc_act/tc_gate.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 namespace QtTsnPrivate {
+
+using namespace Tc;
 
 namespace {
 

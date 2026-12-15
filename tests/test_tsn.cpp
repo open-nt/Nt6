@@ -9,15 +9,14 @@
 
 #include "qtsnnetlink_linux_p.h"
 #include "qtsnptpmanagement_p.h"
+#include "qtsntc_linux_p.h"
 
 #include <arpa/inet.h>
 #include <linux/genetlink.h>
 #include <linux/if_ether.h>
 #include <linux/netlink.h>
-#include <linux/pkt_cls.h>
 #include <linux/pkt_sched.h>
 #include <linux/rtnetlink.h>
-#include <linux/tc_act/tc_gate.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -37,6 +36,8 @@ static int g_failures = 0;
             ++g_failures;                                                                                              \
         }                                                                                                              \
     } while (0)
+
+using namespace QtTsnPrivate::Tc;
 
 namespace {
 

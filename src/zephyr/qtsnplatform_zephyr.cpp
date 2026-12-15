@@ -132,7 +132,7 @@ bool openClockDevice(const QString &device, QTsnClockData *data) {
         data->error = QStringLiteral("%1: no such device, or not ready").arg(device);
         return false;
     }
-    struct net_ptp_time t {};
+    net_ptp_time t{};
     const int rc = ptp_clock_get(dev, &t);
     if (rc < 0) {
         data->error = QStringLiteral("%1 is not a PTP clock: %2").arg(device, errnoText(-rc));
@@ -168,14 +168,14 @@ bool openInterfaceClock(const QString &name, QTsnClockData *data) {
 
 qint64 readClock(const QTsnClockData &clock) {
     if (clock.clockId == RealTimeClock) {
-        struct timespec ts {};
+        timespec ts{};
         if (clock_gettime(CLOCK_REALTIME, &ts) != 0)
             return -1;
         return static_cast<qint64>(ts.tv_sec) * NanosecondsPerSecond + ts.tv_nsec;
     }
 #if defined(CONFIG_PTP_CLOCK)
     if (clock.clockId == PtpClock) {
-        struct net_ptp_time t {};
+        net_ptp_time t{};
         if (ptp_clock_get(deviceOf(clock), &t) < 0)
             return -1;
         return static_cast<qint64>(t.second) * NanosecondsPerSecond + static_cast<qint64>(t.nanosecond);
@@ -222,7 +222,7 @@ bool interfaceInfo(const QString &name, InterfaceInfo *info) {
     const unsigned caps = capabilitiesOf(iface);
 #if defined(CONFIG_NET_L2_ETHERNET)
     if (caps & ETHERNET_PRIORITY_QUEUES) {
-        struct ethernet_config config {};
+        ethernet_config config{};
         if (net_eth_get_hw_config(iface, ETHERNET_CONFIG_TYPE_PRIORITY_QUEUES_NUM, &config) == 0 &&
             config.priority_queues_num > 0)
             info->transmitQueues = config.priority_queues_num;
@@ -314,7 +314,7 @@ bool applyConfiguration(const QTsnConfiguration &c, const QString &name, const I
         return false;
     };
     if (!schedule.isEmpty()) {
-        struct ethernet_req_params params {};
+        ethernet_req_params params{};
         params.qbv_param.port_id = 0;
         params.qbv_param.state = ETHERNET_QBV_STATE_TYPE_ADMIN;
         params.qbv_param.type = ETHERNET_QBV_PARAM_TYPE_TIME;
@@ -358,7 +358,7 @@ bool applyConfiguration(const QTsnConfiguration &c, const QString &name, const I
     for (const QTsnConfiguration::LaunchTime &l : c.launchTimes()) {
         const QTsnConfiguration::QueueRange r = queues.value(l.trafficClass);
         for (int q = r.offset; q < r.offset + r.count; ++q) {
-            struct ethernet_req_params params {};
+            ethernet_req_params params{};
             params.txtime_param.type = ETHERNET_TXTIME_PARAM_TYPE_ENABLE_QUEUES;
             params.txtime_param.queue_id = q;
             params.txtime_param.enable_txtime = true;
@@ -371,7 +371,7 @@ bool applyConfiguration(const QTsnConfiguration &c, const QString &name, const I
     for (auto it = shapers.cbegin(); it != shapers.cend(); ++it) {
         const QTsnConfiguration::QueueRange r = queues.value(it.key());
         for (int q = r.offset; q < r.offset + r.count; ++q) {
-            struct ethernet_req_params params {};
+            ethernet_req_params params{};
             params.qav_param.queue_id = q;
             params.qav_param.type = ETHERNET_QAV_PARAM_TYPE_IDLE_SLOPE;
             params.qav_param.idle_slope = static_cast<unsigned int>(it.value().idleSlope() * 1000);
@@ -410,7 +410,7 @@ bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString 
         }
     };
     if (info.offloads & OffloadScheduling) {
-        struct ethernet_req_params params {};
+        ethernet_req_params params{};
         params.qbv_param.state = ETHERNET_QBV_STATE_TYPE_ADMIN;
         params.qbv_param.type = ETHERNET_QBV_PARAM_TYPE_STATUS;
         params.qbv_param.enabled = false;
@@ -418,14 +418,14 @@ bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString 
     }
     for (int q = 0; q < info.transmitQueues; ++q) {
         if (info.offloads & OffloadCreditShaping) {
-            struct ethernet_req_params params {};
+            ethernet_req_params params{};
             params.qav_param.queue_id = q;
             params.qav_param.type = ETHERNET_QAV_PARAM_TYPE_STATUS;
             params.qav_param.enabled = false;
             note("802.1Qav disable", setQav(iface, &params));
         }
         if (info.offloads & OffloadLaunchTime) {
-            struct ethernet_req_params params {};
+            ethernet_req_params params{};
             params.txtime_param.type = ETHERNET_TXTIME_PARAM_TYPE_ENABLE_QUEUES;
             params.txtime_param.queue_id = q;
             params.txtime_param.enable_txtime = false;
@@ -450,7 +450,7 @@ int setPriorityOption(int fd, int priority) {
 }
 
 int bindToInterfaceOption(int fd, const QString &name) {
-    struct net_ifreq request {};
+    net_ifreq request{};
     const QByteArray n = name.toUtf8();
     if (n.size() >= static_cast<qsizetype>(sizeof request.ifr_name))
         return EINVAL;
@@ -477,7 +477,7 @@ qint64 receiveTimestamp(const void *controlMessage) {
     const auto *message = static_cast<const struct net_cmsghdr *>(controlMessage);
     if (message->cmsg_level != ZSOCK_SOL_SOCKET || message->cmsg_type != ZSOCK_SO_TIMESTAMPING)
         return -1;
-    struct net_ptp_time t {};
+    net_ptp_time t{};
     std::memcpy(&t, NET_CMSG_DATA(message), sizeof t);
     if (t.second == 0 && t.nanosecond == 0)
         return -1;

@@ -34,6 +34,8 @@ public:
     friend bool operator!=(const QTsnClock &a, const QTsnClock &b) noexcept { return !(a == b); }
 
 private:
+    friend class QTsnCycleTimer;
+    friend class QTsnUdpSocket;
     explicit QTsnClock(std::shared_ptr<const QTsnClockData> data);
     std::shared_ptr<const QTsnClockData> d;
 };

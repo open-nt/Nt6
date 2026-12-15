@@ -3,8 +3,6 @@
 
 #include "qtsnplatform_p.h"
 
-#include <QtTsn/qtsninterface.h>
-
 using namespace QtTsnPrivate;
 
 /*!
@@ -29,8 +27,10 @@ using namespace QtTsnPrivate;
     takes no lock and makes no allocation, so the real-time thread can call now() in every cycle.
 
     \differences
-    This class is part of Nt only; Qt has no TSN support. It needs Linux; a hardware clock is opened
-    as a dynamic POSIX clock, which needs read and write access to \c{/dev/ptpN}.
+    This class is part of Nt only; Qt has no TSN support. On Linux a hardware clock is opened as a
+    dynamic POSIX clock, which needs read and write access to \c{/dev/ptpN}. On Zephyr, with
+    \c CONFIG_NT_TSN, a clock is a PTP clock device (\c CONFIG_PTP_CLOCK), and gPTP
+    (\c CONFIG_NET_GPTP) keeps it in step with the network.
     \enddifferences
 
     \sa QTsnCycleTimer, QTsnInterface
@@ -69,46 +69,41 @@ QTsnClock::QTsnClock(QTsnClock &&other) noexcept = default;
 QTsnClock &QTsnClock::operator=(QTsnClock &&other) noexcept = default;
 
 /*!
-    Returns the system's TAI clock, \c CLOCK_TAI on Linux. Its offset from UTC is what ptp4l or
-    phc2sys set; without them it is the offset the kernel was given, often 0.
+    Returns the system's clock of the network's time. On Linux it is the TAI clock, \c CLOCK_TAI,
+    whose offset from UTC is what ptp4l or phc2sys set (without them, the offset the kernel was
+    given, often 0). On Zephyr it is the PTP clock of the first network interface that has one,
+    which Zephyr's gPTP keeps in step with the grandmaster; on a board without one it is the
+    kernel's real-time clock, which is not synchronized with the network.
 */
 QTsnClock QTsnClock::systemClock() {
-    static const std::shared_ptr<const QTsnClockData> tai = [] {
-        auto data = std::make_shared<QTsnClockData>();
-        data->clockId = systemClockId();
-        return std::shared_ptr<const QTsnClockData>(std::move(data));
-    }();
-    return QTsnClock(tai);
+    // The system's clock lives as long as the program; the pointer shares nothing.
+    static const std::shared_ptr<const QTsnClockData> system(&QtTsnPrivate::systemClock(),
+                                                             [](const QTsnClockData *) {});
+    return QTsnClock(system);
 }
 
 /*!
-    Returns the PTP hardware clock \a device, such as \c{/dev/ptp0}. The returned clock is not valid if the
-    device cannot be opened; errorString() says why.
+    Returns the PTP clock \a device: on Linux a hardware clock such as \c{/dev/ptp0}, on Zephyr the
+    name of a PTP clock device. The returned clock is not valid if the device cannot be opened;
+    errorString() says why.
 */
 QTsnClock QTsnClock::fromDevice(const QString &device) {
     auto data = std::make_shared<QTsnClockData>();
-    data->device = device;
-    if (!openClockDevice(device, data.get()))
-        data->clockId = -1;
+    openClockDevice(device, data.get());
     return QTsnClock(std::move(data));
 }
 
 /*!
-    Returns the PTP hardware clock of the network interface \a interfaceName, as ethtool reports it.
-    The returned clock is not valid if the interface has no hardware clock.
+    Returns the PTP hardware clock of the network interface \a interfaceName: on Linux the clock that
+    ethtool reports, on Zephyr the PTP clock of its Ethernet driver. The returned clock is not valid
+    if the interface has no hardware clock.
 
     \sa QTsnInterface::clockIndex()
 */
 QTsnClock QTsnClock::fromInterface(const QString &interfaceName) {
-    const QTsnInterface nic(interfaceName);
-    const int index = nic.clockIndex();
-    if (index < 0) {
-        auto data = std::make_shared<QTsnClockData>();
-        data->error = nic.exists() ? QStringLiteral("%1 has no PTP hardware clock").arg(interfaceName)
-                                   : QStringLiteral("%1: no such interface").arg(interfaceName);
-        return QTsnClock(std::move(data));
-    }
-    return fromDevice(QStringLiteral("/dev/ptp%1").arg(index));
+    auto data = std::make_shared<QTsnClockData>();
+    openInterfaceClock(interfaceName, data.get());
+    return QTsnClock(std::move(data));
 }
 
 /*!
@@ -127,8 +122,9 @@ bool QTsnClock::isHardwareClock() const { return d && d->hardware; }
 QString QTsnClock::deviceName() const { return d ? d->device : QString(); }
 
 /*!
-    Returns the platform's id of the clock, a \c clockid_t on Linux, for calls such as
-    \c clock_gettime() and the \c SO_TXTIME socket option. Returns -1 if the clock is not valid.
+    Returns the platform's id of the clock, or -1 if the clock is not valid. On Linux it is a
+    \c clockid_t, for calls such as \c clock_gettime() and the \c SO_TXTIME socket option. On
+    Zephyr it is 1 for a PTP clock device and 0 for the kernel's real-time clock.
 */
 int QTsnClock::nativeClockId() const { return d ? d->clockId : -1; }
 
@@ -140,7 +136,7 @@ QString QTsnClock::errorString() const { return d ? d->error : QString(); }
 /*!
     Returns the time of the clock in nanoseconds since the TAI epoch, or -1 if it cannot be read.
 */
-qint64 QTsnClock::now() const { return isValid() ? readClock(d->clockId) : -1; }
+qint64 QTsnClock::now() const { return isValid() ? readClock(*d) : -1; }
 
 /*!
     Returns how far this clock is ahead of the system's TAI clock, in nanoseconds. Each of a few
@@ -156,13 +152,13 @@ qint64 QTsnClock::now() const { return isValid() ? readClock(d->clockId) : -1; }
 qint64 QTsnClock::offsetFromSystemClock(qint64 *uncertainty) const {
     qint64 best = -1;
     qint64 offset = 0;
-    const int system = systemClockId();
-    if (isValid() && d->clockId == system) {
+    const QTsnClockData &system = QtTsnPrivate::systemClock();
+    if (isValid() && (d.get() == &system || (d->clockId == system.clockId && d->handle == system.handle))) {
         best = 0;
     } else if (isValid()) {
         for (int i = 0; i < 5; ++i) {
             const qint64 before = readClock(system);
-            const qint64 t = readClock(d->clockId);
+            const qint64 t = readClock(*d);
             const qint64 after = readClock(system);
             if (before < 0 || t < 0 || after < 0)
                 break;
@@ -179,5 +175,7 @@ qint64 QTsnClock::offsetFromSystemClock(qint64 *uncertainty) const {
 }
 
 bool operator==(const QTsnClock &a, const QTsnClock &b) noexcept {
-    return a.nativeClockId() == b.nativeClockId() && a.deviceName() == b.deviceName();
+    const void *ha = a.d ? a.d->handle : nullptr;
+    const void *hb = b.d ? b.d->handle : nullptr;
+    return a.nativeClockId() == b.nativeClockId() && ha == hb && a.deviceName() == b.deviceName();
 }

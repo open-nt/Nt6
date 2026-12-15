@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 //
-// Linux: SO_PRIORITY, SO_TXTIME with an SCM_TXTIME launch time on each datagram, SO_TIMESTAMPING and the error queue.
+// An SCM_TXTIME launch time on each datagram, which Linux and Zephyr share; the socket options, whose arguments
+// differ (SO_PRIORITY, SO_BINDTODEVICE, SO_TXTIME, SO_TIMESTAMPING, the error queue), are in the platform layer.
 #include <QtTsn/qtsnudpsocket.h>
 
 #include "qtsnplatform_p.h"
@@ -8,17 +9,12 @@
 
 #include <cerrno>
 #include <cstring>
-#include <ctime>
-#include <linux/errqueue.h>
-#include <linux/net_tstamp.h>
-#include <net/if.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
-#ifndef SO_TXTIME
-#define SO_TXTIME 61
-#define SCM_TXTIME SO_TXTIME
+#ifndef SCM_TXTIME
+#define SCM_TXTIME 61 // SO_TXTIME
 #endif
 
 using namespace QtTsnPrivate;
@@ -50,14 +46,17 @@ using namespace QtTsnPrivate;
     loop. waitForReadyRead() blocks for a listener that has nothing else to do. Use one socket from
     one thread at a time.
 
-    A launch time needs \c CAP_NET_ADMIN, as \c SO_TXTIME takes a clock other than
+    On Linux a launch time needs \c CAP_NET_ADMIN, as \c SO_TXTIME takes a clock other than
     \c CLOCK_MONOTONIC only from a privileged process; without an \c etf qdisc on its queue the
     datagram is sent at once.
 
     \differences
-    This class is part of Nt only; Qt has no TSN support, and QUdpSocket has no launch time. It needs
-    Linux. Transmit timestamps are not read; software timestamps are converted from the system's
-    real-time clock to TAI.
+    This class is part of Nt only; Qt has no TSN support, and QUdpSocket has no launch time.
+    Transmit timestamps are not read. On Linux, software timestamps are converted from the system's
+    real-time clock to TAI. On Zephyr (\c CONFIG_NT_TSN), launch times need a driver with
+    \c ETHERNET_TXTIME, timestamps come from the Ethernet driver's PTP clock (software and hardware
+    receive timestamps are the same there), and takeLaunchTimeErrors() always returns 0, as Zephyr
+    does not report dropped frames.
     \enddifferences
 
     \sa QTsnClock, QTsnConfiguration, QTsnStatistics
@@ -188,23 +187,24 @@ quint16 QTsnUdpSocket::localPort() const {
 bool QTsnUdpSocket::bindToInterface(const QString &interfaceName) {
     if (m_fd < 0)
         return fail(NotBoundError, ENOTCONN, "bindToInterface");
-    const QByteArray name = interfaceName.toLocal8Bit();
-    if (::setsockopt(m_fd, SOL_SOCKET, SO_BINDTODEVICE, name.constData(), static_cast<socklen_t>(name.size())) != 0)
-        return fail(errno == EPERM ? PermissionError : UnknownError, errno, "SO_BINDTODEVICE");
+    const int code = QtTsnPrivate::bindToInterfaceOption(m_fd, interfaceName);
+    if (code != 0)
+        return fail(code == EPERM ? PermissionError : UnknownError, code, "SO_BINDTODEVICE");
     return true;
 }
 
 /*!
-    Sets the priority of the datagrams the socket sends to \a priority, 0 to 15 without privileges.
-    The interface's priority map turns it into a traffic class. A priority set before bind() is
-    applied when the socket is bound.
+    Sets the priority of the datagrams the socket sends to \a priority: 0 to 15 without privileges
+    on Linux, 0 to 7 on Zephyr. The interface's priority map turns it into a traffic class. A
+    priority set before bind() is applied when the socket is bound.
 */
 bool QTsnUdpSocket::setPriority(int priority) {
     m_priority = priority;
     if (m_fd < 0)
         return true;
-    if (::setsockopt(m_fd, SOL_SOCKET, SO_PRIORITY, &priority, sizeof priority) != 0)
-        return fail(errno == EPERM ? PermissionError : UnknownError, errno, "SO_PRIORITY");
+    const int code = QtTsnPrivate::setPriorityOption(m_fd, priority);
+    if (code != 0)
+        return fail(code == EPERM ? PermissionError : UnknownError, code, "SO_PRIORITY");
     return true;
 }
 
@@ -214,29 +214,26 @@ bool QTsnUdpSocket::setPriority(int priority) {
 int QTsnUdpSocket::priority() const { return m_priority; }
 
 /*!
-    Lets the socket give each datagram a launch time by \a clock, with \a options. The clock must be a
-    system clock (usually the TAI clock), as the \c etf qdisc uses; a hardware clock is refused.
-    Returns \c false and sets error() if the kernel refuses.
+    Lets the socket give each datagram a launch time by \a clock, with \a options. On Linux the clock
+    must be a system clock (usually the TAI clock), as the \c etf qdisc uses; a hardware clock is
+    refused. On Zephyr launch times are by the interface's PTP clock, so pass QTsnClock(); the
+    options do not apply there. Returns \c false and sets error() if the kernel refuses.
 
     \sa writeDatagram(), takeLaunchTimeErrors()
 */
 bool QTsnUdpSocket::setLaunchTime(const QTsnClock &clock, LaunchTimeOptions options) {
     if (m_fd < 0)
         return fail(NotBoundError, ENOTCONN, "setLaunchTime");
-    if (!clock.isValid() || clock.isHardwareClock())
+    if (!clock.isValid())
         return fail(UnsupportedError, EINVAL, "setLaunchTime");
-    sock_txtime txtime{};
-    txtime.clockid = clock.nativeClockId();
-    txtime.flags = (options.testFlag(DeadlineMode) ? static_cast<unsigned>(SOF_TXTIME_DEADLINE_MODE) : 0U) |
-                   (options.testFlag(ReportErrors) ? static_cast<unsigned>(SOF_TXTIME_REPORT_ERRORS) : 0U);
-    if (::setsockopt(m_fd, SOL_SOCKET, SO_TXTIME, &txtime, sizeof txtime) != 0) {
-        const int code = errno;
-        return fail(code == EPERM         ? PermissionError
-                    : code == ENOPROTOOPT ? UnsupportedError
-                                          : UnknownError,
+    const int code = QtTsnPrivate::setLaunchTimeOption(m_fd, *clock.d, options.testFlag(DeadlineMode),
+                                                       options.testFlag(ReportErrors));
+    if (code != 0)
+        return fail(code == EPERM                            ? PermissionError
+                    : code == ENOPROTOOPT || code == ENOTSUP ? UnsupportedError
+                                                             : UnknownError,
                     code, "SO_TXTIME");
-    }
-    m_clockId = txtime.clockid;
+    m_clockId = clock.nativeClockId();
     return true;
 }
 
@@ -251,14 +248,10 @@ bool QTsnUdpSocket::isLaunchTimeEnabled() const { return m_clockId != -1; }
 bool QTsnUdpSocket::setTimestamping(TimestampOptions options) {
     if (m_fd < 0)
         return fail(NotBoundError, ENOTCONN, "setTimestamping");
-    unsigned flags = 0;
-    if (options.testFlag(SoftwareReceiveTimestamps))
-        flags |= SOF_TIMESTAMPING_RX_SOFTWARE | SOF_TIMESTAMPING_SOFTWARE;
-    if (options.testFlag(HardwareReceiveTimestamps))
-        flags |= SOF_TIMESTAMPING_RX_HARDWARE | SOF_TIMESTAMPING_RAW_HARDWARE;
-    const int value = static_cast<int>(flags);
-    if (::setsockopt(m_fd, SOL_SOCKET, SO_TIMESTAMPING, &value, sizeof value) != 0)
-        return fail(UnsupportedError, errno, "SO_TIMESTAMPING");
+    const int code = QtTsnPrivate::setTimestampingOption(m_fd, options.testFlag(SoftwareReceiveTimestamps),
+                                                         options.testFlag(HardwareReceiveTimestamps));
+    if (code != 0)
+        return fail(UnsupportedError, code, "SO_TIMESTAMPING");
     m_timestamping = options;
     return true;
 }
@@ -349,18 +342,9 @@ qint64 QTsnUdpSocket::readDatagram(char *data, qint64 maxSize, QHostAddress *add
     }
     if (timestamp) {
         for (cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
-            if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SO_TIMESTAMPING)
-                continue;
-            scm_timestamping ts{};
-            std::memcpy(&ts, CMSG_DATA(c), sizeof ts);
-            if (ts.ts[2].tv_sec || ts.ts[2].tv_nsec) {
-                *timestamp = static_cast<qint64>(ts.ts[2].tv_sec) * NanosecondsPerSecond + ts.ts[2].tv_nsec;
-            } else if (ts.ts[0].tv_sec || ts.ts[0].tv_nsec) {
-                // Software timestamps are by CLOCK_REALTIME; TAI is ahead of it by whole seconds.
-                const qint64 tai = readClock(systemClockId()) - readClock(CLOCK_REALTIME);
-                const qint64 seconds = (tai + NanosecondsPerSecond / 2) / NanosecondsPerSecond;
-                *timestamp = (static_cast<qint64>(ts.ts[0].tv_sec) + seconds) * NanosecondsPerSecond + ts.ts[0].tv_nsec;
-            }
+            const qint64 t = QtTsnPrivate::receiveTimestamp(c);
+            if (t >= 0)
+                *timestamp = t;
         }
     }
     return static_cast<qint64>(n);
@@ -386,34 +370,7 @@ bool QTsnUdpSocket::waitForReadyRead(int msecs) {
     passed or was not valid, and clears them from the socket's error queue. The socket must have
     launch times with \c ReportErrors. Call it from the real-time loop, so the queue does not fill.
 */
-int QTsnUdpSocket::takeLaunchTimeErrors() {
-    if (m_fd < 0)
-        return 0;
-    int errors = 0;
-    for (;;) {
-        char data[64];
-        iovec iov{data, sizeof data};
-        alignas(cmsghdr) char control[256];
-        msghdr msg{};
-        msg.msg_iov = &iov;
-        msg.msg_iovlen = 1;
-        msg.msg_control = control;
-        msg.msg_controllen = sizeof control;
-        if (::recvmsg(m_fd, &msg, MSG_ERRQUEUE | MSG_DONTWAIT) < 0)
-            break;
-        for (cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
-            const bool v4 = c->cmsg_level == SOL_IP && c->cmsg_type == IP_RECVERR;
-            const bool v6 = c->cmsg_level == SOL_IPV6 && c->cmsg_type == IPV6_RECVERR;
-            if (!v4 && !v6)
-                continue;
-            sock_extended_err ee{};
-            std::memcpy(&ee, CMSG_DATA(c), sizeof ee);
-            if (ee.ee_origin == SO_EE_ORIGIN_TXTIME)
-                ++errors;
-        }
-    }
-    return errors;
-}
+int QTsnUdpSocket::takeLaunchTimeErrors() { return m_fd < 0 ? 0 : QtTsnPrivate::takeLaunchTimeErrors(m_fd); }
 
 /*!
     Returns the last error.

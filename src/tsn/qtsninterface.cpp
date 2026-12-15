@@ -41,13 +41,32 @@ using namespace QtTsnPrivate;
         qWarning() << nic.errorString();     // the kernel's own message, such as an unsupported offload
     \endcode
 
-    apply() and reset() need \c CAP_NET_ADMIN, and the kernel must have the qdiscs (\c sch_taprio,
-    \c sch_mqprio, \c sch_etf and \c sch_cbs). trafficControlCommands() gives the tc(8) commands that do
-    the same, for a log or a script.
+    On Linux, apply() and reset() need \c CAP_NET_ADMIN, and the kernel must have the qdiscs
+    (\c sch_taprio, \c sch_mqprio, \c sch_etf and \c sch_cbs). trafficControlCommands() gives the
+    tc(8) commands that do the same, for a log or a script.
+
+    \section1 On Zephyr
+
+    Zephyr has no qdiscs: its Ethernet drivers do the shaping themselves, and apply() hands each part
+    of the configuration to the driver with the Ethernet management requests of Zephyr's network
+    stack. The schedule goes to the driver's 802.1Qbv support, shapers to its 802.1Qav support
+    (with the idle slope; the driver works out the rest) and launch times to its TXTIME support; a
+    part the driver does not offload, as capabilities() reports, is refused with a message that
+    names it. The schedule always runs in hardware there, so \c TxTimeAssist is refused and
+    \c SoftwareScheduling is taken as \c FullOffload. The priority map is fixed when Zephyr is
+    built (\c CONFIG_NET_TC_TX_COUNT and the mapping chosen with it), so apply() checks that the
+    configuration's map agrees with it for priorities 0 to 7.
+
+    In Zephyr 4.5 the scheduling and shaping offloads come from the NETC switch of the NXP i.MX
+    RT1180 and i.MX 95 (Qbv on its DSA ports, \c CONFIG_NET_QBV). The ENET controllers of the
+    i.MX RT1170 give a PTP clock and timestamps for gPTP, but no offloads: there the real-time
+    thread keeps the schedule itself, sending at the start of each window as QTsnCycleTimer and
+    QTsnSchedule::nextGateOpen() tell it.
 
     \differences
-    This class is part of Nt only; Qt has no TSN support. It needs Linux and works through rtnetlink;
-    the queues of a qdisc that the configuration does not name keep the default qdisc.
+    This class is part of Nt only; Qt has no TSN support. On Linux it works through rtnetlink, and
+    the queues of a qdisc that the configuration does not name keep the default qdisc. On Zephyr
+    see above.
     \enddifferences
 
     \sa QTsnConfiguration, QTsnClock
@@ -64,6 +83,12 @@ using namespace QtTsnPrivate;
     \value HardwareReceiveTimestamps The NIC timestamps frames it receives.
     \value HardwareClock The NIC has a PTP hardware clock.
     \value MultipleQueues The interface has more than one transmit queue, so traffic classes can be separated.
+    \value HardwareScheduling The NIC runs a gate schedule (802.1Qbv) itself.
+    \value HardwareCreditShaping The NIC runs credit-based shapers (802.1Qav) itself.
+    \value HardwareLaunchTime The NIC sends each frame at its launch time.
+
+    The last three are reported on Zephyr, whose Ethernet drivers say what they offload. On Linux
+    they are never set: a driver's support shows when apply() asks for it.
 */
 
 /*!
@@ -99,7 +124,8 @@ int QTsnInterface::index() const {
 }
 
 /*!
-    Returns the number of transmit queues of the interface.
+    Returns the number of transmit queues of the interface. On Zephyr it is the driver's priority
+    queues, or the traffic classes Zephyr was built with (\c CONFIG_NET_TC_TX_COUNT).
 */
 int QTsnInterface::transmitQueueCount() const {
     InterfaceInfo info;
@@ -117,7 +143,8 @@ int QTsnInterface::receiveQueueCount() const {
 }
 
 /*!
-    Returns the speed of the link in megabits per second, or -1 if the link is down or has no speed.
+    Returns the speed of the link in megabits per second, or -1 if the link is down or has no speed. On
+    Zephyr it is the fastest speed the Ethernet driver supports, not the speed negotiated.
 */
 qint64 QTsnInterface::linkSpeed() const {
     InterfaceInfo info;
@@ -126,7 +153,8 @@ qint64 QTsnInterface::linkSpeed() const {
 }
 
 /*!
-    Returns the index of the interface's PTP hardware clock, \e N of \c{/dev/ptpN}, or -1 if it has none.
+    Returns the index of the interface's PTP hardware clock, \e N of \c{/dev/ptpN} on Linux and 0 on
+    Zephyr, or -1 if it has none.
 
     \sa clock()
 */
@@ -144,12 +172,18 @@ QTsnInterface::Capabilities QTsnInterface::capabilities() const {
     Capabilities caps;
     if (!interfaceInfo(m_name, &info))
         return caps;
-    if (timestampingHasSoftware(info.timestamping))
+    if (info.softwareTimestamps)
         caps |= SoftwareTimestamps;
-    if (timestampingHasHardwareTransmit(info.timestamping))
+    if (info.transmitTimestamps)
         caps |= HardwareTransmitTimestamps;
-    if (timestampingHasHardwareReceive(info.timestamping))
+    if (info.receiveTimestamps)
         caps |= HardwareReceiveTimestamps;
+    if (info.offloads & OffloadScheduling)
+        caps |= HardwareScheduling;
+    if (info.offloads & OffloadCreditShaping)
+        caps |= HardwareCreditShaping;
+    if (info.offloads & OffloadLaunchTime)
+        caps |= HardwareLaunchTime;
     if (info.clockIndex >= 0)
         caps |= HardwareClock;
     if (info.transmitQueues > 1)
@@ -201,7 +235,7 @@ bool QTsnInterface::apply(const QTsnConfiguration &configuration) {
                             .arg(needed);
         return false;
     }
-    return sendRouteMessages(qdiscMessages(c, info.index), true, &m_errorString);
+    return applyConfiguration(c, m_name, info, &m_errorString);
 }
 
 /*!
@@ -215,11 +249,12 @@ bool QTsnInterface::reset() {
         m_errorString = QStringLiteral("%1: no such interface").arg(m_name);
         return false;
     }
-    return sendRouteMessages({deleteRootQdiscMessage(info.index)}, true, &m_errorString);
+    return resetConfiguration(m_name, info, &m_errorString);
 }
 
 /*!
-    Returns the tc(8) commands that install \a configuration on its interface, as apply() does.
+    Returns the tc(8) commands that install \a configuration on its interface on Linux, as apply()
+    does there. They are the same on every platform, for documentation and logs.
 */
 QStringList QTsnInterface::trafficControlCommands(const QTsnConfiguration &configuration) {
     return QtTsnPrivate::trafficControlCommands(configuration);

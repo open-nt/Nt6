@@ -90,6 +90,29 @@ config NT_DEVICE
 	  it (CONFIG_REBOOT). A part whose options are not set fails with UnsupportedOperationError.
 	  Link the application with Nt::Device.
 
+config NT_TSN
+	bool "Nt Tsn (time-sensitive networking)"
+	depends on NT_NETWORK
+	select NET_CONTEXT_PRIORITY
+	select NET_CONTEXT_TXTIME
+	select NET_CONTEXT_TIMESTAMPING
+	select NET_L2_ETHERNET_MGMT if NET_L2_ETHERNET
+	help
+	  Builds Nt Tsn: QTsnClock on the PTP clock of the Ethernet driver (CONFIG_PTP_CLOCK, kept in
+	  step with the network by CONFIG_NET_GPTP), QTsnCycleTimer, QTsnUdpSocket with priorities,
+	  launch times and receive timestamps, and QTsnInterface, which hands a QTsnConfiguration to
+	  the driver's 802.1Qbv, 802.1Qav and TXTIME offloads. Set CONFIG_NET_TC_TX_COUNT to the
+	  number of traffic classes. Link the application with Nt::Tsn.
+
+config NT_TSN_SPIN_US
+	int "Microseconds QTsnCycleTimer polls the clock before a cycle"
+	default 200
+	depends on NT_TSN
+	help
+	  QTsnCycleTimer sleeps in kernel ticks until this long, plus one tick, before the start of
+	  a cycle, and then polls the clock until the cycle starts. A longer time wakes the thread
+	  more precisely on a busy system; a finer CONFIG_SYS_CLOCK_TICKS_PER_SEC lets it be shorter.
+
 config NT_MQTT
 	bool "Nt Mqtt"
 	depends on NT_NETWORK

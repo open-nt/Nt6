@@ -15,7 +15,10 @@ public:
         HardwareTransmitTimestamps = 0x2,
         HardwareReceiveTimestamps = 0x4,
         HardwareClock = 0x8,
-        MultipleQueues = 0x10
+        MultipleQueues = 0x10,
+        HardwareScheduling = 0x20,
+        HardwareCreditShaping = 0x40,
+        HardwareLaunchTime = 0x80
     };
     Q_DECLARE_FLAGS(Capabilities, Capability)
 

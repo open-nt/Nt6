@@ -1,8 +1,9 @@
 // MIT License - see LICENSE
 //
 // The platform part of Nt Tsn. Linux has src/tsn/qtsnplatform_linux.cpp (POSIX clocks, PTP hardware clocks, ethtool,
-// sysfs) and src/tsn/qtsnnetlink_linux.cpp (the tc qdiscs, set over rtnetlink). A Zephyr port provides the same
-// functions in src/zephyr/.
+// sysfs, socket options) and src/tsn/qtsnnetlink_linux.cpp (the tc qdiscs, set over rtnetlink). Zephyr has
+// src/zephyr/qtsnplatform_zephyr.cpp (PTP clock devices, the Ethernet management requests for Qav, Qbv and TXTIME, and
+// the socket options of the Zephyr network stack).
 #pragma once
 
 #include <QtCore/qbytearray.h>
@@ -12,7 +13,7 @@
 
 class QTsnConfiguration;
 
-// The shared state of QTsnClock: the clock id and, for a PTP hardware clock, the open device.
+// The shared state of QTsnClock.
 class QTsnClockData {
 public:
     QTsnClockData() = default;
@@ -22,8 +23,9 @@ public:
 
     QString device;
     QString error;
-    int fd = -1;
-    int clockId = -1;
+    const void *handle = nullptr; // Zephyr: the PTP clock device
+    int fd = -1;                  // Linux: the open /dev/ptpN
+    int clockId = -1;             // what QTsnClock::nativeClockId() returns
     bool hardware = false;
 };
 
@@ -31,47 +33,66 @@ namespace QtTsnPrivate {
 
 constexpr qint64 NanosecondsPerSecond = 1000000000;
 
-// The clock id of the system's TAI clock.
-int systemClockId();
-// Opens the PTP hardware clock `device` (such as /dev/ptp0) into `data`.
+// --- Clocks ---------------------------------------------------------------------------------------
+
+// Fills `data` with the system's clock of the network's time: CLOCK_TAI on Linux; on Zephyr the PTP clock of the
+// first interface that has one, or else the kernel's real-time clock.
+void initSystemClock(QTsnClockData *data);
+// Opens the PTP clock `device` (/dev/ptp0 on Linux, a device name on Zephyr) into `data`.
 bool openClockDevice(const QString &device, QTsnClockData *data);
-// Reads `clockId`; returns -1 on error.
-qint64 readClock(int clockId);
-// Sleeps until `time` on `clockId`, which must be a clock that clock_nanosleep() accepts. Returns false on error.
-bool sleepUntil(int clockId, qint64 time);
-// Closes a descriptor that openClockDevice() opened.
-void closeClockDevice(int fd);
+// Opens the PTP clock of the network interface `name` into `data`.
+bool openInterfaceClock(const QString &name, QTsnClockData *data);
+// Reads the clock; returns -1 on error.
+qint64 readClock(const QTsnClockData &clock);
+// Sleeps until `time` by the clock. Returns false on error.
+bool sleepUntil(const QTsnClockData &clock, qint64 time);
+// The system's clock, as initSystemClock() fills it, shared by every caller.
+const QTsnClockData &systemClock();
 
 // --- Interfaces -----------------------------------------------------------------------------------
+
+// What a platform can tell of an interface's hardware offloads.
+enum Offload : unsigned {
+    OffloadScheduling = 0x1,    // 802.1Qbv in hardware
+    OffloadCreditShaping = 0x2, // 802.1Qav in hardware
+    OffloadLaunchTime = 0x4,    // per-frame launch time
+    OffloadKnown = 0x80000000U  // the platform reports offloads at all
+};
 
 struct InterfaceInfo {
     int index = 0;
     int transmitQueues = 0;
     int receiveQueues = 0;
-    qint64 linkSpeed = -1;     // Mbit/s
-    int clockIndex = -1;       // the N of /dev/ptpN
-    unsigned timestamping = 0; // SOF_TIMESTAMPING_* that the driver reports
+    qint64 linkSpeed = -1;           // Mbit/s
+    int clockIndex = -1;             // the N of /dev/ptpN on Linux; 0 on Zephyr when the interface has a PTP clock
+    bool softwareTimestamps = false; // the kernel timestamps frames
+    bool transmitTimestamps = false; // the NIC timestamps frames it sends
+    bool receiveTimestamps = false;  // the NIC timestamps frames it receives
+    unsigned offloads = 0;           // Offload flags
 };
 
 QStringList interfaceNames();
 // Fills `info` for `name`; returns false if the interface does not exist.
 bool interfaceInfo(const QString &name, InterfaceInfo *info);
 bool setHardwareTimestamping(const QString &name, bool transmit, bool receive, QString *error);
-bool timestampingHasSoftware(unsigned flags);
-bool timestampingHasHardwareTransmit(unsigned flags);
-bool timestampingHasHardwareReceive(unsigned flags);
-
-// --- Traffic control ------------------------------------------------------------------------------
-
-// The rtnetlink messages that replace the root qdisc of interface `ifindex` with what `configuration` describes:
-// first the removal of the root qdisc, then taprio (or mqprio, without a schedule), then etf and cbs on the queues.
-QList<QByteArray> qdiscMessages(const QTsnConfiguration &configuration, int ifindex);
-// The message that removes the root qdisc of `ifindex`.
-QByteArray deleteRootQdiscMessage(int ifindex);
-// Sends each message and waits for its acknowledgement. The first message may fail with ENOENT or EINVAL (there was
-// no root qdisc to remove) when `firstMayFail` is set.
-bool sendRouteMessages(const QList<QByteArray> &messages, bool firstMayFail, QString *error);
-// The tc command lines that do the same as qdiscMessages().
+// Installs `configuration` on the interface `name`, which `info` describes, after it was validated.
+bool applyConfiguration(const QTsnConfiguration &configuration, const QString &name, const InterfaceInfo &info,
+                        QString *error);
+// Takes the interface back to the platform's defaults.
+bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString *error);
+// The tc command lines that would install `configuration` on Linux.
 QStringList trafficControlCommands(const QTsnConfiguration &configuration);
+
+// --- Sockets --------------------------------------------------------------------------------------
+
+// Each returns 0, or the errno value of the failure.
+int setPriorityOption(int fd, int priority);
+int bindToInterfaceOption(int fd, const QString &name);
+int setLaunchTimeOption(int fd, const QTsnClockData &clock, bool deadlineMode, bool reportErrors);
+int setTimestampingOption(int fd, bool software, bool hardware);
+// The receive timestamp in a control message (a cmsghdr), in nanoseconds, or -1 if it holds none.
+qint64 receiveTimestamp(const void *controlMessage);
+// Counts the frames dropped for their launch time that the socket reported, and clears them.
+int takeLaunchTimeErrors(int fd);
 
 } // namespace QtTsnPrivate

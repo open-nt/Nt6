@@ -7,7 +7,7 @@
 #include <QtCore>
 #include <QtTsn>
 
-#include "qtsnplatform_p.h"
+#include "qtsnnetlink_linux_p.h"
 
 #include <linux/netlink.h>
 #include <linux/pkt_sched.h>
@@ -302,6 +302,9 @@ void testInterface() {
     CHECK(lo.exists());
     CHECK(lo.index() > 0);
     CHECK(!(lo.capabilities() & QTsnInterface::HardwareClock));
+    // Linux does not report offloads; a driver shows them when apply() asks.
+    CHECK(!(lo.capabilities() & (QTsnInterface::HardwareScheduling | QTsnInterface::HardwareCreditShaping |
+                                 QTsnInterface::HardwareLaunchTime)));
     CHECK(lo.clockIndex() == -1);
     CHECK(!lo.clock().isValid());
     CHECK(QTsnInterface::interfaceNames().contains(QStringLiteral("lo")));

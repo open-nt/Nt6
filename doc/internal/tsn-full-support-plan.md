@@ -47,7 +47,7 @@ are on `main` since 6.2.3.
 | 3 | PSFP | `QTsnStreamFilter` (match, stream gate, flow meter, max SDU), `QTsnConfiguration::setStreamFilters()` | `clsact` + `flower` filters with `gate` and `police` actions over rtnetlink | refused with a clear error (no Zephyr API) | netlink layout, commands, JSON, validation |
 | 4 | FRER | `QTsnSequenceRecovery` (vector and match recovery algorithms, 802.1CB 7.4.3), `QTsnRedundantUdpSocket` | user space over two or more interfaces | same code | algorithm cases; two paths on loopback with loss and duplicates |
 | 5 | gPTP status | `QTsnTimeSync` (port state, grandmaster, offset, rate ratio, `gmPresent`), `QTsnMonitor::timeSync*` signals | ptp4l management over its Unix socket (`TIME_STATUS_NP`, `PORT_DATA_SET`, `PARENT_DATA_SET`) | `gptp_event_capture()` and the port data of Zephyr gPTP | a fake ptp4l on a Unix socket |
-| 6 | Transmit timestamps | `QTsnUdpSocket::TransmitTimestamps`, `takeTransmitTimestamps()` | `SOF_TIMESTAMPING_TX_*` with `OPT_ID` from the error queue | not offered (`UnsupportedError`) | software transmit timestamps on loopback |
+| 6 | Transmit timestamps | `QTsnUdpSocket::SoftwareTransmitTimestamps`/`HardwareTransmitTimestamps`, `takeTransmitTimestamps()` | `SOF_TIMESTAMPING_TX_*` with `OPT_ID` from the error queue | not offered (`UnsupportedError`) | software transmit timestamps on loopback |
 | 7 | YANG | `QTsnConfiguration::toYang()` / `fromYang()` (RFC 7951 JSON) | platform independent | platform independent | round trip, known instance data |
 | 8 | Backends | | Microchip LAN966x/LAN969x and NXP NETC through switchdev: features 1-3 already map onto them | i.MX RT1180/i.MX 95 Qbu with `CONFIG_NET_QBU` | (hardware) |
 | 9 | Layer-2 socket | later | | | |
@@ -72,3 +72,17 @@ These cannot be verified without the boards and are marked as such in the pull r
 - Hardware transmit timestamps.
 - Every Zephyr path (`CONFIG_NET_QBU`, gPTP status): this repository's CI does not build Zephyr; build
   `zephyr/qemu` and `zephyr/hello` of nt6-examples with west.
+
+## Status
+
+| # | Feature | State | Notes |
+|---|---|---|---|
+| 1 | Frame preemption | done | Linux: tc `fp` and ethtool MAC merge; Zephyr: `ETHERNET_QBU` (not compiled here) |
+| 2 | Queue max SDU | done | Linux: taprio `max-sdu`; Zephyr refuses |
+| 3 | PSFP | done | Linux: `clsact`/`flower`/`gate`/`police`; Zephyr refuses |
+| 4 | FRER | done | `QTsnSequenceRecovery`, `QTsnRedundantUdpSocket` (6-byte R-tag-like header in the UDP payload) |
+| 5 | gPTP status | done | ptp4l management (`CURRENT/PORT/PARENT_DATA_SET`, `TIME_STATUS_NP`); Zephyr `gptp_event_capture()` |
+| 6 | Transmit timestamps | done | Linux only; Zephyr refuses with `UnsupportedError` |
+| 7 | YANG | done | `ieee802-dot1q-bridge` traffic class table and selection algorithms, `ieee802-dot1q-sched-bridge`, `ieee802-dot1q-preemption-bridge` (802.1Qcw-2023). PSFP (`ieee802-dot1q-psfp-bridge`, which needs 802.1CB stream identification), CBS slopes and MAC merge settings are not in the export |
+| 8 | Backends | covered by 1-3 for switchdev parts | Jetson deferred |
+| 9 | Layer-2 socket | deferred | |

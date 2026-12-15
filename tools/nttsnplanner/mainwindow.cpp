@@ -1,0 +1,744 @@
+// MIT License - see LICENSE
+#include "mainwindow.h"
+
+#include "planner.h"
+#include "scheduleview.h"
+
+#include <QtCore/qfile.h>
+#include <QtCore/qfileinfo.h>
+#include <QtCore/qsavefile.h>
+#include <QtGui/qevent.h>
+#include <QtGui/qkeysequence.h>
+#include <QtTsn/qtsninterface.h>
+#include <QtWidgets/qboxlayout.h>
+#include <QtWidgets/qcombobox.h>
+#include <QtWidgets/qfiledialog.h>
+#include <QtWidgets/qformlayout.h>
+#include <QtWidgets/qheaderview.h>
+#include <QtWidgets/qlabel.h>
+#include <QtWidgets/qlineedit.h>
+#include <QtWidgets/qlistwidget.h>
+#include <QtWidgets/qmenu.h>
+#include <QtWidgets/qmenubar.h>
+#include <QtWidgets/qmessagebox.h>
+#include <QtWidgets/qplaintextedit.h>
+#include <QtWidgets/qspinbox.h>
+#include <QtWidgets/qsplitter.h>
+#include <QtWidgets/qstatusbar.h>
+#include <QtWidgets/qtablewidget.h>
+#include <QtWidgets/qtabwidget.h>
+#include <QtWidgets/qtoolbar.h>
+
+namespace NtTsnPlannerApp {
+
+namespace {
+
+enum EntryColumn { CommandColumn, IntervalColumn, FirstClassColumn };
+enum StreamColumn {
+    NameColumn,
+    DestinationColumn,
+    PortColumn,
+    PriorityColumn,
+    PeriodColumn,
+    FrameColumn,
+    FramesColumn,
+    LatencyColumn,
+    ClassColumn,
+    BandwidthColumn,
+    StreamColumnCount
+};
+
+const char *const commandNames[] = {"set", "hold", "release"};
+
+QString micro(qint64 ns) {
+    QString s = QString::number(static_cast<double>(ns) / 1000.0, 'f', 3);
+    while (s.endsWith(QLatin1Char('0')))
+        s.chop(1);
+    if (s.endsWith(QLatin1Char('.')))
+        s.chop(1);
+    return s;
+}
+
+bool parseMicro(const QString &text, qint64 *ns) {
+    bool ok = false;
+    const double v = text.trimmed().toDouble(&ok);
+    if (!ok || v < 0)
+        return false;
+    *ns = qRound64(v * 1000.0);
+    return true;
+}
+
+// A class's colour, faint enough to read text on, in light and dark palettes alike.
+QColor tint(int trafficClass) {
+    QColor c = ScheduleView::classColor(trafficClass);
+    c.setAlphaF(0.22F);
+    return c;
+}
+
+// The text of an editable column of a stream's row.
+QString streamText(const QTsnStream &s, int column) {
+    switch (column) {
+    case NameColumn:
+        return s.name();
+    case DestinationColumn:
+        return s.destination().toString();
+    case PortColumn:
+        return QString::number(s.port());
+    case PriorityColumn:
+        return QString::number(s.priority());
+    case PeriodColumn:
+        return micro(s.period());
+    case FrameColumn:
+        return QString::number(s.maxFrameSize());
+    case FramesColumn:
+        return QString::number(s.framesPerPeriod());
+    case LatencyColumn:
+        return micro(s.maxLatency());
+    default:
+        return QString();
+    }
+}
+
+QTableWidgetItem *readOnly(const QString &text) {
+    auto *item = new QTableWidgetItem(text);
+    item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+    return item;
+}
+
+} // namespace
+
+MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
+    m_view = new ScheduleView;
+    m_entries = new QTableWidget;
+    m_entries->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_entries->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_streams = new QTableWidget(0, StreamColumnCount);
+    m_streams->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_streams->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_streams->setHorizontalHeaderLabels(
+        {QStringLiteral("Name"), QStringLiteral("Destination"), QStringLiteral("Port"), QStringLiteral("Priority"),
+         QStringLiteral("Period (µs)"), QStringLiteral("Frame (bytes)"), QStringLiteral("Frames"),
+         QStringLiteral("Latency limit (µs)"), QStringLiteral("Class"), QStringLiteral("Mbit/s")});
+    m_commands = new QPlainTextEdit;
+    m_commands->setReadOnly(true);
+    m_commands->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    m_problems = new QListWidget;
+    m_summary = new QLabel;
+    m_summary->setWordWrap(true);
+
+    m_tabs = new QTabWidget;
+    m_tabs->addTab(m_entries, QStringLiteral("Gate Control List"));
+    m_tabs->addTab(m_streams, QStringLiteral("Streams"));
+    m_tabs->addTab(buildSettings(), QStringLiteral("Interface"));
+    m_tabs->addTab(m_commands, QStringLiteral("tc Commands"));
+
+    auto *side = new QWidget;
+    auto *sideLayout = new QVBoxLayout(side);
+    sideLayout->setContentsMargins(0, 0, 0, 0);
+    sideLayout->addWidget(new QLabel(QStringLiteral("<b>Problems</b>")));
+    sideLayout->addWidget(m_problems, 1);
+    sideLayout->addWidget(m_summary);
+
+    auto *bottom = new QSplitter(Qt::Horizontal);
+    bottom->addWidget(m_tabs);
+    bottom->addWidget(side);
+    bottom->setStretchFactor(0, 3);
+    bottom->setStretchFactor(1, 2);
+
+    auto *main = new QSplitter(Qt::Vertical);
+    main->addWidget(m_view);
+    main->addWidget(bottom);
+    main->setStretchFactor(0, 2);
+    main->setStretchFactor(1, 3);
+    main->setSizes({250, 470});
+    setCentralWidget(main);
+
+    buildMenus();
+
+    connect(m_entries, &QTableWidget::itemChanged, this, &MainWindow::entryChanged);
+    connect(m_streams, &QTableWidget::itemChanged, this, &MainWindow::streamChanged);
+    connect(m_entries, &QTableWidget::itemSelectionChanged, this, [this] {
+        if (!m_updating)
+            m_view->setSelectedEntry(m_entries->currentRow());
+    });
+    connect(m_view, &ScheduleView::entrySelected, this, [this](int index) {
+        m_tabs->setCurrentWidget(m_entries);
+        m_entries->selectRow(index);
+    });
+    connect(m_view, &ScheduleView::scheduleEdited, this, [this] {
+        m_config.setSchedule(m_view->configuration().schedule());
+        edited();
+    });
+
+    resize(1180, 760);
+    statusBar()->showMessage(QStringLiteral("Drag the lines between entries to move their boundaries."));
+    setConfiguration(exampleConfiguration());
+    m_modified = false;
+    updateTitle();
+}
+
+QTsnConfiguration MainWindow::exampleConfiguration() {
+    QTsnConfiguration c;
+    c.setInterfaceName(QStringLiteral("eth0"));
+    c.setTrafficClassCount(3);
+    QList<int> map(16, 2);
+    map[3] = 0; // the control loop
+    map[4] = 1; // the camera
+    c.setPriorityMap(map);
+    c.setQueues({{1, 0}, {1, 1}, {1, 2}});
+    c.setOffload(QTsnConfiguration::FullOffload);
+    QTsnStream control(QStringLiteral("turret control"), QHostAddress(QStringLiteral("239.0.0.1")), 7000, 3, 1000000,
+                       128);
+    control.setMaxLatency(250000);
+    QTsnStream camera(QStringLiteral("driver camera"), QHostAddress(QStringLiteral("239.0.0.10")), 5004, 4, 125000,
+                      1400);
+    camera.setMaxLatency(2000000);
+    c.setStreams({control, camera});
+    QString error;
+    c.setSchedule(sizedSchedule(c, 1000000, 1000, &error));
+    return c;
+}
+
+QWidget *MainWindow::buildSettings() {
+    auto *page = new QWidget;
+    auto *form = new QFormLayout(page);
+    m_interface = new QLineEdit;
+    m_classes = new QSpinBox;
+    m_classes->setRange(1, 8);
+    m_priorityMap = new QLineEdit;
+    m_priorityMap->setToolTip(
+        QStringLiteral("The traffic class of each socket priority, 0 to 15, separated by spaces"));
+    m_queues = new QLineEdit;
+    m_queues->setToolTip(QStringLiteral("The queues of each class as count@offset, such as 1@0 1@1 2@2"));
+    m_offload = new QComboBox;
+    m_offload->addItems(
+        {QStringLiteral("Software scheduling"), QStringLiteral("TxTime assist"), QStringLiteral("Full offload")});
+    m_txTimeDelay = new QSpinBox;
+    m_txTimeDelay->setRange(0, 100000);
+    m_txTimeDelay->setSuffix(QStringLiteral(" µs"));
+    m_cycleTime = new QSpinBox;
+    m_cycleTime->setRange(0, 10000000);
+    m_cycleTime->setSuffix(QStringLiteral(" µs"));
+    m_cycleTime->setSpecialValueText(QStringLiteral("sum of the entries"));
+    m_baseTime = new QLineEdit;
+    m_baseTime->setToolTip(QStringLiteral("Nanoseconds since the TAI epoch; 0 starts at the next whole cycle"));
+    m_linkSpeedBox = new QSpinBox;
+    m_linkSpeedBox->setRange(10, 100000);
+    m_linkSpeedBox->setSuffix(QStringLiteral(" Mbit/s"));
+    m_linkSpeedBox->setToolTip(QStringLiteral("The speed the planner works out frame times for; it is not saved"));
+    form->addRow(QStringLiteral("Interface:"), m_interface);
+    form->addRow(QStringLiteral("Traffic classes:"), m_classes);
+    form->addRow(QStringLiteral("Priority map:"), m_priorityMap);
+    form->addRow(QStringLiteral("Queues:"), m_queues);
+    form->addRow(QStringLiteral("Offload:"), m_offload);
+    form->addRow(QStringLiteral("TxTime delay:"), m_txTimeDelay);
+    form->addRow(QStringLiteral("Cycle time:"), m_cycleTime);
+    form->addRow(QStringLiteral("Base time (ns):"), m_baseTime);
+    form->addRow(QStringLiteral("Link speed:"), m_linkSpeedBox);
+    for (QLineEdit *e : {m_interface, m_priorityMap, m_queues, m_baseTime})
+        connect(e, &QLineEdit::editingFinished, this, &MainWindow::settingsChanged);
+    for (QSpinBox *b : {m_classes, m_txTimeDelay, m_cycleTime, m_linkSpeedBox})
+        connect(b, &QSpinBox::valueChanged, this, [this](int) { settingsChanged(); });
+    connect(m_offload, &QComboBox::currentIndexChanged, this, [this](int) { settingsChanged(); });
+    return page;
+}
+
+void MainWindow::buildMenus() {
+    QMenu *file = menuBar()->addMenu(QStringLiteral("&File"));
+    QToolBar *bar = addToolBar(QStringLiteral("File"));
+    QAction *newAction = file->addAction(QStringLiteral("&New"), this, &MainWindow::newFile);
+    newAction->setShortcut(QKeySequence::New);
+    QAction *openAction = file->addAction(QStringLiteral("&Open…"), this, &MainWindow::open);
+    openAction->setShortcut(QKeySequence::Open);
+    QAction *saveAction = file->addAction(QStringLiteral("&Save"), this, [this] { save(); });
+    saveAction->setShortcut(QKeySequence::Save);
+    file->addAction(QStringLiteral("Save &As…"), this, [this] { saveAs(); });
+    file->addSeparator();
+    file->addAction(QStringLiteral("&Export tc Commands…"), this, &MainWindow::exportCommands);
+    file->addSeparator();
+    QAction *quit = file->addAction(QStringLiteral("&Quit"), this, &QWidget::close);
+    quit->setShortcut(QKeySequence::Quit);
+    bar->addAction(newAction);
+    bar->addAction(openAction);
+    bar->addAction(saveAction);
+
+    QMenu *schedule = menuBar()->addMenu(QStringLiteral("&Schedule"));
+    QAction *size = schedule->addAction(QStringLiteral("&Size from Streams"), this, [this] { sizeFromStreams(); });
+    schedule->addSeparator();
+    schedule->addAction(QStringLiteral("&Add Entry"), this, &MainWindow::addEntry);
+    schedule->addAction(QStringLiteral("&Remove Entry"), this, &MainWindow::removeEntry);
+    QMenu *streams = menuBar()->addMenu(QStringLiteral("S&treams"));
+    streams->addAction(QStringLiteral("&Add Stream"), this, &MainWindow::addStream);
+    streams->addAction(QStringLiteral("&Remove Stream"), this, &MainWindow::removeStream);
+    bar->addSeparator();
+    bar->addAction(size);
+}
+
+void MainWindow::setConfiguration(const QTsnConfiguration &configuration) {
+    m_config = configuration;
+    refresh();
+}
+
+void MainWindow::setLinkSpeed(qint64 megabitsPerSecond) {
+    m_linkSpeed = megabitsPerSecond;
+    refresh();
+}
+
+void MainWindow::refresh() {
+    m_updating = true;
+    const QTsnSchedule schedule = m_config.schedule();
+    const QList<QTsnSchedule::Entry> entries = schedule.entries();
+    const int classes = m_config.trafficClassCount();
+
+    m_entries->setColumnCount(FirstClassColumn + classes);
+    QStringList headers{QStringLiteral("Command"), QStringLiteral("Interval (µs)")};
+    for (int tc = 0; tc < classes; ++tc)
+        headers << QStringLiteral("Class %1").arg(tc);
+    m_entries->setHorizontalHeaderLabels(headers);
+    m_entries->setRowCount(static_cast<int>(entries.size()));
+    for (int row = 0; row < entries.size(); ++row) {
+        const QTsnSchedule::Entry &e = entries.at(row);
+        m_entries->setItem(row, CommandColumn,
+                           new QTableWidgetItem(QLatin1String(commandNames[static_cast<int>(e.command)])));
+        m_entries->setItem(row, IntervalColumn, new QTableWidgetItem(micro(e.interval)));
+        for (int tc = 0; tc < classes; ++tc) {
+            auto *item = new QTableWidgetItem;
+            item->setFlags((item->flags() | Qt::ItemIsUserCheckable) & ~Qt::ItemIsEditable);
+            item->setCheckState((e.gateMask >> tc) & 1U ? Qt::Checked : Qt::Unchecked);
+            item->setBackground(tint(tc));
+            m_entries->setItem(row, FirstClassColumn + tc, item);
+        }
+    }
+
+    const QList<QTsnStream> streams = m_config.streams();
+    m_streams->setRowCount(static_cast<int>(streams.size()));
+    for (int row = 0; row < streams.size(); ++row) {
+        const QTsnStream &s = streams.at(row);
+        for (int column = NameColumn; column <= LatencyColumn; ++column)
+            m_streams->setItem(row, column, new QTableWidgetItem(streamText(s, column)));
+        const int tc = m_config.trafficClassForPriority(s.priority());
+        auto *cls = readOnly(tc >= 0 ? QString::number(tc) : QStringLiteral("—"));
+        if (tc >= 0)
+            cls->setBackground(tint(tc));
+        m_streams->setItem(row, ClassColumn, cls);
+        m_streams->setItem(row, BandwidthColumn,
+                           readOnly(QString::number(static_cast<double>(s.bandwidth()) / 1e6, 'f', 1)));
+    }
+
+    m_interface->setText(m_config.interfaceName());
+    m_classes->setValue(classes);
+    QStringList map;
+    for (int tc : m_config.priorityMap())
+        map << QString::number(tc);
+    m_priorityMap->setText(map.join(QLatin1Char(' ')));
+    QStringList queues;
+    for (const QTsnConfiguration::QueueRange &q : m_config.queues())
+        queues << QStringLiteral("%1@%2").arg(q.count).arg(q.offset);
+    m_queues->setText(queues.join(QLatin1Char(' ')));
+    m_offload->setCurrentIndex(static_cast<int>(m_config.offload()));
+    m_txTimeDelay->setValue(static_cast<int>(m_config.txTimeDelay() / 1000));
+    m_txTimeDelay->setEnabled(m_config.offload() == QTsnConfiguration::TxTimeAssist);
+    m_cycleTime->setValue(static_cast<int>(schedule.cycleTime() / 1000));
+    m_baseTime->setText(QString::number(schedule.baseTime()));
+    m_linkSpeedBox->setValue(static_cast<int>(m_linkSpeed));
+    m_updating = false;
+    refreshDerived();
+}
+
+void MainWindow::refreshDerived() {
+    m_view->setConfiguration(m_config, m_linkSpeed);
+    m_problems->clear();
+    const QStringList problems = this->problems();
+    if (problems.isEmpty()) {
+        auto *ok =
+            new QListWidgetItem(QStringLiteral("✔ No problems: the configuration is valid and every stream fits."));
+        m_problems->addItem(ok);
+    } else {
+        m_problems->addItems(problems);
+    }
+    const QTsnSchedule schedule = m_config.schedule();
+    const qint64 cycle = schedule.effectiveCycleTime();
+    QStringList lines;
+    for (int tc = 0; tc < m_config.trafficClassCount(); ++tc) {
+        const qint64 demand = classDemand(m_config, tc, cycle, m_linkSpeed);
+        lines << QStringLiteral("Class %1: open %2, frames %3")
+                     .arg(tc)
+                     .arg(formatDuration(schedule.gateOpenTime(tc)), formatDuration(demand));
+    }
+    m_summary->setText(lines.join(QLatin1Char('\n')));
+    m_commands->setPlainText(trafficControlText());
+}
+
+QStringList MainWindow::problems() const {
+    QStringList all = m_config.validate();
+    all << plannerWarnings(m_config, m_linkSpeed);
+    all.removeAll(QStringLiteral("no interface"));
+    if (m_config.interfaceName().isEmpty())
+        all.prepend(QStringLiteral("no interface name"));
+    return all;
+}
+
+QString MainWindow::trafficControlText() const {
+    return QStringLiteral("#!/bin/sh\n# Made by nttsnplanner; needs CAP_NET_ADMIN.\n") +
+           QTsnInterface::trafficControlCommands(m_config).join(QLatin1Char('\n')) + QLatin1Char('\n');
+}
+
+void MainWindow::edited() {
+    m_modified = true;
+    updateTitle();
+    refreshDerived();
+}
+
+void MainWindow::entryChanged(QTableWidgetItem *item) {
+    if (m_updating)
+        return;
+    QTsnSchedule schedule = m_config.schedule();
+    QList<QTsnSchedule::Entry> entries = schedule.entries();
+    const int row = item->row();
+    if (row < 0 || row >= entries.size())
+        return;
+    QTsnSchedule::Entry &e = entries[row];
+    const int column = item->column();
+    bool ok = true;
+    if (column == CommandColumn) {
+        const QString text = item->text().trimmed().toLower();
+        ok = false;
+        for (int i = 0; i < 3; ++i) {
+            if (text == QLatin1String(commandNames[i])) {
+                e.command = static_cast<QTsnSchedule::Command>(i);
+                ok = true;
+            }
+        }
+    } else if (column == IntervalColumn) {
+        qint64 ns = 0;
+        ok = parseMicro(item->text(), &ns) && ns > 0;
+        if (ok)
+            e.interval = ns;
+    } else {
+        const quint32 bit = 1U << (column - FirstClassColumn);
+        e.gateMask = item->checkState() == Qt::Checked ? (e.gateMask | bit) : (e.gateMask & ~bit);
+    }
+    if (!ok) {
+        statusBar()->showMessage(QStringLiteral("\"%1\" is not valid here").arg(item->text()), 4000);
+        // Put the old value back in this item: the table is in the middle of telling us about it, so it must not be
+        // rebuilt here.
+        const QTsnSchedule::Entry old = m_config.schedule().entries().at(row);
+        m_updating = true;
+        item->setText(column == CommandColumn ? QLatin1String(commandNames[static_cast<int>(old.command)])
+                                              : micro(old.interval));
+        m_updating = false;
+        return;
+    }
+    schedule.setEntries(entries);
+    m_config.setSchedule(schedule);
+    edited();
+    m_view->setSelectedEntry(row);
+}
+
+void MainWindow::streamChanged(QTableWidgetItem *item) {
+    if (m_updating)
+        return;
+    QList<QTsnStream> streams = m_config.streams();
+    const int row = item->row();
+    if (row < 0 || row >= streams.size())
+        return;
+    QTsnStream &s = streams[row];
+    const QString text = item->text().trimmed();
+    bool ok = true;
+    qint64 ns = 0;
+    switch (item->column()) {
+    case NameColumn:
+        s.setName(text);
+        break;
+    case DestinationColumn: {
+        const QHostAddress a(text);
+        ok = !a.isNull();
+        if (ok)
+            s.setDestination(a);
+        break;
+    }
+    case PortColumn: {
+        const uint port = text.toUInt(&ok);
+        ok = ok && port <= 65535;
+        if (ok)
+            s.setPort(static_cast<quint16>(port));
+        break;
+    }
+    case PriorityColumn: {
+        const int p = text.toInt(&ok);
+        ok = ok && p >= 0 && p <= 15;
+        if (ok)
+            s.setPriority(p);
+        break;
+    }
+    case PeriodColumn:
+        ok = parseMicro(text, &ns) && ns > 0;
+        if (ok)
+            s.setPeriod(ns);
+        break;
+    case FrameColumn: {
+        const int bytes = text.toInt(&ok);
+        ok = ok && bytes > 0 && bytes <= 9000;
+        if (ok)
+            s.setMaxFrameSize(bytes);
+        break;
+    }
+    case FramesColumn: {
+        const int frames = text.toInt(&ok);
+        ok = ok && frames > 0;
+        if (ok)
+            s.setFramesPerPeriod(frames);
+        break;
+    }
+    case LatencyColumn:
+        ok = parseMicro(text, &ns);
+        if (ok)
+            s.setMaxLatency(ns);
+        break;
+    default:
+        return;
+    }
+    if (!ok) {
+        statusBar()->showMessage(QStringLiteral("\"%1\" is not valid here").arg(text), 4000);
+        // Put the old value back in this item; the table must not be rebuilt while it is telling us about it.
+        m_updating = true;
+        item->setText(streamText(m_config.streams().at(row), item->column()));
+        m_updating = false;
+        return;
+    }
+    m_config.setStreams(streams);
+    m_modified = true;
+    updateTitle();
+    // The class and bandwidth columns follow from what changed: update them in place.
+    m_updating = true;
+    const int tc = m_config.trafficClassForPriority(s.priority());
+    if (QTableWidgetItem *cls = m_streams->item(row, ClassColumn)) {
+        cls->setText(tc >= 0 ? QString::number(tc) : QStringLiteral("—"));
+        cls->setBackground(tc >= 0 ? QBrush(tint(tc)) : QBrush());
+    }
+    if (QTableWidgetItem *bw = m_streams->item(row, BandwidthColumn))
+        bw->setText(QString::number(static_cast<double>(s.bandwidth()) / 1e6, 'f', 1));
+    m_updating = false;
+    refreshDerived();
+}
+
+void MainWindow::settingsChanged() {
+    if (m_updating)
+        return;
+    QTsnConfiguration c = m_config;
+    c.setInterfaceName(m_interface->text().trimmed());
+    const int classes = m_classes->value();
+    if (classes != c.trafficClassCount()) {
+        // A new number of classes: one queue each, and priorities of classes that went away to the last class.
+        c.setTrafficClassCount(classes);
+        QList<QTsnConfiguration::QueueRange> queues;
+        for (int tc = 0; tc < classes; ++tc)
+            queues.append({1, tc});
+        c.setQueues(queues);
+        QList<int> map = c.priorityMap();
+        for (int &tc : map)
+            tc = qMin(tc, classes - 1);
+        c.setPriorityMap(map);
+    } else {
+        QList<int> map;
+        for (const QString &part : m_priorityMap->text().split(QLatin1Char(' '), Qt::SkipEmptyParts))
+            map << part.toInt();
+        c.setPriorityMap(map);
+        QList<QTsnConfiguration::QueueRange> queues;
+        for (const QString &part : m_queues->text().split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+            const QStringList pair = part.split(QLatin1Char('@'));
+            if (pair.size() == 2)
+                queues.append({pair.at(0).toInt(), pair.at(1).toInt()});
+        }
+        c.setQueues(queues);
+    }
+    c.setOffload(static_cast<QTsnConfiguration::Offload>(m_offload->currentIndex()));
+    c.setTxTimeDelay(static_cast<qint64>(m_txTimeDelay->value()) * 1000);
+    QTsnSchedule schedule = c.schedule();
+    schedule.setCycleTime(static_cast<qint64>(m_cycleTime->value()) * 1000);
+    bool ok = false;
+    const qint64 base = m_baseTime->text().trimmed().toLongLong(&ok);
+    if (ok && base >= 0)
+        schedule.setBaseTime(base);
+    c.setSchedule(schedule);
+    m_linkSpeed = m_linkSpeedBox->value();
+    if (c == m_config) {
+        refreshDerived();
+        return;
+    }
+    m_config = c;
+    m_modified = true;
+    updateTitle();
+    refresh();
+}
+
+bool MainWindow::sizeFromStreams() {
+    qint64 cycle = m_config.schedule().effectiveCycleTime();
+    if (cycle <= 0) {
+        for (const QTsnStream &s : m_config.streams())
+            cycle = qMax(cycle, s.period());
+    }
+    QString error;
+    const QTsnSchedule schedule = sizedSchedule(m_config, cycle, m_linkSpeed, &error);
+    if (schedule.isEmpty()) {
+        statusBar()->showMessage(QStringLiteral("Cannot size the schedule: %1").arg(error), 6000);
+        return false;
+    }
+    m_config.setSchedule(schedule);
+    m_modified = true;
+    updateTitle();
+    refresh();
+    statusBar()->showMessage(QStringLiteral("Sized %1 windows for %2 streams in a %3 cycle")
+                                 .arg(schedule.entries().size() - 1)
+                                 .arg(m_config.streams().size())
+                                 .arg(formatDuration(cycle)),
+                             6000);
+    return true;
+}
+
+void MainWindow::addEntry() {
+    QTsnSchedule schedule = m_config.schedule();
+    const int classes = m_config.trafficClassCount();
+    schedule.appendEntry(classes >= 32 ? 0xffffffffU : (1U << classes) - 1, 100000);
+    m_config.setSchedule(schedule);
+    m_modified = true;
+    updateTitle();
+    refresh();
+    m_entries->selectRow(static_cast<int>(schedule.entries().size()) - 1);
+}
+
+void MainWindow::removeEntry() {
+    const int row = m_entries->currentRow();
+    QTsnSchedule schedule = m_config.schedule();
+    QList<QTsnSchedule::Entry> entries = schedule.entries();
+    if (row < 0 || row >= entries.size())
+        return;
+    entries.removeAt(row);
+    schedule.setEntries(entries);
+    m_config.setSchedule(schedule);
+    m_modified = true;
+    updateTitle();
+    refresh();
+}
+
+void MainWindow::addStream() {
+    QList<QTsnStream> streams = m_config.streams();
+    streams.append(QTsnStream(QStringLiteral("stream %1").arg(streams.size() + 1),
+                              QHostAddress(QStringLiteral("239.0.0.%1").arg(streams.size() + 20)), 6000, 0, 1000000,
+                              256));
+    m_config.setStreams(streams);
+    m_modified = true;
+    updateTitle();
+    refresh();
+    m_tabs->setCurrentWidget(m_streams);
+    m_streams->selectRow(static_cast<int>(streams.size()) - 1);
+}
+
+void MainWindow::removeStream() {
+    const int row = m_streams->currentRow();
+    QList<QTsnStream> streams = m_config.streams();
+    if (row < 0 || row >= streams.size())
+        return;
+    streams.removeAt(row);
+    m_config.setStreams(streams);
+    m_modified = true;
+    updateTitle();
+    refresh();
+}
+
+bool MainWindow::openFile(const QString &fileName) {
+    QFile file(fileName);
+    if (!file.open(QIODevice::ReadOnly)) {
+        statusBar()->showMessage(QStringLiteral("Cannot open %1: %2").arg(fileName, file.errorString()), 6000);
+        return false;
+    }
+    QString error;
+    const QTsnConfiguration c = QTsnConfiguration::fromJson(file.readAll(), &error);
+    if (!error.isEmpty()) {
+        statusBar()->showMessage(QStringLiteral("%1: %2").arg(fileName, error), 6000);
+        return false;
+    }
+    m_fileName = fileName;
+    setConfiguration(c);
+    m_modified = false;
+    updateTitle();
+    return true;
+}
+
+bool MainWindow::saveFile(const QString &fileName) {
+    QSaveFile file(fileName);
+    if (!file.open(QIODevice::WriteOnly) || file.write(m_config.toJson()) < 0 || !file.commit()) {
+        statusBar()->showMessage(QStringLiteral("Cannot save %1: %2").arg(fileName, file.errorString()), 6000);
+        return false;
+    }
+    m_fileName = fileName;
+    m_modified = false;
+    updateTitle();
+    statusBar()->showMessage(QStringLiteral("Saved %1").arg(fileName), 4000);
+    return true;
+}
+
+void MainWindow::newFile() {
+    if (!maybeSave())
+        return;
+    m_fileName.clear();
+    setConfiguration(exampleConfiguration());
+    m_modified = false;
+    updateTitle();
+}
+
+void MainWindow::open() {
+    if (!maybeSave())
+        return;
+    const QString name = QFileDialog::getOpenFileName(this, QStringLiteral("Open TSN Configuration"), QString(),
+                                                      QStringLiteral("TSN configurations (*.json);;All files (*)"));
+    if (!name.isEmpty())
+        openFile(name);
+}
+
+bool MainWindow::save() { return m_fileName.isEmpty() ? saveAs() : saveFile(m_fileName); }
+
+bool MainWindow::saveAs() {
+    const QString name = QFileDialog::getSaveFileName(this, QStringLiteral("Save TSN Configuration"),
+                                                      m_fileName.isEmpty() ? QStringLiteral("tsn.json") : m_fileName,
+                                                      QStringLiteral("TSN configurations (*.json)"));
+    return !name.isEmpty() && saveFile(name);
+}
+
+void MainWindow::exportCommands() {
+    const QString name = QFileDialog::getSaveFileName(this, QStringLiteral("Export tc Commands"),
+                                                      QStringLiteral("tsn-%1.sh").arg(m_config.interfaceName()),
+                                                      QStringLiteral("Shell scripts (*.sh)"));
+    if (name.isEmpty())
+        return;
+    QSaveFile file(name);
+    if (file.open(QIODevice::WriteOnly) && file.write(trafficControlText().toUtf8()) >= 0 && file.commit())
+        statusBar()->showMessage(QStringLiteral("Exported %1").arg(name), 4000);
+    else
+        statusBar()->showMessage(QStringLiteral("Cannot write %1: %2").arg(name, file.errorString()), 6000);
+}
+
+bool MainWindow::maybeSave() {
+    if (!m_modified)
+        return true;
+    const QMessageBox::StandardButton answer =
+        QMessageBox::warning(this, QStringLiteral("nttsnplanner"), QStringLiteral("Save the changes to the plan?"),
+                             QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    if (answer == QMessageBox::Save)
+        return save();
+    return answer == QMessageBox::Discard;
+}
+
+void MainWindow::closeEvent(QCloseEvent *event) {
+    if (maybeSave())
+        event->accept();
+    else
+        event->ignore();
+}
+
+void MainWindow::updateTitle() {
+    const QString name = m_fileName.isEmpty() ? QStringLiteral("untitled.json") : QFileInfo(m_fileName).fileName();
+    setWindowTitle(QStringLiteral("%1%2 — TSN Planner").arg(name, m_modified ? QStringLiteral("*") : QString()));
+}
+
+} // namespace NtTsnPlannerApp

@@ -2413,6 +2413,28 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtLinguist.cmake)
 endif()
 
+# nttsnplanner: plans the gate schedule and streams of a TSN interface and saves the JSON of QTsnConfiguration (Nt
+# Widgets and Nt Tsn, so Linux only). Its window is tested on the offscreen platform.
+if(TARGET NtWidgets AND TARGET NtTsn AND NOT NT_ZEPHYR)
+    set(NT_TSNPLANNER_APP_SOURCES tools/nttsnplanner/mainwindow.cpp tools/nttsnplanner/planner.cpp
+        tools/nttsnplanner/scheduleview.cpp)
+    add_executable(nttsnplanner tools/nttsnplanner/main.cpp ${NT_TSNPLANNER_APP_SOURCES})
+    target_include_directories(nttsnplanner PRIVATE tools/nttsnplanner)
+    target_compile_definitions(nttsnplanner PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    target_link_libraries(nttsnplanner PRIVATE NtWidgets NtTsn)
+    nt_set_compile_options(nttsnplanner)
+    nt_enable_automoc(nttsnplanner)
+    if(NT_BUILD_TESTS)
+        add_executable(nt_tsnplanner_app_tests tests/test_tsnplanner_app.cpp ${NT_TSNPLANNER_APP_SOURCES})
+        target_include_directories(nt_tsnplanner_app_tests PRIVATE tools/nttsnplanner)
+        target_link_libraries(nt_tsnplanner_app_tests PRIVATE NtWidgets NtTsn)
+        add_test(NAME nt_tsnplanner_app_tests COMMAND nt_tsnplanner_app_tests)
+        set_tests_properties(nt_tsnplanner_app_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_tsnplanner_app_tests)
+        nt_enable_automoc(nt_tsnplanner_app_tests)
+    endif()
+endif()
+
 # Nt Material Symbols: Google's icons, which are NOT MIT licensed (Apache 2.0, see third_party/material-symbols), in a
 # library of their own that nothing else in Nt links with. It is installed as a component of its own.
 option(NT_BUILD_MATERIAL_SYMBOLS "Build Nt Material Symbols, the library with Google's Apache 2.0 icons" ON)

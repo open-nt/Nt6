@@ -20,6 +20,7 @@
 #include <netinet/in.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #ifndef SO_TXTIME
 #define SO_TXTIME 61
 #endif
@@ -314,5 +315,69 @@ int takeLaunchTimeErrors(int fd) {
     }
     return errors;
 }
+
+// --- Time synchronization -------------------------------------------------------------------------
+
+int openPtpManagement(const QString &path, QString *error) {
+    const QByteArray name = QFile::encodeName(path);
+    sockaddr_un peer{};
+    if (name.isEmpty() || static_cast<std::size_t>(name.size()) >= sizeof(peer.sun_path)) {
+        *error = QStringLiteral("%1 is not a socket path ptp4l can have").arg(path);
+        return -1;
+    }
+    const int fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        *error = QString::fromLocal8Bit(std::strerror(errno));
+        return -1;
+    }
+    // An address of the monitor's own for ptp4l to answer to: one the kernel picks, in the abstract namespace, so
+    // that no file is left behind.
+    sockaddr_un self{};
+    self.sun_family = AF_UNIX;
+    peer.sun_family = AF_UNIX;
+    std::memcpy(peer.sun_path, name.constData(), static_cast<std::size_t>(name.size()));
+    if (::bind(fd, reinterpret_cast<const sockaddr *>(&self), sizeof(sa_family_t)) < 0 ||
+        ::connect(fd, reinterpret_cast<const sockaddr *>(&peer), sizeof(peer)) < 0) {
+        const int e = errno;
+        ::close(fd);
+        if (e == ENOENT || e == ECONNREFUSED)
+            *error = QStringLiteral("ptp4l is not running: nothing answers on %1").arg(path);
+        else if (e == EACCES || e == EPERM)
+            *error = QStringLiteral("no permission to use %1: run as root, or give ptp4l a uds_file_mode that lets "
+                                    "this user in")
+                         .arg(path);
+        else
+            *error = QStringLiteral("cannot reach ptp4l on %1: %2").arg(path, QString::fromLocal8Bit(std::strerror(e)));
+        return -1;
+    }
+    return fd;
+}
+
+bool sendPtpManagement(int fd, const QByteArray &message, QString *error) {
+    if (::send(fd, message.constData(), static_cast<std::size_t>(message.size()), MSG_NOSIGNAL) == message.size())
+        return true;
+    const int e = errno;
+    *error = e == ECONNREFUSED || e == ENOENT
+                 ? QStringLiteral("ptp4l has stopped")
+                 : QStringLiteral("cannot ask ptp4l: %1").arg(QString::fromLocal8Bit(std::strerror(e)));
+    return false;
+}
+
+QList<QByteArray> receivePtpManagement(int fd) {
+    QList<QByteArray> messages;
+    char buffer[1500];
+    for (;;) {
+        const ssize_t n = ::recv(fd, buffer, sizeof(buffer), 0);
+        if (n <= 0)
+            break;
+        messages.append(QByteArray(buffer, static_cast<qsizetype>(n)));
+    }
+    return messages;
+}
+
+void closePtpManagement(int fd) { ::close(fd); }
+
+// ptp4l is asked over its socket.
+bool nativePtpStatus(QTsnMonitor::PtpStatus *) { return false; }
 
 } // namespace QtTsnPrivate

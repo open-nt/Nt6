@@ -781,6 +781,7 @@ add_library(NtTsn
     src/tsn/qtsncycletimer.cpp
     src/tsn/qtsninterface.cpp
     src/tsn/qtsnmonitor.cpp
+    src/tsn/qtsnptpmanagement.cpp
     src/tsn/qtsnschedule.cpp
     src/tsn/qtsnstatistics.cpp
     src/tsn/qtsnstream.cpp

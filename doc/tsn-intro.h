@@ -98,7 +98,8 @@
     \header \li Standard \li Name \li What it does \li In Nt Tsn
     \row \li IEEE 802.1AS \li gPTP, generalized Precision Time Protocol
          \li Synchronizes every device's clock to a grandmaster clock.
-         \li QTsnClock reads the result; ptp4l and phc2sys run the protocol on Linux.
+         \li QTsnClock reads the result, and QTsnMonitor::ptpStatus() the health of the protocol (port state,
+             grandmaster, offset); ptp4l and phc2sys run the protocol on Linux.
     \row \li IEEE 802.1Q \li Priorities and traffic classes
          \li Sorts frames into up to eight traffic classes, each with its own queue.
          \li QTsnConfiguration (priority map, queues), QTsnUdpSocket::setPriority().

@@ -11,6 +11,7 @@
 #include <QtCore/qstring.h>
 #include <QtCore/qstringlist.h>
 #include <QtTsn/qtsninterface.h>
+#include <QtTsn/qtsnmonitor.h>
 
 class QTsnConfiguration;
 
@@ -98,5 +99,16 @@ int setTimestampingOption(int fd, bool software, bool hardware);
 qint64 receiveTimestamp(const void *controlMessage);
 // Counts the frames dropped for their launch time that the socket reported, and clears them.
 int takeLaunchTimeErrors(int fd);
+
+// --- Time synchronization -------------------------------------------------------------------------
+
+// A datagram socket connected to ptp4l's management socket at `path`, or -1 with `error` set (always on Zephyr).
+int openPtpManagement(const QString &path, QString *error);
+bool sendPtpManagement(int fd, const QByteArray &message, QString *error);
+// The messages waiting on the socket, read without blocking.
+QList<QByteArray> receivePtpManagement(int fd);
+void closePtpManagement(int fd);
+// Fills `status` from the platform's own gPTP and returns true (Zephyr); returns false where ptp4l is asked (Linux).
+bool nativePtpStatus(QTsnMonitor::PtpStatus *status);
 
 } // namespace QtTsnPrivate

@@ -11,6 +11,9 @@
 #include <zephyr/kernel.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/ethernet_mgmt.h>
+#if defined(CONFIG_NET_GPTP)
+#include <zephyr/net/gptp.h>
+#endif
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/net_l2.h>
@@ -560,6 +563,41 @@ int takeLaunchTimeErrors(int fd) {
     // Zephyr does not report frames dropped for their launch time.
     ARG_UNUSED(fd);
     return 0;
+}
+
+// --- Time synchronization -------------------------------------------------------------------------
+
+// No ptp4l on Zephyr: nativePtpStatus() reads the network stack's own gPTP instead.
+int openPtpManagement(const QString &, QString *error) {
+    *error = QStringLiteral("ptp4l does not run on Zephyr");
+    return -1;
+}
+
+bool sendPtpManagement(int, const QByteArray &, QString *error) {
+    *error = QStringLiteral("ptp4l does not run on Zephyr");
+    return false;
+}
+
+QList<QByteArray> receivePtpManagement(int) { return {}; }
+
+void closePtpManagement(int) {}
+
+bool nativePtpStatus(QTsnMonitor::PtpStatus *status) {
+#if defined(CONFIG_NET_GPTP)
+    // The time of the last sync event, and whether the domain has a grandmaster. The port state is internal to the
+    // stack.
+    net_ptp_time captured{};
+    bool grandmasterPresent = false;
+    if (gptp_event_capture(&captured, &grandmasterPresent) != 0) {
+        status->errorString = QStringLiteral("gPTP has no time yet");
+        return true;
+    }
+    status->available = true;
+    status->grandmasterPresent = grandmasterPresent;
+#else
+    status->errorString = QStringLiteral("Zephyr is built without gPTP (CONFIG_NET_GPTP)");
+#endif
+    return true;
 }
 
 } // namespace QtTsnPrivate

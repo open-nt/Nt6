@@ -10,11 +10,15 @@
 #include <QtTsn>
 
 #include "qtsnnetlink_linux_p.h"
+#include "qtsnptpmanagement_p.h"
 
 #include <linux/genetlink.h>
 #include <linux/netlink.h>
 #include <linux/pkt_sched.h>
 #include <linux/rtnetlink.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 #include <cstdio>
 #include <cstring>
@@ -651,6 +655,204 @@ void testMonitor() {
     CHECK(!monitor.isActive());
 }
 
+// A ptp4l stand-in on a Unix socket: it answers the management GETs it is sent with the data sets of a clock that
+// receives the time from a grandmaster, and, like ptp4l with gPTP.cfg, ignores messages whose transportSpecific is
+// not 1.
+class FakePtp4l {
+public:
+    explicit FakePtp4l(const QString &path) : m_path(QFile::encodeName(path)) {
+        ::unlink(m_path.constData());
+        m_fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK, 0);
+        sockaddr_un addr{};
+        addr.sun_family = AF_UNIX;
+        std::memcpy(addr.sun_path, m_path.constData(), static_cast<std::size_t>(m_path.size()));
+        m_bound = ::bind(m_fd, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) == 0;
+    }
+    ~FakePtp4l() {
+        ::close(m_fd);
+        ::unlink(m_path.constData());
+    }
+    FakePtp4l(const FakePtp4l &) = delete;
+    FakePtp4l &operator=(const FakePtp4l &) = delete;
+
+    bool isBound() const { return m_bound; }
+    int requests = 0;
+    int ignored = 0;
+    quint8 portState = 9; // SLAVE
+
+    // Answers what has arrived.
+    void serve() {
+        char buffer[1500];
+        for (;;) {
+            sockaddr_un from{};
+            socklen_t fromLength = sizeof(from);
+            const ssize_t n =
+                ::recvfrom(m_fd, buffer, sizeof(buffer), 0, reinterpret_cast<sockaddr *>(&from), &fromLength);
+            if (n <= 0)
+                return;
+            const QByteArray request(buffer, static_cast<qsizetype>(n));
+            ++requests;
+            if (request.size() < 54 || (static_cast<quint8>(request.at(0)) >> 4) != 1) {
+                ++ignored;
+                continue;
+            }
+            const quint16 id =
+                static_cast<quint16>((static_cast<quint8>(request.at(52)) << 8) | static_cast<quint8>(request.at(53)));
+            const QByteArray reply = response(request, id);
+            ::sendto(m_fd, reply.constData(), static_cast<std::size_t>(reply.size()), 0,
+                     reinterpret_cast<const sockaddr *>(&from), fromLength);
+        }
+    }
+
+private:
+    static void put16(QByteArray *out, quint16 v) {
+        out->append(static_cast<char>(v >> 8));
+        out->append(static_cast<char>(v & 0xFF));
+    }
+    static void put64(QByteArray *out, qint64 v) {
+        for (int shift = 56; shift >= 0; shift -= 8)
+            out->append(static_cast<char>((static_cast<quint64>(v) >> shift) & 0xFF));
+    }
+
+    QByteArray response(const QByteArray &request, quint16 id) const {
+        static const QByteArray own = QByteArray::fromHex("001122fffe334455");
+        static const QByteArray grandmaster = QByteArray::fromHex("aabbccfffeddeeff");
+        QByteArray data;
+        quint16 tlvType = 1;
+        switch (id) {
+        case 0x2000: // DEFAULT_DATA_SET
+            data = QByteArray(10, '\0') + own + QByteArray(2, '\0');
+            break;
+        case 0x2001: // CURRENT_DATA_SET: 2 steps, 1234 ns off, 567 ns of path delay
+            put16(&data, 2);
+            put64(&data, 1234LL * 65536);
+            put64(&data, 567LL * 65536);
+            break;
+        case 0x2002: // PARENT_DATA_SET
+            data = QByteArray(24, '\0') + grandmaster;
+            break;
+        case 0x2004: // PORT_DATA_SET
+            data = own + QByteArray::fromHex("0001");
+            data.append(static_cast<char>(portState));
+            data.append(QByteArray(15, '\0'));
+            break;
+        case 0xC000: { // TIME_STATUS_NP: gmPresent at 38
+            data = QByteArray(38, '\0');
+            data.append(QByteArray::fromHex("00000001"));
+            data.append(grandmaster);
+            break;
+        }
+        default: // MANAGEMENT_ERROR_STATUS: NO_SUCH_ID
+            tlvType = 2;
+            put16(&data, 0x0002);
+            put16(&data, id);
+            data.append(QByteArray(4, '\0'));
+            break;
+        }
+        QByteArray reply = request.left(48);
+        reply[46] = 2; // RESPONSE
+        put16(&reply, tlvType);
+        if (tlvType == 1) {
+            put16(&reply, static_cast<quint16>(2 + data.size()));
+            put16(&reply, id);
+        } else {
+            put16(&reply, static_cast<quint16>(data.size()));
+        }
+        reply.append(data);
+        reply[2] = static_cast<char>(reply.size() >> 8);
+        reply[3] = static_cast<char>(reply.size() & 0xFF);
+        return reply;
+    }
+
+    QByteArray m_path;
+    int m_fd = -1;
+    bool m_bound = false;
+};
+
+void testPtpManagement() {
+    // The messages: a GET as pmc sends it, and reading a response.
+    const QByteArray get = QtTsnPtp::getMessage(0x2001, 7, 0, 1, QByteArray::fromHex("4e74fffe00000001"), 1);
+    CHECK(get.size() == 54);
+    CHECK(static_cast<quint8>(get.at(0)) == 0x1D); // gPTP, management
+    CHECK(get.at(1) == 2 && get.at(3) == 54);
+    CHECK(get.at(31) == 7 && get.at(32) == 4);
+    CHECK(get.mid(34, 10) == QByteArray(10, '\xff'));
+    CHECK(get.mid(48) == QByteArray::fromHex("000100022001"));
+    CHECK(!QtTsnPtp::parseResponse(get).valid); // a GET is no response
+    CHECK(QtTsnPtp::clockIdentityString(QByteArray::fromHex("001122fffe334455")) ==
+          QStringLiteral("001122.fffe.334455"));
+
+    QTsnMonitor::PtpStatus status;
+    CHECK(!status.isSynchronized());
+    status.available = true;
+    status.portState = QTsnMonitor::TimeReceiver;
+    status.grandmasterPresent = true;
+    CHECK(status.isSynchronized());
+    QTsnMonitor::PtpStatus other = status;
+    CHECK(other == status);
+    other.offsetFromGrandmaster = 5;
+    CHECK(other != status);
+
+    // Off by default; with no ptp4l, the status says why.
+    QTemporaryDir dir;
+    QTsnMonitor monitor;
+    CHECK(!monitor.isPtpEnabled());
+    CHECK(monitor.ptpSocket() == QStringLiteral("/var/run/ptp4l"));
+    monitor.setPtpEnabled(true);
+    monitor.setPtpSocket(dir.filePath(QStringLiteral("ptp4l")));
+    monitor.setInterval(20);
+    QList<QTsnMonitor::PtpStatus> changes;
+    QObject::connect(&monitor, &QTsnMonitor::ptpStatusChanged,
+                     [&](const QTsnMonitor::PtpStatus &s) { changes.append(s); });
+    monitor.sample();
+    CHECK(changes.size() == 1);
+    CHECK(!monitor.ptpStatus().available);
+    CHECK(monitor.ptpStatus().errorString.contains(QStringLiteral("not running")));
+
+    // A ptp4l that answers.
+    FakePtp4l ptp4l(dir.filePath(QStringLiteral("ptp4l")));
+    CHECK(ptp4l.isBound());
+    qint64 exceeded = 0;
+    monitor.setClockOffsetThreshold(1000);
+    QObject::connect(&monitor, &QTsnMonitor::ptpOffsetExceeded, [&](qint64 offset) { exceeded = offset; });
+    monitor.start();
+    QElapsedTimer t;
+    t.start();
+    while (!monitor.ptpStatus().available && t.elapsed() < 3000) {
+        ptp4l.serve();
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    }
+    const QTsnMonitor::PtpStatus ptp = monitor.ptpStatus();
+    CHECK(ptp.available);
+    CHECK(ptp.errorString.isEmpty());
+    CHECK(ptp.portState == QTsnMonitor::TimeReceiver);
+    CHECK(ptp.grandmasterPresent);
+    CHECK(!ptp.isGrandmaster);
+    CHECK(ptp.isSynchronized());
+    CHECK(ptp.clockIdentity == QStringLiteral("001122.fffe.334455"));
+    CHECK(ptp.grandmasterIdentity == QStringLiteral("aabbcc.fffe.ddeeff"));
+    CHECK(ptp.offsetFromGrandmaster == 1234);
+    CHECK(ptp.meanPathDelay == 567);
+    CHECK(ptp.stepsRemoved == 2);
+    CHECK(exceeded == 1234);
+    CHECK(changes.size() == 2 && changes.last().isSynchronized());
+    CHECK(ptp4l.ignored > 0 && ptp4l.ignored < ptp4l.requests); // the PTP-only copies went unanswered
+
+    // The port loses its grandmaster: one change, to a state that is not in step.
+    ptp4l.portState = 4; // LISTENING
+    t.restart();
+    while (monitor.ptpStatus().portState != QTsnMonitor::Listening && t.elapsed() < 3000) {
+        ptp4l.serve();
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    }
+    CHECK(monitor.ptpStatus().portState == QTsnMonitor::Listening);
+    CHECK(!monitor.ptpStatus().isSynchronized());
+    CHECK(changes.size() == 3);
+    monitor.stop();
+    monitor.setPtpEnabled(false);
+    CHECK(!monitor.ptpStatus().available);
+}
+
 void testUdpSocket() {
     QTsnUdpSocket receiver;
     CHECK(receiver.bind(QHostAddress(QHostAddress::LocalHost), 0));
@@ -723,6 +925,7 @@ int main(int argc, char **argv) {
     testCycleTimer();
     testStatisticsAndRingBuffer();
     testMonitor();
+    testPtpManagement();
     testUdpSocket();
     if (g_failures) {
         std::printf("%d check(s) failed\n", g_failures);

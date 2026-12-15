@@ -777,6 +777,7 @@ if((NT_ZEPHYR AND CONFIG_NT_TSN) OR (NOT NT_ZEPHYR AND NOT NT_ANDROID AND CMAKE_
 add_library(NtTsn
     src/tsn/qtsnclock.cpp
     src/tsn/qtsnconfiguration.cpp
+    src/tsn/qtsnconfiguration_yang.cpp
     src/tsn/qtsncreditshaper.cpp
     src/tsn/qtsncycletimer.cpp
     src/tsn/qtsninterface.cpp

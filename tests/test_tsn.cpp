@@ -337,6 +337,116 @@ QTsnConfiguration preemptionConfiguration() {
     return c;
 }
 
+void testYang() {
+    const QTsnConfiguration c = preemptionConfiguration();
+    const QByteArray yang = c.toYang();
+    const QJsonObject root = QJsonDocument::fromJson(yang).object();
+    const QJsonObject interface = root.value(QLatin1String("ietf-interfaces:interfaces"))
+                                      .toObject()
+                                      .value(QLatin1String("interface"))
+                                      .toArray()
+                                      .at(0)
+                                      .toObject();
+    CHECK(interface.value(QLatin1String("name")).toString() == c.interfaceName());
+    const QJsonObject port = interface.value(QLatin1String("ieee802-dot1q-bridge:bridge-port")).toObject();
+    const QJsonObject table =
+        port.value(QLatin1String("traffic-class")).toObject().value(QLatin1String("traffic-class-table")).toObject();
+    CHECK(table.value(QLatin1String("number-of-traffic-classes")).toInt() == c.trafficClassCount());
+    for (int p = 0; p < 8; ++p)
+        CHECK(table.value(QStringLiteral("priority%1").arg(p)).toInt() == c.trafficClassForPriority(p));
+    const QJsonObject gates = port.value(QLatin1String("ieee802-dot1q-sched-bridge:gate-parameter-table")).toObject();
+    CHECK(gates.value(QLatin1String("gate-enabled")).toBool());
+    const QJsonArray entries = gates.value(QLatin1String("admin-control-list"))
+                                   .toObject()
+                                   .value(QLatin1String("gate-control-entry"))
+                                   .toArray();
+    CHECK(entries.size() == c.schedule().entries().size());
+    const QJsonObject first = entries.at(0).toObject();
+    CHECK(first.value(QLatin1String("operation-name")).toString() ==
+          QLatin1String("ieee802-dot1q-sched:set-gate-states"));
+    CHECK(first.value(QLatin1String("gate-states-value")).toInt() ==
+          static_cast<int>(c.schedule().entries().at(0).gateMask));
+    CHECK(first.value(QLatin1String("time-interval-value")).toDouble() ==
+          static_cast<double>(c.schedule().entries().at(0).interval));
+    const QJsonObject cycle = gates.value(QLatin1String("admin-cycle-time")).toObject();
+    CHECK(cycle.value(QLatin1String("numerator")).toDouble() * 1e9 /
+              cycle.value(QLatin1String("denominator")).toDouble() ==
+          static_cast<double>(c.schedule().effectiveCycleTime()));
+    CHECK(gates.value(QLatin1String("admin-base-time")).toObject().value(QLatin1String("seconds")).isString());
+    CHECK(gates.value(QLatin1String("queue-max-sdu-table"))
+              .toArray()
+              .at(1)
+              .toObject()
+              .value(QLatin1String("queue-max-sdu"))
+              .toInt() == 1400);
+    const QJsonObject status = port.value(QLatin1String("ieee802-dot1q-preemption-bridge:frame-preemption-parameters"))
+                                   .toObject()
+                                   .value(QLatin1String("frame-preemption-status-table"))
+                                   .toObject();
+    for (int p = 0; p < 8; ++p)
+        CHECK(status.value(QStringLiteral("priority%1").arg(p)).toString() ==
+              QLatin1String(c.isPreemptible(c.trafficClassForPriority(p)) ? "preemptable" : "express"));
+    const QJsonArray algorithms = port.value(QLatin1String("transmission-selection-algorithm-table"))
+                                      .toObject()
+                                      .value(QLatin1String("transmission-selection-algorithm-map"))
+                                      .toArray();
+    CHECK(algorithms.size() == c.trafficClassCount());
+    for (const QJsonValue v : algorithms) {
+        const QJsonObject a = v.toObject();
+        CHECK(a.value(QLatin1String("transmission-selection-algorithm")).toString() ==
+              QLatin1String(c.creditShapers().contains(a.value(QLatin1String("traffic-class")).toInt())
+                                ? "ieee802-dot1q-types:credit-based-shaper"
+                                : "ieee802-dot1q-types:strict-priority"));
+    }
+
+    // Back again: what the modules hold comes back; the queues are one per class and shapers have no slopes.
+    QString error;
+    const QTsnConfiguration back = QTsnConfiguration::fromYang(yang, QString(), &error);
+    CHECK(error.isEmpty());
+    CHECK(back.interfaceName() == c.interfaceName() && back.trafficClassCount() == c.trafficClassCount());
+    for (int p = 0; p < 16; ++p)
+        CHECK(back.trafficClassForPriority(p) == c.trafficClassForPriority(p % 8));
+    // The modules always give the cycle time, which the sample leaves to the sum of the intervals.
+    CHECK(back.schedule().entries() == c.schedule().entries());
+    CHECK(back.schedule().baseTime() == c.schedule().baseTime());
+    CHECK(back.schedule().cycleTime() == c.schedule().effectiveCycleTime());
+    CHECK(back.maxSdu() == c.maxSdu());
+    CHECK(back.framePreemption().preemptibleClasses == c.framePreemption().preemptibleClasses);
+    CHECK(back.creditShapers().keys() == c.creditShapers().keys());
+    CHECK(back.queues().size() == c.trafficClassCount() && back.queues().at(2).offset == 2);
+    CHECK(back.toYang() == yang || back.creditShapers() != c.creditShapers());
+
+    // Errors, and picking the interface.
+    CHECK(QTsnConfiguration::fromYang(yang, QStringLiteral("eth9"), &error).interfaceName().isEmpty() &&
+          error.contains(QLatin1String("eth9")));
+    CHECK(QTsnConfiguration::fromYang(yang, c.interfaceName(), &error).interfaceName() == c.interfaceName() &&
+          error.isEmpty());
+    CHECK(QTsnConfiguration::fromYang("[]", QString(), &error).interfaceName().isEmpty() && !error.isEmpty());
+    QByteArray bad = yang;
+    bad.replace("ieee802-dot1q-sched:set-gate-states", "ieee802-dot1q-sched:open-sesame");
+    QTsnConfiguration::fromYang(bad, QString(), &error);
+    CHECK(error.contains(QLatin1String("open-sesame")));
+    // A configuration with no schedule leaves the gates disabled and has no preemption table.
+    QTsnConfiguration plain;
+    plain.setInterfaceName(QStringLiteral("eth1"));
+    const QJsonObject plainPort = QJsonDocument::fromJson(plain.toYang())
+                                      .object()
+                                      .value(QLatin1String("ietf-interfaces:interfaces"))
+                                      .toObject()
+                                      .value(QLatin1String("interface"))
+                                      .toArray()
+                                      .at(0)
+                                      .toObject()
+                                      .value(QLatin1String("ieee802-dot1q-bridge:bridge-port"))
+                                      .toObject();
+    CHECK(!plainPort.value(QLatin1String("ieee802-dot1q-sched-bridge:gate-parameter-table"))
+               .toObject()
+               .value(QLatin1String("gate-enabled"))
+               .toBool());
+    CHECK(!plainPort.contains(QLatin1String("ieee802-dot1q-preemption-bridge:frame-preemption-parameters")));
+    CHECK(QTsnConfiguration::fromYang(plain.toYang(), QString(), &error).schedule().isEmpty() && error.isEmpty());
+}
+
 void testPreemptionAndFilters() {
     const QTsnConfiguration c = preemptionConfiguration();
     CHECK(c.validate().isEmpty());
@@ -1114,6 +1224,7 @@ int main(int argc, char **argv) {
     testConfiguration();
     testNetlink();
     testPreemptionAndFilters();
+    testYang();
     testSequenceRecovery();
     testTimeSync();
     testInterface();

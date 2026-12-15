@@ -55,6 +55,9 @@ public:
 
     static QTsnConfiguration fromJson(const QByteArray &json, QString *errorString = nullptr);
     QByteArray toJson() const;
+    static QTsnConfiguration fromYang(const QByteArray &json, const QString &interfaceName = QString(),
+                                      QString *errorString = nullptr);
+    QByteArray toYang() const;
 
     QString interfaceName() const;
     void setInterfaceName(const QString &name);

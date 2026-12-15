@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Nt Designer">
+<title>Nt Designer</title>
+<polygon points="128,24 218,76 218,180 128,232 38,180 38,76" fill="#13977f" stroke="#13977f" stroke-width="24" stroke-linejoin="round"/>
+<rect x="60" y="72" width="136" height="112" rx="12" fill="none" stroke="#ffffff" stroke-width="12"/>
+<path d="M60 84a12 12 0 0 1 12-12h112a12 12 0 0 1 12 12v16H60z" fill="#ffffff"/>
+<rect x="76" y="114" width="26" height="12" rx="4" fill="#ffffff"/>
+<rect x="110" y="111" width="70" height="18" rx="5" fill="none" stroke="#ffffff" stroke-width="7"/>
+<rect x="76" y="141" width="26" height="12" rx="4" fill="#ffffff"/>
+<rect x="110" y="138" width="70" height="18" rx="5" fill="none" stroke="#ffffff" stroke-width="7"/>
+<rect x="138" y="162" width="42" height="12" rx="4" fill="#ffffff"/>
+</svg>

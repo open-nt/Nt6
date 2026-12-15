@@ -98,7 +98,8 @@
     \header \li Standard \li Name \li What it does \li In Nt Tsn
     \row \li IEEE 802.1AS \li gPTP, generalized Precision Time Protocol
          \li Synchronizes every device's clock to a grandmaster clock.
-         \li QTsnClock reads the result; ptp4l and phc2sys run the protocol on Linux.
+         \li QTsnClock reads the result, and QTsnTimeSync the state of the protocol (port state, grandmaster,
+             offset); ptp4l and phc2sys run the protocol on Linux.
     \row \li IEEE 802.1Q \li Priorities and traffic classes
          \li Sorts frames into up to eight traffic classes, each with its own queue.
          \li QTsnConfiguration (priority map, queues), QTsnUdpSocket::setPriority().
@@ -113,13 +114,14 @@
          \li QTsnUdpSocket::writeDatagram() with a launch time.
     \row \li IEEE 802.1Qbu, 802.3br \li Frame preemption
          \li Lets an urgent frame interrupt a large one and resume it afterwards.
-         \li Gate commands \c SetAndHold and \c SetAndRelease of QTsnSchedule.
+         \li QTsnConfiguration::setFramePreemption() and QTsnInterface::preemptionStatus(), with the gate
+             commands \c SetAndHold and \c SetAndRelease of QTsnSchedule.
     \row \li IEEE 802.1Qci \li Per-stream filtering and policing
          \li Drops frames that break their stream's contract, at the switch they enter.
-         \li Not yet; a switch feature, planned with switch configuration.
+         \li QTsnStreamFilter, installed by QTsnConfiguration::setStreamFilters() on the ingress port.
     \row \li IEEE 802.1CB \li Frame replication and elimination (FRER)
          \li Sends critical frames over two paths and discards the duplicate copy.
-         \li Not yet.
+         \li QTsnRedundantUdpSocket, for UDP streams.
     \row \li IEEE 802.1Qcc \li Stream reservation and configuration
          \li Describes streams and the central configuration of switches (CNC and CUC).
          \li QTsnStream describes streams; switch configuration is planned.
@@ -229,5 +231,5 @@
     \row \li Traffic class \li A class of frames that share a queue, a gate and a shaper.
     \endtable
 
-    \sa {TSN Concepts}, {Using Nt Tsn}, {nttsnplanner}, {Nt Tsn C++ Classes}
+    \sa {TSN Concepts}, {Using Nt Tsn}, {Using Nt TSN Planner}, {Nt Tsn C++ Classes}
 */

@@ -14,6 +14,7 @@
 #include <QtGui/qkeysequence.h>
 #include <QtTsn/qtsninterface.h>
 #include <QtWidgets/qboxlayout.h>
+#include <QtWidgets/qcheckbox.h>
 #include <QtWidgets/qcombobox.h>
 #include <QtWidgets/qfiledialog.h>
 #include <QtWidgets/qformlayout.h>
@@ -127,6 +128,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_commands = new QPlainTextEdit;
     m_commands->setReadOnly(true);
     m_commands->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    m_cpp = new QPlainTextEdit;
+    m_cpp->setReadOnly(true);
+    m_cpp->setLineWrapMode(QPlainTextEdit::NoWrap);
     m_problems = new QListWidget;
     m_summary = new QLabel;
     m_summary->setWordWrap(true);
@@ -142,6 +146,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     settings->setFrameShape(QFrame::NoFrame);
     m_tabs->addTab(settings, QStringLiteral("Interface"));
     m_tabs->addTab(m_commands, QStringLiteral("tc Commands"));
+    m_tabs->addTab(m_cpp, QStringLiteral("C++"));
 
     auto *side = new QWidget;
     auto *sideLayout = new QVBoxLayout(side);
@@ -283,6 +288,36 @@ QWidget *MainWindow::buildSettings() {
     m_linkSpeedBox->setRange(10, 100000);
     m_linkSpeedBox->setSuffix(QStringLiteral(" Mbit/s"));
     m_linkSpeedBox->setToolTip(QStringLiteral("The speed the planner works out frame times for; it is not saved"));
+    // Frame preemption: the switch, then a box for each class, then verification and the fragment size.
+    m_preemption = new QCheckBox(QStringLiteral("Preempt frames (IEEE 802.1Qbu and 802.3br)"));
+    m_preemption->setToolTip(QStringLiteral("Lets the frames of express classes interrupt those of preemptible ones, "
+                                            "so that a window's guard band shrinks to a fragment"));
+    m_preemptVerify = new QCheckBox(QStringLiteral("Verify the link partner"));
+    m_preemptVerify->setToolTip(
+        QStringLiteral("Check that the other end supports preemption before preempting (verify frames)"));
+    m_fragmentSize = new QComboBox;
+    for (int size : {60, 124, 188, 252})
+        m_fragmentSize->addItem(QStringLiteral("%1 bytes").arg(size), size);
+    m_fragmentSize->setToolTip(QStringLiteral("The smallest fragment the MAC sends before it preempts a frame"));
+    auto *preemptionBox = new QWidget;
+    auto *preemptionLayout = new QVBoxLayout(preemptionBox);
+    preemptionLayout->setContentsMargins(0, 0, 0, 0);
+    preemptionLayout->addWidget(m_preemption);
+    m_preemptibleRow = new QHBoxLayout;
+    m_preemptibleRow->addWidget(new QLabel(QStringLiteral("Preemptible:")));
+    m_preemptibleRow->addStretch(1);
+    preemptionLayout->addLayout(m_preemptibleRow);
+    auto *fragmentRow = new QHBoxLayout;
+    fragmentRow->addWidget(m_preemptVerify);
+    fragmentRow->addSpacing(16);
+    fragmentRow->addWidget(new QLabel(QStringLiteral("Smallest fragment:")));
+    fragmentRow->addWidget(m_fragmentSize);
+    fragmentRow->addStretch(1);
+    preemptionLayout->addLayout(fragmentRow);
+    m_preemptionNote = new QLabel;
+    m_preemptionNote->setWordWrap(true);
+    m_preemptionNote->setObjectName(QStringLiteral("preemptionNote"));
+    preemptionLayout->addWidget(m_preemptionNote);
     form->addRow(QStringLiteral("Interface:"), m_interface);
     form->addRow(QStringLiteral("Traffic classes:"), m_classes);
     // The grid is sixteen columns wide: it takes the whole width of the tab, under its label.
@@ -295,11 +330,16 @@ QWidget *MainWindow::buildSettings() {
     form->addRow(QStringLiteral("Cycle time:"), m_cycleTime);
     form->addRow(QStringLiteral("Base time (ns):"), m_baseTime);
     form->addRow(QStringLiteral("Link speed:"), m_linkSpeedBox);
+    form->addRow(new QLabel(QStringLiteral("Frame preemption:")));
+    form->addRow(preemptionBox);
     for (QLineEdit *e : {m_interface, m_priorityMap, m_queues, m_baseTime})
         connect(e, &QLineEdit::editingFinished, this, &MainWindow::settingsChanged);
     for (QSpinBox *b : {m_classes, m_txTimeDelay, m_cycleTime, m_linkSpeedBox})
         connect(b, &QSpinBox::valueChanged, this, [this](int) { settingsChanged(); });
     connect(m_offload, &QComboBox::currentIndexChanged, this, [this](int) { settingsChanged(); });
+    connect(m_fragmentSize, &QComboBox::currentIndexChanged, this, [this](int) { settingsChanged(); });
+    for (QCheckBox *box : {m_preemption, m_preemptVerify})
+        connect(box, &QCheckBox::toggled, this, [this](bool) { settingsChanged(); });
     return page;
 }
 
@@ -315,6 +355,7 @@ void MainWindow::buildMenus() {
     file->addAction(QStringLiteral("Save &As…"), this, [this] { saveAs(); });
     file->addSeparator();
     file->addAction(QStringLiteral("&Export tc Commands…"), this, &MainWindow::exportCommands);
+    file->addAction(QStringLiteral("Export C&++ Header…"), this, &MainWindow::exportCpp);
     file->addSeparator();
     QAction *quit = file->addAction(QStringLiteral("&Quit"), this, &QWidget::close);
     quit->setShortcut(QKeySequence::Quit);
@@ -355,7 +396,7 @@ QString MainWindow::chapterForCurrentTab() const {
         return QStringLiteral("gates.html");
     if (tab == m_streams)
         return QStringLiteral("streams.html");
-    if (tab == m_commands)
+    if (tab == m_commands || tab == m_cpp)
         return QStringLiteral("linux.html");
     return QStringLiteral("classes.html"); // the Interface tab: classes, the priority map and queues
 }
@@ -439,8 +480,43 @@ void MainWindow::refresh() {
     m_cycleTime->setValue(static_cast<int>(schedule.cycleTime() / 1000));
     m_baseTime->setText(QString::number(schedule.baseTime()));
     m_linkSpeedBox->setValue(static_cast<int>(m_linkSpeed));
+    refreshPreemption();
     m_updating = false;
     refreshDerived();
+}
+
+void MainWindow::refreshPreemption() {
+    const QTsnConfiguration::FramePreemption fp = m_config.framePreemption();
+    const int classes = m_config.trafficClassCount();
+    // A box for each class, made again when the number of classes changes.
+    while (m_preemptibleChecks.size() > classes)
+        delete m_preemptibleChecks.takeLast();
+    while (m_preemptibleChecks.size() < classes) {
+        const int tc = static_cast<int>(m_preemptibleChecks.size());
+        auto *box = new QCheckBox(QStringLiteral("Class %1").arg(tc));
+        box->setToolTip(QStringLiteral("Frames of class %1 may be interrupted by express frames").arg(tc));
+        connect(box, &QCheckBox::toggled, this, [this](bool) { settingsChanged(); });
+        // Before the stretch at the end of the row.
+        m_preemptibleRow->insertWidget(m_preemptibleRow->count() - 1, box);
+        m_preemptibleChecks.append(box);
+    }
+    m_preemption->setChecked(fp.enabled);
+    for (int tc = 0; tc < classes; ++tc) {
+        m_preemptibleChecks.at(tc)->setChecked(fp.preemptibleClasses.contains(tc));
+        m_preemptibleChecks.at(tc)->setEnabled(fp.enabled);
+    }
+    m_preemptVerify->setChecked(fp.verify);
+    m_preemptVerify->setEnabled(fp.enabled);
+    const int fragment = m_fragmentSize->findData(fp.minimumFragmentSize);
+    m_fragmentSize->setCurrentIndex(fragment >= 0 ? fragment : 0);
+    m_fragmentSize->setEnabled(fp.enabled);
+    const qint64 full = guardBand(m_linkSpeed);
+    const qint64 fragmentTime = preemptionGuardBand(m_linkSpeed, fp.minimumFragmentSize);
+    m_preemptionNote->setText(
+        QStringLiteral("Express classes wait for at most a fragment of a preemptible frame: the guard band before "
+                       "their windows drops from %1 to %2 when every class without streams is preemptible. Needs full "
+                       "offload and a card with a MAC merge layer (ethtool --show-mm).")
+            .arg(formatDuration(full), formatDuration(fragmentTime)));
 }
 
 void MainWindow::refreshDerived() {
@@ -465,6 +541,7 @@ void MainWindow::refreshDerived() {
     }
     m_summary->setText(lines.join(QLatin1Char('\n')));
     m_commands->setPlainText(trafficControlText());
+    m_cpp->setPlainText(cppText());
 }
 
 QStringList MainWindow::problems() const {
@@ -484,6 +561,11 @@ QStringList MainWindow::problems() const {
 QString MainWindow::trafficControlText() const {
     return QStringLiteral("#!/bin/sh\n# Made by nttsnplanner; needs CAP_NET_ADMIN.\n") +
            QTsnInterface::trafficControlCommands(m_config).join(QLatin1Char('\n')) + QLatin1Char('\n');
+}
+
+QString MainWindow::cppText() const {
+    const QString source = m_fileName.isEmpty() ? QStringLiteral("an unsaved plan") : QFileInfo(m_fileName).fileName();
+    return cppHeader(m_config, cppFunctionName(m_fileName), source);
 }
 
 void MainWindow::edited() {
@@ -826,6 +908,24 @@ void MainWindow::settingsChanged() {
     }
     c.setOffload(static_cast<QTsnConfiguration::Offload>(m_offload->currentIndex()));
     c.setTxTimeDelay(static_cast<qint64>(m_txTimeDelay->value()) * 1000);
+    QTsnConfiguration::FramePreemption fp = c.framePreemption();
+    fp.enabled = m_preemption->isChecked();
+    fp.verify = m_preemptVerify->isChecked();
+    fp.minimumFragmentSize = m_fragmentSize->currentData().toInt();
+    fp.preemptibleClasses.clear();
+    for (int tc = 0; tc < m_preemptibleChecks.size() && tc < c.trafficClassCount(); ++tc) {
+        if (m_preemptibleChecks.at(tc)->isChecked())
+            fp.preemptibleClasses.append(tc);
+    }
+    // Turning preemption on with no class chosen makes the classes without streams preemptible, as is usual.
+    if (fp.enabled && !m_config.framePreemption().enabled && fp.preemptibleClasses.isEmpty()) {
+        const QList<int> scheduled = scheduledClasses(c);
+        for (int tc = 0; tc < c.trafficClassCount(); ++tc) {
+            if (!scheduled.contains(tc))
+                fp.preemptibleClasses.append(tc);
+        }
+    }
+    c.setFramePreemption(fp);
     QTsnSchedule schedule = c.schedule();
     schedule.setCycleTime(static_cast<qint64>(m_cycleTime->value()) * 1000);
     bool ok = false;
@@ -975,6 +1075,20 @@ bool MainWindow::saveAs() {
                                                       m_fileName.isEmpty() ? QStringLiteral("tsn.json") : m_fileName,
                                                       QStringLiteral("TSN configurations (*.json)"));
     return !name.isEmpty() && saveFile(name);
+}
+
+void MainWindow::exportCpp() {
+    const QString base = m_fileName.isEmpty() ? QStringLiteral("tsn-%1").arg(m_config.interfaceName())
+                                              : QFileInfo(m_fileName).completeBaseName();
+    const QString name = QFileDialog::getSaveFileName(this, QStringLiteral("Export C++ Header"),
+                                                      base + QStringLiteral(".h"), QStringLiteral("C++ headers (*.h)"));
+    if (name.isEmpty())
+        return;
+    QSaveFile file(name);
+    if (file.open(QIODevice::WriteOnly) && file.write(cppText().toUtf8()) >= 0 && file.commit())
+        statusBar()->showMessage(QStringLiteral("Exported %1").arg(name), 4000);
+    else
+        statusBar()->showMessage(QStringLiteral("Cannot write %1: %2").arg(name, file.errorString()), 6000);
 }
 
 void MainWindow::exportCommands() {

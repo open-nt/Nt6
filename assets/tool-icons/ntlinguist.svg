@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Nt Linguist">
+<title>Nt Linguist</title>
+<polygon points="128,24 218,76 218,180 128,232 38,180 38,76" fill="#13977f" stroke="#13977f" stroke-width="24" stroke-linejoin="round"/>
+<path d="M70 74h70a14 14 0 0 1 14 14v42a14 14 0 0 1-14 14H96l-20 18v-18h-6a14 14 0 0 1-14-14V88a14 14 0 0 1 14-14z" fill="none" stroke="#ffffff" stroke-width="12" stroke-linejoin="round"/>
+<path d="M118 112h68a14 14 0 0 1 14 14v40a14 14 0 0 1-14 14h-6v18l-20-18h-42a14 14 0 0 1-14-14v-40a14 14 0 0 1 14-14z" fill="#ffffff" stroke="#13977f" stroke-width="8" stroke-linejoin="round"/>
+<rect x="120" y="132" width="64" height="11" rx="5.5" fill="#13977f"/>
+<rect x="120" y="152" width="44" height="11" rx="5.5" fill="#13977f"/>
+</svg>

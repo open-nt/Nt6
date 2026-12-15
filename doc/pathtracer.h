@@ -29,5 +29,5 @@
     switch the denoiser, + and - to change the bounces, S to save a screenshot and Q to quit. The
     \l{https://github.com/open-nt/nt6-examples#path-tracer}{repository's README} lists every option.
 
-    \sa {Nt Examples}, {Using Nt Vulkan}, {ntgltfview}
+    \sa {Nt Examples}, {Using Nt Vulkan}, {Using Nt glTF Viewer}
 */

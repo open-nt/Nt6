@@ -72,6 +72,7 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSettings>
 #include <QSlider>
 #include <QStackedWidget>
 #include <QStandardPaths>
@@ -2659,8 +2660,44 @@ private:
 };
 
 // The main window: the view, a menu bar with what can be seen and how, and the animations in a sidebar.
+namespace {
+// The files opened last, newest first, in the settings of ntgltfview.
+namespace RecentFiles {
+
+constexpr qsizetype Max = 10;
+
+QSettings settings() { return QSettings(QStringLiteral("open-nt"), QStringLiteral("ntgltfview")); }
+
+QStringList list() {
+    QStringList files;
+    for (const QString &file : settings().value(QStringLiteral("recentFiles")).toStringList()) {
+        if (QFileInfo::exists(file))
+            files.append(file);
+    }
+    return files;
+}
+
+void add(const QString &path) {
+    const QString file = QFileInfo(path).absoluteFilePath();
+    QStringList files = list();
+    files.removeAll(file);
+    files.prepend(file);
+    while (files.size() > Max)
+        files.removeLast();
+    settings().setValue(QStringLiteral("recentFiles"), files);
+}
+
+void clear() { settings().remove(QStringLiteral("recentFiles")); }
+
+} // namespace RecentFiles
+} // namespace
+
 class MainWindow : public QMainWindow {
 public:
+    // Asked for by File > Open and Open Recent: show this file instead. It is called once the menu has closed, since
+    // showing another file replaces this window.
+    std::function<void(const QString &)> openRequested;
+
     explicit MainWindow(ViewerWindow *viewer) : m_viewer(viewer) {
         // The view is a native window above the widgets, and Nt draws a menu inside its window: while a popup is
         // open, a still of the last frame stands in for the view, so that the popup shows and gets the clicks.
@@ -2743,6 +2780,11 @@ private:
 
     void createMenus() {
         QMenu *file = menuBar()->addMenu(QStringLiteral("&File"));
+        connect(action(file, QStringLiteral("&Open..."), QKeySequence(Qt::CTRL | Qt::Key_O), Qt::ApplicationShortcut),
+                &QAction::triggered, this, [this] { openDialog(); });
+        m_recent = file->addMenu(QStringLiteral("Open &Recent"));
+        fillRecent();
+        file->addSeparator();
         connect(action(file, QStringLiteral("&Save Screenshot..."), QKeySequence(Qt::CTRL | Qt::Key_S),
                        Qt::ApplicationShortcut),
                 &QAction::triggered, this, [this] { saveScreenshot(); });
@@ -2895,6 +2937,45 @@ private:
             a->setChecked(degrees == fov);
     }
 
+    void fillRecent() {
+        m_recent->clear();
+        const QStringList files = RecentFiles::list();
+        for (qsizetype i = 0; i < files.size(); ++i) {
+            const QString path = files.at(i);
+            QAction *a = m_recent->addAction(QStringLiteral("%1%2  %3")
+                                                 .arg(i < 9 ? QStringLiteral("&") : QString())
+                                                 .arg(i + 1)
+                                                 .arg(QFileInfo(path).fileName()));
+            a->setStatusTip(path);
+            a->setToolTip(path);
+            connect(a, &QAction::triggered, this, [this, path] { requestOpen(path); });
+        }
+        if (!files.isEmpty()) {
+            m_recent->addSeparator();
+            connect(m_recent->addAction(QStringLiteral("&Clear Menu")), &QAction::triggered, this, [this] {
+                RecentFiles::clear();
+                fillRecent();
+            });
+        }
+        m_recent->setEnabled(!files.isEmpty());
+    }
+
+    void openDialog() {
+        const QStringList recent = RecentFiles::list();
+        const QString start = recent.isEmpty() ? QDir::homePath() : QFileInfo(recent.first()).absolutePath();
+        const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Open glTF Model"), start,
+                                                          QStringLiteral("glTF models (*.gltf *.glb);;All files (*)"));
+        if (!path.isEmpty())
+            requestOpen(path);
+    }
+
+    void requestOpen(const QString &path) {
+        QTimer::singleShot(0, qApp, [open = openRequested, path] {
+            if (open)
+                open(path);
+        });
+    }
+
     QImage grabView() {
         const QImage image = m_viewer->grab();
         if (image.isNull())
@@ -2956,6 +3037,7 @@ private:
     QStackedWidget *m_stack = nullptr;
     bool m_popupCheckQueued = false;
     QDockWidget *m_dock = nullptr;
+    QMenu *m_recent = nullptr;
     AnimationPanel *m_panel = nullptr;
     QAction *m_rayTracing = nullptr;
     QAction *m_dlssOff = nullptr;
@@ -2989,14 +3071,18 @@ bool parseVector(const QString &text, QVector3D *out) {
 // [x, y, z], "positive": what a positive angle does}, the pivot and axis in model space at rest, as the vehicle models
 // of 3d-models describe their turrets and sights. An axis near the vertical turns all the way round; another tilts by
 // up to 60 degrees each way.
-QList<Joint> loadRig(const QString &path, const QtGltf::Document &document) {
+QList<Joint> loadRig(const QString &path, const QtGltf::Document &document, QString *errorString) {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        fail(QStringLiteral("cannot read the rig %1").arg(path));
+    if (!file.open(QIODevice::ReadOnly)) {
+        *errorString = QStringLiteral("cannot read the rig %1").arg(path);
+        return {};
+    }
     QJsonParseError error;
     const QJsonDocument json = QJsonDocument::fromJson(file.readAll(), &error);
-    if (error.error != QJsonParseError::NoError)
-        fail(QStringLiteral("the rig %1 is not JSON: %2").arg(path, error.errorString()));
+    if (error.error != QJsonParseError::NoError) {
+        *errorString = QStringLiteral("the rig %1 is not JSON: %2").arg(path, error.errorString());
+        return {};
+    }
     const QJsonObject joints = json.object().value(QStringLiteral("joints")).toObject();
     QList<Joint> out;
     for (auto it = joints.begin(); it != joints.end(); ++it) {
@@ -3035,6 +3121,200 @@ QList<Joint> loadRig(const QString &path, const QtGltf::Document &document) {
     return out;
 }
 
+// What the viewer shows with no file: three gears that mesh, as the old glxgears demo drew them, built here as a glTF
+// document so that no file is needed. One animation turns the train, so the sidebar's slider and play button turn
+// all three together.
+QByteArray placeholderGears() {
+    struct GearShape {
+        const char *name;
+        float inner, outer, width;
+        int teeth;
+        float x, y;
+        float turns, phaseDegrees; // turns per turn of the first gear, and the angle at the start
+        float color[3];
+    };
+    const GearShape gears[] = {{"Gear 1", 1.0f, 4.0f, 1.0f, 20, -3.0f, -2.0f, 1.0f, 0.0f, {0.8f, 0.1f, 0.0f}},
+                               {"Gear 2", 0.5f, 2.0f, 2.0f, 10, 3.1f, -2.0f, -2.0f, -9.0f, {0.0f, 0.8f, 0.2f}},
+                               {"Gear 3", 1.3f, 2.0f, 0.5f, 10, -3.1f, 4.2f, -2.0f, -25.0f, {0.2f, 0.2f, 1.0f}}};
+    constexpr float ToothDepth = 0.7f;
+    constexpr float Pi = 3.14159265358979f;
+
+    QByteArray buffer;
+    const auto put = [&buffer](const auto value) {
+        buffer.append(reinterpret_cast<const char *>(&value), static_cast<qsizetype>(sizeof(value)));
+    };
+    QJsonArray bufferViews;
+    QJsonArray accessors;
+    const auto addView = [&](qsizetype offset, int target) {
+        QJsonObject view{{QStringLiteral("buffer"), 0},
+                         {QStringLiteral("byteOffset"), static_cast<int>(offset)},
+                         {QStringLiteral("byteLength"), static_cast<int>(buffer.size() - offset)}};
+        if (target)
+            view.insert(QStringLiteral("target"), target);
+        bufferViews.append(view);
+        return static_cast<int>(bufferViews.size() - 1);
+    };
+    const auto addAccessor = [&](int view, int componentType, int count, const char *type, QJsonArray min = {},
+                                 QJsonArray max = {}) {
+        QJsonObject accessor{{QStringLiteral("bufferView"), view},
+                             {QStringLiteral("componentType"), componentType},
+                             {QStringLiteral("count"), count},
+                             {QStringLiteral("type"), QString::fromLatin1(type)}};
+        if (!min.isEmpty()) {
+            accessor.insert(QStringLiteral("min"), min);
+            accessor.insert(QStringLiteral("max"), max);
+        }
+        accessors.append(accessor);
+        return static_cast<int>(accessors.size() - 1);
+    };
+
+    QJsonArray meshes;
+    QJsonArray materials;
+    QJsonArray nodes;
+    for (const GearShape &gear : gears) {
+        // Flat faces: each quad has four vertices of its own, wound counter-clockwise seen from outside.
+        std::vector<QVector3D> positions;
+        std::vector<QVector3D> normals;
+        const auto quad = [&](QVector3D a, QVector3D b, QVector3D c, QVector3D d, QVector3D normal) {
+            for (const QVector3D &v : {a, b, c, d}) {
+                positions.push_back(v);
+                normals.push_back(normal);
+            }
+        };
+        const float r0 = gear.inner;
+        const float r1 = gear.outer - ToothDepth / 2.0f;
+        const float r2 = gear.outer + ToothDepth / 2.0f;
+        const float front = gear.width / 2.0f;
+        const float step = 2.0f * Pi / static_cast<float>(gear.teeth) / 4.0f;
+        const auto at = [](float r, float angle, float z) {
+            return QVector3D(r * std::cos(angle), r * std::sin(angle), z);
+        };
+        // A side between two points of the outline, going round counter-clockwise (or clockwise for the hole).
+        const auto side = [&](float ra, float angleA, float rb, float angleB) {
+            const QVector3D p = at(ra, angleA, 0.0f);
+            const QVector3D q = at(rb, angleB, 0.0f);
+            const QVector3D normal = QVector3D(q.y() - p.y(), p.x() - q.x(), 0.0f).normalized();
+            quad(at(ra, angleA, -front), at(rb, angleB, -front), at(rb, angleB, front), at(ra, angleA, front), normal);
+        };
+        for (int i = 0; i < gear.teeth; ++i) {
+            const float a = static_cast<float>(i) * 4.0f * step;
+            for (const float z : {front, -front}) {
+                const QVector3D normal(0.0f, 0.0f, z > 0 ? 1.0f : -1.0f);
+                const QVector3D ring[4] = {at(r0, a, z), at(r1, a, z), at(r1, a + 4 * step, z),
+                                           at(r0, a + 4 * step, z)};
+                const QVector3D tooth[4] = {at(r1, a, z), at(r2, a + step, z), at(r2, a + 2 * step, z),
+                                            at(r1, a + 3 * step, z)};
+                if (z > 0) {
+                    quad(ring[0], ring[1], ring[2], ring[3], normal);
+                    quad(tooth[0], tooth[1], tooth[2], tooth[3], normal);
+                } else {
+                    quad(ring[3], ring[2], ring[1], ring[0], normal);
+                    quad(tooth[3], tooth[2], tooth[1], tooth[0], normal);
+                }
+            }
+            side(r1, a, r2, a + step);
+            side(r2, a + step, r2, a + 2 * step);
+            side(r2, a + 2 * step, r1, a + 3 * step);
+            side(r1, a + 3 * step, r1, a + 4 * step);
+            side(r0, a + 4 * step, r0, a);
+        }
+
+        const int count = static_cast<int>(positions.size());
+        qsizetype offset = buffer.size();
+        for (const QVector3D &v : positions) {
+            put(v.x());
+            put(v.y());
+            put(v.z());
+        }
+        const int positionView = addView(offset, 34962);
+        offset = buffer.size();
+        for (const QVector3D &v : normals) {
+            put(v.x());
+            put(v.y());
+            put(v.z());
+        }
+        const int normalView = addView(offset, 34962);
+        offset = buffer.size();
+        for (int q = 0; q < count; q += 4) {
+            for (const int k : {0, 1, 2, 0, 2, 3})
+                put(static_cast<quint32>(q + k));
+        }
+        const int indexView = addView(offset, 34963);
+        const int position =
+            addAccessor(positionView, 5126, count, "VEC3", QJsonArray{-r2, -r2, -front}, QJsonArray{r2, r2, front});
+        const int normal = addAccessor(normalView, 5126, count, "VEC3");
+        const int indices = addAccessor(indexView, 5125, count / 4 * 6, "SCALAR");
+        meshes.append(QJsonObject{
+            {QStringLiteral("name"), QString::fromLatin1(gear.name)},
+            {QStringLiteral("primitives"),
+             QJsonArray{QJsonObject{{QStringLiteral("attributes"), QJsonObject{{QStringLiteral("POSITION"), position},
+                                                                               {QStringLiteral("NORMAL"), normal}}},
+                                    {QStringLiteral("indices"), indices},
+                                    {QStringLiteral("material"), static_cast<int>(materials.size())}}}}});
+        materials.append(QJsonObject{{QStringLiteral("name"), QString::fromLatin1(gear.name)},
+                                     {QStringLiteral("pbrMetallicRoughness"),
+                                      QJsonObject{{QStringLiteral("baseColorFactor"),
+                                                   QJsonArray{gear.color[0], gear.color[1], gear.color[2], 1.0}},
+                                                  {QStringLiteral("metallicFactor"), 0.1},
+                                                  {QStringLiteral("roughnessFactor"), 0.4}}}});
+        const float half = qDegreesToRadians(gear.phaseDegrees) / 2.0f;
+        nodes.append(QJsonObject{{QStringLiteral("name"), QString::fromLatin1(gear.name)},
+                                 {QStringLiteral("mesh"), static_cast<int>(meshes.size() - 1)},
+                                 {QStringLiteral("translation"), QJsonArray{gear.x, gear.y, 0.0}},
+                                 {QStringLiteral("rotation"), QJsonArray{0.0, 0.0, std::sin(half), std::cos(half)}}});
+    }
+
+    // One turn of the first gear in eight seconds, in keys 15 degrees apart so that every step is the short way round.
+    constexpr int Keys = 25;
+    constexpr float Period = 8.0f;
+    qsizetype offset = buffer.size();
+    for (int k = 0; k < Keys; ++k)
+        put(Period * static_cast<float>(k) / static_cast<float>(Keys - 1));
+    const int times = addAccessor(addView(offset, 0), 5126, Keys, "SCALAR", QJsonArray{0.0}, QJsonArray{Period});
+    QJsonArray samplers;
+    QJsonArray channels;
+    for (qsizetype g = 0; g < static_cast<qsizetype>(std::size(gears)); ++g) {
+        offset = buffer.size();
+        for (int k = 0; k < Keys; ++k) {
+            const float degrees =
+                gears[g].phaseDegrees + gears[g].turns * 360.0f * static_cast<float>(k) / static_cast<float>(Keys - 1);
+            const float half = qDegreesToRadians(degrees) / 2.0f;
+            put(0.0f);
+            put(0.0f);
+            put(std::sin(half));
+            put(std::cos(half));
+        }
+        const int rotations = addAccessor(addView(offset, 0), 5126, Keys, "VEC4");
+        samplers.append(QJsonObject{{QStringLiteral("input"), times},
+                                    {QStringLiteral("output"), rotations},
+                                    {QStringLiteral("interpolation"), QStringLiteral("LINEAR")}});
+        channels.append(
+            QJsonObject{{QStringLiteral("sampler"), static_cast<int>(g)},
+                        {QStringLiteral("target"), QJsonObject{{QStringLiteral("node"), static_cast<int>(g)},
+                                                               {QStringLiteral("path"), QStringLiteral("rotation")}}}});
+    }
+
+    const QJsonObject gltf{
+        {QStringLiteral("asset"), QJsonObject{{QStringLiteral("version"), QStringLiteral("2.0")},
+                                              {QStringLiteral("generator"), QStringLiteral("ntgltfview")}}},
+        {QStringLiteral("scene"), 0},
+        {QStringLiteral("scenes"), QJsonArray{QJsonObject{{QStringLiteral("nodes"), QJsonArray{0, 1, 2}}}}},
+        {QStringLiteral("nodes"), nodes},
+        {QStringLiteral("meshes"), meshes},
+        {QStringLiteral("materials"), materials},
+        {QStringLiteral("animations"),
+         QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("Turn the gears")},
+                                {QStringLiteral("samplers"), samplers},
+                                {QStringLiteral("channels"), channels}}}},
+        {QStringLiteral("accessors"), accessors},
+        {QStringLiteral("bufferViews"), bufferViews},
+        {QStringLiteral("buffers"),
+         QJsonArray{QJsonObject{{QStringLiteral("byteLength"), static_cast<int>(buffer.size())},
+                                {QStringLiteral("uri"), QStringLiteral("data:application/octet-stream;base64,") +
+                                                            QString::fromLatin1(buffer.toBase64())}}}}};
+    return QJsonDocument(gltf).toJson(QJsonDocument::Compact);
+}
+
 } // namespace
 
 int main(int argc, char *argv[]) {
@@ -3064,7 +3344,9 @@ int main(int argc, char *argv[]) {
                        "File > Copy Camera Pose gives them), saves the frame and quits; with --headless no display "
                        "is needed."));
     parser.addHelpOption();
-    parser.addPositionalArgument(QStringLiteral("file"), QStringLiteral("The .gltf or .glb file."));
+    parser.addPositionalArgument(QStringLiteral("file"),
+                                 QStringLiteral("The .gltf or .glb file (none: the built-in gears example)."),
+                                 QStringLiteral("[file]"));
     const QCommandLineOption deviceOption(
         QStringLiteral("device"), QStringLiteral("Use the physical device INDEX (default: the first discrete GPU)."),
         QStringLiteral("INDEX"));
@@ -3241,52 +3523,13 @@ int main(int argc, char *argv[]) {
                         VK_API_VERSION_MINOR(props.apiVersion));
         return 0;
     }
-    if (parser.positionalArguments().size() != 1)
+    if (parser.positionalArguments().size() > 1)
         parser.showHelp(1);
-
-    QtGltf::Document document;
-    if (!document.load(parser.positionalArguments().first())) {
-        std::fprintf(stderr, "ntgltfview: %s\n", document.errorString().toUtf8().constData());
-        return 1;
-    }
-
-    // The animations play from the start, unless --time holds them (a snapshot holds them at 0).
-    const qsizetype animationCount = document.animations().size();
-    options.animation.times.fill(0.0f, animationCount);
-    options.animation.playing.fill(!snapshot && !parser.isSet(timeOption), animationCount);
-    if (parser.isSet(timeOption)) {
-        const QStringList times = parser.value(timeOption).split(QLatin1Char(','));
-        if (times.size() != 1 && times.size() != animationCount)
-            fail(QStringLiteral("--time takes one time or %1, one per animation").arg(animationCount));
-        for (qsizetype i = 0; i < animationCount; ++i) {
-            bool ok = false;
-            const float t = times.at(times.size() == 1 ? 0 : i).toFloat(&ok);
-            if (!ok || t < 0.0f)
-                fail(QStringLiteral("--time takes seconds, not %1").arg(parser.value(timeOption)));
-            options.animation.times[i] = t;
-        }
-    }
-
-    // The rig: given, or next to the model with the same base name.
-    QString rigPath = parser.value(rigOption);
-    if (rigPath.isEmpty()) {
-        const QFileInfo model(parser.positionalArguments().first());
-        const QString beside = model.dir().filePath(model.completeBaseName() + QStringLiteral(".rig.json"));
-        if (QFileInfo::exists(beside))
-            rigPath = beside;
-    }
-    if (!rigPath.isEmpty())
-        options.animation.joints = loadRig(rigPath, document);
-    for (const QString &setting : parser.values(jointOption)) {
-        const qsizetype equals = setting.indexOf(QLatin1Char('='));
-        bool ok = false;
-        const float degrees = equals > 0 ? setting.mid(equals + 1).toFloat(&ok) : 0.0f;
-        auto joint = std::find_if(options.animation.joints.begin(), options.animation.joints.end(),
-                                  [&](const Joint &j) { return j.name == setting.left(equals); });
-        if (!ok || joint == options.animation.joints.end())
-            fail(QStringLiteral("--joint takes NAME=DEGREES with a joint of the rig, not %1").arg(setting));
-        joint->degrees = std::clamp(degrees, joint->minDegrees, joint->maxDegrees);
-    }
+    // With no file, the window opens the model opened last, if it is still there; a snapshot shows the gears.
+    QString firstFile = parser.positionalArguments().isEmpty() ? QString() : parser.positionalArguments().first();
+    const bool reopening = firstFile.isEmpty() && !snapshot && !parser.isSet(headlessOption);
+    if (reopening)
+        firstFile = RecentFiles::list().value(0);
 
     const QString viewName = parser.value(viewOption);
     View view = View::Orbit;
@@ -3296,28 +3539,127 @@ int main(int argc, char *argv[]) {
         view = View::FileCamera;
     else if (viewName != QStringLiteral("orbit"))
         fail(QStringLiteral("unknown view %1; use orbit, inside or camera").arg(viewName));
-    // The main window owns the view through its container; a snapshot shows the view alone, at exactly its size.
-    auto *window = new ViewerWindow(document, view, parser.value(framesOption).toInt(), options,
-                                    parser.positionalArguments().first(), pose);
-    window->setVulkanInstance(&inst);
-    if (parser.isSet(deviceOption)) {
-        window->setPhysicalDeviceIndex(parser.value(deviceOption).toInt());
-    } else {
-        // DLSS runs on NVIDIA's GPUs: take the first one. Otherwise a discrete GPU before an integrated one, which in a
-        // laptop is usually listed first and is much slower at tracing rays.
-        const QList<VkPhysicalDeviceProperties> devices = window->availablePhysicalDevices();
-        int chosen = -1;
-        for (int i = 0; i < devices.size() && chosen < 0; ++i) {
-            if (options.dlss ? devices.at(i).vendorID == 0x10de
-                             : devices.at(i).deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
-                chosen = i;
+
+    // A scene: a document, or the built-in gears when there is no file, and the options of its view. The document
+    // outlives the view, which holds on to it.
+    struct Scene {
+        std::unique_ptr<QtGltf::Document> document = std::make_unique<QtGltf::Document>();
+        RenderOptions options;
+        QString name;
+        bool placeholder = false;
+    };
+    // The command line's --time, --rig and --joint are for the file given on it; a file opened later starts afresh.
+    const auto loadScene = [&](const QString &path, bool commandLine, QString *errorString) {
+        auto scene = std::make_unique<Scene>();
+        scene->options = options;
+        scene->placeholder = path.isEmpty();
+        scene->name = scene->placeholder ? QStringLiteral("placeholder gears") : path;
+        QtGltf::Document &document = *scene->document;
+        if (!(path.isEmpty() ? document.loadFromData(placeholderGears()) : document.load(path))) {
+            *errorString = document.errorString();
+            return std::unique_ptr<Scene>();
         }
-        if (chosen >= 0)
-            window->setPhysicalDeviceIndex(chosen);
+        RenderOptions &sceneOptions = scene->options;
+
+        // The animations play from the start, unless --time holds them (a snapshot holds them at 0).
+        const qsizetype animationCount = document.animations().size();
+        sceneOptions.animation.times.fill(0.0f, animationCount);
+        sceneOptions.animation.playing.fill(!snapshot && !(commandLine && parser.isSet(timeOption)), animationCount);
+        if (commandLine && parser.isSet(timeOption)) {
+            const QStringList times = parser.value(timeOption).split(QLatin1Char(','));
+            if (times.size() != 1 && times.size() != animationCount)
+                fail(QStringLiteral("--time takes one time or %1, one per animation").arg(animationCount));
+            for (qsizetype i = 0; i < animationCount; ++i) {
+                bool ok = false;
+                const float t = times.at(times.size() == 1 ? 0 : i).toFloat(&ok);
+                if (!ok || t < 0.0f)
+                    fail(QStringLiteral("--time takes seconds, not %1").arg(parser.value(timeOption)));
+                sceneOptions.animation.times[i] = t;
+            }
+        }
+
+        // The rig: given, or next to the model with the same base name.
+        QString rigPath = commandLine ? parser.value(rigOption) : QString();
+        if (rigPath.isEmpty() && !path.isEmpty()) {
+            const QFileInfo model(path);
+            const QString beside = model.dir().filePath(model.completeBaseName() + QStringLiteral(".rig.json"));
+            if (QFileInfo::exists(beside))
+                rigPath = beside;
+        }
+        if (!rigPath.isEmpty()) {
+            QString rigError;
+            sceneOptions.animation.joints = loadRig(rigPath, document, &rigError);
+            if (!rigError.isEmpty()) {
+                if (commandLine)
+                    fail(rigError);
+                std::fprintf(stderr, "ntgltfview: %s\n", rigError.toUtf8().constData());
+            }
+        }
+        const QStringList jointSettings = commandLine ? parser.values(jointOption) : QStringList();
+        for (const QString &setting : jointSettings) {
+            const qsizetype equals = setting.indexOf(QLatin1Char('='));
+            bool ok = false;
+            const float degrees = equals > 0 ? setting.mid(equals + 1).toFloat(&ok) : 0.0f;
+            auto joint = std::find_if(sceneOptions.animation.joints.begin(), sceneOptions.animation.joints.end(),
+                                      [&](const Joint &j) { return j.name == setting.left(equals); });
+            if (!ok || joint == sceneOptions.animation.joints.end())
+                fail(QStringLiteral("--joint takes NAME=DEGREES with a joint of the rig, not %1").arg(setting));
+            joint->degrees = std::clamp(degrees, joint->minDegrees, joint->maxDegrees);
+        }
+        return scene;
+    };
+
+    // The view of a scene; the pose, the start view and --frames of the command line go to the first.
+    const auto makeViewer = [&](const Scene &scene, bool commandLine) {
+        Pose start = commandLine ? pose : Pose();
+        if (scene.placeholder && !start.orbit && !start.eye) {
+            // The gears turn and the camera stands still, face on, a little from above and from the side, as
+            // glxgears looks at its gears.
+            start.orbit = true;
+            start.azimuth = 30.0f;
+            start.elevation = 20.0f;
+            start.distance = 1.0f;
+        }
+        auto *viewer =
+            new ViewerWindow(*scene.document, commandLine ? view : View::Orbit,
+                             commandLine ? parser.value(framesOption).toInt() : 0, scene.options, scene.name, start);
+        viewer->setVulkanInstance(&inst);
+        if (parser.isSet(deviceOption)) {
+            viewer->setPhysicalDeviceIndex(parser.value(deviceOption).toInt());
+        } else {
+            // DLSS runs on NVIDIA's GPUs: take the first one. Otherwise a discrete GPU before an integrated one, which
+            // in a laptop is usually listed first and is much slower at tracing rays.
+            const QList<VkPhysicalDeviceProperties> devices = viewer->availablePhysicalDevices();
+            int chosen = -1;
+            for (int i = 0; i < devices.size() && chosen < 0; ++i) {
+                if (options.dlss ? devices.at(i).vendorID == 0x10de
+                                 : devices.at(i).deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+                    chosen = i;
+            }
+            if (chosen >= 0)
+                viewer->setPhysicalDeviceIndex(chosen);
+        }
+        QSurfaceFormat format;
+        format.setSwapInterval(parser.isSet(noVsyncOption) ? 0 : 1);
+        viewer->setFormat(format);
+        return viewer;
+    };
+
+    QString error;
+    std::unique_ptr<Scene> scene = loadScene(firstFile, true, &error);
+    if (!scene && reopening) {
+        // The last model no longer loads: say so, and show the gears.
+        std::fprintf(stderr, "ntgltfview: could not reopen %s: %s\n", firstFile.toUtf8().constData(),
+                     error.toUtf8().constData());
+        firstFile.clear();
+        scene = loadScene(firstFile, true, &error);
     }
-    QSurfaceFormat format;
-    format.setSwapInterval(parser.isSet(noVsyncOption) ? 0 : 1);
-    window->setFormat(format);
+    if (!scene) {
+        std::fprintf(stderr, "ntgltfview: %s\n", error.toUtf8().constData());
+        return 1;
+    }
+    // The main window owns the view through its container; a snapshot shows the view alone, at exactly its size.
+    ViewerWindow *window = makeViewer(*scene, true);
     QSize size(1280, 800);
     if (parser.isSet(sizeOption)) {
         const QStringList parts = parser.value(sizeOption).split(QLatin1Char('x'));
@@ -3327,14 +3669,48 @@ int main(int argc, char *argv[]) {
 
     std::unique_ptr<MainWindow> mainWindow;
     std::unique_ptr<ViewerWindow> bareWindow;
+    std::function<void(const QString &)> open;
+    const auto showMain = [&](ViewerWindow *viewer, const Scene &shown) {
+        mainWindow = std::make_unique<MainWindow>(viewer);
+        mainWindow->openRequested = open;
+        if (shown.placeholder)
+            mainWindow->statusBar()->showMessage(
+                QStringLiteral("No model: File > Open (Ctrl+O) or File > Open Recent shows a glTF file"));
+    };
+    // File > Open: the new scene's window takes the place of the old one, which goes with its view and document.
+    open = [&](const QString &path) {
+        QString openError;
+        std::unique_ptr<Scene> next = loadScene(path, false, &openError);
+        if (!next) {
+            QMessageBox::warning(mainWindow.get(), QStringLiteral("Open glTF Model"),
+                                 QStringLiteral("Could not open %1:\n%2").arg(path, openError));
+            return;
+        }
+        RecentFiles::add(path);
+        const QRect geometry = mainWindow->geometry();
+        const bool fullScreen = mainWindow->isFullScreen();
+        std::unique_ptr<MainWindow> old = std::move(mainWindow);
+        showMain(makeViewer(*next, false), *next);
+        mainWindow->setGeometry(geometry);
+        if (fullScreen)
+            mainWindow->showFullScreen();
+        else
+            mainWindow->show();
+        old.reset();
+        scene = std::move(next);
+    };
+
     if (snapshot || parser.isSet(headlessOption)) {
         bareWindow.reset(window);
         window->resize(size);
         window->show();
     } else {
-        mainWindow = std::make_unique<MainWindow>(window);
+        if (!firstFile.isEmpty())
+            RecentFiles::add(firstFile);
+        showMain(window, *scene);
         // The view gets --size; the sidebar, when there is one, and the menu and status bars come on top of it.
-        const int sidebar = document.animations().isEmpty() && options.animation.joints.isEmpty() ? 0 : 280;
+        const int sidebar =
+            scene->document->animations().isEmpty() && scene->options.animation.joints.isEmpty() ? 0 : 280;
         mainWindow->resize(size + QSize(sidebar, mainWindow->menuBar()->sizeHint().height() +
                                                      mainWindow->statusBar()->sizeHint().height()));
         mainWindow->show();

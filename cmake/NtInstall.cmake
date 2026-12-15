@@ -419,31 +419,37 @@ if(TARGET nttsnplanner AND NOT CMAKE_CROSSCOMPILING)
         COMPONENT Tool_nttsnplanner)
 endif()
 # The desktop tools on the desktops of Linux and the BSDs: their desktop entries, which open their files, and their
-# icon, the Nt logo, under the name of each entry (so that each package holds its own file). ntgltfview needs a file,
-# so its entry is only offered to open one.
+# icons under the name of each entry (so that each package holds its own file): the tool's own icon from
+# assets/tool-icons, drawn like the Nt logo, or the Nt logo itself.
 if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
-    foreach(_nt_tool ntlinguist ntdesigner ntgltfview)
+    foreach(_nt_tool ntlinguist ntdesigner ntgltfview nttsnplanner)
         if(NOT TARGET ${_nt_tool})
             continue()
         endif()
         install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/tools/${_nt_tool}/org.open_nt.${_nt_tool}.desktop
             DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
             COMPONENT Tool_${_nt_tool})
-        install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/nt-logo.svg
+        set(_nt_icon ${CMAKE_CURRENT_SOURCE_DIR}/assets/tool-icons/${_nt_tool}.svg)
+        if(NOT EXISTS ${_nt_icon})
+            set(_nt_icon ${CMAKE_CURRENT_SOURCE_DIR}/assets/nt-logo.svg)
+        endif()
+        install(FILES ${_nt_icon}
             DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
             RENAME org.open_nt.${_nt_tool}.svg
             COMPONENT Tool_${_nt_tool})
+        # A hicolor theme with an icon-theme.cache that predates these icons hides them from GTK, which trusts the
+        # cache while the theme folder itself is unchanged: refresh it on a plain install into a live prefix. A
+        # package (DESTDIR, or a staging prefix with no cache) leaves that to the package manager's triggers.
+        install(CODE "
+            set(_nt_hicolor \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor\")
+            if(\"\$ENV{DESTDIR}\" STREQUAL \"\" AND EXISTS \"\${_nt_hicolor}/icon-theme.cache\")
+                find_program(_nt_gtk_update_icon_cache NAMES gtk-update-icon-cache gtk4-update-icon-cache)
+                if(_nt_gtk_update_icon_cache)
+                    execute_process(COMMAND \${_nt_gtk_update_icon_cache} -q -t -f \${_nt_hicolor})
+                endif()
+            endif()"
+            COMPONENT Tool_${_nt_tool})
     endforeach()
-endif()
-# And nttsnplanner, which opens the JSON of a QTsnConfiguration, with an icon of its own under the same kind of name.
-if(TARGET nttsnplanner AND UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
-    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/org.open_nt.nttsnplanner.desktop
-        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
-        COMPONENT Tool_nttsnplanner)
-    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/tsnplanner-icons/nttsnplanner.svg
-        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
-        RENAME org.open_nt.nttsnplanner.svg
-        COMPONENT Tool_nttsnplanner)
 endif()
 
 # "make uninstall" removes the files listed in install_manifest*.txt.

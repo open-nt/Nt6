@@ -9,6 +9,8 @@
     \ingroup tools
     \brief Editing Qt Widgets Designer forms with ntdesigner, and loading them with Nt UI Tools.
 
+    \image tools/ntdesigner.svg The Nt Designer icon: a form window on the teal hexagon of the Nt logo
+
     Nt Designer is a form editor for the \c .ui files of Qt Widgets Designer. A form that it saves opens in Qt's
     Designer, and a form from Qt's Designer opens in it; what the editor does not know (layouts it did not touch, icons,
     palettes, actions, connections) is kept and written back as it was. The program is \c ntdesigner, the library under

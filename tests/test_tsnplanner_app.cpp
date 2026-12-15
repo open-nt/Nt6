@@ -3,8 +3,9 @@
 // Tests for nttsnplanner on the offscreen platform: the planner's arithmetic (demand, guard band, sizing a schedule,
 // moving a boundary, the windows of a class, the latency warning), and the window: the example plan, editing the gate
 // control list and the streams, dragging a boundary in the schedule view, zooming it, sizing from the streams, the
-// settings, the priority map and queue grids, the problems list and the tc commands, the TSN guide, and saving and opening the
-// JSON.
+// settings, the priority map and queue grids, frame preemption and its shorter guard band, the problems list and the tc
+// commands, the C++ header for devices that do not read JSON (compiled into this test from tests/data), the TSN guide,
+// and saving and opening the JSON.
 #include "guidewindow.h"
 #include "mainwindow.h"
 #include "planner.h"
@@ -28,6 +29,87 @@ static int g_failures = 0;
     } while (0)
 
 namespace {
+
+// A plan that uses every part of QTsnConfiguration, for the C++ header: a hold command, a base time past 32 bits, a
+// launch time, an offloaded shaper, preemption, and streams with a listener, a VLAN, several frames a period and a
+// name that needs escaping.
+QTsnConfiguration richConfiguration() {
+    QTsnConfiguration c;
+    c.setInterfaceName(QStringLiteral("eth1"));
+    c.setTrafficClassCount(3);
+    QList<int> map(16, 2);
+    map[3] = 0;
+    map[4] = 1;
+    c.setPriorityMap(map);
+    c.setQueues({{1, 0}, {1, 1}, {2, 2}});
+    c.setOffload(QTsnConfiguration::FullOffload);
+    QTsnSchedule s;
+    s.setBaseTime(Q_INT64_C(1765750000000000123));
+    s.setCycleTime(1000000);
+    s.setCycleTimeExtension(5000);
+    s.appendEntry(0x1, 100000, QTsnSchedule::SetAndHold);
+    s.appendEntry(0x2, 300000, QTsnSchedule::SetAndRelease);
+    s.appendEntry(0x4, 600000);
+    c.setSchedule(s);
+    c.setLaunchTimes({{0, 150000, true, true}});
+    QTsnStream control(QStringLiteral("control \"loop\" \\ 1"), QHostAddress(QStringLiteral("239.0.0.1")), 7000, 3,
+                       1000000, 128);
+    control.setMaxLatency(250000);
+    QTsnStream video(QStringLiteral("vidéo"), QHostAddress(QStringLiteral("239.0.0.10")), 5004, 4, 125000, 1400);
+    video.setRole(QTsnStream::Listener);
+    video.setVlanId(3);
+    video.setFramesPerPeriod(2);
+    c.setStreams({control, video});
+    QTsnCreditShaper shaper = QTsnCreditShaper::forStreams({video}, 1000);
+    shaper.setOffloaded(true);
+    c.setCreditShaper(1, shaper);
+    QTsnConfiguration::FramePreemption fp;
+    fp.enabled = true;
+    fp.verify = false;
+    fp.verifyTime = 20;
+    fp.minimumFragmentSize = 188;
+    fp.preemptibleClasses = {2};
+    c.setFramePreemption(fp);
+    return c;
+}
+
+} // namespace
+
+// What the planner wrote for richConfiguration(): set NT_TSNPLANNER_UPDATE=1 to write it again.
+#include "tsnplanner_rich_plan.inc"
+
+namespace {
+
+void testCppHeader() {
+    CHECK(cppFunctionName(QStringLiteral("/plans/vehicle-eth0.json")) == QStringLiteral("vehicleEth0TsnConfiguration"));
+    CHECK(cppFunctionName(QStringLiteral("Line 3 .json")) == QStringLiteral("line3TsnConfiguration"));
+    CHECK(cppFunctionName(QStringLiteral("2024.json")) == QStringLiteral("plan2024TsnConfiguration"));
+    CHECK(cppFunctionName(QString()) == QStringLiteral("tsnConfiguration"));
+
+    const QTsnConfiguration rich = richConfiguration();
+    const QString header =
+        cppHeader(rich, QStringLiteral("richTsnConfiguration"), QStringLiteral("the planner's test"));
+    if (qEnvironmentVariableIsSet("NT_TSNPLANNER_UPDATE")) {
+        QFile out(QStringLiteral(NT_TSNPLANNER_RICH_PLAN));
+        CHECK(out.open(QIODevice::WriteOnly) && out.write(header.toUtf8()) > 0);
+    }
+    QFile golden(QStringLiteral(NT_TSNPLANNER_RICH_PLAN));
+    CHECK(golden.open(QIODevice::ReadOnly));
+    CHECK(QString::fromUtf8(golden.readAll()) == header);
+    // The header, compiled into this test, builds the same configuration.
+    CHECK(richTsnConfiguration() == rich);
+    CHECK(richTsnConfiguration().isValid());
+    CHECK(header.contains(QStringLiteral("schedule.setBaseTime(Q_INT64_C(1765750000000000123));")));
+    CHECK(header.contains(QStringLiteral("QStringLiteral(\"control \\\"loop\\\" \\\\ 1\")")));
+
+    // The example plan: the C++ tab shows it, under the name of its file.
+    MainWindow window;
+    CHECK(window.cppText().contains(QStringLiteral("inline QTsnConfiguration tsnConfiguration() {")));
+    CHECK(window.cppView()->toPlainText() == window.cppText());
+    CHECK(window.cppText().contains(QStringLiteral("schedule.appendEntry(0x1, 14000);")));
+    window.tabs()->setCurrentWidget(window.cppView());
+    CHECK(window.chapterForCurrentTab() == QStringLiteral("linux.html"));
+}
 
 void testPlanner() {
     CHECK(guardBand(1000) == 12336); // 1542 bytes on the wire at 1 Gbit/s
@@ -85,6 +167,91 @@ void testPlanner() {
     moveBoundary(&shortWindow, 0, -12000);
     tight.setSchedule(shortWindow);
     CHECK(plannerWarnings(tight, 1000).join(QLatin1Char('\n')).contains(QStringLiteral("traffic class 0 is open")));
+}
+
+void testPreemptionPlanning() {
+    // The longest piece of a preempted frame: 60 + 4 + 63 bytes, the preamble and the gap, 147 bytes at 1 Gbit/s.
+    CHECK(preemptionGuardBand(1000, 60) == 1176);
+    CHECK(preemptionGuardBand(1000, 252) == 2712);
+    CHECK(preemptionGuardBand(0, 60) == 0);
+
+    QTsnConfiguration c = MainWindow::exampleConfiguration();
+    CHECK(guardBand(c, 0, 1000) == 12336); // preemption off
+    QTsnConfiguration::FramePreemption fp;
+    fp.enabled = true;
+    fp.preemptibleClasses = {2}; // best effort, the class without streams
+    c.setFramePreemption(fp);
+    c.setOffload(QTsnConfiguration::FullOffload);
+    CHECK(guardBand(c, 0, 1000) == 1176);
+    CHECK(guardBand(c, 1, 1000) == 1176);
+    CHECK(guardBand(c, 2, 1000) == 12336); // a preemptible class waits for whole frames
+    QString error;
+    const QTsnSchedule s = sizedSchedule(c, 1000000, 1000, &error);
+    CHECK(s.entries().size() == 3);
+    if (s.entries().size() == 3) {
+        CHECK(s.entries().at(0).interval == 3000);  // 1.36 + 1.18 µs, rounded up
+        CHECK(s.entries().at(1).interval == 94000); // 92.29 + 1.18 µs
+    }
+    // With best effort express, its full frames can still run into a window.
+    fp.preemptibleClasses = {1};
+    c.setFramePreemption(fp);
+    CHECK(guardBand(c, 0, 1000) == 12336);
+    // A window long enough with preemption is too short without it.
+    fp.preemptibleClasses = {2};
+    c.setFramePreemption(fp);
+    c.setSchedule(s);
+    CHECK(!plannerWarnings(c, 1000).join(QLatin1Char('\n')).contains(QStringLiteral("is open")));
+    c.setFramePreemption({});
+    CHECK(plannerWarnings(c, 1000).join(QLatin1Char('\n')).contains(QStringLiteral("traffic class 0 is open")));
+}
+
+void testPreemptionControls() {
+    MainWindow window;
+    window.show();
+    QCoreApplication::processEvents();
+    CHECK(window.preemptibleChecks().size() == 3);
+    CHECK(!window.preemptionCheck()->isChecked());
+    CHECK(!window.preemptibleChecks().at(0)->isEnabled());
+    // Turning it on makes the class without streams preemptible; the example already uses full offload.
+    window.preemptionCheck()->setChecked(true);
+    QTsnConfiguration::FramePreemption fp = window.configuration().framePreemption();
+    CHECK(fp.enabled);
+    CHECK(fp.preemptibleClasses == QList<int>({2}));
+    CHECK(window.preemptibleChecks().at(2)->isChecked() && window.preemptibleChecks().at(0)->isEnabled());
+    CHECK(window.problems().isEmpty());
+    // Preemption is the MAC's work: with software scheduling it is a problem.
+    QTsnConfiguration software = window.configuration();
+    software.setOffload(QTsnConfiguration::SoftwareScheduling);
+    window.setConfiguration(software);
+    CHECK(window.problems().join(QLatin1Char('\n')).contains(QStringLiteral("full offload")));
+    software.setOffload(QTsnConfiguration::FullOffload);
+    window.setConfiguration(software);
+    CHECK(window.problems().isEmpty());
+    // The boxes, verification and the fragment size go into the configuration.
+    window.preemptibleChecks().at(1)->setChecked(true);
+    CHECK(window.configuration().framePreemption().preemptibleClasses == QList<int>({1, 2}));
+    window.preemptionVerifyCheck()->setChecked(false);
+    CHECK(!window.configuration().framePreemption().verify);
+    window.fragmentSizeBox()->setCurrentIndex(2);
+    CHECK(window.configuration().framePreemption().minimumFragmentSize == 188);
+    const QString commands = window.trafficControlText();
+    CHECK(commands.contains(QStringLiteral("ethtool --set-mm eth0 pmac-enabled on tx-enabled on verify-enabled off "
+                                           "verify-time 10 tx-min-frag-size 188")));
+    CHECK(commands.contains(QStringLiteral(" fp E P P ")));
+    auto *note = window.findChild<QLabel *>(QStringLiteral("preemptionNote"));
+    CHECK(note && note->text().contains(QStringLiteral("12.336 µs")));
+    // More classes, more boxes; fewer, fewer.
+    QTsnConfiguration four = window.configuration();
+    four.setTrafficClassCount(4);
+    four.setQueues({{1, 0}, {1, 1}, {1, 2}, {1, 3}});
+    window.setConfiguration(four);
+    CHECK(window.preemptibleChecks().size() == 4);
+    CHECK(!window.preemptibleChecks().at(3)->isChecked());
+    // Off again: the boxes are kept but greyed, and no ethtool command is made.
+    window.preemptionCheck()->setChecked(false);
+    CHECK(!window.configuration().framePreemption().enabled);
+    CHECK(!window.preemptibleChecks().at(1)->isEnabled());
+    CHECK(!window.trafficControlText().contains(QStringLiteral("ethtool")));
 }
 
 void testWindow() {
@@ -455,7 +622,10 @@ void testMapGridLayout(const QString &style) {
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     testPlanner();
+    testPreemptionPlanning();
     testWindow();
+    testPreemptionControls();
+    testCppHeader();
     testMapGridLayout(QStringLiteral("Fusion"));
     testMapGridLayout(QStringLiteral("NtAdwaita"));
     if (g_failures) {

@@ -572,7 +572,8 @@ tool bars, docks and widgets, drives it (select, keys, dialogs) and grabs pictur
   `writeSettings()`; `testSettings`), the recent file groups, the What's This and tool tip texts (`testHelp`), and
   Help > Manual opens https://open-nt.github.io/Nt6/ntlinguist.html. It installs `org.open_nt.ntlinguist.desktop`
   (`MimeType=text/vnd.trolltech.linguist`, the TS type that shared-mime-info already has) and an icon of its own,
-  `assets/linguist-icons/ntlinguist.svg` (drawn by `make_app_icon.py`, hicolor scalable), also the window icon. The
+  `assets/tool-icons/ntlinguist.svg` (drawn like the Nt logo by `make_tool_icons.py`, hicolor scalable), also the
+  window icon. The
   tints and the box margin follow `linguist`. Nt Widgets fixes on the way: the buttons of a tool bar and of a dock
   title take no focus (the first tool button had the focus frame), a tool button takes its action's What's This text,
   and in What's This mode a click on a menu item shows the item's text instead of triggering it.

@@ -1,8 +1,9 @@
 // MIT License - see LICENSE
 //
-// The Nt logo (assets/nt-logo.svg) as the window icon of the Nt desktop tools (ntlinguist, ntdesigner, ntgltfview),
-// which a desktop's dock and task bar show when no installed desktop entry names one. A tool compiles the logo in at
-// :/nt/logo/nt-logo.svg with nt_add_resources() and links with Nt SVG.
+// The window icon of the Nt desktop tools (ntlinguist, ntdesigner, ntgltfview), which a desktop's dock and task bar
+// show when no installed desktop entry names one: the tool's own icon, drawn like the Nt logo (assets/tool-icons), or
+// the Nt logo (assets/nt-logo.svg). nt_add_tool_logo() in CMakeLists.txt compiles them in at :/nt/logo/ and names the
+// tool's own one in NT_APP_ICON; the tool links with Nt SVG.
 #pragma once
 
 #include <QtGui/qicon.h>
@@ -12,9 +13,14 @@
 
 namespace NtTools {
 
-// The logo drawn \a size logical pixels square at the device pixel ratio \a ratio; a null pixmap without the resource.
+// The tool's icon, or the logo, drawn \a size logical pixels square at the device pixel ratio \a ratio; a null pixmap
+// without the resource.
 inline QPixmap ntLogoPixmap(int size, qreal ratio = 1.0) {
+#ifdef NT_APP_ICON
+    QSvgRenderer renderer(QStringLiteral(NT_APP_ICON));
+#else
     QSvgRenderer renderer(QStringLiteral(":/nt/logo/nt-logo.svg"));
+#endif
     if (!renderer.isValid())
         return {};
     const int extent = qRound(size * ratio);
@@ -28,7 +34,7 @@ inline QPixmap ntLogoPixmap(int size, qreal ratio = 1.0) {
     return pixmap;
 }
 
-// The logo at the sizes of a title bar, a task bar, a dock and a launcher.
+// The tool's icon, or the logo, at the sizes of a title bar, a task bar, a dock and a launcher.
 inline QIcon ntLogoIcon() {
     QIcon icon;
     for (int extent : {16, 22, 24, 32, 48, 64, 128, 256}) {

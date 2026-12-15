@@ -129,6 +129,9 @@ QList<std::pair<qint64, qint64>> windows(const QTsnSchedule &schedule, int traff
 
 QStringList plannerWarnings(const QTsnConfiguration &configuration, qint64 linkSpeed) {
     QStringList warnings;
+    if (configuration.framePreemption().preemptibleClasses &&
+        configuration.offload() != QTsnConfiguration::FullOffload)
+        warnings << QStringLiteral("frame preemption needs full offload: the MAC preempts frames, not the kernel");
     const QTsnSchedule schedule = configuration.schedule();
     if (schedule.isEmpty())
         return warnings;

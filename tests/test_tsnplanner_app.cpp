@@ -232,8 +232,8 @@ void testPreemptionControls() {
     window.fragmentSizeBox()->setCurrentIndex(2);
     CHECK(window.configuration().framePreemption().minFragmentSize == 188);
     const QString commands = window.trafficControlText();
-    CHECK(commands.contains(QStringLiteral("ethtool --set-mm eth0 pmac-enabled on tx-enabled on verify-enabled off "
-                                           "verify-time 10 tx-min-frag-size 188")));
+    CHECK(commands.contains(QStringLiteral("ethtool --set-mm eth0 verify-enabled off verify-time 10 tx-min-frag-size 188 "
+                                           "pmac-enabled on tx-enabled on")));
     CHECK(commands.contains(QStringLiteral(" fp E P P ")));
     auto *note = window.findChild<QLabel *>(QStringLiteral("preemptionNote"));
     CHECK(note && note->text().contains(QStringLiteral("12.336 µs")));

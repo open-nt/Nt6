@@ -2457,11 +2457,8 @@ if(TARGET NtDesigner)
 file(GLOB _nt_designer_icons CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons/*.svg)
 nt_add_resources(NtDesigner ntdesignericons PREFIX /nt/designer-icons
     BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons FILES ${_nt_designer_icons})
-<<<<<<< HEAD
 nt_add_tool_logo(ntdesigner)
-=======
 endif()
->>>>>>> 50aea49fb3ccd095d149b89aaf097fb0b2f90581
 
 # Nt Brand Icons: logos of social networks, operating systems and Linux distributions from Simple Icons (CC0, the logos are
 # trademarks of their owners, see third_party/simple-icons), in a library of its own that nothing else in Nt links with. It

@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include <QtTsn/qtsnstatistics.h>
 
+#include <limits>
+
 /*!
     \class QTsnStatistics
     \brief The QTsnStatistics class counts what a real-time thread did, for the event loop to read.
@@ -23,6 +25,10 @@
 
     A snapshot is not taken atomically as a whole: a counter that changes while it is read may be
     one cycle ahead of another.
+
+    On a processor without lock-free 64-bit atomics, such as the Cortex-M7 of the i.MX RT1170, the
+    counters are 32 bits wide: they wrap after about 4.3 billion events, and latencies are capped
+    at about 2.1 seconds.
 
     \differences
     This class is part of Nt only; Qt has no TSN support.
@@ -93,15 +99,17 @@
 void QTsnStatistics::recordCycle(qint64 wakeLatency, quint64 missedCycles) noexcept {
     m_cycles.fetch_add(1, std::memory_order_relaxed);
     if (missedCycles)
-        m_missedCycles.fetch_add(missedCycles, std::memory_order_relaxed);
-    m_lastWakeLatency.store(wakeLatency, std::memory_order_relaxed);
+        m_missedCycles.fetch_add(static_cast<Count>(missedCycles), std::memory_order_relaxed);
+    m_lastWakeLatency.store(clamp(wakeLatency), std::memory_order_relaxed);
     raise(m_maxWakeLatency, wakeLatency);
 }
 
 /*!
     Records that \a frames frames were sent.
 */
-void QTsnStatistics::recordSent(quint64 frames) noexcept { m_framesSent.fetch_add(frames, std::memory_order_relaxed); }
+void QTsnStatistics::recordSent(quint64 frames) noexcept {
+    m_framesSent.fetch_add(static_cast<Count>(frames), std::memory_order_relaxed);
+}
 
 /*!
     Records a frame that was received, \a latency nanoseconds after it was sent, or with a \a latency
@@ -119,7 +127,7 @@ void QTsnStatistics::recordReceived(qint64 latency) noexcept {
 */
 void QTsnStatistics::recordLaunchTimeErrors(quint64 errors) noexcept {
     if (errors)
-        m_launchTimeErrors.fetch_add(errors, std::memory_order_relaxed);
+        m_launchTimeErrors.fetch_add(static_cast<Count>(errors), std::memory_order_relaxed);
 }
 
 /*!
@@ -152,8 +160,13 @@ void QTsnStatistics::reset() noexcept {
     m_maxReceiveLatency.store(0, std::memory_order_relaxed);
 }
 
-void QTsnStatistics::raise(std::atomic<qint64> &maximum, qint64 value) noexcept {
-    qint64 current = maximum.load(std::memory_order_relaxed);
-    while (value > current && !maximum.compare_exchange_weak(current, value, std::memory_order_relaxed)) {
+QTsnStatistics::Time QTsnStatistics::clamp(qint64 value) noexcept {
+    return static_cast<Time>(qBound<qint64>(std::numeric_limits<Time>::min(), value, std::numeric_limits<Time>::max()));
+}
+
+void QTsnStatistics::raise(std::atomic<Time> &maximum, qint64 value) noexcept {
+    const Time v = clamp(value);
+    Time current = maximum.load(std::memory_order_relaxed);
+    while (v > current && !maximum.compare_exchange_weak(current, v, std::memory_order_relaxed)) {
     }
 }

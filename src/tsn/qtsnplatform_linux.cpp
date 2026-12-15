@@ -1,8 +1,9 @@
 // MIT License - see LICENSE
 //
 // Linux: POSIX clocks and PTP hardware clocks (/dev/ptpN as a dynamic POSIX clock), the interface's queues and speed
-// from sysfs, and its timestamping and clock from ethtool.
+// from sysfs, its timestamping and clock from ethtool, and the socket options of launch times and timestamps.
 #include "qtsnplatform_p.h"
+#include "qtsnnetlink_linux_p.h"
 
 #include <QtCore/qdir.h>
 #include <QtCore/qfile.h>
@@ -11,15 +12,23 @@
 #include <cstring>
 #include <ctime>
 #include <fcntl.h>
+#include <linux/errqueue.h>
 #include <linux/ethtool.h>
 #include <linux/net_tstamp.h>
 #include <linux/sockios.h>
 #include <net/if.h>
+#include <netinet/in.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#ifndef SO_TXTIME
+#define SO_TXTIME 61
+#endif
 #include <unistd.h>
 
-QTsnClockData::~QTsnClockData() { QtTsnPrivate::closeClockDevice(fd); }
+QTsnClockData::~QTsnClockData() {
+    if (fd >= 0)
+        ::close(fd);
+}
 
 namespace QtTsnPrivate {
 
@@ -51,9 +60,19 @@ bool fillRequest(const QString &name, ifreq *request) {
 
 } // namespace
 
-int systemClockId() { return CLOCK_TAI; }
+void initSystemClock(QTsnClockData *data) { data->clockId = CLOCK_TAI; }
+
+const QTsnClockData &systemClock() {
+    static const QTsnClockData *const tai = [] {
+        auto *data = new QTsnClockData; // never freed: other static clocks may still read it at exit
+        initSystemClock(data);
+        return data;
+    }();
+    return *tai;
+}
 
 bool openClockDevice(const QString &device, QTsnClockData *data) {
+    data->device = device;
     const int fd = ::open(QFile::encodeName(device).constData(), O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         data->error = QStringLiteral("%1: %2").arg(device, QString::fromLocal8Bit(std::strerror(errno)));
@@ -61,29 +80,39 @@ bool openClockDevice(const QString &device, QTsnClockData *data) {
     }
     data->fd = fd;
     data->clockId = clockIdFromDescriptor(fd);
-    data->device = device;
     data->hardware = true;
     timespec ts{};
     if (::clock_gettime(data->clockId, &ts) != 0) {
         data->error = QStringLiteral("%1 is not a clock: %2").arg(device, QString::fromLocal8Bit(std::strerror(errno)));
+        data->clockId = -1;
         return false;
     }
     return true;
 }
 
-void closeClockDevice(int fd) {
-    if (fd >= 0)
-        ::close(fd);
+bool openInterfaceClock(const QString &name, QTsnClockData *data) {
+    InterfaceInfo info;
+    if (!interfaceInfo(name, &info)) {
+        data->error = QStringLiteral("%1: no such interface").arg(name);
+        return false;
+    }
+    if (info.clockIndex < 0) {
+        data->error = QStringLiteral("%1 has no PTP hardware clock").arg(name);
+        return false;
+    }
+    return openClockDevice(QStringLiteral("/dev/ptp%1").arg(info.clockIndex), data);
 }
 
-qint64 readClock(int clockId) {
+namespace {
+
+qint64 readClockId(int clockId) {
     timespec ts{};
     if (::clock_gettime(clockId, &ts) != 0)
         return -1;
     return static_cast<qint64>(ts.tv_sec) * NanosecondsPerSecond + ts.tv_nsec;
 }
 
-bool sleepUntil(int clockId, qint64 time) {
+bool sleepOn(int clockId, qint64 time) {
     timespec ts{};
     ts.tv_sec = static_cast<time_t>(time / NanosecondsPerSecond);
     ts.tv_nsec = static_cast<long>(time % NanosecondsPerSecond);
@@ -92,6 +121,23 @@ bool sleepUntil(int clockId, qint64 time) {
         rc = ::clock_nanosleep(clockId, TIMER_ABSTIME, &ts, nullptr);
     } while (rc == EINTR);
     return rc == 0;
+}
+
+} // namespace
+
+qint64 readClock(const QTsnClockData &clock) { return clock.clockId == -1 ? -1 : readClockId(clock.clockId); }
+
+bool sleepUntil(const QTsnClockData &clock, qint64 time) {
+    if (clock.clockId == -1)
+        return false;
+    if (!clock.hardware)
+        return sleepOn(clock.clockId, time);
+    // A dynamic clock cannot be slept on: sleep on the TAI clock for the time that matches, which phc2sys keeps close.
+    const qint64 before = readClockId(CLOCK_TAI);
+    const qint64 now = readClockId(clock.clockId);
+    if (before < 0 || now < 0)
+        return false;
+    return sleepOn(CLOCK_TAI, before + (time - now));
 }
 
 QStringList interfaceNames() {
@@ -134,7 +180,13 @@ bool interfaceInfo(const QString &name, InterfaceInfo *info) {
         ts.cmd = ETHTOOL_GET_TS_INFO;
         request.ifr_data = reinterpret_cast<char *>(&ts);
         if (::ioctl(s.fd, SIOCETHTOOL, &request) == 0) {
-            info->timestamping = ts.so_timestamping;
+            const unsigned flags = ts.so_timestamping;
+            info->softwareTimestamps =
+                (flags & SOF_TIMESTAMPING_SOFTWARE) != 0 && (flags & SOF_TIMESTAMPING_RX_SOFTWARE) != 0;
+            info->transmitTimestamps =
+                (flags & SOF_TIMESTAMPING_TX_HARDWARE) != 0 && (flags & SOF_TIMESTAMPING_RAW_HARDWARE) != 0;
+            info->receiveTimestamps =
+                (flags & SOF_TIMESTAMPING_RX_HARDWARE) != 0 && (flags & SOF_TIMESTAMPING_RAW_HARDWARE) != 0;
             info->clockIndex = ts.phc_index;
         }
     }
@@ -160,16 +212,89 @@ bool setHardwareTimestamping(const QString &name, bool transmit, bool receive, Q
     return true;
 }
 
-bool timestampingHasSoftware(unsigned flags) {
-    return (flags & SOF_TIMESTAMPING_SOFTWARE) != 0 && (flags & SOF_TIMESTAMPING_RX_SOFTWARE) != 0;
+bool applyConfiguration(const QTsnConfiguration &configuration, const QString &name, const InterfaceInfo &info,
+                        QString *error) {
+    Q_UNUSED(name);
+    return sendRouteMessages(qdiscMessages(configuration, info.index), true, error);
 }
 
-bool timestampingHasHardwareTransmit(unsigned flags) {
-    return (flags & SOF_TIMESTAMPING_TX_HARDWARE) != 0 && (flags & SOF_TIMESTAMPING_RAW_HARDWARE) != 0;
+bool resetConfiguration(const QString &name, const InterfaceInfo &info, QString *error) {
+    Q_UNUSED(name);
+    return sendRouteMessages({deleteRootQdiscMessage(info.index)}, true, error);
 }
 
-bool timestampingHasHardwareReceive(unsigned flags) {
-    return (flags & SOF_TIMESTAMPING_RX_HARDWARE) != 0 && (flags & SOF_TIMESTAMPING_RAW_HARDWARE) != 0;
+int setPriorityOption(int fd, int priority) {
+    return ::setsockopt(fd, SOL_SOCKET, SO_PRIORITY, &priority, sizeof priority) == 0 ? 0 : errno;
+}
+
+int bindToInterfaceOption(int fd, const QString &name) {
+    const QByteArray n = name.toLocal8Bit();
+    return ::setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, n.constData(), static_cast<socklen_t>(n.size())) == 0 ? 0
+                                                                                                               : errno;
+}
+
+int setLaunchTimeOption(int fd, const QTsnClockData &clock, bool deadlineMode, bool reportErrors) {
+    if (clock.hardware)
+        return EINVAL; // etf schedules by a system clock
+    sock_txtime txtime{};
+    txtime.clockid = clock.clockId;
+    txtime.flags = (deadlineMode ? static_cast<unsigned>(SOF_TXTIME_DEADLINE_MODE) : 0U) |
+                   (reportErrors ? static_cast<unsigned>(SOF_TXTIME_REPORT_ERRORS) : 0U);
+    return ::setsockopt(fd, SOL_SOCKET, SO_TXTIME, &txtime, sizeof txtime) == 0 ? 0 : errno;
+}
+
+int setTimestampingOption(int fd, bool software, bool hardware) {
+    unsigned flags = 0;
+    if (software)
+        flags |= SOF_TIMESTAMPING_RX_SOFTWARE | SOF_TIMESTAMPING_SOFTWARE;
+    if (hardware)
+        flags |= SOF_TIMESTAMPING_RX_HARDWARE | SOF_TIMESTAMPING_RAW_HARDWARE;
+    const int value = static_cast<int>(flags);
+    return ::setsockopt(fd, SOL_SOCKET, SO_TIMESTAMPING, &value, sizeof value) == 0 ? 0 : errno;
+}
+
+qint64 receiveTimestamp(const void *controlMessage) {
+    const auto *message = static_cast<const cmsghdr *>(controlMessage);
+    if (message->cmsg_level != SOL_SOCKET || message->cmsg_type != SO_TIMESTAMPING)
+        return -1;
+    scm_timestamping ts{};
+    std::memcpy(&ts, CMSG_DATA(message), sizeof ts);
+    if (ts.ts[2].tv_sec || ts.ts[2].tv_nsec)
+        return static_cast<qint64>(ts.ts[2].tv_sec) * NanosecondsPerSecond + ts.ts[2].tv_nsec;
+    if (ts.ts[0].tv_sec || ts.ts[0].tv_nsec) {
+        // Software timestamps are by CLOCK_REALTIME; TAI is ahead of it by whole seconds.
+        const qint64 tai = readClockId(CLOCK_TAI) - readClockId(CLOCK_REALTIME);
+        const qint64 seconds = (tai + NanosecondsPerSecond / 2) / NanosecondsPerSecond;
+        return (static_cast<qint64>(ts.ts[0].tv_sec) + seconds) * NanosecondsPerSecond + ts.ts[0].tv_nsec;
+    }
+    return -1;
+}
+
+int takeLaunchTimeErrors(int fd) {
+    int errors = 0;
+    for (;;) {
+        char data[64];
+        iovec iov{data, sizeof data};
+        alignas(cmsghdr) char control[256];
+        msghdr msg{};
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = control;
+        msg.msg_controllen = sizeof control;
+        if (::recvmsg(fd, &msg, MSG_ERRQUEUE | MSG_DONTWAIT) < 0)
+            break;
+        for (cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
+            const bool v4 = c->cmsg_level == SOL_IP && c->cmsg_type == IP_RECVERR;
+            const bool v6 = c->cmsg_level == SOL_IPV6 && c->cmsg_type == IPV6_RECVERR;
+            if (!v4 && !v6)
+                continue;
+            sock_extended_err ee{};
+            std::memcpy(&ee, CMSG_DATA(c), sizeof ee);
+            if (ee.ee_origin == SO_EE_ORIGIN_TXTIME)
+                ++errors;
+        }
+    }
+    return errors;
 }
 
 } // namespace QtTsnPrivate

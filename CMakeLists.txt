@@ -769,6 +769,49 @@ endif()
 nt_set_compile_options(NtDevice)
 endif()
 
+# Nt Tsn (Nt only): time-sensitive networking. QTsnClock (PTP clocks), QTsnCycleTimer, QTsnUdpSocket with launch
+# times, the gate schedule, credit-based shapers and their JSON configuration. Linux installs it as tc qdiscs (taprio,
+# mqprio, etf, cbs) over rtnetlink; Zephyr (CONFIG_NT_TSN) hands it to the Ethernet driver's Qbv, Qav and TXTIME
+# offloads. The platform part is in src/tsn/*_linux.cpp and, for Zephyr, in src/zephyr.
+if((NT_ZEPHYR AND CONFIG_NT_TSN) OR (NOT NT_ZEPHYR AND NOT NT_ANDROID AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+add_library(NtTsn
+    src/tsn/qtsnclock.cpp
+    src/tsn/qtsnconfiguration.cpp
+    src/tsn/qtsncreditshaper.cpp
+    src/tsn/qtsncycletimer.cpp
+    src/tsn/qtsninterface.cpp
+    src/tsn/qtsnmonitor.cpp
+    src/tsn/qtsnschedule.cpp
+    src/tsn/qtsnstatistics.cpp
+    src/tsn/qtsnstream.cpp
+    src/tsn/qtsntrafficcontrol.cpp
+    src/tsn/qtsnudpsocket.cpp
+)
+add_library(Nt::Tsn ALIAS NtTsn)
+target_include_directories(NtTsn
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtTsn>
+        $<INSTALL_INTERFACE:include/nt6/QtTsn>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/tsn
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/network
+)
+target_link_libraries(NtTsn PUBLIC NtCore NtNetwork)
+if(NT_ZEPHYR)
+    target_compile_options(NtTsn PRIVATE ${NT_ZEPHYR_PRIVATE_OPTIONS})
+    target_include_directories(NtTsn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/zephyr)
+    set(_nt_tsn_zephyr_backend src/zephyr/qtsnplatform_zephyr.cpp)
+    target_sources(NtTsn PRIVATE ${_nt_tsn_zephyr_backend})
+    # Zephyr's headers use variadic macros with no arguments, which -Wpedantic reports.
+    set_source_files_properties(${_nt_tsn_zephyr_backend} PROPERTIES COMPILE_OPTIONS -Wno-pedantic)
+else()
+    target_sources(NtTsn PRIVATE
+        src/tsn/qtsnnetlink_linux.cpp
+        src/tsn/qtsnplatform_linux.cpp)
+endif()
+nt_set_compile_options(NtTsn)
+endif()
+
 # Nt Mqtt: the MQTT 3.1, 3.1.1 and 5 client of Qt MQTT, on Nt Network. Zephyr builds it when CONFIG_NT_MQTT asks.
 if(NOT NT_ZEPHYR OR CONFIG_NT_MQTT)
 add_library(NtMqtt
@@ -1985,36 +2028,6 @@ target_include_directories(NtComms
 target_link_libraries(NtComms PUBLIC NtCore NtNetwork)
 nt_set_compile_options(NtComms)
 
-# Nt Tsn (Nt only): time-sensitive networking. QTsnClock (PTP hardware clocks), QTsnCycleTimer, QTsnUdpSocket with
-# launch times, the gate schedule, credit-based shapers and their JSON configuration, installed as Linux tc qdiscs
-# (taprio, mqprio, etf, cbs) over rtnetlink. Linux only for now; the platform part is in src/tsn/*_linux.cpp.
-if(NOT NT_ZEPHYR AND NOT NT_ANDROID AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-add_library(NtTsn
-    src/tsn/qtsnclock.cpp
-    src/tsn/qtsnconfiguration.cpp
-    src/tsn/qtsncreditshaper.cpp
-    src/tsn/qtsncycletimer.cpp
-    src/tsn/qtsninterface.cpp
-    src/tsn/qtsnmonitor.cpp
-    src/tsn/qtsnnetlink_linux.cpp
-    src/tsn/qtsnplatform_linux.cpp
-    src/tsn/qtsnschedule.cpp
-    src/tsn/qtsnstatistics.cpp
-    src/tsn/qtsnstream.cpp
-    src/tsn/qtsnudpsocket.cpp
-)
-add_library(Nt::Tsn ALIAS NtTsn)
-target_include_directories(NtTsn
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtTsn>
-        $<INSTALL_INTERFACE:include/nt6/QtTsn>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/tsn
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/network
-)
-target_link_libraries(NtTsn PUBLIC NtCore NtNetwork)
-nt_set_compile_options(NtTsn)
-endif()
 
 # Nt Twin Network: shares Nt Twin entities between the peers of an Nt Comms session as DIS 7 Entity State PDUs,
 # with the host's model admission checks. It joins the two so that Nt Twin itself needs no network.
@@ -2203,6 +2216,9 @@ endif()
 if(TARGET NtDevice)
 nt_moc_library(NtDevice include/QtDevice)
 endif()
+if(TARGET NtTsn)
+nt_moc_library(NtTsn include/QtTsn)
+endif()
 if(NOT NT_ZEPHYR OR CONFIG_NT_MQTT)
 if(NOT NT_HAVE_TLS)
     set(NT_MOC_DEFINES -DQT_NO_SSL)
@@ -2282,9 +2298,6 @@ nt_moc_library(NtPositioning include/QtPositioning)
 nt_moc_library(NtTextToSpeech include/QtTextToSpeech)
 nt_moc_library(NtTwin include/QtTwin)
 nt_moc_library(NtComms include/QtComms)
-if(TARGET NtTsn)
-nt_moc_library(NtTsn include/QtTsn)
-endif()
 nt_moc_library(NtTwinNetwork include/QtTwinNetwork)
 nt_moc_library(NtMultimedia include/QtMultimedia)
 nt_moc_library(NtMultimediaWidgets include/QtMultimediaWidgets)
@@ -2431,9 +2444,11 @@ if(NOT NT_ZEPHYR AND TARGET NtGui)
 endif()
 
 # The widget box icons, drawn by assets/designer-icons/make_icons.py, are compiled in and drawn with Nt SVG.
+if(TARGET NtDesigner)
 file(GLOB _nt_designer_icons CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons/*.svg)
 nt_add_resources(NtDesigner ntdesignericons PREFIX /nt/designer-icons
     BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons FILES ${_nt_designer_icons})
+endif()
 
 # Nt Brand Icons: logos of social networks, operating systems and Linux distributions from Simple Icons (CC0, the logos are
 # trademarks of their owners, see third_party/simple-icons), in a library of its own that nothing else in Nt links with. It

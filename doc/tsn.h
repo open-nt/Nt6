@@ -14,7 +14,8 @@
     (IEEE 802.1AS); each port opens and closes a gate for each traffic class on a schedule that
     repeats every cycle (IEEE 802.1Qbv); classes of audio and video are spread out by credit-based
     shapers (IEEE 802.1Qav); and a frame can carry the moment it should leave. Nt Tsn gives an
-    application all of that. Link with \c Nt::Tsn; it is Nt only, as Qt has no TSN support.
+    application all of that, on Linux and on Zephyr. Link with \c Nt::Tsn; it is Nt only, as Qt
+    has no TSN support.
 
     New to TSN? \l{Time-Sensitive Networking Explained} introduces the ideas, the standards and
     their benefits before this page puts them to work.
@@ -74,10 +75,29 @@
 
     \section2 The platform layer
 
-    Everything that depends on the operating system sits behind one private interface, in
-    \c{src/tsn/*_linux.cpp}: POSIX and PTP clocks, ethtool and sysfs queries, the rtnetlink
-    messages of the qdiscs, and the socket options. A Zephyr port provides the same functions for
-    microcontrollers, which is how the same application code will run on Linux and on an RTOS.
+    Everything that depends on the operating system sits behind one private interface: clocks,
+    interface queries, installing a configuration and the socket options. The same application code
+    runs on both platforms:
+
+    \table
+    \header \li Part \li Linux \li Zephyr (\c CONFIG_NT_TSN)
+    \row \li Network time
+         \li \c CLOCK_TAI, kept in step by ptp4l and phc2sys, or a NIC's \c{/dev/ptpN}
+         \li The Ethernet driver's PTP clock, kept in step by Zephyr's gPTP
+    \row \li Installing a configuration
+         \li tc qdiscs (taprio, mqprio, etf, cbs) over rtnetlink; a schedule runs in software or in the NIC
+         \li The driver's 802.1Qbv, 802.1Qav and TXTIME offloads, through Ethernet management requests;
+             no software scheduler
+    \row \li Priority map
+         \li Set by the configuration
+         \li Fixed when Zephyr is built (\c CONFIG_NET_TC_TX_COUNT); apply() checks it
+    \row \li Launch time
+         \li \c SO_TXTIME by \c CLOCK_TAI, with drop reports
+         \li \c SO_TXTIME by the PTP clock, on drivers with \c ETHERNET_TXTIME; no drop reports
+    \row \li Source \li \c{src/tsn/*_linux.cpp} \li \c{src/zephyr/qtsnplatform_zephyr.cpp}
+    \endtable
+
+    \l{Nt on Zephyr} has the Kconfig options.
 
     \section1 Configuring an interface
 
@@ -145,6 +165,11 @@
     \row \li Intel i225, i226 \li gPTP and the whole schedule in hardware: \c FullOffload.
     \row \li NXP i.MX 95 (NETC) \li gPTP, and \c taprio and \c cbs offloaded to the ENETC ports
              and the NETC switch, on the Cortex-A55 under Linux: \c FullOffload.
+    \row \li NXP i.MX RT1170, Zephyr \li gPTP on its ENET controllers with Zephyr's gPTP; the
+             schedule is kept by the real-time thread, as Zephyr 4.5's driver offloads none of
+             802.1Qbv, 802.1Qav or launch time.
+    \row \li NXP i.MX RT1180, i.MX 95 (Cortex-M), Zephyr \li 802.1Qbv on the DSA ports of the NETC
+             switch (\c CONFIG_NET_QBV).
     \row \li NVIDIA Jetson AGX Orin \li gPTP on the MGBE (10GbE) port with linuxptp. Its driver
              sets scheduled traffic through a private ioctl rather than tc, so Nt Tsn runs the
              schedule in software there.
@@ -152,10 +177,9 @@
 
     \section1 Plans
 
-    This is the first stage, on Linux. Next come a Zephyr backend (NXP i.MX RT1170, and the
-    Cortex-M7 of the i.MX 95) over Zephyr's gPTP and Ethernet Qav and Qbv, the configuration of TSN
-    switches over NETCONF and YANG (802.1Qcc), tools to plan schedules and streams and to watch them
-    run, and a backend for the TSN ioctl of the Jetson AGX Orin's \c nvethernet driver.
+    Linux and Zephyr are done. Next come the configuration of TSN switches over NETCONF and YANG
+    (802.1Qcc), tools to plan schedules and streams and to watch them run, and a backend for the TSN
+    ioctl of the Jetson AGX Orin's \c nvethernet driver.
 
     \sa {Time-Sensitive Networking Explained}, {Nt Tsn C++ Classes}
 */

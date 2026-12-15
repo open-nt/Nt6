@@ -38,9 +38,11 @@ using namespace QtTsnPrivate;
     memory locked, or the wake-up latency will be that of an ordinary thread.
 
     \differences
-    This class is part of Nt only; Qt has no TSN support. A hardware clock cannot be slept on
-    directly, so the timer sleeps on the system's TAI clock for the matching time; phc2sys must keep
-    the two in step.
+    This class is part of Nt only; Qt has no TSN support. On Linux a hardware clock cannot be slept
+    on directly, so the timer sleeps on the system's TAI clock for the matching time; phc2sys must
+    keep the two in step. On Zephyr the timer sleeps in kernel ticks until shortly before the cycle
+    (\c CONFIG_NT_TSN_SPIN_US) and then polls the PTP clock, so a finer \c
+    CONFIG_SYS_CLOCK_TICKS_PER_SEC costs less CPU.
     \enddifferences
 
     \sa QTsnClock, QTsnSchedule, QTsnStatistics
@@ -149,18 +151,8 @@ qint64 QTsnCycleTimer::waitForNextCycle() {
     }
     // A thread late for this cycle, but by less than a whole cycle, works on it at once.
     const qint64 target = m_next + m_phaseOffset;
-    if (target > now) {
-        const int id = m_clock.nativeClockId();
-        bool slept = false;
-        if (m_clock.isHardwareClock()) {
-            const qint64 offset = m_clock.offsetFromSystemClock();
-            slept = sleepUntil(systemClockId(), target - offset);
-        } else {
-            slept = sleepUntil(id, target);
-        }
-        if (!slept)
-            return -1;
-    }
+    if (target > now && !QtTsnPrivate::sleepUntil(*m_clock.d, target))
+        return -1;
     const qint64 woke = m_clock.now();
     const qint64 latency = qMax<qint64>(0, woke - target);
     const qint64 cycle = m_next;

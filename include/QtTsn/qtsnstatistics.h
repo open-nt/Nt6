@@ -31,14 +31,23 @@ public:
     void reset() noexcept;
 
 private:
-    static void raise(std::atomic<qint64> &maximum, qint64 value) noexcept;
+    // Where 64-bit atomics need a lock or a library call, as on Cortex-M, the counters are 32 bits wide.
+#if ATOMIC_LLONG_LOCK_FREE == 2
+    using Count = quint64;
+    using Time = qint64;
+#else
+    using Count = quint32;
+    using Time = qint32;
+#endif
+    static void raise(std::atomic<Time> &maximum, qint64 value) noexcept;
+    static Time clamp(qint64 value) noexcept;
 
-    std::atomic<quint64> m_cycles{0};
-    std::atomic<quint64> m_missedCycles{0};
-    std::atomic<quint64> m_framesSent{0};
-    std::atomic<quint64> m_framesReceived{0};
-    std::atomic<quint64> m_launchTimeErrors{0};
-    std::atomic<qint64> m_lastWakeLatency{0};
-    std::atomic<qint64> m_maxWakeLatency{0};
-    std::atomic<qint64> m_maxReceiveLatency{0};
+    std::atomic<Count> m_cycles{0};
+    std::atomic<Count> m_missedCycles{0};
+    std::atomic<Count> m_framesSent{0};
+    std::atomic<Count> m_framesReceived{0};
+    std::atomic<Count> m_launchTimeErrors{0};
+    std::atomic<Time> m_lastWakeLatency{0};
+    std::atomic<Time> m_maxWakeLatency{0};
+    std::atomic<Time> m_maxReceiveLatency{0};
 };

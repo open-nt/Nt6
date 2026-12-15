@@ -1,0 +1,6 @@
+Updating 'app_de.ts'...
+    Found 37 source text(s) (9 new and 28 already existing)
+    Kept 5 obsolete entries
+--- stderr
+main.cxx:42: Setting translation IDs using //= or #= is deprecated and will be removed in the upcoming versions.
+main.cxx:60: Class 'NoMacro' lacks Q_OBJECT macro

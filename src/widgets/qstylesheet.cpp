@@ -6,11 +6,14 @@
 #include <QtGui/qpainter.h>
 #include <QtGui/qpainterpath.h>
 #include <QtWidgets/qabstractbutton.h>
+#include <QtWidgets/qabstractscrollarea.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qdialog.h>
 #include <QtWidgets/qframe.h>
+#include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qmainwindow.h>
 #include <QtWidgets/qpushbutton.h>
+#include <QtWidgets/qtoolbutton.h>
 #include <QtWidgets/qstatusbar.h>
 
 #include <algorithm>
@@ -267,6 +270,12 @@ void apply(const Declaration &d, StyleSheetRule *rule) {
     } else if (p == QLatin1String("background") || p == QLatin1String("background-color")) {
         if (const auto c = colorOf(d.value))
             rule->background = *c;
+    } else if (p == QLatin1String("selection-background-color")) {
+        if (const auto c = colorOf(d.value))
+            rule->selectionBackground = *c;
+    } else if (p == QLatin1String("selection-color")) {
+        if (const auto c = colorOf(d.value))
+            rule->selectionColor = *c;
     } else if (p == QLatin1String("border")) {
         applyBorder(d.value, rule);
     } else if (p == QLatin1String("border-color")) {
@@ -336,7 +345,8 @@ void apply(const Declaration &d, StyleSheetRule *rule) {
 // The widgets that draw a box of their own for a sheet; others, as in Qt, only do so when subclassed to.
 bool drawsBox(const QWidget *widget) {
     return widget->metaObject() == &QWidget::staticMetaObject || qobject_cast<const QFrame *>(widget) ||
-           qobject_cast<const QPushButton *>(widget) || qobject_cast<const QDialog *>(widget) ||
+           qobject_cast<const QPushButton *>(widget) || qobject_cast<const QToolButton *>(widget) ||
+           qobject_cast<const QDialog *>(widget) ||
            qobject_cast<const QMainWindow *>(widget) || qobject_cast<const QStatusBar *>(widget) ||
            widget->testAttribute(Qt::WA_StyledBackground);
 }
@@ -433,17 +443,32 @@ void WidgetAccess::polishStyleSheet(QWidget *widget) {
             widget->update();
     }
     const StyleSheetRule rule = styleSheetRule(widget, false);
-    const bool boxed = !qobject_cast<QPushButton *>(widget) && drawsBox(widget) && !rule.boxMargins().isNull();
-    if (!rule.color && !rule.hasFont() && !boxed)
+    // The buttons place their label themselves.
+    const bool boxed = !qobject_cast<QPushButton *>(widget) && !qobject_cast<QToolButton *>(widget) &&
+                       drawsBox(widget) && !rule.boxMargins().isNull();
+    // As in Qt, the background of a line edit, and of a scroll area (an item view, a text edit), whose viewport
+    // shows it, is the Base of the palette, which these paint.
+    const bool base = rule.background && (qobject_cast<QAbstractScrollArea *>(widget) != nullptr ||
+                                          qobject_cast<QLineEdit *>(widget) != nullptr);
+    const bool recolour = rule.color || rule.selectionBackground || rule.selectionColor || base;
+    if (!recolour && !rule.hasFont() && !boxed)
         return;
     auto saved = std::make_unique<StyleSheetSaved>();
-    if (rule.color) {
+    if (recolour) {
         saved->paletteChanged = true;
         saved->paletteSet = d.paletteSet;
         saved->palette = d.paletteSet ? d.palette : widget->palette();
         QPalette palette = widget->palette();
-        for (const QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
-            palette.setColor(role, *rule.color);
+        if (rule.color) {
+            for (const QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+                palette.setColor(role, *rule.color);
+        }
+        if (base)
+            palette.setColor(QPalette::Base, *rule.background);
+        if (rule.selectionBackground)
+            palette.setColor(QPalette::Highlight, *rule.selectionBackground);
+        if (rule.selectionColor)
+            palette.setColor(QPalette::HighlightedText, *rule.selectionColor);
         widget->setPalette(palette);
     }
     if (rule.hasFont()) {

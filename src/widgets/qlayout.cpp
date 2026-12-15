@@ -278,7 +278,7 @@ void QLayout::reparentChildWidgets() {
     \value SetMinimumSize The minimum size of the widget is the minimum size of the layout.
     \value SetFixedSize The widget has the size hint of the layout, and cannot be resized.
     \value SetMaximumSize The maximum size of the widget is the maximum size of the layout.
-    \value SetMinMaxSize Both the minimum and the maximum size of the widget follow the layout.
+    \value SetMinAndMaxSize Both the minimum and the maximum size of the widget follow the layout.
 */
 
 /*!
@@ -351,7 +351,7 @@ bool QLayout::activate() {
         case SetMaximumSize:
             setMax(pick(top->totalMaximumSize()));
             break;
-        case SetMinMaxSize:
+        case SetMinAndMaxSize:
             setMin(pick(top->totalMinimumSize()));
             setMax(pick(top->totalMaximumSize()));
             break;
@@ -404,8 +404,9 @@ void QLayout::invalidate() {
     if (w && !m_d->pending) {
         m_d->pending = true;
         QCoreApplication::postEvent(w, new QEvent(QEvent::LayoutRequest));
-        // Where a height depends on a width, what changed inside may change how high the widget has to be.
-        if (!w->isWindow() && hasHeightForWidth())
+        // The size hint of the widget is that of its layout: the layout around the widget does its work again too,
+        // as in Qt, where invalidating a layout invalidates those up to the window.
+        if (!w->isWindow())
             w->updateGeometry();
     }
 }

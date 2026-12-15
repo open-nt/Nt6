@@ -6,6 +6,7 @@
 /*!
     \page nt-qml-language.html
     \title Using Nt QML
+    \ingroup guides
     \brief How to declare objects in QML documents, bind their properties, and give QML your C++ types.
 
     QML describes a tree of objects: their properties, the bindings that keep properties up to date, and

@@ -19,10 +19,11 @@ class QWizardPage;
 class QWizard : public QDialog {
     Q_OBJECT
     Q_PROPERTY(WizardStyle wizardStyle READ wizardStyle WRITE setWizardStyle)
-    Q_PROPERTY(int startId READ startId WRITE setStartId)
-    Q_PROPERTY(int currentId READ currentId WRITE setCurrentId NOTIFY currentIdChanged)
+    Q_PROPERTY(WizardOptions options READ options WRITE setOptions)
     Q_PROPERTY(Qt::TextFormat titleFormat READ titleFormat WRITE setTitleFormat)
     Q_PROPERTY(Qt::TextFormat subTitleFormat READ subTitleFormat WRITE setSubTitleFormat)
+    Q_PROPERTY(int startId READ startId WRITE setStartId)
+    Q_PROPERTY(int currentId READ currentId WRITE setCurrentId NOTIFY currentIdChanged)
 public:
     enum WizardButton {
         BackButton,
@@ -67,6 +68,8 @@ public:
         NoCancelButtonOnLastPage = 0x00010000
     };
     Q_DECLARE_FLAGS(WizardOptions, WizardOption)
+    Q_ENUM(WizardOption)
+    Q_FLAG(WizardOptions)
 
     explicit QWizard(QWidget *parent = nullptr, Qt::WindowFlags flags = Qt::WindowFlags());
     ~QWizard() override;

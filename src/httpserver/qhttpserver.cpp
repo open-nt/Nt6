@@ -23,6 +23,7 @@
 /*!
     \page nt-httpserver.html
     \title Using Nt HTTP Server
+    \ingroup guides
     \brief Serving HTTP from an application: routes with typed path arguments, responses, streaming, HTTPS and local sockets.
 
     Link \c Nt::HttpServer (or \c Nt6::HttpServer from an installed package)

@@ -1,3 +1,4 @@
+#include <QtCore/QtCore>
 #include "qabstractsocket.h"
 #include "qauthenticator.h"
 #include "qhostaddress.h"

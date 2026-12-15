@@ -1,3 +1,4 @@
+#include <QtGui/QtGui>
 #include "qabstractbutton.h"
 #include "qabstractitemdelegate.h"
 #include "qabstractitemview.h"

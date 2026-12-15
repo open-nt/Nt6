@@ -6,6 +6,7 @@
 /*!
     \page resources.html
     \title The Nt Resource System
+    \ingroup start
     \brief Compiling files into a program with ntrcc and reading them with QFile.
 
     Resources are files, such as icons, translations or default settings,

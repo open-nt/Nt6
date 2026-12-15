@@ -9,6 +9,8 @@
 #include <QtGui/qstylehints.h>
 #include <QtGui/qwindow.h>
 #include <QtWidgets/qapplication.h>
+#include <QtWidgets/qboxlayout.h>
+#include <QtWidgets/qcheckbox.h>
 #include <QtGui/qpainter.h>
 #include <QtGui/qpixmap.h>
 #include <QtWidgets/qcombobox.h>
@@ -31,6 +33,8 @@
 #include <QtWidgets/qplaintextedit.h>
 #include <QtWidgets/qsizegrip.h>
 #include <QtWidgets/qstatusbar.h>
+#include <QtWidgets/qstyle.h>
+#include <QtWidgets/qstylefactory.h>
 #include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtoolbutton.h>
 
@@ -123,6 +127,21 @@ void testToolButtonAction() {
 
 void testToolBar() {
     QWidget top;
+    {
+        // actions connected to a receiver: a slot by name, a member function, with or without an icon
+        QToolBar other;
+        QCheckBox box;
+        QAction *byName = other.addAction("Toggle", &box, SLOT(toggle()));
+        QAction *byMember = other.addAction(QIcon(), "Toggle too", &box, &QCheckBox::toggle);
+        CHECK(byName->parent() == &other && byMember->text() == QString("Toggle too"));
+        byName->trigger();
+        CHECK(box.isChecked());
+        byMember->trigger();
+        CHECK(!box.isChecked());
+        other.addAction("Again", &box, &QCheckBox::toggle)->trigger();
+        other.addAction(QIcon(), "Named", &box, SLOT(toggle()))->trigger();
+        CHECK(!box.isChecked() && other.actions().size() == 4);
+    }
     QToolBar bar("Edit", &top);
     CHECK(bar.windowTitle() == QString("Edit") && bar.toggleViewAction()->text() == QString("Edit"));
     CHECK(bar.isMovable() && bar.allowedAreas() == Qt::AllToolBarAreas && bar.orientation() == Qt::Horizontal &&
@@ -452,26 +471,32 @@ void testMainWindow() {
     window.addDockWidget(Qt::RightDockWidgetArea, right);
     window.addDockWidget(Qt::BottomDockWidgetArea, bottom, Qt::Horizontal);
     settle(&window);
+    // A gap of the separator extent lies between a dock area and the centre, and between the docks of an area: the
+    // user drags it to resize them.
+    const int gap = window.style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, &window);
+    CHECK(gap == 6); // Fusion's, as in Qt
     CHECK(locations == QList<int>({Qt::LeftDockWidgetArea}) && left->parentWidget() == &window);
     CHECK(window.dockWidgetArea(left) == Qt::LeftDockWidgetArea &&
           window.dockWidgetArea(bottom) == Qt::BottomDockWidgetArea);
     CHECK(left->geometry().left() == side->geometry().right() + 1 &&
-          central->geometry().left() == left->geometry().right() + 1);
-    CHECK(right->geometry().left() == central->geometry().right() + 1 && right->geometry().right() == 599);
+          central->geometry().left() == left->geometry().right() + 1 + gap);
+    CHECK(window.isSeparator(QPoint(left->geometry().right() + 3, left->geometry().center().y())));
+    CHECK(!window.isSeparator(left->geometry().center()) && !window.isSeparator(central->geometry().center()));
+    CHECK(right->geometry().left() == central->geometry().right() + 1 + gap && right->geometry().right() == 599);
     CHECK(bottom->geometry().left() == side->geometry().right() + 1 && bottom->geometry().right() == 599 &&
           bottom->geometry().bottom() == low->geometry().top() - 1);
-    CHECK(left->geometry().bottom() == bottom->geometry().top() - 1);
+    CHECK(left->geometry().bottom() == bottom->geometry().top() - 1 - gap);
     // Two docks in one area share it
     auto *left2 = new QDockWidget("Left 2");
     window.addDockWidget(Qt::LeftDockWidgetArea, left2);
     settle(&window);
-    CHECK(left2->geometry().top() == left->geometry().bottom() + 1 &&
+    CHECK(left2->geometry().top() == left->geometry().bottom() + 1 + gap &&
           left2->geometry().left() == left->geometry().left());
     // A dock area is no wider than the maximum width of its dock: the central widget takes the rest
     right->setWidget(new QLabel("a right side with a long text that wants a wide dock"));
     right->setMaximumWidth(60);
     settle(&window);
-    CHECK(right->geometry().width() == 60 && central->geometry().right() == right->geometry().left() - 1);
+    CHECK(right->geometry().width() == 60 && central->geometry().right() == right->geometry().left() - 1 - gap);
     right->setMaximumWidth(QWIDGETSIZE_MAX);
     // Moving a dock to another area
     window.addDockWidget(Qt::TopDockWidgetArea, left2);
@@ -535,18 +560,11 @@ void testDockWidget() {
           (QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable));
     CHECK(dock->allowedAreas() == Qt::AllDockWidgetAreas && dock->isAreaAllowed(Qt::TopDockWidgetArea) &&
           !dock->isFloating());
-    CHECK(content->geometry().top() > 10 && content->geometry().left() >= 1);
+    CHECK(content->geometry().top() > 10 && content->geometry().left() >= 0);
 
     // The title bar has a close and a float button
-    QList<QToolButton *> buttons = dock->findChildren<QToolButton *>();
-    QToolButton *closeButton = nullptr;
-    QToolButton *floatButton = nullptr;
-    for (QToolButton *b : buttons) {
-        if (b->text() == QString("x"))
-            closeButton = b;
-        if (b->text() == QString("+"))
-            floatButton = b;
-    }
+    auto *closeButton = dock->findChild<QToolButton *>(QStringLiteral("qt_dockwidget_closebutton"));
+    auto *floatButton = dock->findChild<QToolButton *>(QStringLiteral("qt_dockwidget_floatbutton"));
     CHECK(closeButton && floatButton && !closeButton->isHidden() && !floatButton->isHidden());
 
     // Closing hides it and unchecks its toggle view action
@@ -590,12 +608,12 @@ void testDockWidget() {
     CHECK(!dock->isFloating());
     dock->setFeatures(QDockWidget::DockWidgetFeatureMask);
 
-    // A widget can replace the title bar
+    // A widget can replace the title bar; with Fusion a docked dock widget has no frame
     auto *title = new QLabel("Custom");
     dock->setTitleBarWidget(title);
     settle(&window);
     CHECK(dock->titleBarWidget() == title && title->parentWidget() == dock && closeButton->isHidden() &&
-          title->geometry().top() == 1 && content->geometry().top() == title->geometry().bottom() + 1);
+          title->geometry().top() == 0 && content->geometry().top() == title->geometry().bottom() + 1);
     dock->setTitleBarWidget(nullptr);
     CHECK(!closeButton->isHidden());
 
@@ -614,6 +632,58 @@ void testDockWidget() {
     auto *other = new QLabel("other");
     dock->setWidget(other);
     CHECK(dock->widget() == other && content->isHidden());
+}
+
+// Laying out tabbed dock widgets shows their tab bar, which is shown already: that must not ask for another layout,
+// or the window lays itself out and repaints without end (ntdesigner took half a core doing nothing).
+void testDockLayoutSettles() {
+    class Counter : public QObject {
+    public:
+        int layouts = 0;
+        bool eventFilter(QObject *, QEvent *e) override {
+            if (e->type() == QEvent::LayoutRequest)
+                ++layouts;
+            return false;
+        }
+    };
+    QMainWindow window;
+    window.setCentralWidget(new QWidget);
+    auto *first = new QDockWidget(QStringLiteral("First"), &window);
+    first->setWidget(new QWidget);
+    auto *second = new QDockWidget(QStringLiteral("Second"), &window);
+    second->setWidget(new QWidget);
+    window.addDockWidget(Qt::RightDockWidgetArea, first);
+    window.tabifyDockWidget(first, second);
+    window.resize(400, 300);
+    window.show();
+    settle(&window);
+    Counter counter;
+    window.installEventFilter(&counter);
+    for (int i = 0; i < 5; ++i)
+        settle(&window);
+    CHECK(counter.layouts == 0);
+
+    // Showing a shown widget, or hiding a hidden one, leaves the layout of its parent alone.
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    auto *child = new QLabel(QStringLiteral("child"));
+    layout->addWidget(child);
+    parent.show();
+    settle(&parent);
+    Counter parentCounter;
+    parent.installEventFilter(&parentCounter);
+    child->show();
+    settle(&parent);
+    CHECK(parentCounter.layouts == 0);
+    child->hide();
+    settle(&parent);
+    CHECK(parentCounter.layouts == 1 && child->isHidden());
+    child->hide();
+    settle(&parent);
+    CHECK(parentCounter.layouts == 1);
+    child->show();
+    settle(&parent);
+    CHECK(parentCounter.layouts == 2 && child->isVisible());
 }
 
 void testSizeGrip() {
@@ -793,6 +863,15 @@ void testSmallDisplayWidgets() {
     QToolBar other;
     other.addAction(action); // the default widget is in use
     CHECK(dynamic_cast<QToolButton *>(other.widgetForAction(action)) != nullptr);
+    // The buttons of a tool bar, its extension button too, take no keyboard focus, as in Qt.
+    CHECK(other.widgetForAction(action)->focusPolicy() == Qt::NoFocus);
+    auto *extension = other.findChild<QToolButton *>(QStringLiteral("qt_toolbar_ext_button"));
+    CHECK(extension && extension->focusPolicy() == Qt::NoFocus);
+    QDockWidget focusDock(QStringLiteral("Dock"));
+    for (const char *name : {"qt_dockwidget_closebutton", "qt_dockwidget_floatbutton"}) {
+        auto *b = focusDock.findChild<QToolButton *>(QString::fromLatin1(name));
+        CHECK(b && b->focusPolicy() == Qt::NoFocus);
+    }
     bar.removeAction(action);
     CHECK(slider->parentWidget() == nullptr && action->defaultWidget() == slider);
     class MakingAction : public QWidgetAction {
@@ -997,6 +1076,210 @@ void testMdiArea() {
 }
 } // namespace
 
+// The corners: by default the top and bottom dock areas span the width; a corner given to a side area lets that area
+// run into it, and the area above or below it starts beside it.
+static void testDockCorners() {
+    QMainWindow window;
+    window.setCentralWidget(new QLabel(QStringLiteral("central")));
+    auto *top = new QDockWidget(QStringLiteral("Top"));
+    auto *bottom = new QDockWidget(QStringLiteral("Bottom"));
+    auto *left = new QDockWidget(QStringLiteral("Left"));
+    auto *right = new QDockWidget(QStringLiteral("Right"));
+    for (QDockWidget *d : {top, bottom, left, right})
+        d->setWidget(new QLabel(d->windowTitle()));
+    window.addDockWidget(Qt::TopDockWidgetArea, top);
+    window.addDockWidget(Qt::BottomDockWidgetArea, bottom);
+    window.addDockWidget(Qt::LeftDockWidgetArea, left);
+    window.addDockWidget(Qt::RightDockWidgetArea, right);
+    window.resize(800, 600);
+    window.show();
+    QCoreApplication::processEvents();
+    const int gap = window.style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, &window);
+    CHECK(top->x() == 0 && top->width() == 800);
+    CHECK(bottom->x() == 0 && bottom->width() == 800);
+    CHECK(left->y() == top->geometry().bottom() + 1 + gap && left->geometry().bottom() + 1 + gap == bottom->y());
+
+    window.setCorner(Qt::TopLeftCorner, Qt::LeftDockWidgetArea);
+    window.setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
+    window.setCorner(Qt::TopRightCorner, Qt::RightDockWidgetArea);
+    window.resize(801, 600); // lays the window out again
+    QCoreApplication::processEvents();
+    CHECK(left->y() == 0 && left->geometry().bottom() == window.height() - 1);
+    CHECK(top->x() == left->geometry().right() + 1 + gap && top->geometry().right() + 1 + gap == right->x());
+    CHECK(bottom->x() == left->geometry().right() + 1 + gap && bottom->geometry().right() == window.width() - 1);
+    CHECK(right->y() == 0 && right->geometry().bottom() + 1 + gap == bottom->y());
+    QWidget *central = window.centralWidget();
+    CHECK(central->x() == left->geometry().right() + 1 + gap && central->geometry().right() + 1 + gap == right->x());
+    CHECK(central->y() == top->geometry().bottom() + 1 + gap && central->geometry().bottom() + 1 + gap == bottom->y());
+}
+
+// Dragging the separators: the edge of an area makes it wider, the line between two docks of an area moves.
+static void testDockSeparators() {
+    QMainWindow window;
+    window.setCentralWidget(new QLabel(QStringLiteral("central")));
+    auto *upper = new QDockWidget(QStringLiteral("Upper"));
+    auto *lower = new QDockWidget(QStringLiteral("Lower"));
+    upper->setObjectName(QStringLiteral("upper"));
+    lower->setObjectName(QStringLiteral("lower"));
+    upper->setWidget(new QLabel(QStringLiteral("upper")));
+    lower->setWidget(new QLabel(QStringLiteral("lower")));
+    window.addDockWidget(Qt::RightDockWidgetArea, upper);
+    window.addDockWidget(Qt::RightDockWidgetArea, lower);
+    window.resize(800, 600);
+    window.show();
+    QCoreApplication::processEvents();
+    const auto send = [&](QEvent::Type type, QPoint at, Qt::MouseButtons buttons) {
+        QMouseEvent e(type, QPointF(at), QPointF(window.mapToGlobal(at)),
+                      type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &e);
+    };
+    // The edge between the right area and the centre: dragged 100 px to the left, the area is 100 px wider.
+    const int width = upper->width();
+    const QPoint edge(upper->x() - 3, upper->geometry().center().y());
+    CHECK(window.isSeparator(edge));
+    send(QEvent::MouseMove, edge, Qt::NoButton);
+    CHECK(window.cursor().shape() == Qt::SplitHCursor);
+    send(QEvent::MouseButtonPress, edge, Qt::LeftButton);
+    send(QEvent::MouseMove, edge - QPoint(100, 0), Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, edge - QPoint(100, 0), Qt::NoButton);
+    CHECK(upper->width() == width + 100 && lower->width() == width + 100);
+    CHECK(window.centralWidget()->geometry().right() + 7 == upper->x());
+    // The line between the two docks: dragged 80 px down, the upper one is 80 px taller and the lower one shorter.
+    const int upperHeight = upper->height();
+    const int lowerHeight = lower->height();
+    const QPoint between(upper->geometry().center().x(), upper->geometry().bottom() + 3);
+    CHECK(window.isSeparator(between));
+    send(QEvent::MouseMove, between, Qt::NoButton);
+    CHECK(window.cursor().shape() == Qt::SplitVCursor);
+    send(QEvent::MouseButtonPress, between, Qt::LeftButton);
+    send(QEvent::MouseMove, between + QPoint(0, 80), Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, between + QPoint(0, 80), Qt::NoButton);
+    CHECK(upper->height() == upperHeight + 80 && lower->height() == lowerHeight - 80);
+    // The sizes are in the state: another window of the same docks gets them back.
+    const QByteArray state = window.saveState(1);
+    QMainWindow other;
+    other.setCentralWidget(new QLabel(QStringLiteral("central")));
+    auto *upper2 = new QDockWidget(QStringLiteral("Upper"));
+    auto *lower2 = new QDockWidget(QStringLiteral("Lower"));
+    upper2->setObjectName(QStringLiteral("upper"));
+    lower2->setObjectName(QStringLiteral("lower"));
+    upper2->setWidget(new QLabel(QStringLiteral("upper")));
+    lower2->setWidget(new QLabel(QStringLiteral("lower")));
+    other.addDockWidget(Qt::RightDockWidgetArea, upper2);
+    other.addDockWidget(Qt::RightDockWidgetArea, lower2);
+    other.resize(800, 600);
+    other.show();
+    QCoreApplication::processEvents();
+    CHECK(upper2->height() == lower2->height() && upper2->width() == width);
+    CHECK(other.restoreState(state, 1));
+    QCoreApplication::processEvents();
+    CHECK(upper2->width() == width + 100 && upper2->height() == upper->height() && lower2->height() == lower->height());
+    // A state saved before the shares were in it is still read.
+    const QByteArray older = state.left(state.size() - 4 - 2 * 8);
+    CHECK(other.restoreState(older, 1));
+    // The split is kept, in proportion, when the window grows.
+    window.resize(800, 900);
+    QCoreApplication::processEvents();
+    CHECK(upper->height() > lower->height());
+}
+
+// Tool bars and dock widgets with Fusion look as in Qt 6 on Linux: the sizes and colours here were read from pictures
+// of a program built against Qt, offscreen, in Fusion's light palette.
+static void testFusionToolBarAndDock() {
+    std::unique_ptr<QStyle> fusion(QStyleFactory::create(QStringLiteral("Fusion")));
+    QPalette palette = fusion->standardPalette();
+    palette.setColor(QPalette::Window, QColor(0xef, 0xef, 0xef));
+    QMainWindow window;
+    window.setStyle(fusion.get());
+    window.setPalette(palette);
+    QPixmap red(16, 16);
+    red.fill(Qt::red);
+    QToolBar *first = window.addToolBar(QStringLiteral("First"));
+    first->addAction(QIcon(red), QStringLiteral("One"));
+    QToolBar *second = window.addToolBar(QStringLiteral("Second"));
+    second->addAction(QIcon(red), QStringLiteral("Two"));
+    auto *right = new QToolBar(QStringLiteral("Right"));
+    right->addAction(QIcon(red), QStringLiteral("Three"));
+    window.addToolBar(Qt::RightToolBarArea, right);
+    auto *dock = new QDockWidget(QStringLiteral("Context"), &window);
+    dock->setWidget(new QWidget);
+    window.addDockWidget(Qt::LeftDockWidgetArea, dock);
+    window.setCentralWidget(new QWidget);
+    window.resize(400, 300);
+    window.resizeDocks({dock}, {150}, Qt::Horizontal);
+    for (QWidget *widget : window.findChildren<QWidget *>())
+        widget->setStyle(fusion.get());
+    window.show();
+    settle(&window);
+
+    // A bar is 4 pixels around its buttons and has the grip of 9 before them; the last bar of a line takes the rest.
+    const auto buttonOf = [](QToolBar *bar) { return bar->widgetForAction(bar->actions().first()); };
+    CHECK(first->geometry() == QRect(0, 0, 49, 39) && second->geometry() == QRect(49, 0, 351, 39));
+    CHECK(buttonOf(first)->geometry() == QRect(13, 4, 32, 31) && buttonOf(second)->geometry() == QRect(13, 4, 32, 31));
+    CHECK(right->width() == 40 && right->height() == 261 && buttonOf(right)->geometry() == QRect(4, 13, 32, 31));
+    first->setMovable(false);
+    settle(&window);
+    CHECK(buttonOf(first)->geometry() == QRect(4, 4, 32, 31));
+    first->setMovable(true);
+    settle(&window);
+
+    // A gradient a little lighter than the window to the window, a light first row, a dark and a light last two; the
+    // grip's dots are a dark pixel with a light edge.
+    const QImage bar = second->grab().toImage();
+    const auto grey = [&bar](int x, int y) { return qRed(bar.pixel(x, y)); };
+    const auto near = [](int value, int expected) { return std::abs(value - expected) <= 2; };
+    CHECK(near(grey(200, 0), 0xfa) && near(grey(200, 1), 0xf8) && near(grey(200, 36), 0xef) &&
+          near(grey(200, 37), 0xb7) && near(grey(200, 38), 0xf5));
+    CHECK(near(grey(5, 11), 0xbe) && near(grey(6, 11), 0xf9) && near(grey(5, 12), 0xf9) && near(grey(4, 11), 0xf6) &&
+          near(grey(5, 26), 0xbd) && near(grey(5, 29), 0xf1));
+    const QImage column = right->grab().toImage();
+    CHECK(near(qRed(column.pixel(0, 100)), 0xbe) && near(qRed(column.pixel(1, 100)), 0xfa) &&
+          near(qRed(column.pixel(39, 100)), 0xef));
+
+    // The dock widget has no frame while docked, a title a pixel above and below its text, and buttons of 18 by 14 with
+    // the style's framed icons a pixel apart and from the right.
+    auto *closeButton = dock->findChild<QToolButton *>(QStringLiteral("qt_dockwidget_closebutton"));
+    auto *floatButton = dock->findChild<QToolButton *>(QStringLiteral("qt_dockwidget_floatbutton"));
+    const int title = std::max(dock->fontMetrics().height(), 14) + 2;
+    CHECK(closeButton && floatButton && closeButton->text().isEmpty() && !closeButton->icon().isNull());
+    CHECK(closeButton->geometry() == QRect(131, (title - 15) / 2, 18, 14) &&
+          floatButton->geometry() == QRect(112, (title - 15) / 2, 18, 14));
+    CHECK(dock->widget()->geometry() == QRect(0, title, 150, dock->height() - title));
+    // The dock widget leaves its background to the window.
+    const QImage buttons = window.grab(QRect(dock->pos() + QPoint(112, (title - 15) / 2), QSize(37, 14))).toImage();
+    CHECK(near(qRed(buttons.pixel(4, 2)), 0xe3) && near(qRed(buttons.pixel(5, 2)), 0xba) &&
+          near(qRed(buttons.pixel(5, 3)), 0xbf) && near(qRed(buttons.pixel(26, 5)), 0x6c));
+
+    // The icons themselves: one colour at Qt's opacities, at 10 and at 20 pixels.
+    const QImage close = fusion->standardIcon(QStyle::SP_DockWidgetCloseButton).pixmap(10, 10).toImage();
+    const QImage close2x = fusion->standardIcon(QStyle::SP_TitleBarCloseButton).pixmap(20, 20).toImage();
+    const QImage restore = fusion->standardIcon(QStyle::SP_TitleBarNormalButton).pixmap(10, 10).toImage();
+    CHECK(close.size() == QSize(10, 10) && qAlpha(close.pixel(0, 0)) == 25 && qAlpha(close.pixel(1, 0)) == 102 &&
+          qAlpha(close.pixel(3, 3)) == 255 && qAlpha(close.pixel(4, 2)) == 0 && qRed(close.pixel(3, 3)) == 108);
+    CHECK(close2x.size() == QSize(20, 20) && qAlpha(close2x.pixel(0, 0)) == 0 && qAlpha(close2x.pixel(1, 1)) == 99 &&
+          qAlpha(close2x.pixel(2, 1)) == 187 && qAlpha(close2x.pixel(1, 2)) == 191 &&
+          qAlpha(close2x.pixel(5, 5)) == 255);
+    CHECK(qAlpha(restore.pixel(2, 2)) == 0 && qAlpha(restore.pixel(3, 3)) == 196 && qAlpha(restore.pixel(7, 7)) == 0);
+
+    // Under another style the dock widget keeps its own frame and buttons.
+    std::unique_ptr<QStyle> adwaita(QStyleFactory::create(QStringLiteral("NtAdwaita")));
+    dock->setStyle(adwaita.get());
+    settle(&window);
+    CHECK(closeButton->text() == QString("x") && closeButton->icon().isNull() && dock->widget()->x() == 1 &&
+          closeButton->height() > 14);
+    dock->setStyle(fusion.get());
+    settle(&window);
+    CHECK(closeButton->text().isEmpty() && closeButton->size() == QSize(18, 14) && dock->widget()->x() == 0);
+
+    // Tool buttons are 8 by 7 pixels larger than an icon, an arrow, or the room for an icon of an empty button.
+    QToolButton icon, arrow, empty;
+    for (QToolButton *button : {&icon, &arrow, &empty})
+        button->setStyle(fusion.get());
+    icon.setIcon(QIcon(red));
+    arrow.setArrowType(Qt::DownArrow);
+    CHECK(icon.sizeHint() == QSize(24, 23) && arrow.sizeHint() == QSize(24, 23) && empty.sizeHint() == QSize(24, 23));
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     ::setenv("QT_SCALE_FACTOR", "1", 1);
@@ -1009,6 +1292,10 @@ int main(int argc, char **argv) {
     testToolBarExpansion();
     testMainWindow();
     testDockWidget();
+    testDockCorners();
+    testDockSeparators();
+    testDockLayoutSettles();
+    testFusionToolBarAndDock();
     testSizeGrip();
     testEventFiltersAndPixmaps();
     testSmallDisplayWidgets();

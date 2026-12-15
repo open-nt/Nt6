@@ -91,6 +91,8 @@ void testDrawing() {
         }
         ++n;
     }
+    // Tabler's two fonts share a family name: the filled home comes from the filled font, with more ink than the outline.
+    CHECK(ink[8] > ink[7] * 6 / 5);
     // The weights of Phosphor: bold has more ink than regular, and regular more than thin.
     CHECK(ink[3] > ink[2]);
     CHECK(ink[2] > ink[5]);

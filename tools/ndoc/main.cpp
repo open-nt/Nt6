@@ -442,6 +442,7 @@ struct Doc {
     std::string inModule;
     std::string inHeader;
     std::string cmakeTarget;
+    std::string group; // \ingroup: the section of the landing page that lists a page
     std::vector<std::string> seeAlso;
     bool overload = false;
     bool reimp = false;
@@ -519,6 +520,8 @@ std::shared_ptr<Doc> parseDoc(const std::string &text, const std::string &file, 
             doc->inHeader = rest;
         } else if (word == "cmaketarget") {
             doc->cmakeTarget = rest;
+        } else if (word == "ingroup") {
+            doc->group = rest;
         } else if (word == "overload") {
             doc->overload = true;
         } else if (word == "reimp") {
@@ -1739,6 +1742,10 @@ struct Config {
     std::string url;
     std::string versions;
     std::string github;
+    std::string externalDocs; // where classes that are not documented here are, such as Nt's own reference
+    fs::path externalPages;   // a local copy of that reference: only the pages it has are linked
+    std::string pagesHeading = "Overviews";
+    std::vector<std::pair<std::string, std::string>> pageGroups; // name and heading, in landing-page order
     fs::path output = "html";
     std::vector<fs::path> sources;
     std::vector<fs::path> snippets;
@@ -1781,6 +1788,14 @@ bool applySetting(Config &cfg, const std::string &key, const std::string &value,
         cfg.versions = value;
     } else if (key == "github") {
         cfg.github = value;
+    } else if (key == "external_docs") {
+        cfg.externalDocs = value;
+        if (!cfg.externalDocs.empty() && cfg.externalDocs.back() != '/')
+            cfg.externalDocs += '/';
+    } else if (key == "external_pages") {
+        cfg.externalPages = resolve(value);
+    } else if (key == "pages_heading") {
+        cfg.pagesHeading = value;
     } else if (key == "output") {
         cfg.output = resolve(value);
     } else if (key == "sources") {
@@ -1792,6 +1807,8 @@ bool applySetting(Config &cfg, const std::string &key, const std::string &value,
     } else if (key == "images") {
         for (const std::string &w : splitWords(value))
             cfg.images.push_back(resolve(w));
+    } else if (startsWith(key, "page_group ")) {
+        cfg.pageGroups.emplace_back(trim(key.substr(11)), value);
     } else if (startsWith(key, "module ")) {
         std::vector<fs::path> dirs;
         for (const std::string &w : splitWords(value))
@@ -2152,6 +2169,31 @@ class Renderer {
 public:
     explicit Renderer(Site &site) : S(site) {}
 
+    // The page of a Qt class that is not documented here, in the reference that `external_docs` names: a word
+    // like QTimer (Q and a capital, not all capitals) has the page qtimer.html there, if `external_pages`, a local
+    // copy of that reference, has it too. Empty if there is no such page.
+    std::string externalHref(const std::string &word) const {
+        if (S.cfg.externalDocs.empty() || word.size() < 3 || word[0] != 'Q' ||
+            !std::isupper(static_cast<unsigned char>(word[1])))
+            return {};
+        bool allCapitals = true;
+        for (char c : word) {
+            if (!isIdentChar(c))
+                return {};
+            if (std::islower(static_cast<unsigned char>(c)))
+                allCapitals = false;
+        }
+        if (allCapitals) // QML, QEMU: names, not classes
+            return {};
+        const std::string page = lower(word) + ".html";
+        if (!S.cfg.externalPages.empty()) {
+            std::error_code ec;
+            if (!fs::exists(S.cfg.externalPages / page, ec))
+                return {};
+        }
+        return S.cfg.externalDocs + page;
+    }
+
     // Plain text with automatic links.
     std::string autolink(const std::string &text, const RenderContext &ctx) const {
         std::string out;
@@ -2177,6 +2219,8 @@ public:
             std::string href;
             if (candidate && S.resolve(word, ctx.cls, href) && href != ctx.self) {
                 out += "<a href=\"" + escapeHtml(href) + "\">" + escapeHtml(word) + "</a>";
+            } else if (const std::string ext = externalHref(word); !ext.empty()) {
+                out += "<a class=\"external\" href=\"" + escapeHtml(ext) + "\">" + escapeHtml(word) + "</a>";
             } else {
                 out += escapeHtml(word);
             }
@@ -2291,6 +2335,8 @@ public:
         std::string href;
         if (S.resolve(target, ctx.cls, href))
             return "<a href=\"" + escapeHtml(href) + "\">" + escapeHtml(label) + "</a>";
+        if (const std::string ext = externalHref(target); !ext.empty())
+            return "<a class=\"external\" href=\"" + escapeHtml(ext) + "\">" + escapeHtml(label) + "</a>";
         S.warn(doc, offset, "can't link to '" + target + "'");
         return escapeHtml(label);
     }
@@ -2345,6 +2391,32 @@ public:
                 out += "</tr>\n";
                 top.row = false;
             }
+        };
+        // Splits "a \li b \li c" at its \li commands, as qdoc allows several cells on one line.
+        const auto splitCells = [](const std::string &text) {
+            std::vector<std::string> cells;
+            std::size_t from = 0;
+            for (std::size_t p = text.find("\\li"); p != npos; p = text.find("\\li", p + 3)) {
+                const bool startsWord = p == 0 || std::isspace(static_cast<unsigned char>(text[p - 1]));
+                const bool endsWord = p + 3 == text.size() || !isIdentChar(text[p + 3]);
+                if (!startsWord || !endsWord)
+                    continue;
+                cells.push_back(trim(text.substr(from, p - from)));
+                from = p + 3;
+            }
+            cells.push_back(trim(text.substr(from)));
+            return cells;
+        };
+        const auto openCell = [&](Open &top, const std::string &text, std::size_t line) {
+            flush();
+            closeCell(top);
+            top.item = true;
+            if (top.kind == "table")
+                out += top.header ? "<th>" : "<td>";
+            else
+                out += "<li>";
+            paraOffset = static_cast<int>(line);
+            para = text + ' ';
         };
 
         for (std::size_t i = 0; i < lines.size(); ++i) {
@@ -2423,20 +2495,26 @@ public:
                 stack.back().row = true;
                 stack.back().header = word == "header";
                 out += "<tr>";
+                if (rest.rfind("\\li", 0) == 0 && (rest.size() == 3 || !isIdentChar(rest[3]))) {
+                    const std::vector<std::string> cells = splitCells(rest.substr(3));
+                    for (std::size_t c = 0; c < cells.size(); ++c) {
+                        openCell(stack.back(), cells[c], i);
+                        if (c + 1 < cells.size())
+                            flush();
+                    }
+                }
             } else if (word == "li") {
                 flush();
                 if (stack.empty()) {
                     S.warn(doc, offset, "\\li outside \\list or \\table");
                     continue;
                 }
-                closeCell(stack.back());
-                stack.back().item = true;
-                if (stack.back().kind == "table")
-                    out += stack.back().header ? "<th>" : "<td>";
-                else
-                    out += "<li>";
-                paraOffset = static_cast<int>(i);
-                para = rest + ' ';
+                const std::vector<std::string> cells = splitCells(rest);
+                for (std::size_t c = 0; c < cells.size(); ++c) {
+                    openCell(stack.back(), cells[c], i);
+                    if (c + 1 < cells.size())
+                        flush();
+                }
             } else if (word == "endlist" || word == "endtable") {
                 flush();
                 if (stack.empty()) {
@@ -3347,32 +3425,80 @@ private:
         if (custom)
             body += R.blocks(custom->doc->lines, custom->doc->line, *custom->doc, ctx, nullptr, &toc);
 
-        body += "<h2 id=\"modules\">Modules</h2>\n<div class=\"scroll\"><table class=\"summary\">\n";
-        toc.emplace_back("modules", "Modules");
-        for (const ModuleDoc &mod : S.M.modules) {
-            const std::string name = mod.doc && !mod.doc->title.empty() ? mod.doc->title : mod.name;
-            body += "<tr><td><a href=\"" + mod.href + "\">" + escapeHtml(name) + "</a></td><td>" +
-                    (mod.doc ? R.brief(*mod.doc, ctx) : std::string()) + "</td></tr>\n";
+        if (!S.M.modules.empty()) {
+            body += "<h2 id=\"modules\">Modules</h2>\n<div class=\"scroll\"><table class=\"summary\">\n";
+            toc.emplace_back("modules", "Modules");
+            for (const ModuleDoc &mod : S.M.modules) {
+                const std::string name = mod.doc && !mod.doc->title.empty() ? mod.doc->title : mod.name;
+                body += "<tr><td><a href=\"" + mod.href + "\">" + escapeHtml(name) + "</a></td><td>" +
+                        (mod.doc ? R.brief(*mod.doc, ctx) : std::string()) + "</td></tr>\n";
+            }
+            body += "</table></div>\n";
         }
-        body += "</table></div>\n";
 
-        std::vector<const PageDoc *> overviews;
-        for (const PageDoc &page : S.M.pages)
-            if (page.href != "index.html")
-                overviews.push_back(&page);
-        if (!overviews.empty()) {
-            std::sort(overviews.begin(), overviews.end(), [](const PageDoc *a, const PageDoc *b) {
-                return a->doc->title < b->doc->title;
+        // Pages with an \ingroup that the config names are listed under that group's heading, in the order of
+        // the config; the others under pages_heading.
+        std::vector<std::pair<std::string, std::string>> sections = S.cfg.pageGroups;
+        sections.emplace_back(std::string(), S.cfg.pagesHeading);
+        std::vector<std::vector<const PageDoc *>> listed(sections.size());
+        for (const PageDoc &page : S.M.pages) {
+            if (page.href == "index.html")
+                continue;
+            std::size_t at = sections.size() - 1;
+            if (!page.doc->group.empty()) {
+                const std::size_t found = pageGroupIndex(page.doc->group);
+                if (found == npos)
+                    m_diag.warn(page.doc->file, page.doc->line,
+                                "\\ingroup names a group that no page_group declares: " + page.doc->group);
+                else
+                    at = found;
+            }
+            listed[at].push_back(&page);
+        }
+        for (std::size_t g = 0; g < sections.size(); ++g) {
+            std::vector<const PageDoc *> &pages = listed[g];
+            if (pages.empty())
+                continue;
+            // Case is ignored, so that the pages of tools such as ndoc sit among the others.
+            std::sort(pages.begin(), pages.end(), [](const PageDoc *a, const PageDoc *b) {
+                const auto lower = [](const std::string &t) {
+                    std::string out = t;
+                    for (char &c : out)
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    return out;
+                };
+                return lower(a->doc->title) < lower(b->doc->title);
             });
-            toc.emplace_back("overviews", "Overviews");
-            body += "<h2 id=\"overviews\">Overviews</h2>\n<div class=\"scroll\"><table class=\"summary\">\n";
-            for (const PageDoc *page : overviews)
+            const std::string id = sections[g].first.empty() ? std::string("overviews") : groupAnchor(g);
+            toc.emplace_back(id, sections[g].second);
+            body += "<h2 id=\"" + id + "\">" + escapeHtml(sections[g].second) +
+                    "</h2>\n<div class=\"scroll\"><table class=\"summary\">\n";
+            for (const PageDoc *page : pages)
                 body += "<tr><td><a href=\"" + escapeHtml(page->href) + "\">" + escapeHtml(page->doc->title) +
                         "</a></td><td>" + R.brief(*page->doc, ctx) + "</td></tr>\n";
             body += "</table></div>\n";
         }
-        body += "<p><a href=\"classes.html\">All classes (" + std::to_string(visible.size()) + ")</a></p>\n";
+        if (!visible.empty())
+            body += "<p><a href=\"classes.html\">All classes (" + std::to_string(visible.size()) + ")</a></p>\n";
         return write("index.html", layout(title, {}, toc, body));
+    }
+
+    // The position of the page group called \a name in the config, or npos.
+    std::size_t pageGroupIndex(const std::string &name) const {
+        for (std::size_t i = 0; i < S.cfg.pageGroups.size(); ++i)
+            if (S.cfg.pageGroups[i].first == name)
+                return i;
+        return npos;
+    }
+
+    // The anchor of the landing page's section for page group \a index.
+    std::string groupAnchor(std::size_t index) const {
+        std::string id;
+        for (const char c : S.cfg.pageGroups[index].first)
+            id += std::isalnum(static_cast<unsigned char>(c))
+                      ? static_cast<char>(std::tolower(static_cast<unsigned char>(c)))
+                      : '-';
+        return "group-" + id;
     }
 
     bool writeClassIndex(const std::vector<const ClassDoc *> &visible) {
@@ -3422,7 +3548,12 @@ private:
         if (!doc.brief.empty())
             body += "<p class=\"brief\">" + R.brief(doc, ctx) + "</p>\n";
         body += content + R.seeAlso(doc, ctx);
-        return write(page.href, layout(doc.title, {{doc.title, ""}}, toc, body));
+        Crumbs crumbs;
+        const std::size_t group = doc.group.empty() ? npos : pageGroupIndex(doc.group);
+        if (group != npos)
+            crumbs.emplace_back(S.cfg.pageGroups[group].second, "index.html#" + groupAnchor(group));
+        crumbs.emplace_back(doc.title, "");
+        return write(page.href, layout(doc.title, crumbs, toc, body));
     }
 
     // Shows a declaration with known classes linked and parameter names marked.

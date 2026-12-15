@@ -1,0 +1,7 @@
+Updating 'app_de.ts'...
+    Found 6 source text(s) (6 new and 0 already existing)
+--- stderr
+alias.js:9: Discarding unconsumed meta data
+alias.cpp:11: Discarding unconsumed meta data
+alias.cpp:25: Class 'Plain' lacks Q_OBJECT macro
+--- exit 0

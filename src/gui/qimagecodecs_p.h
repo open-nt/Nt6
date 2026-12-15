@@ -44,6 +44,8 @@ QImage readBmp(const uchar *data, std::size_t size);
 bool writeBmp(const QImage &image, QByteArray *out);
 
 QImage readJpeg(const uchar *data, std::size_t size);
+// Whether readJpeg() can decode: with libjpeg, or on Android when its image decoder is there (Android 11 on).
+bool canReadJpeg();
 bool writeJpeg(const QImage &image, QByteArray *out, int quality);
 
 } // namespace NtImageCodecs

@@ -398,6 +398,10 @@ void QTabBar::setTabVisible(int index, bool visible) {
     if (!valid(index) || m_tabs[static_cast<std::size_t>(index)].visible == visible)
         return;
     m_tabs[static_cast<std::size_t>(index)].visible = visible;
+    for (QWidget *button : {m_tabs[static_cast<std::size_t>(index)].left.data(),
+                            m_tabs[static_cast<std::size_t>(index)].right.data()})
+        if (button)
+            button->setVisible(visible);
     if (!visible && index == m_current) {
         for (int i = index + 1; i < count(); ++i)
             if (isTabVisible(i) && isTabEnabled(i)) {
@@ -871,6 +875,15 @@ QSize QTabBar::minimumTabSizeHint(int index) const {
     return vertical() ? s.transposed() : s;
 }
 
+namespace {
+// The size a tab button takes: its size hint within its minimum and maximum, so a widget given a fixed size
+// (a status dot made from a QLabel, whose hint is the empty label's) takes that size.
+QSize tabButtonSize(const QWidget *button) {
+    const QSize hint = button->sizeHint().isValid() ? button->sizeHint() : button->size();
+    return hint.expandedTo(button->minimumSize()).boundedTo(button->maximumSize());
+}
+} // namespace
+
 // The size of the tab at `index` as if it were at the top, with its full text or the shortest one.
 QSize QTabBar::horizontalSize(int index, bool minimum) const {
     QStyleOptionTab option;
@@ -892,7 +905,7 @@ QSize QTabBar::horizontalSize(int index, bool minimum) const {
                                       m_tabs[static_cast<std::size_t>(index)].right.data()}) {
             if (!button)
                 continue;
-            const QSize hint = button->sizeHint().isValid() ? button->sizeHint() : button->size();
+            const QSize hint = tabButtonSize(button);
             text.setWidth(text.width() + hint.width() + 4);
             text.setHeight(std::max(text.height(), hint.height()));
         }
@@ -926,6 +939,9 @@ void QTabBar::changed() {
 void QTabBar::placeButtons() {
     const std::vector<QRect> rects = layoutTabs();
     const bool vert = vertical();
+    QStyleOptionTab paddingOption;
+    paddingOption.initFrom(this);
+    const int padding = style()->sizeFromContents(QStyle::CT_TabBarTab, &paddingOption, QSize(0, 0), this).width();
     for (int i = 0; i < count(); ++i) {
         const Tab &tab = m_tabs[static_cast<std::size_t>(i)];
         const int offset = i == m_dragging ? m_dragOffset : 0;
@@ -940,13 +956,19 @@ void QTabBar::placeButtons() {
                 button->hide();
                 return;
             }
-            const QSize size = button->sizeHint().isValid() ? button->sizeHint() : button->size();
-            const int end = m_closable ? local.width() - kCloseSize - 6 : local.width() - 3;
-            const QRect inTab(atStart ? 4 : end - size.width(), (local.height() - size.height()) / 2, size.width(),
+            const QSize size = tabButtonSize(button);
+            // At the edge of the padding the style gives the label (half of what it adds to the tab's width), so
+            // the button sits inside the tab's shape, beside the text, as Qt places it from the tab space.
+            const int inset = std::max(3, padding / 2);
+            const int end = m_closable ? local.width() - kCloseSize - 6 : local.width() - inset;
+            const QRect inTab(atStart ? inset : end - size.width(), (local.height() - size.height()) / 2, size.width(),
                               size.height());
-            const QPoint center = toBar.map(inTab.center());
-            button->setGeometry(QRect(QPoint(center.x() - size.width() / 2, center.y() - size.height() / 2), size));
-            button->show();
+            // The exact centre: QRect::center() rounds down, which put the button a pixel above and left of its place.
+            const QPointF center = toBar.map(QRectF(inTab).center());
+            // Placed only: as in Qt, the bar shows a button when it is set or its tab is shown again, so a button
+            // that the application hid (a status dot while nothing runs) stays hidden.
+            button->setGeometry(
+                QRect(QPoint(qRound(center.x() - size.width() / 2.0), qRound(center.y() - size.height() / 2.0)), size));
         };
         place(tab.left.data(), true);
         place(tab.right.data(), false);
@@ -990,8 +1012,10 @@ void QTabBar::setTabButton(int index, ButtonPosition position, QWidget *widget) 
         return;
     delete slot.data();
     slot = widget;
-    if (widget)
+    if (widget) {
         widget->setParent(this);
+        widget->setVisible(m_tabs[static_cast<std::size_t>(index)].visible);
+    }
     changed();
 }
 
@@ -1232,6 +1256,10 @@ void QTabBar::initStyleOption(QStyleOptionTab *option, int tabIndex) const {
     const QColor color = m_tabs[static_cast<std::size_t>(tabIndex)].textColor;
     if (color.isValid())
         option->palette.setColor(QPalette::WindowText, color);
+    // As in Qt: the room the buttons take, so a style puts the text beside them rather than under them.
+    const Tab &tab = m_tabs[static_cast<std::size_t>(tabIndex)];
+    option->leftButtonSize = tab.left ? tabButtonSize(tab.left.data()) : QSize();
+    option->rightButtonSize = tab.right ? tabButtonSize(tab.right.data()) : QSize();
 }
 
 /*!

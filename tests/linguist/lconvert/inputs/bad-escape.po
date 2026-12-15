@@ -1,0 +1,2 @@
+msgid "a\q\?"
+msgstr "b" junk

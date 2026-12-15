@@ -41,6 +41,8 @@ expect(widget.html "The Widget class is documented entirely in its header.")
 expect(base.html "The Base class is documented from a source file.")
 expect(base.html "Handles <i>code</i>.")
 expect(guide.html "<img class=\"inline\" src=\"images/pic.svg\" alt=\"An inline picture\"> In a cell")
+expect(guide.html "<tr><td><p>Left</p>")
+expect(guide.html "<td><p>Right</p>")
 expect(fx.html "Selects a mode.")
 expect(fx.html "<code>Fx::Fast</code>")
 # A namespace that declares only classes still gets its page.
@@ -213,5 +215,50 @@ foreach(bad "--set;novalue" "--set;nosuchkey=1")
                     RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
     if(result EQUAL 0)
         message(SEND_ERROR "ndoc accepted ${bad}")
+    endif()
+endforeach()
+
+# A site of pages only, as the examples have: Qt classes link to `external_docs`, the landing page names its pages with
+# `pages_heading` and has no modules and no link to the class list.
+# external_pages: a local copy of the other reference, which has qtimer.html and qrasterwindow.html but no
+# qnotthere.html.
+file(MAKE_DIRECTORY "${OUTPUT_DIR}/reference")
+file(WRITE "${OUTPUT_DIR}/reference/qtimer.html" "")
+file(WRITE "${OUTPUT_DIR}/reference/qrasterwindow.html" "")
+execute_process(COMMAND "${NDOC}" --strict -o "${OUTPUT_DIR}/pages" --set "external_pages=${OUTPUT_DIR}/reference"
+                        "${SOURCE_DIR}/pages/ndoc.conf"
+                RESULT_VARIABLE result OUTPUT_QUIET ERROR_VARIABLE err)
+if(NOT result EQUAL 0)
+    message(SEND_ERROR "ndoc failed on the pages fixture:\n${err}")
+endif()
+foreach(check "hello.html|<a class=\"external\" href=\"https://example.org/nt/qtimer.html\">QTimer</a>"
+              "hello.html|<a class=\"external\" href=\"https://example.org/nt/qrasterwindow.html\">raster window</a>"
+              "hello.html| Widget, Qt, QML and QNotThere stay"
+              "index.html|>Examples</h2>"
+              "index.html|<h2 id=\"group-tools\">Tools</h2>"
+              "index.html|<li><a href=\"#group-tools\">Tools</a></li>"
+              "tool.html|<a href=\"index.html#group-tools\">Tools</a>")
+    string(REPLACE "|" ";" check "${check}")
+    list(GET check 0 file)
+    list(GET check 1 text)
+    file(READ "${OUTPUT_DIR}/pages/${file}" content)
+    string(FIND "${content}" "${text}" at)
+    if(at EQUAL -1)
+        message(SEND_ERROR "pages ${file}: missing: ${text}")
+    endif()
+endforeach()
+file(READ "${OUTPUT_DIR}/pages/index.html" content)
+# A page_group section comes before the pages that have no group, and lists only its own pages.
+string(FIND "${content}" ">Tools</h2>" toolsAt)
+string(FIND "${content}" ">Examples</h2>" examplesAt)
+string(FIND "${content}" "href=\"tool.html\"" toolAt)
+string(FIND "${content}" "href=\"hello.html\"" helloAt)
+if(toolsAt EQUAL -1 OR NOT toolsAt LESS toolAt OR NOT toolAt LESS examplesAt OR NOT examplesAt LESS helloAt)
+    message(SEND_ERROR "pages index.html: the Tools group is not listed before the ungrouped pages")
+endif()
+foreach(text ">Modules</h2>" "classes.html\">All classes")
+    string(FIND "${content}" "${text}" at)
+    if(NOT at EQUAL -1)
+        message(SEND_ERROR "pages index.html: unexpected: ${text}")
     endif()
 endforeach()

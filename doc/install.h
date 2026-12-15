@@ -6,6 +6,7 @@
 /*!
     \page install.html
     \title Installing Nt
+    \ingroup start
     \brief Installing Nt from the .deb, .rpm and pacman packages for Ubuntu, Enterprise Linux and Arch Linux.
 
     Nt is packaged for these systems. Each package is built on the system it is
@@ -19,11 +20,11 @@
     \row
         \li Ubuntu 22.04, 24.04 and 26.04
         \li \c .deb
-        \li \c libnt6-dev and \c nt6-tools
+        \li \c libnt6-dev, \c nt6-tools, \c nt6-linguist, \c nt6-designer and \c nt6-tsnplanner
     \row
         \li Enterprise Linux 9 and 10 (RHEL, Rocky Linux, AlmaLinux)
         \li \c .rpm
-        \li \c nt6-devel and \c nt6-tools
+        \li \c nt6-devel, \c nt6-tools, \c nt6-linguist, \c nt6-designer and \c nt6-tsnplanner
     \row
         \li Arch Linux
         \li \c .pkg.tar.zst (pacman)
@@ -34,6 +35,12 @@
     the static libraries and the CMake package. The tools package holds
     \c ntmoc and \c ntrcc, replacements for Qt's moc and rcc, and \c ndoc,
     the documentation generator. Install both to build a Qt-style project.
+    \c nt6-linguist holds \c ntlupdate, \c ntlrelease and \c ntlconvert, which
+    \c qt_add_translations() runs (see \l{nt-linguist.html}{Using Nt Linguist}),
+    and \c nt6-designer holds the form editor \c ntdesigner and its library
+    (see \l{nt-designer.html}{Using Nt Designer}). \c nt6-tsnplanner holds \c nttsnplanner, the window that plans
+    the gate schedule and streams of a time-sensitive network interface (see \l{nttsnplanner.html}{The TSN Planner});
+    it needs no other Nt package.
 
     The packages need a C++17 compiler and CMake 3.18 or newer to be useful, which
     the sections below install too. Nt is statically linked, so a program built with
@@ -113,7 +120,7 @@
     Signed-By: /etc/apt/keyrings/nt6.gpg
     EOF
     sudo apt update
-    sudo apt install g++ cmake libnt6-dev nt6-tools
+    sudo apt install g++ cmake libnt6-dev nt6-tools nt6-linguist
     \endcode
 
     This repository has final releases only. Pre-releases such as \c 6.1.0-rc1
@@ -136,7 +143,7 @@
     Use the file names for your release. To remove them again:
 
     \code
-    sudo apt remove libnt6-dev nt6-tools
+    sudo apt remove libnt6-dev nt6-tools nt6-linguist nt6-designer nt6-tsnplanner
     \endcode
 
     On Ubuntu 22.04 the packaged CMake is 3.22, which is new enough. The libraries
@@ -156,7 +163,7 @@
 
     \code
     sudo curl -fsSLo /etc/yum.repos.d/nt6.repo https://packages.open-nt.org/nt6.repo
-    sudo dnf install gcc-c++ cmake nt6-devel nt6-tools
+    sudo dnf install gcc-c++ cmake nt6-devel nt6-tools nt6-linguist
     \endcode
 
     \c dnf asks once to import the signing key, the same key as the apt
@@ -175,7 +182,7 @@
     On Enterprise Linux 10 use the \c el10 files. To remove them again:
 
     \code
-    sudo dnf remove nt6-devel nt6-tools
+    sudo dnf remove nt6-devel nt6-tools nt6-linguist nt6-designer nt6-tsnplanner
     \endcode
 
     The libraries are installed in \c{/usr/lib64}.
@@ -265,6 +272,50 @@
     running Ubuntu 24.04 that has no container runtime, such as a Jetson, pass
     \c{-DNT_SNAPCRAFT_ARGS=--destructive-mode}.
 
+    \section1 GitHub Actions
+
+    A project that builds against Nt on GitHub's hosted runners can install
+    it from the package repositories with the \c setup-nt6 action, on the
+    Ubuntu runners and in Ubuntu, Enterprise Linux 9 and 10 (AlmaLinux,
+    Rocky Linux) and Arch Linux job containers:
+
+    \code
+    steps:
+      - uses: actions/checkout@v4
+      - uses: open-nt/Nt6/.github/actions/setup-nt6@main
+        with:
+          version: latest        # or a release, such as 6.2.1
+      - run: cmake -S . -B build -G Ninja && cmake --build build
+    \endcode
+
+    It installs the development files and tools of Nt, CMake, the C++
+    compiler and Ninja; the \c packages, \c toolchain and
+    \c extra-packages inputs change what it installs. A job can
+    also run in the image \c ghcr.io/open-nt/nt6, which has all of them
+    and Xvfb already installed, so it has no install step:
+
+    \code
+    jobs:
+      build:
+        runs-on: ubuntu-latest
+        container: ghcr.io/open-nt/nt6:latest
+        steps:
+          - uses: actions/checkout@v4
+          - run: cmake -S . -B build -G Ninja && cmake --build build
+    \endcode
+
+    The tags name a version of Nt and a system. \c 6.2.3-alma10 is that
+    release and never changes; \c 6.2-alma10 follows the newest 6.2.x
+    release, \c 6-alma10 the newest 6.x and \c alma10 the newest of all.
+    Without the system (\c 6.2.3, \c 6.2, \c 6, \c latest) they are
+    Ubuntu 24.04. To get the fixes of a minor version and nothing newer,
+    pin a project to \c{<major>.<minor>-<system>}. The systems are
+    \c 22.04, \c 24.04 and \c 26.04 for Ubuntu, \c alma9 and \c alma10
+    for AlmaLinux 9 and 10, and \c arch for Arch Linux. The images are for amd64 and arm64, Arch Linux's for amd64
+    only; \c alma10 has no Xvfb, since Enterprise Linux 10 has no X
+    server (use \c{QT_QPA_PLATFORM=offscreen}). Both hold final releases
+    only.
+
     \section1 Using Nt
 
     The headers are in \c{/usr/include/nt6}, away from the headers of a Qt
@@ -280,7 +331,7 @@
     \endcode
 
     The package provides \c{Nt6::Core}, \c{Nt6::Network}, \c{Nt6::SerialPort}, \c{Nt6::Sql}, \c{Nt6::DBus}, \c{Nt6::HttpServer},
-    \c{Nt6::WebSockets}, \c{Nt6::Gui}, \c{Nt6::Widgets}, \c{Nt6::Svg}, \c{Nt6::SvgWidgets}, \c{Nt6::Pdf}, \c{Nt6::PdfWidgets}, \c{Nt6::Charts}, \c{Nt6::OpenGL}, \c{Nt6::OpenGLWidgets}, \c{Nt6::Qml}, \c{Nt6::Concurrent}, \c{Nt6::Xml}, \c{Nt6::Test},
+    \c{Nt6::WebSockets}, \c{Nt6::Gui}, \c{Nt6::Widgets}, \c{Nt6::Svg}, \c{Nt6::SvgWidgets}, \c{Nt6::Pdf}, \c{Nt6::PdfWidgets}, \c{Nt6::PrintSupport}, \c{Nt6::Charts}, \c{Nt6::OpenGL}, \c{Nt6::OpenGLWidgets}, \c{Nt6::Qml}, \c{Nt6::Concurrent}, \c{Nt6::Xml}, \c{Nt6::Test},
     the tools \c{Nt6::moc}, \c{Nt6::rcc} and \c{Nt6::ndoc}, and the helper functions
     \c nt_enable_automoc(), \c nt_wrap_cpp(), \c nt_enable_autorcc(), \c nt_add_resources()
     (see \l{The Nt Resource System}) and \c nt_add_docs(). Check the installation with:
@@ -290,6 +341,8 @@
     ntrcc --version
     ndoc --version
     \endcode
+
+    \c{ntpaths --query} prints where the installation keeps its files, as Qt's \c qtpaths does (see \l{ntpaths}).
 
     The libraries are static, so a program that links \c{Nt6::Network} also needs the OpenSSL
     development package, one that links \c{Nt6::Sql} that of SQLite (\c{libsqlite3-dev}) and, if Nt was built with the \c QPSQL driver, of PostgreSQL (\c{libpq-dev}), and one that links \c{Nt6::Gui} or \c{Nt6::Widgets} needs those of

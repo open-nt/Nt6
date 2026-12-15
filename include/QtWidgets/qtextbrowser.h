@@ -11,6 +11,7 @@
 class QTextBrowser : public QTextEdit {
     Q_OBJECT
     Q_PROPERTY(QUrl source READ source WRITE setSource)
+    Q_PROPERTY(QTextDocument::ResourceType sourceType READ sourceType)
     Q_PROPERTY(QStringList searchPaths READ searchPaths WRITE setSearchPaths)
     Q_PROPERTY(bool openExternalLinks READ openExternalLinks WRITE setOpenExternalLinks)
     Q_PROPERTY(bool openLinks READ openLinks WRITE setOpenLinks)
@@ -19,6 +20,7 @@ public:
     ~QTextBrowser() override;
 
     QUrl source() const;
+    QTextDocument::ResourceType sourceType() const { return m_sourceType; }
     QStringList searchPaths() const { return m_searchPaths; }
     void setSearchPaths(const QStringList &paths) { m_searchPaths = paths; }
     Q_INVOKABLE QVariant loadResource(int type, const QUrl &name) override;
@@ -84,6 +86,7 @@ private:
     QStringList m_searchPaths;
     bool m_openExternal = false;
     bool m_openLinks = true;
+    QTextDocument::ResourceType m_sourceType = QTextDocument::UnknownResource;
     QString m_pressedLink;
     QString m_highlighted;
 };

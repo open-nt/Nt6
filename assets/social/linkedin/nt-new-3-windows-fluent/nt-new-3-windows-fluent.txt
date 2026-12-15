@@ -1,0 +1,11 @@
+Windows 11, with Fluent.
+
+Nt now has a Windows platform and a Fluent style for Nt Widgets: rounded controls, the accent colour the user chose, light and dark themes, and Segoe UI. Run with -style Fusion for the Linux look.
+
+It is cross built from Linux with MinGW-w64, and programs are linked statically, so there are no DLLs to ship beside them.
+
+An honest status: this is a first stage. It has run under Wine only, not yet on Windows itself, and there is no MSVC build or installer. If you have a Windows machine and a few minutes, try it and tell us what breaks.
+
+https://github.com/open-nt/Nt6
+
+#windows #cpp #qt #opensource #gui

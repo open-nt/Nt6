@@ -1,0 +1,53 @@
+# Builds Nt Core and Nt GUI with Emscripten (wasm32, where qsizetype has 32 bits, so warnings are not errors yet) into WebAssembly, with the tests in tests/wasm: the Core test runs in Node and
+# the GUI test in headless Chrome, which must show the window on the canvas and set the page's title to PASS.
+name: WebAssembly
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wasm:
+    name: Emscripten build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.10
+          actions-cache-folder: emsdk-cache
+
+      - name: Build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+          emcmake cmake -S tests/wasm -B build-wasm -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-wasm -- -k 0 2>&1 | tee build.log; test "${PIPESTATUS[0]}" = 0
+          echo "warnings: $(grep -c "warning:" build.log)"
+          ls -l build-wasm/nt_wasm_*
+
+      - name: Core test (Node)
+        run: node build-wasm/nt_wasm_core_tests.js
+
+      - name: GUI test (headless Chrome)
+        run: |
+          cd tests/wasm
+          npm install --no-save --no-package-lock puppeteer-core@24
+          python3 -m http.server 8000 -d ../../build-wasm >/dev/null 2>&1 &
+          sleep 1
+          node run-gui.mjs http://localhost:8000/nt_wasm_gui_tests.html
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nt-wasm
+          path: |
+            tests/wasm/gui.png
+            build-wasm/nt_wasm_gui_tests.*

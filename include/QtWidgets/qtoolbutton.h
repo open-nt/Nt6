@@ -11,10 +11,10 @@ class QStyleOptionToolButton;
 
 class QToolButton : public QAbstractButton {
     Q_OBJECT
+    Q_PROPERTY(ToolButtonPopupMode popupMode READ popupMode WRITE setPopupMode)
+    Q_PROPERTY(Qt::ToolButtonStyle toolButtonStyle READ toolButtonStyle WRITE setToolButtonStyle)
     Q_PROPERTY(bool autoRaise READ autoRaise WRITE setAutoRaise)
     Q_PROPERTY(Qt::ArrowType arrowType READ arrowType WRITE setArrowType)
-    Q_PROPERTY(Qt::ToolButtonStyle toolButtonStyle READ toolButtonStyle WRITE setToolButtonStyle)
-    Q_PROPERTY(ToolButtonPopupMode popupMode READ popupMode WRITE setPopupMode)
 public:
     enum ToolButtonPopupMode { DelayedPopup, MenuButtonPopup, InstantPopup };
     Q_ENUM(ToolButtonPopupMode)
@@ -60,6 +60,9 @@ private:
     Qt::ArrowType m_arrow = Qt::NoArrow;
     Qt::ToolButtonStyle m_style = Qt::ToolButtonIconOnly;
     QPointer<QAction> m_defaultAction;
+    // The same action as a plain pointer, only ever compared: while the action is being destroyed, reading the
+    // QPointer would cast an object that is no longer a QAction.
+    const QAction *m_defaultActionAddress = nullptr;
     // Whether the button shows its icon and its text, from its tool button style: a button without an icon shows
     // its text whatever the style.
     bool showsIcon() const { return !icon().isNull() && m_style != Qt::ToolButtonTextOnly; }
@@ -67,8 +70,8 @@ private:
     QMetaObject::Connection m_triggered;
     QPointer<QWidget> m_menu; // a QMenu
     ToolButtonPopupMode m_popupMode = DelayedPopup;
-    QTimer m_popupTimer;       // DelayedPopup: the menu opens when the button is held
+    QTimer m_popupTimer;            // DelayedPopup: the menu opens when the button is held
     bool m_pressOpenedMenu = false; // the release of that press is not a click
-    QMenu *activeMenu() const; // menu(), or the menu of the default action
+    QMenu *activeMenu() const;      // menu(), or the menu of the default action
     QRect menuArrowRect() const;
 };

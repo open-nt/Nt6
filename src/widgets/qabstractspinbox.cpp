@@ -59,7 +59,7 @@ protected:
         }
         const QString text = event->text();
         const bool plain = !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
-        if (plain && !text.isEmpty() && text.at(0).isPrint() && (!m_accepts(text.at(0)) || m_typed(text.at(0)))) {
+        if (plain && !text.isEmpty() && QChar::isPrint(text.toUcs4().value(0)) && (!m_accepts(text.at(0)) || m_typed(text.at(0)))) {
             event->accept();
             return;
         }

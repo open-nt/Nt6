@@ -4,6 +4,7 @@
 #if QT_CONFIG(vulkan)
 
 #include "qvulkan_p.h"
+#include "qpa/qplatformintegration_p.h"
 #include "qwindow_p.h"
 
 #include <QtCore/qcoreevent.h>
@@ -81,8 +82,12 @@ struct QVulkanWindow::Data {
     VkSwapchainKHR swapChain = VK_NULL_HANDLE;
     QSize swapChainImageSize;
     bool swapChainSupportsReadBack = false;
+    // No surface: the platform cannot present (offscreen), so frames go into images of the window's own, which
+    // grab() reads back.
+    bool surfaceless = false;
     struct ImageResources {
         VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory imageMem = VK_NULL_HANDLE; // the window's own image, when it has no surface
         VkImageView imageView = VK_NULL_HANDLE;
         VkCommandBuffer cmdBuf = VK_NULL_HANDLE;
         VkFence cmdFence = VK_NULL_HANDLE;
@@ -126,6 +131,9 @@ struct QVulkanWindow::Data {
     bool createTransientImage(VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, VkImage *image,
                               VkDeviceMemory *mem, VkImageView *view);
     bool createReadbackImage();
+    bool createOwnImage(ImageResources *image, VkImageUsageFlags usage);
+    bool createSwapChainImages(const QSize &size, const VkSurfaceCapabilitiesKHR &caps, int swapInterval,
+                               VkSwapchainKHR oldSwapChain, std::vector<VkImage> *images);
     void ensureStarted(QVulkanWindow *w);
     void beginFrame(QVulkanWindow *w);
     void endFrame(QVulkanWindow *w);
@@ -325,7 +333,9 @@ void QVulkanWindowRenderer::logicalDeviceLost() {}
     The graphics queue must be able to present (true of every desktop driver); separate present queues are
     not supported. grab() returns a QImage::Format_RGB32 image, not \c Format_RGBA8888_Premultiplied. Two
     frames can be in flight at once, so concurrentFrameCount() is 2. The \c xcb and \c android platforms present.
-    Android takes the window away while the application is in the background; the swapchain and the device are then
+    On the \c offscreen platform, which has no surfaces (Qt's QVulkanWindow is not valid there), the window renders
+    into images of its own, one per frame in flight, that nothing presents; grab() reads them back, so a program
+    renders and saves frames without a display. Android takes the window away while the application is in the background; the swapchain and the device are then
     released even with PersistentResources, and made again when the window returns.
     \enddifferences
 
@@ -635,8 +645,12 @@ void QVulkanWindow::Data::init(QVulkanWindow *w) {
         qWarning("QVulkanWindow: Invalid physical device index %d", physDevIndex);
         return;
     }
-    surface = QVulkanInstance::surfaceForWindow(w);
-    if (!surface) {
+    // A platform that cannot present with Vulkan (offscreen) makes no surface: the window renders into images of its
+    // own instead.
+    QPlatformIntegration *integration = QtPrivate::GuiAccess::integration();
+    surfaceless = integration && !integration->vulkanSurfaceExtension();
+    surface = surfaceless ? VK_NULL_HANDLE : QVulkanInstance::surfaceForWindow(w);
+    if (!surface && !surfaceless) {
         qWarning("QVulkanWindow: Failed to create a Vulkan surface for the window");
         return;
     }
@@ -649,7 +663,7 @@ void QVulkanWindow::Data::init(QVulkanWindow *w) {
         instanceProc<PFN_vkGetPhysicalDeviceSurfaceFormatsKHR>(inst, "vkGetPhysicalDeviceSurfaceFormatsKHR");
     getSurfacePresentModes =
         instanceProc<PFN_vkGetPhysicalDeviceSurfacePresentModesKHR>(inst, "vkGetPhysicalDeviceSurfacePresentModesKHR");
-    if (!getSurfaceCapabilities || !getSurfaceFormats || !getSurfacePresentModes) {
+    if (!surfaceless && (!getSurfaceCapabilities || !getSurfaceFormats || !getSurfacePresentModes)) {
         qWarning("QVulkanWindow: The instance has no VK_KHR_surface");
         return;
     }
@@ -667,7 +681,7 @@ void QVulkanWindow::Data::init(QVulkanWindow *w) {
     f->vkGetPhysicalDeviceQueueFamilyProperties(physDev, &familyCount, families.data());
     gfxQueueFamilyIdx = UINT32_MAX;
     for (uint32_t i = 0; i < familyCount; ++i) {
-        if ((families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && inst->supportsPresent(physDev, i, w)) {
+        if ((families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && (surfaceless || inst->supportsPresent(physDev, i, w))) {
             gfxQueueFamilyIdx = i;
             break;
         }
@@ -739,7 +753,8 @@ void QVulkanWindow::Data::init(QVulkanWindow *w) {
     getSwapchainImages = deviceProc<PFN_vkGetSwapchainImagesKHR>(f, dev, "vkGetSwapchainImagesKHR");
     acquireNextImage = deviceProc<PFN_vkAcquireNextImageKHR>(f, dev, "vkAcquireNextImageKHR");
     queuePresent = deviceProc<PFN_vkQueuePresentKHR>(f, dev, "vkQueuePresentKHR");
-    if (!createSwapchain || !destroySwapchain || !getSwapchainImages || !acquireNextImage || !queuePresent) {
+    if (!surfaceless &&
+        (!createSwapchain || !destroySwapchain || !getSwapchainImages || !acquireNextImage || !queuePresent)) {
         qWarning("QVulkanWindow: The device has no VK_KHR_swapchain");
         reset();
         return;
@@ -761,11 +776,26 @@ void QVulkanWindow::Data::init(QVulkanWindow *w) {
     deviceLocalMemIndex = memoryType(~0u, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
 
     // The color format: the first preferred one the surface has, else BGRA8, else what the surface offers first.
+    // Without a surface: the preferred formats and BGRA8 that the device renders to and copies from.
     uint32_t formatCount = 0;
-    getSurfaceFormats(physDev, surface, &formatCount, nullptr);
-    std::vector<VkSurfaceFormatKHR> formats(formatCount);
-    if (formatCount)
-        getSurfaceFormats(physDev, surface, &formatCount, formats.data());
+    std::vector<VkSurfaceFormatKHR> formats;
+    if (surfaceless) {
+        QList<VkFormat> candidates = requestedColorFormats;
+        candidates.append({VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM});
+        for (VkFormat candidate : candidates) {
+            VkFormatProperties props{};
+            f->vkGetPhysicalDeviceFormatProperties(physDev, candidate, &props);
+            const VkFormatFeatureFlags needed =
+                VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+            if ((props.optimalTilingFeatures & needed) == needed)
+                formats.push_back({candidate, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR});
+        }
+    } else {
+        getSurfaceFormats(physDev, surface, &formatCount, nullptr);
+        formats.resize(formatCount);
+        if (formatCount)
+            getSurfaceFormats(physDev, surface, &formatCount, formats.data());
+    }
     colorFormat = VK_FORMAT_B8G8R8A8_UNORM;
     colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     if (!formats.empty() && formats[0].format != VK_FORMAT_UNDEFINED) {
@@ -881,6 +911,10 @@ bool QVulkanWindow::Data::createDefaultRenderPass() {
 
 QSize QVulkanWindow::Data::surfaceSize(QVulkanWindow *w, VkSurfaceCapabilitiesKHR *caps) const {
     std::memset(caps, 0, sizeof(*caps));
+    if (surfaceless) {
+        const qreal dpr = w->devicePixelRatio();
+        return QSize(qRound(w->width() * dpr), qRound(w->height() * dpr));
+    }
     if (getSurfaceCapabilities(physDev, surface, caps) != VK_SUCCESS)
         return {};
     if (caps->currentExtent.width != UINT32_MAX)
@@ -940,22 +974,45 @@ bool QVulkanWindow::Data::createTransientImage(VkFormat format, VkImageUsageFlag
     return true;
 }
 
-bool QVulkanWindow::Data::recreateSwapChain(QVulkanWindow *w) {
-    VkSurfaceCapabilitiesKHR caps{};
-    const QSize size = surfaceSize(w, &caps);
-    if (size.isEmpty())
-        return false; // minimized: nothing to render into
+// An image of the window's own at the swapchain size, for a window without a surface; its view is made with the
+// swapchain images'.
+bool QVulkanWindow::Data::createOwnImage(ImageResources *image, VkImageUsageFlags usage) {
+    VkImageCreateInfo imgInfo{};
+    imgInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imgInfo.imageType = VK_IMAGE_TYPE_2D;
+    imgInfo.format = colorFormat;
+    imgInfo.extent.width = static_cast<uint32_t>(swapChainImageSize.width());
+    imgInfo.extent.height = static_cast<uint32_t>(swapChainImageSize.height());
+    imgInfo.extent.depth = 1;
+    imgInfo.mipLevels = 1;
+    imgInfo.arrayLayers = 1;
+    imgInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imgInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imgInfo.usage = usage;
+    imgInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (df->vkCreateImage(dev, &imgInfo, nullptr, &image->image) != VK_SUCCESS) {
+        qWarning("QVulkanWindow: Failed to create image");
+        return false;
+    }
+    VkMemoryRequirements req{};
+    df->vkGetImageMemoryRequirements(dev, image->image, &req);
+    VkMemoryAllocateInfo allocInfo{};
+    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocInfo.allocationSize = req.size;
+    allocInfo.memoryTypeIndex =
+        memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memoryType(req.memoryTypeBits, 0, 0));
+    if (df->vkAllocateMemory(dev, &allocInfo, nullptr, &image->imageMem) != VK_SUCCESS) {
+        qWarning("QVulkanWindow: Failed to allocate image memory");
+        return false;
+    }
+    df->vkBindImageMemory(dev, image->image, image->imageMem, 0);
+    return true;
+}
 
-    if (dev)
-        df->vkDeviceWaitIdle(dev);
-    if (renderer && status == StatusReady)
-        renderer->releaseSwapChainResources();
-    VkSwapchainKHR oldSwapChain = swapChain;
-    swapChain = VK_NULL_HANDLE;
-    releaseSwapChain();
-    swapChainImageSize = size;
-    status = StatusDeviceReady;
-
+// Creates the swapchain for `size`, replacing `oldSwapChain`, and gives its images.
+bool QVulkanWindow::Data::createSwapChainImages(const QSize &size, const VkSurfaceCapabilitiesKHR &caps,
+                                                int swapInterval, VkSwapchainKHR oldSwapChain,
+                                                std::vector<VkImage> *images) {
     uint32_t bufferCount = caps.minImageCount + 1;
     if (caps.maxImageCount > 0)
         bufferCount = std::min(bufferCount, caps.maxImageCount);
@@ -976,7 +1033,7 @@ bool QVulkanWindow::Data::recreateSwapChain(QVulkanWindow *w) {
     }
 
     VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR;
-    if (w->requestedFormat().swapInterval() == 0) {
+    if (swapInterval == 0) {
         uint32_t modeCount = 0;
         getSurfacePresentModes(physDev, surface, &modeCount, nullptr);
         std::vector<VkPresentModeKHR> modes(modeCount);
@@ -1017,8 +1074,42 @@ bool QVulkanWindow::Data::recreateSwapChain(QVulkanWindow *w) {
 
     uint32_t imageCount = 0;
     getSwapchainImages(dev, swapChain, &imageCount, nullptr);
-    std::vector<VkImage> images(imageCount);
-    getSwapchainImages(dev, swapChain, &imageCount, images.data());
+    images->resize(imageCount);
+    getSwapchainImages(dev, swapChain, &imageCount, images->data());
+    return true;
+}
+
+bool QVulkanWindow::Data::recreateSwapChain(QVulkanWindow *w) {
+    VkSurfaceCapabilitiesKHR caps{};
+    const QSize size = surfaceSize(w, &caps);
+    if (size.isEmpty())
+        return false; // minimized: nothing to render into
+
+    if (dev)
+        df->vkDeviceWaitIdle(dev);
+    if (renderer && status == StatusReady)
+        renderer->releaseSwapChainResources();
+    VkSwapchainKHR oldSwapChain = swapChain;
+    swapChain = VK_NULL_HANDLE;
+    releaseSwapChain();
+    swapChainImageSize = size;
+    status = StatusDeviceReady;
+
+    std::vector<VkImage> images;
+    if (surfaceless) {
+        // Images of the window's own, one per frame in flight.
+        swapChainSupportsReadBack = true;
+        imageRes.resize(kFrameLag);
+        for (ImageResources &image : imageRes) {
+            if (!createOwnImage(&image, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                            VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+                return false;
+            images.push_back(image.image);
+        }
+    } else if (!createSwapChainImages(size, caps, w->requestedFormat().swapInterval(), oldSwapChain, &images)) {
+        return false;
+    }
+    const auto imageCount = static_cast<uint32_t>(images.size());
     imageRes.resize(imageCount);
 
     const bool msaa = sampleCount > VK_SAMPLE_COUNT_1_BIT;
@@ -1119,6 +1210,10 @@ void QVulkanWindow::Data::releaseSwapChain() {
             df->vkFreeCommandBuffers(dev, cmdPool, 1, &image.cmdBuf);
         if (image.imageView)
             df->vkDestroyImageView(dev, image.imageView, nullptr);
+        if (image.imageMem) { // the window's own image, not the swapchain's
+            df->vkDestroyImage(dev, image.image, nullptr);
+            df->vkFreeMemory(dev, image.imageMem, nullptr);
+        }
         if (image.msaaImageView)
             df->vkDestroyImageView(dev, image.msaaImageView, nullptr);
         if (image.msaaImage)
@@ -1215,8 +1310,16 @@ void QVulkanWindow::Data::beginFrame(QVulkanWindow *w) {
         df->vkResetFences(dev, 1, &frame.fence);
         frame.fenceWaitable = false;
     }
-    const VkResult result = acquireNextImage(dev, swapChain, UINT64_MAX, frame.imageSem, frame.fence, &currentImage);
-    if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
+    // Without a surface each frame in flight has its image; the wait for the image's command buffer below is the wait
+    // for the frame that used it last.
+    if (surfaceless)
+        currentImage = static_cast<uint32_t>(currentFrame);
+    const VkResult result =
+        surfaceless ? VK_SUCCESS
+                    : acquireNextImage(dev, swapChain, UINT64_MAX, frame.imageSem, frame.fence, &currentImage);
+    if (surfaceless) {
+        // Nothing was acquired: no fence or semaphore to wait for.
+    } else if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
         frame.fenceWaitable = true;
         frame.imageSemWaitable = true;
     } else if (result == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -1412,7 +1515,7 @@ void QVulkanWindow::Data::endFrame(QVulkanWindow *w) {
         submit.pWaitSemaphores = &frame.imageSem;
         submit.pWaitDstStageMask = &waitStage;
     }
-    submit.signalSemaphoreCount = 1;
+    submit.signalSemaphoreCount = surfaceless ? 0 : 1; // nothing presents
     submit.pSignalSemaphores = &frame.drawSem;
     VkResult result = df->vkQueueSubmit(gfxQueue, 1, &submit, image.cmdFence);
     frame.imageSemWaitable = false;
@@ -1429,6 +1532,13 @@ void QVulkanWindow::Data::endFrame(QVulkanWindow *w) {
         return;
     }
     image.cmdFenceWaitable = true;
+    if (surfaceless) {
+        if (grabbing && dev)
+            finishReadback();
+        frameGrabbing = false;
+        currentFrame = (currentFrame + 1) % kFrameLag;
+        return;
+    }
 
     VkPresentInfoKHR present{};
     present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;

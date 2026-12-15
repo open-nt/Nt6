@@ -1,0 +1,2 @@
+//= myid
+qsTranslate("C","t");

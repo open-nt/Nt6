@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qradiobutton.h>
 
+#include "../gui/qpa/qplatformintegration_p.h"
+
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
 #include <QtWidgets/qbuttongroup.h>
@@ -59,7 +61,7 @@ QRadioButton::~QRadioButton() = default;
     \reimp
 */
 QSize QRadioButton::sizeHint() const {
-    const QSize text = fontMetrics().size(Qt::TextSingleLine, this->text());
+    const QSize text = fontMetrics().size(Qt::TextSingleLine, QtPrivate::withoutMnemonics(this->text()));
     QStyleOptionButton option;
     option.initFrom(this);
     option.text = this->text();

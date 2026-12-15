@@ -293,6 +293,44 @@ static void testSmallerClasses() {
     QCoreApplication::sendEvent(field, &press);
     CHECK(!QWhatsThis::inWhatsThisMode());
     QWhatsThis::hideText();
+    // A tool button takes the text of its default action; a click on a menu item shows the item's text, closes the
+    // menu and does not trigger the item.
+    auto *open = new QAction("Open", &window);
+    open->setWhatsThis("Opens a file");
+    QToolButton toolButton;
+    toolButton.setDefaultAction(open);
+    CHECK(toolButton.whatsThis() == QStringLiteral("Opens a file"));
+    open->setWhatsThis("Opens a file for editing");
+    CHECK(toolButton.whatsThis() == QStringLiteral("Opens a file for editing"));
+    {
+        // A default action that is destroyed leaves the button without one (and is never read as a QAction while it
+        // is half destroyed).
+        QToolButton other;
+        auto *doomed = new QAction(QStringLiteral("Doomed"));
+        other.setDefaultAction(doomed);
+        CHECK(other.defaultAction() == doomed);
+        delete doomed;
+        CHECK(other.defaultAction() == nullptr);
+        CHECK(other.actions().isEmpty());
+    }
+    QMenu menu;
+    menu.addAction(open);
+    int opened = 0;
+    QObject::connect(open, &QAction::triggered, [&opened] { ++opened; });
+    menu.popup(window.mapToGlobal(QPoint(10, 10)));
+    settle();
+    action->trigger();
+    const QPoint item = menu.actionGeometry(open).center();
+    QMouseEvent pressItem(QEvent::MouseButtonPress, QPointF(item), QPointF(menu.mapToGlobal(item)), Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&menu, &pressItem);
+    QMouseEvent releaseItem(QEvent::MouseButtonRelease, QPointF(item), QPointF(menu.mapToGlobal(item)), Qt::LeftButton,
+                            Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&menu, &releaseItem);
+    CHECK(!QWhatsThis::inWhatsThisMode());
+    CHECK(!menu.isVisible() && opened == 0);
+    CHECK(QToolTip::text() == QStringLiteral("Opens a file for editing"));
+    QWhatsThis::hideText();
 
     // Editor factories.
     const QItemEditorFactory *standard = QItemEditorFactory::defaultFactory();
@@ -383,12 +421,12 @@ static void testSystemTrayIcon() {
             if (name.startsWith(prefix))
                 service = name;
         CHECK(!service.isEmpty());
-        QDBusMessage get = QDBusMessage::createMethodCall(service, "/StatusNotifierItem",
-                                                          "org.freedesktop.DBus.Properties", "Get");
+        QDBusMessage get =
+            QDBusMessage::createMethodCall(service, "/StatusNotifierItem", "org.freedesktop.DBus.Properties", "Get");
         get.setArguments({QStringLiteral("org.kde.StatusNotifierItem"), QStringLiteral("Category")});
         QDBusPendingCallWatcher getWatcher(bus.asyncCall(get));
-        QDBusMessage activate = QDBusMessage::createMethodCall(service, "/StatusNotifierItem",
-                                                               "org.kde.StatusNotifierItem", "Activate");
+        QDBusMessage activate =
+            QDBusMessage::createMethodCall(service, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "Activate");
         activate.setArguments({0, 0});
         QDBusPendingCallWatcher activateWatcher(bus.asyncCall(activate));
         QElapsedTimer clock;
@@ -500,7 +538,9 @@ static void testWidgetExtras() {
     CHECK(font.italic() && font.style() == QFont::StyleItalic);
     QFontInfo info(font);
     CHECK(info.pixelSize() == 16 && info.pointSize() == 12 && info.underline() && info.strikeOut() && !info.overline());
-    CHECK(info.italic() && info.styleName() == QStringLiteral("Italic") && info.family() == QStringLiteral("Sans Serif"));
+    // The family is that of the font drawn (such as "Noto Sans"), which a generic family does not match exactly.
+    CHECK(info.italic() && info.styleName() == QStringLiteral("Italic") && !info.family().isEmpty() &&
+          !info.exactMatch());
     {
         QImage plain(60, 30, QImage::Format_ARGB32);
         plain.fill(Qt::white);
@@ -742,7 +782,8 @@ static void testLineEditExtras() {
     left.setCursorPosition(0);
     // Right aligned, the text sits at the right end: a point at the left is before it
     CHECK(edit.cursorPositionAt(QPoint(20, 15)) == 0 && left.cursorPositionAt(QPoint(20, 15)) == 1);
-    CHECK(edit.cursorPositionAt(QPoint(199, 15)) == 1 && edit.inputMethodQuery(Qt::ImCursorRectangle).toRect().left() > 150);
+    CHECK(edit.cursorPositionAt(QPoint(199, 15)) == 1 &&
+          edit.inputMethodQuery(Qt::ImCursorRectangle).toRect().left() > 150);
     const QSize before = left.sizeHint();
     left.setTextMargins(4, 2, 6, 3);
     CHECK(left.textMargins() == QMargins(4, 2, 6, 3) && left.sizeHint() == before + QSize(10, 5));
@@ -803,14 +844,15 @@ static void testLineEditExtras() {
 }
 
 static void testIconAtHigherRatio() {
-    // A small fixed-size icon is drawn as large on a screen of ratio 2 as on one of ratio 1, not half as large.
+    // A small fixed-size icon is drawn as large on a screen of ratio 2 as on one of ratio 1, not half as large: as in
+    // Qt, its pixels are not scaled up, and its ratio is set so that it fills the size.
     QPixmap glyph(18, 18);
     glyph.fill(Qt::red);
     const QIcon icon(glyph);
     const QPixmap one = icon.pixmap(QSize(16, 16), 1.0);
     CHECK(one.width() == 16 && one.devicePixelRatio() == 1.0);
     const QPixmap two = icon.pixmap(QSize(16, 16), 2.0);
-    CHECK(two.width() == 32 && two.height() == 32 && two.devicePixelRatio() == 2.0);
+    CHECK(two.width() == 18 && two.height() == 18 && two.devicePixelRatio() == 1.13);
     // A pixmap that is smaller than the size still is not blown up at ratio 1.
     CHECK(QIcon(QPixmap(8, 8)).pixmap(QSize(16, 16), 1.0).width() == 8);
 }
@@ -921,6 +963,30 @@ static void testTabsAndMainWindow() {
     settle();
     CHECK(activated.count() == 1 && left->width() > 0 && other->width() == 0);
 
+    // An open menu stays above the tabs of the dock widgets, which the window raises when it lays them out.
+    {
+        QMenu over(&window);
+        over.addAction(QStringLiteral("One"));
+        over.addAction(QStringLiteral("Two"));
+        over.popup(window.mapToGlobal(QPoint(10, 40)));
+        settle();
+        const auto topmost = [&] {
+            QWidget *last = nullptr;
+            for (QObject *child : window.children())
+                if (auto *w = qobject_cast<QWidget *>(child); w && w->isVisible())
+                    last = w;
+            return last;
+        };
+        CHECK(over.isVisible() && topmost() == &over);
+        window.resize(610, 400); // lays the dock widgets out again
+        settle();
+        CHECK(over.isVisible() && topmost() == &over);
+        dockTabs->raise();
+        CHECK(topmost() == &over);
+        over.hide();
+        settle();
+    }
+
     const QByteArray state = window.saveState(3);
     window.removeDockWidget(other);
     CHECK(window.tabifiedDockWidgets(left).isEmpty());
@@ -965,12 +1031,16 @@ static void testMenuBarCornersAndTreeAnimation() {
     auto *right = new QWidget;
     right->setFixedSize(40, plain.height() + 10);
     bar.setCornerWidget(right);
-    CHECK(bar.cornerWidget() == right && bar.cornerWidget(Qt::TopRightCorner) == right && right->parentWidget() == &bar);
+    CHECK(bar.cornerWidget() == right && bar.cornerWidget(Qt::TopRightCorner) == right &&
+          right->parentWidget() == &bar);
     CHECK(bar.sizeHint() == QSize(plain.width() + 40, plain.height() + 10));
     auto *left = new QWidget;
     left->setFixedSize(30, 10);
     bar.setCornerWidget(left, Qt::TopLeftCorner);
     CHECK(bar.cornerWidget(Qt::TopLeftCorner) == left && bar.sizeHint().width() == plain.width() + 70);
+    // Shown, as in Qt: a hidden widget gets its resize event, which places the corners, when it shows.
+    bar.setAttribute(Qt::WA_DontShowOnScreen);
+    bar.show();
     bar.resize(300, bar.sizeHint().height());
     CHECK(right->geometry().right() == 299 && left->x() == 0);
     CHECK(bar.actionGeometry(bar.actions().first()).left() >= 30);
@@ -1853,6 +1923,16 @@ static void testLabelAndSmallClassExtras() {
     px.fill(Qt::red);
     box.setIconPixmap(px);
     CHECK(box.icon() == QMessageBox::NoIcon && !box.iconPixmap().isNull());
+    {
+        // A pixmap is shown at its own size, as in Qt; a standard icon takes its place again.
+        QMessageBox big(QMessageBox::NoIcon, QStringLiteral("t"), QStringLiteral("x"));
+        QPixmap large(96, 96);
+        large.fill(Qt::blue);
+        big.setIconPixmap(large);
+        CHECK(big.sizeHint().height() >= 96);
+        big.setIcon(QMessageBox::Information);
+        CHECK(big.iconPixmap().isNull() && big.sizeHint().height() < 96);
+    }
     box.setTextInteractionFlags(Qt::TextSelectableByMouse);
     CHECK(box.textInteractionFlags() == Qt::TextSelectableByMouse);
     box.setOption(QMessageBox::Option::DontUseNativeDialog);
@@ -1876,6 +1956,7 @@ static void testLabelAndSmallClassExtras() {
     auto *grip = dialog.findChild<QSizeGrip *>();
     CHECK(dialog.isSizeGripEnabled() && grip && grip->geometry().bottomRight() == QPoint(199, 149));
     dialog.resize(300, 200);
+    (void)dialog.grab(); // hidden: the resize event that moves the grip is sent when it is shown or grabbed, as in Qt
     CHECK(grip->geometry().bottomRight() == QPoint(299, 199));
     dialog.setSizeGripEnabled(false);
     CHECK(!dialog.isSizeGripEnabled());

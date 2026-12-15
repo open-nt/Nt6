@@ -1,0 +1,42 @@
+Updating 'app_de.ts'...
+    Found 74 source text(s) (74 new and 0 already existing)
+--- stderr
+Arguments.qml:6: Discarding unconsumed meta data
+Arguments.qml:21: qsTr() template strings with arguments are not supported for translation.
+Escapes.qml:12: Discarding unconsumed meta data
+Form.ui.qml:3: qsTr() requires at least one argument.
+Form.ui.qml:6: qsTranslate() requires at least two arguments.
+Form.ui.qml:7: qsTrId() requires at least one argument.
+Form.ui.qml:18: Setting translation IDs using //= or #= is deprecated and will be removed in the upcoming versions.
+Member01.qml:4: Discarding unconsumed meta data
+Member02.qml:4: Discarding unconsumed meta data
+Member03.qml:4: Discarding unconsumed meta data
+Member04.qml:4: Discarding unconsumed meta data
+Member05.qml:4: Discarding unconsumed meta data
+Member06.qml:4: Discarding unconsumed meta data
+Member07.qml:4: Discarding unconsumed meta data
+Member08.qml:4: Discarding unconsumed meta data
+Member09.qml:4: Discarding unconsumed meta data
+Member10.qml:4: Discarding unconsumed meta data
+Member11.qml:4: Discarding unconsumed meta data
+Member12.qml:4: Discarding unconsumed meta data
+Member13.qml:4: Discarding unconsumed meta data
+Member14.qml:4: Discarding unconsumed meta data
+Member15.qml:4: Discarding unconsumed meta data
+Member16.qml:4: Discarding unconsumed meta data
+Member17.qml:4: Discarding unconsumed meta data
+Member18.qml:4: Discarding unconsumed meta data
+Member19.qml:4: Discarding unconsumed meta data
+Meta.qml:4: Discarding unconsumed meta data
+Meta.qml:14: Discarding unconsumed meta data
+Meta.qml:21: Discarding unconsumed meta data
+Meta.qml:24: Discarding unconsumed meta data
+Broken.qml:5:1: error: Expected token `)'
+}
+^
+
+lupdate warning: Message with id 'idn' has no source.
+lupdate warning: Message with id 'tid' has no source.
+lupdate warning: Message with id 'noop-id' has no source.
+lupdate warning: Message with id 'numid' has no source.
+--- exit 0

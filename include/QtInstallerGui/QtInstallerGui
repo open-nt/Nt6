@@ -1,0 +1,6 @@
+#include <QtInstaller/QtInstaller>
+#include <QtWidgets/QtWidgets>
+// MIT License - see LICENSE
+#pragma once
+
+#include <QtInstallerGui/packagemanagergui.h>

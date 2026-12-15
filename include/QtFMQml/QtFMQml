@@ -1,1 +1,3 @@
+#include <QtFM/QtFM>
+#include <QtQml/QtQml>
 #include "qfmqml.h"

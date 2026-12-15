@@ -1,3 +1,4 @@
+#include <QtCore/QtCore>
 #include "qfmglobal.h"
 #include "qfmpatch.h"
 #include "qfmbank.h"

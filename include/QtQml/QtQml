@@ -1,3 +1,4 @@
+#include <QtCore/QtCore>
 #include "qtqmlglobal.h"
 #include "qjsengine.h"
 #include "qjsvalue.h"

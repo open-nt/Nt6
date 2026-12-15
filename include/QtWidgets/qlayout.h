@@ -12,7 +12,10 @@ class QWidget;
 class QLayout : public QObject, public QLayoutItem {
     Q_OBJECT
     Q_PROPERTY(int spacing READ spacing WRITE setSpacing)
+    Q_PROPERTY(QMargins contentsMargins READ contentsMargins WRITE setContentsMargins RESET unsetContentsMargins)
     Q_PROPERTY(SizeConstraint sizeConstraint READ sizeConstraint WRITE setSizeConstraint)
+    Q_PROPERTY(SizeConstraint horizontalSizeConstraint READ horizontalSizeConstraint WRITE setHorizontalSizeConstraint)
+    Q_PROPERTY(SizeConstraint verticalSizeConstraint READ verticalSizeConstraint WRITE setVerticalSizeConstraint)
 public:
     enum SizeConstraint {
         SetDefaultConstraint,
@@ -20,7 +23,7 @@ public:
         SetMinimumSize,
         SetFixedSize,
         SetMaximumSize,
-        SetMinMaxSize
+        SetMinAndMaxSize
     };
     Q_ENUM(SizeConstraint)
 

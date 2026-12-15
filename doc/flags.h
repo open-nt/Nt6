@@ -7,6 +7,7 @@
 /*!
     \page nt-flags.html
     \title Using Nt Flags
+    \ingroup guides
     \brief How to draw the flag of a country as an image, SVG or with QPainter.
 
     Nt Flags draws national flags. Qt has no flag module; QCountryFlag is an Nt addition in the

@@ -6,6 +6,7 @@
 class QCommandLinkButton : public QPushButton {
     Q_OBJECT
     Q_PROPERTY(QString description READ description WRITE setDescription)
+    Q_PROPERTY(bool flat READ isFlat WRITE setFlat DESIGNABLE false)
 public:
     explicit QCommandLinkButton(QWidget *parent = nullptr);
     explicit QCommandLinkButton(const QString &text, QWidget *parent = nullptr);

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Nt Linguist
+GenericName=Translation Editor
+Comment=Translate the user interface of Qt and Nt applications
+Exec=ntlinguist %F
+Icon=org.open_nt.ntlinguist
+Terminal=false
+Categories=Development;Translation;Qt;
+MimeType=text/vnd.trolltech.linguist;
+Keywords=translation;localization;ts;qm;phrase book;
+StartupWMClass=ntlinguist

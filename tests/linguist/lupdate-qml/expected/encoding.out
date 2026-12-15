@@ -1,0 +1,8 @@
+Updating 'app_de.ts'...
+    Found 16 source text(s) (16 new and 0 already existing)
+--- stderr
+encoding.cpp:14: Unsupported encoding Latin1/DefaultCodec/CodecForTr
+encoding.cpp:17: Unsupported encoding Latin1/DefaultCodec/CodecForTr
+encoding.cpp:18: Unsupported encoding Latin1/DefaultCodec/CodecForTr
+encoding.cpp:22: Unsupported encoding Latin1/DefaultCodec/CodecForTr
+--- exit 0

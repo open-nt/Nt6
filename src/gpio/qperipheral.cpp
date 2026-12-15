@@ -16,6 +16,7 @@
 /*!
     \page nt-gpio-peripherals.html
     \title Using PWM, Analog I/O, I2C and SPI
+    \ingroup guides
     \brief Naming the channels and buses of a board, driving them on Linux and on Zephyr, and the
     displays that use them.
 

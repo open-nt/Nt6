@@ -665,6 +665,16 @@ void QImage::detach() {
 }
 
 /*!
+    \since 6.0
+
+    Returns the device pixel ratio of the image, as setDevicePixelRatio() set it: 1 unless it was set. Unlike
+    QPaintDevice::devicePixelRatio(), it is the value that was set, not rounded.
+
+    \sa setDevicePixelRatio()
+*/
+qreal QImage::devicePixelRatio() const { return d ? d->devicePixelRatio : 1.0; }
+
+/*!
     Sets the device pixel ratio of the image to \a ratio: the number of pixels of the image that
     stand for one unit of the coordinates of a QPainter that paints on it. A ratio of 2 makes
     a painter draw everything twice as large, and drawImage() show the image at half its size.

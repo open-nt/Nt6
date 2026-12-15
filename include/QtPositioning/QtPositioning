@@ -1,3 +1,4 @@
+#include <QtCore/QtCore>
 #include "qgeocoordinate.h"
 #include "qgeoshape.h"
 #include "qgeorectangle.h"
@@ -8,3 +9,7 @@
 #include "qnmeapositioninfosource.h"
 #include "qgeosatelliteinfosource.h"
 #include "qnmeasatelliteinfosource.h"
+#include "qgeopath.h"
+#include "qgeopolygon.h"
+#include "qgeoaddress.h"
+#include "qgeolocation.h"

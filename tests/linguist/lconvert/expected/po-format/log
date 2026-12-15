@@ -1,0 +1,3 @@
+Warning: dropping duplicate messages in 'po-format.ts'
+(try -verbose for more info).
+exit 0

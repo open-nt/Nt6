@@ -1,0 +1,11 @@
+Qt code, in the browser.
+
+Nt Core and Nt GUI now build to WebAssembly with Emscripten. Add Nt with add_subdirectory(), link Qt6::Gui, and run emcmake cmake.
+
+Your program keeps its usual main(): app.exec() works unchanged and yields to the browser while it waits, so the page stays live. One HTML canvas is the screen, drawn by Nt's raster engine at the browser's device pixel ratio, and it follows the browser's light or dark scheme.
+
+This is a first stage. Widgets, Network and the other libraries are not built for the web yet.
+
+https://open-nt.github.io/Nt6/
+
+#webassembly #cpp #qt #emscripten #opensource

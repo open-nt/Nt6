@@ -1,0 +1,11 @@
+At home on GNOME.
+
+Since 6.2.0, a Qt Widgets program built with Nt gets the NtAdwaita style on GNOME without a line of code: flat, rounded controls on quiet surfaces, with calm motion.
+
+It follows the desktop as it changes: light or dark, the accent colour, the interface font and the icon theme, plus the settings for more contrast and reduced motion.
+
+It is drawn in the manner of Adwaita from Nt's own measurements; it is not an official Adwaita theme. Prefer the classic look? Run with -style Fusion, or set QT_STYLE_OVERRIDE=Fusion.
+
+https://open-nt.github.io/Nt6/
+
+#gnome #linux #cpp #qt #opensource

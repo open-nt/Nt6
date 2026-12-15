@@ -157,7 +157,7 @@ void QPushButton::setFlat(bool flat) {
 */
 QSize QPushButton::sizeHint() const {
     const QFontMetrics fm = fontMetrics();
-    const QSize text = fm.size(Qt::TextSingleLine, this->text());
+    const QSize text = fm.size(Qt::TextSingleLine, QtPrivate::withoutMnemonics(this->text()));
     QStyleOptionButton option;
     option.initFrom(this);
     option.text = this->text();

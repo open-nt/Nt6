@@ -26,6 +26,7 @@
         \li Value
     \row
         \li \inlineimage pic.svg {An inline picture} In a cell
+    \row \li Left \li Right
     \endtable
 */
 

@@ -1,0 +1,60 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: some/long/path/file0.cpp:0 some/long/path/file1.cpp:10
+#: some/long/path/file2.cpp:20 some/long/path/file3.cpp:30
+#: some/long/path/file4.cpp:40 some/long/path/file5.cpp:50
+#: some/long/path/file6.cpp:60 some/long/path/file7.cpp:70
+msgid ""
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+msgstr "t"
+
+#. comment words comment words comment words comment words comment words comment words comment words comment words comment words comment words comment words comment words 
+msgid ""
+"aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa "
+"aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa "
+msgstr ""
+"bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb "
+"bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb bbbb "
+
+msgid ""
+"word word word word word word word word word word word word word word \n"
+"more more more more more more more more more more more more more more more "
+"more more more more more "
+msgstr "y"
+
+msgid ""
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "
+"\"quoted\" bbbbbbbbbbbbbbbbbbbb"
+msgstr "z"
+
+msgid ""
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "
+"bbbbbbbbbb"
+msgstr "w"
+
+msgid ""
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "
+"bbbbbbbbbb"
+msgstr "w"
+
+msgid ""
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "
+"bbbbbbbbbb"
+msgstr "w"
+
+msgid ""
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "
+"bbbbbbbbbb"
+msgstr "w"
+
+msgid ""
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t\tcc"
+msgstr "w"
+
+msgid ""
+"a,b;c-d/e.f:ga,b;c-d/e.f:ga,b;c-d/e.f:ga,b;c-d/e.f:ga,b;c-d/e.f:ga,b;c-d/e.f:ga,b;c-d/e.f:ga,b;c-d/e.f:ga,b;c-d/e.f:ga,b;c-d/e.f:g"
+msgstr "w"

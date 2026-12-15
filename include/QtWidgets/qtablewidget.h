@@ -122,6 +122,7 @@ class QTableWidget : public QAbstractItemView {
     Q_OBJECT
     Q_PROPERTY(int rowCount READ rowCount WRITE setRowCount)
     Q_PROPERTY(int columnCount READ columnCount WRITE setColumnCount)
+    Q_PROPERTY(Qt::DropActions supportedDragActions READ supportedDragActions WRITE setSupportedDragActions)
     Q_PROPERTY(bool showGrid READ showGrid WRITE setShowGrid)
 public:
     explicit QTableWidget(QWidget *parent = nullptr);
@@ -177,6 +178,10 @@ public:
     void setRowHidden(int row, bool hide);
     bool isColumnHidden(int column) const;
     void setColumnHidden(int column, bool hide);
+    void setSpan(int row, int column, int rowSpan, int columnSpan);
+    int rowSpan(int row, int column) const;
+    int columnSpan(int row, int column) const;
+    void clearSpans();
 
     int currentRow() const { return m_currentRow; }
     int currentColumn() const { return m_currentColumn; }
@@ -339,7 +344,19 @@ private:
     void moveCurrent(int row, int column);
     bool selectable(int row, int column) const;
     void scrollToCell(int row, int column);
-    QRect cellRect(int row, int column) const;
+    QRect cellRect(int row, int column) const;  // of the span when the cell is in one
+    QRect plainCellRect(int row, int column) const;
+    // Cells drawn as one (setSpan()); they move with the rows and columns they are in.
+    struct Span {
+        int row;
+        int column;
+        int rowSpan;
+        int columnSpan;
+    };
+    std::vector<Span> m_spans;
+    const Span *spanAt(int row, int column) const; // the span that covers the cell, or null
+    void shiftSpans(bool rows, int at, int delta);  // a row or column inserted (1) or removed (-1) at at
+    void truncateSpans(bool rows, int count);       // the table shrinks to count rows or columns
 
     std::vector<std::vector<QTableWidgetItem *>> m_cells;
     QHeaderView *m_hheader = nullptr;

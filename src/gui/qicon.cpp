@@ -13,6 +13,7 @@
 #include <QtGui/qpainter.h>
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <map>
 #include <mutex>
@@ -426,21 +427,26 @@ QPixmap QIcon::pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) c
 /*!
     \overload
 
-    Returns a pixmap of the icon that fits in \a size device-independent pixels at \a devicePixelRatio: it has
-    that many more pixels and the ratio set, so it is drawn at \a size on a screen of that ratio.
+    Returns a pixmap of the icon that fits in \a size device-independent pixels at \a devicePixelRatio. A pixmap of
+    the icon as large as that many device pixels, or larger, is scaled down to fit and has the ratio set, so it is
+    drawn at \a size. A smaller one is not scaled up: it keeps its pixels and gets a ratio of its own, from 1 up to
+    \a devicePixelRatio, so that it is drawn no larger than \a size and never larger than its pixels, as in Qt.
 */
 QPixmap QIcon::pixmap(const QSize &size, qreal devicePixelRatio, QIcon::Mode mode, QIcon::State state) const {
     const qreal ratio = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
     const QSize physical(qRound(size.width() * ratio), qRound(size.height() * ratio));
     QPixmap p = pixmap(physical, mode, state);
-    if (!p.isNull() && ratio != 1.0) {
-        // A pixmap smaller than the size asked for (a fixed-size icon on a screen of a higher ratio) is scaled up to
-        // it, so that it is drawn as large as on a screen of ratio 1 and not shrunk by the ratio.
-        if (ratio > 1.0 && p.width() < physical.width() && p.height() < physical.height())
-            p = p.scaled(physical, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        else
-            p = p.copy();
-        p.setDevicePixelRatio(ratio);
+    if (p.isNull())
+        return p;
+    qreal own = ratio;
+    if (p.width() < physical.width() && p.height() < physical.height()) {
+        // How much larger the pixmap is than the size, in hundredths, and at least as large.
+        const qreal larger = qreal(p.width() + p.height()) / qreal(size.width() + size.height());
+        own = std::max<qreal>(1.0, std::round(larger * 100.0) / 100.0);
+    }
+    if (p.devicePixelRatio() != own) {
+        p = p.copy();
+        p.setDevicePixelRatio(own);
     }
     return p;
 }

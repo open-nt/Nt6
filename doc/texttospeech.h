@@ -6,6 +6,7 @@
 /*!
     \page nt-texttospeech.html
     \title Using Nt TextToSpeech
+    \ingroup guides
     \brief How to speak text with the speech engine of Android, or speech-dispatcher, Piper or Flite on Linux.
 
     Nt TextToSpeech is Qt TextToSpeech: QTextToSpeech speaks text with the engine of the system,

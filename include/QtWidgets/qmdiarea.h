@@ -20,6 +20,8 @@ class QMdiArea : public QAbstractScrollArea {
     Q_PROPERTY(bool documentMode READ documentMode WRITE setDocumentMode)
     Q_PROPERTY(bool tabsClosable READ tabsClosable WRITE setTabsClosable)
     Q_PROPERTY(bool tabsMovable READ tabsMovable WRITE setTabsMovable)
+    Q_PROPERTY(QTabWidget::TabShape tabShape READ tabShape WRITE setTabShape)
+    Q_PROPERTY(QTabWidget::TabPosition tabPosition READ tabPosition WRITE setTabPosition)
 public:
     enum AreaOption { DontMaximizeSubWindowOnActivation = 0x1 };
     Q_DECLARE_FLAGS(AreaOptions, AreaOption)

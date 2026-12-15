@@ -26,12 +26,15 @@
 
 #include "image_fixtures.h"
 #include "qfont_p.h"
+#include "qopentypekerning_p.h"
 #include "qpa/qdesktopportal_p.h"
 #include "qpa/qplatformintegration_p.h"
 #include "qpa/qwindowsysteminterface_p.h"
 #include "qwindow_p.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -778,19 +781,22 @@ static void testPainterShapes() {
         p.setBrush(Qt::red);
         p.drawEllipse(5, 5, 20, 20);
     }
+    // The outline is drawn on the ellipse that touches the right and bottom edges of the rectangle, as in Qt.
     CHECK(img.pixel(15, 15) == 0xffff0000u && img.pixel(15, 5) == 0xff000000u && img.pixel(5, 15) == 0xff000000u);
-    CHECK(img.pixel(24, 15) == 0xff000000u && img.pixel(15, 24) == 0xff000000u);
+    CHECK(img.pixel(25, 15) == 0xff000000u && img.pixel(24, 15) == 0xffff0000u);
+    CHECK(img.pixel(15, 4) == 0xffffffffu && img.pixel(4, 15) == 0xffffffffu && img.pixel(26, 15) == 0xffffffffu);
     img = newImage(30, 30);
     {
         QPainter p(&img);
         p.setPen(QPen(QBrush(Qt::black), 6));
         p.setBrush(Qt::NoBrush);
-        p.drawEllipse(5, 5, 10, 10); // the pen fills the whole ellipse
+        p.drawEllipse(5, 5, 10, 10); // the pen covers all but the middle of the ellipse
         p.setPen(Qt::NoPen);
         p.drawEllipse(20, 20, 5, 5); // nothing to draw
         p.drawEllipse(QRect(0, 0, 0, 5));
     }
-    CHECK(img.pixel(10, 10) == 0xff000000u && img.pixel(22, 22) == 0xffffffffu);
+    CHECK(img.pixel(10, 10) == 0xffffffffu && img.pixel(7, 10) == 0xff000000u && img.pixel(10, 4) == 0xff000000u);
+    CHECK(img.pixel(22, 22) == 0xffffffffu);
 }
 
 static void testPainterState() {
@@ -1769,7 +1775,7 @@ static bool haveRealFonts() { return QFontMetrics(QFont("sans-serif", 10)).inFon
 
 static void testFontValues() {
     QFont f;
-    CHECK(f.family() == QString("Sans Serif") && f.pointSize() == 10 && f.pixelSize() == -1);
+    CHECK(f.family() == QString("Sans Serif") && f.pointSize() == 9 && f.pixelSize() == -1); // as in Qt
     CHECK(f.weight() == QFont::Normal && !f.bold() && !f.italic());
     f.setFamily("Foo");
     f.setPointSizeF(12.5);
@@ -1806,6 +1812,221 @@ static void testFontValues() {
     CHECK(QFont().family() == QString("Zed") && QFont().pointSize() == 17);
     QGuiApplication::setFont(original);
     CHECK(QFont() == original);
+}
+
+namespace {
+
+// Big-endian table bytes, with 16-bit offsets that are filled in once their target is known.
+struct TableBytes {
+    std::vector<std::uint8_t> d;
+    std::size_t u16(int v) {
+        const std::size_t at = d.size();
+        d.push_back(static_cast<std::uint8_t>((static_cast<unsigned>(v) >> 8) & 0xFFu));
+        d.push_back(static_cast<std::uint8_t>(static_cast<unsigned>(v) & 0xFFu));
+        return at;
+    }
+    void tag(const char *t) { d.insert(d.end(), t, t + 4); }
+    // Points the offset at `at` to the end of the bytes, relative to `from`.
+    void here(std::size_t at, std::size_t from) {
+        const std::size_t v = d.size() - from;
+        d[at] = static_cast<std::uint8_t>(v >> 8);
+        d[at + 1] = static_cast<std::uint8_t>(v & 0xFFu);
+    }
+    // A PairPos subtable of format 1 whose coverage lists `first` (format 1) and whose one pair set holds `pairs`.
+    void pairFormat1(std::uint16_t first, std::uint16_t format1, std::uint16_t format2,
+                     const std::vector<std::vector<int>> &pairs) {
+        const std::size_t table = d.size();
+        u16(1);
+        const std::size_t coverage = u16(0);
+        u16(format1);
+        u16(format2);
+        u16(1);
+        const std::size_t set = u16(0);
+        here(coverage, table);
+        u16(1);
+        u16(1);
+        u16(first);
+        here(set, table);
+        u16(static_cast<int>(pairs.size()));
+        for (const std::vector<int> &pair : pairs)
+            for (const int v : pair)
+                u16(v);
+    }
+};
+
+} // namespace
+
+static std::vector<std::uint8_t> kerningTable() {
+    TableBytes g;
+    g.u16(1);
+    g.u16(0);
+    const std::size_t scriptList = g.u16(0);
+    const std::size_t featureList = g.u16(0);
+    const std::size_t lookupList = g.u16(0);
+
+    g.here(scriptList, 0);
+    const std::size_t scripts = g.d.size();
+    g.u16(1);
+    g.tag("DFLT");
+    const std::size_t script = g.u16(0);
+    g.here(script, scripts);
+    g.u16(4); // the default language follows
+    g.u16(0);
+    g.u16(0);
+    g.u16(0xFFFF);
+    g.u16(2);
+    g.u16(0);
+    g.u16(1);
+
+    g.here(featureList, 0);
+    const std::size_t features = g.d.size();
+    g.u16(2);
+    g.tag("kern");
+    const std::size_t kern = g.u16(0);
+    g.tag("liga");
+    const std::size_t liga = g.u16(0);
+    g.here(kern, features);
+    g.u16(0);
+    g.u16(3);
+    g.u16(0);
+    g.u16(1);
+    g.u16(2);
+    g.here(liga, features);
+    g.u16(0);
+    g.u16(1);
+    g.u16(3);
+
+    g.here(lookupList, 0);
+    const std::size_t lookups = g.d.size();
+    g.u16(4);
+    std::size_t lookup[4];
+    for (std::size_t &l : lookup)
+        l = g.u16(0);
+
+    // Lookup 0: a subtable that covers glyph 5 but only pairs it with 7 (XPlacement before the XAdvance, and a
+    // second value record), then one whose coverage is a range and that pairs 5 with 7 and 9.
+    g.here(lookup[0], lookups);
+    const std::size_t l0 = g.d.size();
+    g.u16(2);
+    g.u16(0);
+    g.u16(2);
+    const std::size_t a = g.u16(0);
+    const std::size_t b = g.u16(0);
+    g.here(a, l0);
+    g.pairFormat1(5, 0x0005, 0x0001, {{7, 3, -100, 9}});
+    g.here(b, l0);
+    const std::size_t second = g.d.size();
+    g.u16(1);
+    const std::size_t coverage = g.u16(0);
+    g.u16(0x0004);
+    g.u16(0);
+    g.u16(2);
+    const std::size_t set4 = g.u16(0);
+    const std::size_t set5 = g.u16(0);
+    g.here(coverage, second);
+    g.u16(2);
+    g.u16(1);
+    g.u16(4);
+    g.u16(6);
+    g.u16(0);
+    g.here(set4, second);
+    g.u16(0);
+    g.here(set5, second);
+    g.u16(2);
+    g.u16(7);
+    g.u16(-1);
+    g.u16(9);
+    g.u16(-40);
+
+    // Lookup 1: an extension lookup around class pairs, class 1 of the first glyphs being 5 and of the second 9.
+    g.here(lookup[1], lookups);
+    const std::size_t l1 = g.d.size();
+    g.u16(9);
+    g.u16(0);
+    g.u16(1);
+    g.u16(8);
+    const std::size_t extension = g.d.size();
+    g.u16(1);
+    g.u16(2);
+    g.u16(0);
+    g.u16(8);
+    const std::size_t classes = g.d.size();
+    g.u16(2);
+    const std::size_t classCoverage = g.u16(0);
+    g.u16(0x0004);
+    g.u16(0);
+    const std::size_t classDef1 = g.u16(0);
+    const std::size_t classDef2 = g.u16(0);
+    g.u16(2);
+    g.u16(2);
+    for (const int v : {0, 0, 0, -10})
+        g.u16(v);
+    g.here(classCoverage, classes);
+    g.u16(1);
+    g.u16(1);
+    g.u16(5);
+    g.here(classDef1, classes);
+    g.u16(1);
+    g.u16(5);
+    g.u16(1);
+    g.u16(1);
+    g.here(classDef2, classes);
+    g.u16(2);
+    g.u16(1);
+    g.u16(9);
+    g.u16(9);
+    g.u16(1);
+    (void)l1;
+    (void)extension;
+
+    // Lookup 2: single adjustments, which are not kerning.
+    g.here(lookup[2], lookups);
+    g.u16(1);
+    g.u16(0);
+    g.u16(0);
+
+    // Lookup 3: pairs for the 'liga' feature only.
+    g.here(lookup[3], lookups);
+    const std::size_t l3 = g.d.size();
+    g.u16(2);
+    g.u16(0);
+    g.u16(1);
+    const std::size_t s3 = g.u16(0);
+    g.here(s3, l3);
+    g.pairFormat1(5, 0x0004, 0, {{9, 1000}});
+    return g.d;
+}
+
+static void testKerningTables() {
+    const QtPrivate::OpenTypeKerning none;
+    CHECK(none.isEmpty() && none.adjustment(5, 9) == 0);
+
+    const std::vector<std::uint8_t> table = kerningTable();
+    const QtPrivate::OpenTypeKerning kerning(table);
+    CHECK(!kerning.isEmpty());
+    CHECK(kerning.adjustment(5, 9) == -50);  // -40 from the second subtable, -10 from the class pairs
+    CHECK(kerning.adjustment(5, 7) == -100); // the first subtable only, and class 0 adds nothing
+    CHECK(kerning.adjustment(4, 9) == 0 && kerning.adjustment(9, 5) == 0 && kerning.adjustment(6, 6) == 0);
+    for (std::size_t cut = 0; cut < table.size(); cut += 7) {
+        const QtPrivate::OpenTypeKerning damaged(
+            std::vector<std::uint8_t>(table.begin(), table.begin() + static_cast<std::ptrdiff_t>(cut)));
+        (void)damaged.adjustment(5, 9); // must not read past the end
+    }
+}
+
+static void testKerning() {
+    QFont font("sans-serif", 12);
+    CHECK(font.kerning());
+    QFont plain = font;
+    plain.setKerning(false);
+    CHECK(!plain.kerning() && plain != font);
+    const QFontMetricsF kerned(font);
+    const QFontMetricsF unkerned(plain);
+    const QString pair = QStringLiteral("AV");
+    CHECK(unkerned.horizontalAdvance(pair) ==
+          unkerned.horizontalAdvance(QChar('A')) + unkerned.horizontalAdvance(QChar('V')));
+    CHECK(kerned.horizontalAdvance(pair) <= unkerned.horizontalAdvance(pair));
+    CHECK(kerned.horizontalAdvance(QChar('A')) == unkerned.horizontalAdvance(QChar('A')));
 }
 
 // Number of pixels that differ from white, and their bounding box.
@@ -2180,9 +2401,11 @@ int main(int argc, char **argv) {
     testKeySequence();
     testAction();
     testActionGroup();
+    testKerningTables();
     if (haveRealFonts()) {
         testFontValues();
         testFontMetrics();
+        testKerning();
         testDrawText();
         testDrawTextOption();
     } else {

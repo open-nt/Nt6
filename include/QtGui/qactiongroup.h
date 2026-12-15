@@ -7,11 +7,13 @@
 
 class QActionGroup : public QObject {
     Q_OBJECT
-    Q_PROPERTY(bool exclusive READ isExclusive WRITE setExclusive)
+    Q_PROPERTY(QActionGroup::ExclusionPolicy exclusionPolicy READ exclusionPolicy WRITE setExclusionPolicy)
     Q_PROPERTY(bool enabled READ isEnabled WRITE setEnabled)
     Q_PROPERTY(bool visible READ isVisible WRITE setVisible)
+    Q_PROPERTY(bool exclusive READ isExclusive WRITE setExclusive)
 public:
     enum class ExclusionPolicy { None, Exclusive, ExclusiveOptional };
+    Q_ENUM(ExclusionPolicy)
 
     explicit QActionGroup(QObject *parent = nullptr);
     ~QActionGroup() override;

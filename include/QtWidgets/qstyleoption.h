@@ -359,6 +359,7 @@ public:
     int section = 0;
     QString text;
     Qt::Alignment textAlignment = Qt::AlignCenter;
+    QIcon icon;
     Qt::Alignment iconAlignment = Qt::AlignLeft;
     SectionPosition position = Beginning;
     SelectedPosition selectedPosition = NotAdjacent;

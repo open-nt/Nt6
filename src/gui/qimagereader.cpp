@@ -302,15 +302,16 @@ QByteArray QImageReader::imageFormat(QIODevice *device) {
 
 /*!
     Returns the formats the reader can decode, as lower-case names: \c "bmp", \c "png", \c "jpeg" and \c "jpg"
-    when Nt GUI is built with libjpeg, and \c "svg" when the program links Nt SVG.
+    when Nt GUI is built with libjpeg, or on Android 11 and later, where the system's image decoder reads JPEG, and
+    \c "svg" when the program links Nt SVG.
 */
 QList<QByteArray> QImageReader::supportedImageFormats() {
     QList<QByteArray> formats;
     formats.append(QByteArray("bmp"));
-#ifdef NT_HAVE_JPEG
-    formats.append(QByteArray("jpeg"));
-    formats.append(QByteArray("jpg"));
-#endif
+    if (NtImageCodecs::canReadJpeg()) {
+        formats.append(QByteArray("jpeg"));
+        formats.append(QByteArray("jpg"));
+    }
     formats.append(QByteArray("png"));
     if (NtImageCodecs::hasVectorImageRenderer())
         formats.append(QByteArray("svg"));

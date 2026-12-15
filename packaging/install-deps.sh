@@ -22,8 +22,9 @@ case "$like" in
     dnf -y install mesa-vulkan-drivers || echo "install-deps.sh: mesa-vulkan-drivers is not available; the Vulkan tests will skip"
     ;;
 *" arch "*)
-    # Arch's fontconfig, unlike Debian's and Fedora's, brings no font; the text tests need one.
-    pacman -Syu --noconfirm --needed cmake fontconfig freetype2 gcc libjpeg-turbo libxcb make openssl pkgconf sqlite tar ttf-dejavu vulkan-headers vulkan-swrast zlib zstd
+    # Arch's fontconfig, unlike Debian's and Fedora's, brings no font; the text tests need one. The base image has
+    # no diff or cmp, which the linguist tests call.
+    pacman -Syu --noconfirm --needed cmake diffutils fontconfig freetype2 gcc libjpeg-turbo libxcb make openssl pkgconf sqlite tar ttf-dejavu vulkan-headers vulkan-swrast zlib zstd
     ;;
 *)
     echo "install-deps.sh: unsupported distribution: ${PRETTY_NAME:-$ID}" >&2

@@ -1,0 +1,6 @@
+# ThreadSanitizer suppressions for check.sh. Keep each narrow and say why.
+
+# libstdc++'s std::timed_mutex::try_lock_for() and try_lock_until() lock with pthread_mutex_clocklock(), which the
+# ThreadSanitizer runtime of GCC 13 does not intercept: it never sees the lock taken and reports the unlock as
+# "unlock of an unlocked mutex". QMutex's timed tryLock() uses them; the test locks and unlocks on one thread.
+mutex:testDeadlineLocking

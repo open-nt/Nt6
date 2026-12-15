@@ -10,6 +10,8 @@
 #include <QtGui/qpixmap.h>
 #include <QtWidgets/qstyleoption.h>
 
+#include "qwidget_p.h"
+
 #include <algorithm>
 #include <functional>
 
@@ -420,10 +422,10 @@ constexpr Qt::Alignment kVertical = Qt::AlignTop | Qt::AlignBottom | Qt::AlignVC
     \value SH_Slider_PageSetButtons The mouse buttons that move the handle of a slider a page: Qt::LeftButton.
     \value SH_Menu_KeyboardSearch Whether typing in a menu finds an entry by its text. The default is \c false.
     \value SH_TabBar_ElideMode Where the text of a tab that is too long gets its ellipsis: Qt::ElideNone by default.
-    \value SH_DialogButtonLayout The order of the buttons of a dialog: QDialogButtonBox::KdeLayout.
+    \value SH_DialogButtonLayout The order of the buttons of a dialog: QDialogButtonBox::GnomeLayout on a GNOME desktop, else QDialogButtonBox::KdeLayout.
     \value SH_ComboBox_PopupFrameStyle The frame style of the popup of a combo box: QFrame::StyledPanel with QFrame::Plain.
     \value SH_MessageBox_TextInteractionFlags How the user can work with the text of a message box: links can be clicked.
-    \value SH_DialogButtonBox_ButtonsHaveIcons Whether the buttons of a dialog have icons. The default is \c false.
+    \value SH_DialogButtonBox_ButtonsHaveIcons Whether the buttons of a dialog have icons. The default is \c true on a GNOME desktop, else \c false.
     \value SH_MessageBox_CenterButtons Whether the buttons of a message box are centered. The default is \c false.
     \value SH_Menu_SelectionWrap Whether the highlight of a menu wraps from the last entry to the first. The default is \c true.
     \value SH_ItemView_MovementWithoutUpdatingSelection Whether Control and an arrow key move the current item without selecting. The default is \c true.
@@ -784,8 +786,8 @@ QRect QStyle::itemPixmapRect(const QRect &rectangle, int alignment, const QPixma
 
 /*!
     Draws \a text with \a painter in \a rectangle, aligned as \a alignment says, in the color of the role
-    \a textRole of \a palette, or in the pen of \a painter if \a textRole is QPalette::NoRole. If \a enabled
-    is \c false, the color is taken from the disabled group of \a palette.
+    \a textRole of \a palette, or in the pen of \a painter if \a textRole is QPalette::NoRole. The color is that of
+    the current group of \a palette, or of its disabled group if \a enabled is \c false.
 
     \sa drawItemPixmap(), itemTextRect()
 */
@@ -795,7 +797,7 @@ void QStyle::drawItemText(QPainter *painter, const QRect &rectangle, int alignme
         return;
     painter->save();
     if (textRole != QPalette::NoRole)
-        painter->setPen(palette.color(enabled ? QPalette::Active : QPalette::Disabled, textRole));
+        painter->setPen(palette.color(enabled ? palette.currentColorGroup() : QPalette::Disabled, textRole));
     painter->drawText(rectangle, alignment, text);
     painter->restore();
 }
@@ -1242,7 +1244,6 @@ int QStyle::styleHint(StyleHint hint, const QStyleOption *option, const QWidget 
     case SH_ItemView_ActivateItemOnSingleClick:
     case SH_ScrollBar_RollBetweenButtons:
     case SH_Menu_KeyboardSearch:
-    case SH_DialogButtonBox_ButtonsHaveIcons:
     case SH_MessageBox_CenterButtons:
     case SH_ToolTip_Mask:
     case SH_FocusFrame_AboveWidget:
@@ -1344,7 +1345,11 @@ int QStyle::styleHint(StyleHint hint, const QStyleOption *option, const QWidget 
         return static_cast<int>(Qt::LeftButton);
     case SH_TabBar_ElideMode:
         return static_cast<int>(Qt::ElideNone);
+    case SH_DialogButtonBox_ButtonsHaveIcons:
+        return QtPrivate::runsOnGnomeDesktop() ? 1 : 0;
     case SH_DialogButtonLayout:
+        // The order of the desktop, as the platform theme of Qt says: GNOME's, else the KDE order.
+        return QtPrivate::runsOnGnomeDesktop() ? 3 : 2;
     case SH_FormLayoutFieldGrowthPolicy:
         return static_cast<int>(2);
     case SH_ComboBox_PopupFrameStyle:

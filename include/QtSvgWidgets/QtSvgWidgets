@@ -1,2 +1,4 @@
+#include <QtSvg/QtSvg>
+#include <QtWidgets/QtWidgets>
 #include "qsvgwidget.h"
 #include "qgraphicssvgitem.h"

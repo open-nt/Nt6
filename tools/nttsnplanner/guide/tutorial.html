@@ -1,0 +1,86 @@
+<!-- MIT License - see LICENSE -->
+<html><head><title>Tutorial: planning a schedule</title></head><body>
+<h1>7. Tutorial: planning a schedule</h1>
+
+<p>This walk-through builds the plan the planner opens with, from scratch, and then changes it. It takes about ten
+minutes. Start with <b>File ▸ New</b>.</p>
+
+<h2>The system</h2>
+
+<p>A vehicle's turret controller sends a 128-byte command every millisecond, and it must leave the card within
+250&nbsp;µs. A driver's camera sends one 1400-byte packet every 125&nbsp;µs (about 92&nbsp;Mbit/s), and may wait up to
+2&nbsp;ms. Everything else on the network, such as diagnostics, file transfers and video recording, is best effort. The link
+runs at 1&nbsp;Gbit/s.</p>
+
+<h2>Step 1: the interface</h2>
+
+<ol>
+<li>On the <b>Interface</b> tab, type the interface name, for example <tt>eth0</tt>.</li>
+<li>Set <b>Traffic classes</b> to 3: class 0 for control, class 1 for the camera, class 2 for best effort.</li>
+<li>Set <b>Link speed</b> to 1000&nbsp;Mbit/s and <b>Cycle time</b> to 1000&nbsp;µs, the control loop's period.</li>
+</ol>
+
+<h2>Step 2: the priority map</h2>
+
+<p>Decide which priorities the programs will use: 3 for control, 4 for the camera. In the <b>Priority map</b> grid,
+click row <i>Class 0</i> in column 3, and row <i>Class 1</i> in column 4. Every other priority should be in class 2;
+the text line should read <tt>2 2 2 0 1 2 2 2 2 2 2 2 2 2 2 2</tt>.</p>
+
+<h2>Step 3: the streams</h2>
+
+<p>On the <b>Streams</b> tab, <b>Streams ▸ Add Stream</b> twice, and fill in:</p>
+
+<ul>
+<li><b>turret control</b>: destination 239.0.0.1, port 7000, priority 3, period 1000, frame 128, frames 1, latency
+  limit 250.</li>
+<li><b>driver camera</b>: destination 239.0.0.10, port 5004, priority 4, period 125, frame 1400, frames 1, latency
+  limit 2000.</li>
+</ul>
+
+<p>The <b>Class</b> column shows 0 and 1: the map is doing its job.</p>
+
+<h2>Step 4: size the schedule</h2>
+
+<p>Press <b>Size from Streams</b>. The planner works out:</p>
+
+<ul>
+<li>Control: one 170-byte frame per cycle, 1.36&nbsp;µs, plus a 12.34&nbsp;µs guard band: a <b>14&nbsp;µs</b>
+  window.</li>
+<li>Camera: eight frames per cycle (1000 ÷ 125), 8 × 11.54&nbsp;µs = 92.3&nbsp;µs, plus the guard band: a
+  <b>105&nbsp;µs</b> window.</li>
+<li>Best effort: the remaining <b>881&nbsp;µs</b>.</li>
+</ul>
+
+<p>The schedule view shows the three windows. The control loop sends once per cycle and does not wait, so it has no
+latency warning; the camera's frames are made every 125&nbsp;µs but its gate opens only once per cycle, so a frame
+may wait up to 895&nbsp;µs. That is inside its 2&nbsp;ms limit, so the Problems list is clear.</p>
+
+<h2>Step 5: tighten the camera</h2>
+
+<p>Suppose the camera's latency limit drops to 500&nbsp;µs. Type 500 in its <b>Latency limit</b>: the Problems
+list now warns that it may wait 895&nbsp;µs. To fix it, the camera needs a window at least every 500&nbsp;µs:</p>
+
+<ol>
+<li>On the <b>Gate Control List</b> tab, add an entry, and arrange the entries as: control 14&nbsp;µs (class 0),
+  camera 53&nbsp;µs (class 1), best effort 433&nbsp;µs (class 2), camera 53&nbsp;µs (class 1), best effort
+  447&nbsp;µs (class 2).</li>
+<li>Each camera window must hold four frames (46.2&nbsp;µs) and a guard band (12.3&nbsp;µs): 59&nbsp;µs. The Problems
+  list says the class is short; widen both camera windows to 59&nbsp;µs by dragging their boundaries in the view, and
+  shorten the best-effort windows to keep the cycle at 1&nbsp;ms.</li>
+</ol>
+
+<p>Zoom out with <b>−</b> to see several cycles: the camera's windows now come about every 500&nbsp;µs, across
+the end of one cycle into the next as well.</p>
+
+<h2>Step 6: deploy</h2>
+
+<ol>
+<li>Choose the <b>Offload</b> your card supports (see <a href="linux.html">TSN on Linux</a>).</li>
+<li><b>File ▸ Save</b> keeps the plan as JSON, which Nt programs load with <tt>QTsnConfiguration</tt>.</li>
+<li><b>File ▸ Export tc Commands</b> writes the shell script; run it on the device after <tt>ptp4l</tt> has
+  synchronised the clock.</li>
+<li>Make each program send with its priority, and check the counters with <tt>tc -s qdisc</tt>.</li>
+</ol>
+
+<p><i>Next:</i> <a href="glossary.html">Glossary</a></p>
+</body></html>

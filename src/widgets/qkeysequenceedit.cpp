@@ -138,7 +138,7 @@ void QKeySequenceEdit::keyPressEvent(QKeyEvent *event) {
     Qt::KeyboardModifiers mods =
         event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
     // Shift with a printable character is in the character already, as in Qt.
-    if (!event->text().isEmpty() && event->text().at(0).isPrint() && !event->text().at(0).isLetterOrNumber() &&
+    if (!event->text().isEmpty() && QChar::isPrint(event->text().toUcs4().value(0)) && !event->text().at(0).isLetterOrNumber() &&
         mods == Qt::ShiftModifier)
         mods = Qt::NoModifier;
     // A finishing key ends the recording and is not recorded.

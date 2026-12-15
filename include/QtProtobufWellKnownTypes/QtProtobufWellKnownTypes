@@ -1,1 +1,2 @@
+#include <QtProtobuf/QtProtobuf>
 #include "qprotobufanysupport.h"

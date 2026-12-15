@@ -544,9 +544,30 @@ static void testEventClone() {
     CHECK(QEvent(QEvent::MouseButtonPress).isInputEvent() && !QEvent(QEvent::Timer).isInputEvent());
 }
 
+// Invalid UTF-8 decodes as Qt decodes it: one U+FFFD for each byte of an overlong, surrogate or out of range
+// sequence, and for each byte of a sequence cut short.
+static void testUtf8Replacement() {
+    const auto units = [](const char *bytes) {
+        QString out;
+        for (const QChar c : QString::fromUtf8(bytes))
+            out += c == QChar(0xfffd) ? QChar(u'?') : c;
+        return out;
+    };
+    CHECK(units("\xed\xa0\xbd") == QLatin1String("???"));      // a surrogate
+    CHECK(units("\xc0\x80") == QLatin1String("??"));           // overlong
+    CHECK(units("\xe0\x80\x80") == QLatin1String("???"));      // overlong
+    CHECK(units("\xf4\x90\x80\x80") == QLatin1String("????")); // above U+10FFFF
+    CHECK(units("\xf0\x9f\x98\x41") == QLatin1String("???A")); // cut short: \x41 is 'A'
+    CHECK(units("\xe2\x82") == QLatin1String("??"));
+    CHECK(units("\xff\x80") == QLatin1String("??"));
+    const QString valid = QString::fromUtf8("\xed\x9f\xbf\xee\x80\x80"); // U+D7FF and U+E000 are fine
+    CHECK(valid.size() == 2 && valid.at(0) == QChar(0xd7ff) && valid.at(1) == QChar(0xe000));
+}
+
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     testString();
+    testUtf8Replacement();
     testEventClone();
     testByteArray();
     testContainers();

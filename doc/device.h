@@ -6,6 +6,7 @@
 /*!
     \page nt-device.html
     \title Using Nt Device
+    \ingroup guides
     \brief Keeping an embedded device alive with a watchdog and updating its firmware over the air.
 
     Nt Device is a module of Nt only, for devices that run unattended. Link with \c Nt::Device.

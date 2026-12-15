@@ -1,0 +1,3 @@
+--- stderr
+Unknown tr-function 'foo' in -tr-function-alias option.
+Available tr-functions are: Q_DECLARE_TR_FUNCTIONS,QT_TR_N_NOOP,QT_TRID_N_NOOP,QT_TRANSLATE_N_NOOP,QT_TRANSLATE_N_NOOP3,QT_TR_NOOP,QT_TRID_NOOP,QT_TRANSLATE_NOOP,QT_TRANSLATE_NOOP3,QT_TR_NOOP_UTF8,QT_TRANSLATE_NOOP_UTF8,QT_TRANSLATE_NOOP3_UTF8,findMessage,qtTrId,tr,trUtf8,translate,qsTr,qsTrId,qsTranslate--- exit 1

@@ -6,6 +6,7 @@
 /*!
     \page nt-ntadwaita.html
     \title NtAdwaita
+    \ingroup styles
     \brief How the NtAdwaita style draws the widgets of Nt Widgets on GNOME, widget by widget.
 
     NtAdwaita is Nt's style for the GNOME desktop: flat, rounded controls on quiet surfaces, with calm motion. It takes

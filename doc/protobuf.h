@@ -6,6 +6,7 @@
 /*!
     \page nt-protobuf.html
     \title Using Nt Protobuf
+    \ingroup guides
     \brief Protocol Buffers messages as C++ classes, generated from .proto files, in binary and JSON.
 
     Nt Protobuf is a subset of Qt Protobuf. \c ntprotobufgen reads \c .proto files, proto2 or proto3,

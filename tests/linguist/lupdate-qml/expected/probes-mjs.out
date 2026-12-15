@@ -1,0 +1,10 @@
+Updating 'app_de.ts'...
+    Found 13 source text(s) (13 new and 0 already existing)
+--- stderr
+c06.mjs:2: Discarding unconsumed meta data
+c07.mjs:2: Discarding unconsumed meta data
+feature-f40.mjs:1:7: error: Expected token `,'
+await f();
+      ^
+
+--- exit 0

@@ -1592,10 +1592,8 @@ private:
     bool m_null = true;
 };
 
-/*!
-    Returns a QString holding \a a followed by \a b. This makes
-    `QLatin1String("a") + QLatin1String("b")` work as in Qt 6.
-*/
+// Returns a QString holding a followed by b, so that QLatin1String("a") + QLatin1String("b") works as in Qt 6. (NDoc
+// cannot document global functions yet, so this is not a documentation comment.)
 inline QString operator+(QLatin1StringView a, QLatin1StringView b) {
     QString r(a);
     r.append(b);
@@ -1742,7 +1740,17 @@ struct std::hash<QString> {
 #define QStringLiteral(str) QString::fromUtf8("" str, static_cast<qsizetype>(sizeof(str) - 1))
 #define QLatin1StringLiteral(str) QLatin1StringView(str)
 #define QT_TR_NOOP(x) x
+#define QT_TR_NOOP_UTF8(x) x
+#define QT_TR_N_NOOP(x) x
 #define QT_TRANSLATE_NOOP(scope, x) x
+#define QT_TRANSLATE_NOOP_UTF8(scope, x) x
+#define QT_TRANSLATE_N_NOOP(scope, x) x
+#define QT_TRANSLATE_NOOP3(scope, x, comment) {x, comment}
+#define QT_TRANSLATE_N_NOOP3(scope, x, comment) {x, comment}
+#define QT_TRID_NOOP(id) id
+#define QT_TRID_N_NOOP(id) id
+
+QString qtTrId(const char *id, int n = -1);
 
 namespace Qt {
 /*!

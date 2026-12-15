@@ -4,6 +4,7 @@
 #include "qitemviewstyle_p.h"
 
 #include <QtGui/qpainter.h>
+#include <QtWidgets/qdrawutil.h>
 #include <QtWidgets/qmaterialstyle.h>
 #include <QtWidgets/qstyle.h>
 #include <QtWidgets/qstyleoption.h>
@@ -48,8 +49,7 @@ void drawRing(QPainter *p, const QRect &r, int width, const QColor &topLeft, con
     \image widgets/qframe.png QFrame in the light color scheme
 
     \differences
-    There is no \c WinPanel shape, no \c setFrameRect(), and no \c QFrame::StyleMask or \c QFrame::Shadow_Mask.
-    The frame is always the whole widget. \c contentsRect() is a member of QFrame, not of QWidget, and is the
+    There is no \c QFrame::StyleMask or \c QFrame::Shadow_Mask. \c contentsRect() is a member of QFrame, not of QWidget, and is the
     rectangle inside the frame; there are no contents margins.
     \enddifferences
 
@@ -64,6 +64,8 @@ void drawRing(QPainter *p, const QRect &r, int width, const QColor &topLeft, con
     \value NoFrame Nothing.
     \value Box A rectangle around the contents.
     \value Panel A rectangle that looks raised or sunken.
+    \value WinPanel A raised or sunken rectangle two pixels wide, whatever the line width, as old versions of
+           Windows drew them.
     \value HLine A horizontal line, with nothing above or below it.
     \value VLine A vertical line, with nothing at its sides.
     \value StyledPanel A rectangle that the style draws, as it does the frame of other widgets.
@@ -212,6 +214,8 @@ int QFrame::frameWidth() const {
         return shaded ? 2 * m_lineWidth + m_midLineWidth : m_lineWidth;
     case Panel:
         return m_lineWidth;
+    case WinPanel:
+        return 2;
     case StyledPanel:
         return style()->pixelMetric(QStyle::PM_DefaultFrameWidth, nullptr, this);
     }
@@ -306,6 +310,12 @@ void QFrame::drawFrame(QPainter *painter) {
             drawRing(painter, r, m_lineWidth, text, text);
         else
             drawRing(painter, r, m_lineWidth, shadow == Raised ? light : dark, shadow == Raised ? dark : light);
+        break;
+    case WinPanel:
+        if (shadow == Plain)
+            drawRing(painter, r, 2, text, text);
+        else
+            qDrawWinPanel(painter, r, pal, shadow == Sunken);
         break;
     case HLine:
     case VLine: {

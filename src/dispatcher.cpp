@@ -9,6 +9,9 @@
 #if defined(__linux__) || defined(__ZEPHYR__)
 #include <sys/eventfd.h>
 #endif
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 // Zephyr has no exec() to close the descriptor on.
 #ifndef EFD_CLOEXEC
 #define EFD_CLOEXEC 0
@@ -61,7 +64,7 @@ std::size_t eventCost(const pollfd &f) { return ((f.events & POLLIN) ? 1u : 0u) 
 // groups without waiting, then, until something is ready or the time is up, one group at a time for a short slice,
 // so that a descriptor is served within a few slices at worst. Returns the number of descriptors that are ready, or
 // -1 with errno set.
-int pollMany(std::vector<pollfd> &fds, int timeoutMs) {
+[[maybe_unused]] int pollMany(std::vector<pollfd> &fds, int timeoutMs) {
     std::size_t total = 0;
     for (const pollfd &f : fds)
         total += eventCost(f);
@@ -128,6 +131,22 @@ int pollMany(std::vector<pollfd> &fds, int timeoutMs) {
             return n;
         next = (next + 1) % groups.size();
     }
+}
+#endif
+
+#ifdef __EMSCRIPTEN__
+// The browser runs the page's events, and calls the program for them, only while the program is not running: a poll()
+// that waits would never see the wake-up descriptor written. So the descriptors are polled without waiting, and the
+// wait is emscripten_sleep(), which Asyncify turns into a return to the browser for that long. A slice is short, so
+// that an event that a callback of the browser posted meanwhile is served within one.
+constexpr int kWebSliceMs = 8;
+
+int pollYielding(std::vector<pollfd> &fds, int timeoutMs) {
+    const int r = ::poll(fds.data(), static_cast<nfds_t>(fds.size()), 0);
+    if (r != 0 || timeoutMs == 0)
+        return r;
+    emscripten_sleep(static_cast<unsigned>(timeoutMs < 0 ? kWebSliceMs : std::min(timeoutMs, kWebSliceMs)));
+    return ::poll(fds.data(), static_cast<nfds_t>(fds.size()), 0);
 }
 #endif
 
@@ -431,7 +450,11 @@ bool Dispatcher::process(bool wait, const std::atomic<bool> *stop, Clock::time_p
             QAbstractEventDispatcher *observer = timeout != 0 ? observer_.load() : nullptr;
             if (observer)
                 observer->aboutToBlock();
+#ifdef __EMSCRIPTEN__
+            r = pollYielding(fds, timeout);
+#else
             r = pollMany(fds, timeout);
+#endif
             if (observer)
                 observer->awake();
             if (r < 0 && errno != EINTR) {

@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtoolbutton.h>
 #include "qmaterialstyle_p.h"
+#include "qstylesheet_p.h"
 #include <QtWidgets/qmaterialstyle.h>
 
 #include <QtGui/qevent.h>
@@ -124,8 +125,8 @@ void QToolButton::setToolButtonStyle(Qt::ToolButtonStyle style) {
 */
 
 /*!
-    Makes \a action the default action of the button: the button takes the text, tool tip, checkable and checked state
-    and enabled state of the action and follows their changes, and clicking the button triggers the
+    Makes \a action the default action of the button: the button takes the text, tool tip, What's This text,
+    checkable and checked state and enabled state of the action and follows their changes, and clicking the button triggers the
     action. The action is added to the actions of the button.
 
     \sa defaultAction(), triggered()
@@ -135,6 +136,7 @@ void QToolButton::setDefaultAction(QAction *action) {
         return;
     QObject::disconnect(m_triggered);
     m_defaultAction = action;
+    m_defaultActionAddress = action;
     if (!action)
         return;
     if (!actions().contains(action))
@@ -150,6 +152,7 @@ void QToolButton::syncAction() {
     setText(action->iconText());
     setIcon(action->icon());
     setToolTip(action->toolTip());
+    setWhatsThis(action->whatsThis());
     setCheckable(action->isCheckable());
     if (action->isCheckable() && isChecked() != action->isChecked()) {
         // Follow the action without the rules of exclusive groups: the action group decides.
@@ -165,11 +168,16 @@ void QToolButton::syncAction() {
     \reimp
 */
 void QToolButton::actionEvent(QActionEvent *event) {
-    if (event->type() == QEvent::ActionChanged && event->action() == m_defaultAction)
+    if (event->type() == QEvent::ActionChanged && m_defaultActionAddress && event->action() == m_defaultActionAddress)
         syncAction();
-    if (event->type() == QEvent::ActionRemoved && event->action() == m_defaultAction) {
+    // An action that is destroyed is removed with no action in the event: the default action went if the button no
+    // longer has it. Only addresses are compared, as the action may already be half destroyed.
+    if (event->type() == QEvent::ActionRemoved && m_defaultActionAddress &&
+        (event->action() == m_defaultActionAddress ||
+         (!event->action() && !actions().contains(const_cast<QAction *>(m_defaultActionAddress))))) {
         QObject::disconnect(m_triggered);
         m_defaultAction = nullptr;
+        m_defaultActionAddress = nullptr;
     }
     QAbstractButton::actionEvent(event);
 }
@@ -193,8 +201,10 @@ void QToolButton::setArrowType(Qt::ArrowType type) {
 QSize QToolButton::sizeHint() const {
     QStyleOptionButton option;
     option.initFrom(this);
-    QSize contents =
-        m_arrow != Qt::NoArrow ? QSize(10, 16) : QSize(fontMetrics().horizontalAdvance(text()), fontMetrics().height());
+    // As in Qt, an arrow takes the place of the icon, and a button with neither icon nor text keeps room for one.
+    QSize contents = m_arrow != Qt::NoArrow || (text().isEmpty() && !showsIcon())
+                         ? iconSize()
+                         : QSize(fontMetrics().horizontalAdvance(text()), fontMetrics().height());
     if (m_arrow == Qt::NoArrow && showsIcon()) {
         const QSize icon = iconSize();
         const QSize text = showsText() ? contents : QSize(0, 0);
@@ -205,6 +215,8 @@ QSize QToolButton::sizeHint() const {
             contents =
                 QSize(icon.width() + (showsText() ? text.width() + 4 : 0), std::max(icon.height(), text.height()));
     }
+    // The style may want more room for a text.
+    option.text = m_arrow == Qt::NoArrow && showsText() ? text() : QString();
     return style()->sizeFromContents(QStyle::CT_ToolButton, &option, contents, this);
 }
 
@@ -236,6 +248,11 @@ void QToolButton::paintEvent(QPaintEvent *event) {
         ink =
             material->drawSplitButton(&option, &painter, this, menuArrowRect(), isDown() && activeMenu()->isVisible());
         content.setRight(menuArrowRect().left() - 3);
+    } else if (const QtPrivate::StyleSheetRule sheet = QtPrivate::styleSheetRule(this, true); sheet.hasBox()) {
+        // A style sheet with a background or a border drew the box before this, as for a push button: the panel of
+        // the style would cover it. Only the label is left, in the color the sheet gives, if any.
+        if (sheet.color)
+            ink = *sheet.color;
     } else {
         style()->drawPrimitive(QStyle::PE_PanelButtonCommand, &option, &painter, this);
         if (material) {

@@ -28,6 +28,9 @@ template <typename F> void forEachCodePoint(const QString &text, F f) {
 
 // Advance of one code point in 26.6 pixels; a tab is eight spaces.
 int advance64(QFontEngine &engine, char32_t codePoint);
+// The kerning between `previous` and `codePoint`, one after the other, in 26.6 pixels; 0 when either is a tab, a
+// control character or 0 (none).
+int kerning64(QFontEngine &engine, char32_t previous, char32_t codePoint);
 // Width of `text` in pixels, on one line.
 int textWidth(QFontEngine &engine, const QString &text);
 // Width of `text` in fractional pixels, on one line.

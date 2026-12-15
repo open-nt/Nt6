@@ -1,0 +1,43 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "a\x1""b"
+msgstr "t"
+
+msgid "a\ab"
+msgstr "t"
+
+msgid "a\bb"
+msgstr "t"
+
+msgid "a\vb"
+msgstr "t"
+
+msgid "a\fb"
+msgstr "t"
+
+msgid "a\rb"
+msgstr "t"
+
+msgid "a\x1b""b"
+msgstr "t"
+
+msgid "ab"
+msgstr "t"
+
+msgid "emoji 😀 ¤"
+msgstr "t"
+
+msgid ""
+"trail\n"
+"\n"
+msgstr "t"
+
+msgid ""
+"x\n"
+"\n"
+"y"
+msgstr "t"

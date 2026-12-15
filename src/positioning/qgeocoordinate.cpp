@@ -62,7 +62,8 @@ QString angle(double value, QGeoCoordinate::CoordinateFormat format) {
     \brief Geographic coordinates and shapes, position updates and NMEA 0183 receivers.
     \cmaketarget Nt::Positioning
 
-    Nt Positioning is the core of Qt Positioning: QGeoCoordinate, QGeoRectangle and QGeoCircle,
+    Nt Positioning is the core of Qt Positioning: QGeoCoordinate and the shapes QGeoRectangle,
+    QGeoCircle, QGeoPath and QGeoPolygon, QGeoAddress and QGeoLocation,
     position updates (QGeoPositionInfo) from a QGeoPositionInfoSource, satellite information
     (QGeoSatelliteInfo) and QNmeaPositionInfoSource, which reads a GNSS receiver or a recorded log
     in NMEA 0183. It depends only on Nt Core.

@@ -6,6 +6,7 @@
 /*!
     \page nt-svg.html
     \title Using Nt SVG
+    \ingroup guides
     \brief How to draw SVG files, show them in a widget, and write what a painter draws as SVG.
 
     Nt SVG reads Scalable Vector Graphics and draws them with a QPainter, and writes them from one. It has

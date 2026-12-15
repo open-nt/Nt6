@@ -14,6 +14,7 @@
 #include "qpa/qwindowsysteminterface_p.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <type_traits>
 
 static int g_failures = 0;
@@ -205,6 +206,27 @@ static void testIcons(const QString &dir) {
     icon.addPixmap(blue);
     CHECK(icon.pixmap(16).toImage().pixel(8, 8) == qRgb(0, 0, 255)); // the size that fits
     CHECK(icon.pixmap(QSize(16, 16), 2.0).devicePixelRatio() == 2.0);
+    // At a higher ratio a smaller pixmap is not scaled up, as in Qt: it keeps its pixels and a ratio that draws it
+    // no larger than the size asked for, nor than its pixels.
+    {
+        QPixmap small(QSize(16, 16));
+        small.fill(Qt::blue);
+        const QIcon one(small);
+        const QPixmap at24 = one.pixmap(QSize(24, 24), 2.0);
+        CHECK(at24.size() == QSize(16, 16) && at24.devicePixelRatio() == 1.0);
+        const QPixmap at12 = one.pixmap(QSize(12, 12), 2.0);
+        CHECK(at12.size() == QSize(16, 16) && at12.devicePixelRatio() == 1.33);
+        const QPixmap at8 = one.pixmap(QSize(8, 8), 2.0);
+        CHECK(at8.size() == QSize(16, 16) && at8.devicePixelRatio() == 2.0);
+        QPixmap wide(QSize(40, 20));
+        wide.fill(Qt::blue);
+        const QPixmap at24w = QIcon(wide).pixmap(QSize(24, 24), 2.0);
+        CHECK(at24w.size() == QSize(40, 20) && at24w.devicePixelRatio() == 1.25);
+        QPixmap doubled(QSize(32, 32));
+        doubled.fill(Qt::blue);
+        doubled.setDevicePixelRatio(2.0);
+        CHECK(QIcon(doubled).pixmap(QSize(32, 32), 1.0).devicePixelRatio() == 1.0); // the ratio asked for
+    }
     QIcon copy = icon;
     CHECK(copy.cacheKey() == icon.cacheKey());
     copy.addPixmap(red, QIcon::Selected);
@@ -678,8 +700,13 @@ struct DropItem : QGraphicsRectItem {
 };
 
 // Drags the first item of `tree` to `to` in `window`, with the moves and the release sent from the drag's loop.
+static void dragFrom(QWidget *window, const QPoint &from, const QPoint &to, const QPoint &via = QPoint(-1, -1));
 static void dragTo(QWidget *window, QTreeWidget *tree, const QPoint &to, const QPoint &via = QPoint(-1, -1)) {
-    const QPoint from = tree->viewport()->mapTo(window, tree->visualItemRect(tree->topLevelItem(0)).center());
+    dragFrom(window, tree->viewport()->mapTo(window, tree->visualItemRect(tree->topLevelItem(0)).center()), to, via);
+}
+
+// Drags from `from` to `to` in `window`, with the moves and the release sent from the drag's loop.
+static void dragFrom(QWidget *window, const QPoint &from, const QPoint &to, const QPoint &via) {
     sendMouse(window, QEvent::MouseButtonPress, from, Qt::LeftButton);
     QTimer::singleShot(20, window, [=] {
         QWindow *handle = window->windowHandle();
@@ -751,6 +778,47 @@ static void testDragAndDrop() {
     dragTo(&window, tree, onItem);
     settle();
     CHECK(item->dropped == "camera");
+
+    // A QListWidget palette, as gva-designer's: a header that cannot be dragged, then the entries.
+    struct PaletteList : QListWidget {
+        QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override {
+            auto *data = new QMimeData;
+            data->setData(QStringLiteral("application/x-part"), items.value(0) ? items.first()->text().toUtf8() : "");
+            return data;
+        }
+    };
+    tree->hide();
+    auto *list = new PaletteList;
+    list->setParent(&window);
+    list->setGeometry(0, 0, 120, 300);
+    list->setDragEnabled(true);
+    list->setDragDropMode(QAbstractItemView::DragOnly);
+    list->setSelectionMode(QAbstractItemView::SingleSelection);
+    auto *header = new QListWidgetItem(QStringLiteral("Sensors"), list);
+    header->setFlags(Qt::NoItemFlags);
+    auto *entry = new QListWidgetItem(QStringLiteral("radar"), list);
+    CHECK(entry->flags() & Qt::ItemIsDragEnabled);
+    list->show();
+    view->setScene(&scene);
+    settle();
+    scene.dropped.clear();
+    const auto centre = [&](QListWidgetItem *it) {
+        return list->viewport()->mapTo(&window, list->visualItemRect(it).center());
+    };
+    dragFrom(&window, centre(entry), inView);
+    settle();
+    CHECK(scene.dropped == "radar" && qAbs(scene.droppedAt.x() - 50) <= 2 && qAbs(scene.droppedAt.y() - 50) <= 2);
+    CHECK(list->count() == 2); // a copy: the entry stays in the palette
+    // The header cannot be dragged, and neither can an entry once dragging is off.
+    scene.dropped.clear();
+    list->clearSelection();
+    dragFrom(&window, centre(header), inView);
+    settle();
+    CHECK(scene.dropped.isEmpty());
+    list->setDragEnabled(false);
+    dragFrom(&window, centre(entry), inView);
+    settle();
+    CHECK(scene.dropped.isEmpty());
 
     // QDrag on its own: no window takes it.
     auto *drag = new QDrag(&window);
@@ -1392,6 +1460,9 @@ static void testWidgetTail() {
     auto *field = new QLineEdit;
     form->addRow("Name", field);
     form->addRow("Port", new QSpinBox);
+    // The label made from a text is the buddy of its field.
+    CHECK(qobject_cast<QLabel *>(form->labelForField(field)) &&
+          qobject_cast<QLabel *>(form->labelForField(field))->buddy() == field);
     form->setRowVisible(field, false);
     CHECK(!form->isRowVisible(0) && form->isRowVisible(1) && field->isHidden());
     form->setRowVisible(0, true);
@@ -1431,6 +1502,43 @@ static void testWidgetTail() {
     CHECK(tabs.tabButton(1, QTabBar::RightSide) == close && close->parentWidget() == &tabs);
     CHECK(tabs.tabRect(1).contains(close->geometry()));
     CHECK(!tabs.expanding() && !tabs.drawBase() && tabs.documentMode());
+
+    // A status dot (GVA ToolX): an empty QLabel with a fixed size, whose size hint is the empty label's. The tab
+    // makes room for its fixed size and it sits inside its own tab, under every style; the application shows and
+    // hides it, and laying the tabs out again leaves that alone.
+    // Fonts of several sizes give tabs of even and odd heights (the fonts of the CI systems differ).
+    for (const char *styleName : {"NtAdwaita", "Fusion"})
+        for (int pixelSize : {11, 12, 13, 14, 15}) {
+            QTabBar dotBar;
+            dotBar.setStyle(QStyleFactory::create(QLatin1String(styleName)));
+            QFont font = dotBar.font();
+            font.setPixelSize(pixelSize);
+            dotBar.setFont(font);
+            dotBar.addTab("RTP");
+            dotBar.addTab("GigE");
+            auto *dot = new QLabel;
+            dot->setFixedSize(8, 8);
+            dotBar.setTabButton(0, QTabBar::RightSide, dot);
+            CHECK(!dot->isHidden()); // shown when set, as in Qt
+            dotBar.resize(dotBar.sizeHint());
+            dotBar.show();
+            settle();
+            const QRect first = dotBar.tabRect(0);
+            CHECK(dot->size() == QSize(8, 8) && first.adjusted(2, 2, -2, -2).contains(dot->geometry()));
+            if (std::abs(dot->geometry().center().y() - first.center().y()) > 1)
+                std::fprintf(stderr, "%s %dpx: tab %d..%d, dot %d..%d\n", styleName, pixelSize, first.top(),
+                             first.bottom(), dot->geometry().top(), dot->geometry().bottom());
+            CHECK(std::abs(dot->geometry().center().y() - first.center().y()) <= 1);
+            dot->hide();
+            dotBar.setCurrentIndex(1);
+            dotBar.resize(dotBar.width() + 20, dotBar.height());
+            settle();
+            CHECK(dot->isHidden());
+            dotBar.setTabVisible(0, false);
+            dotBar.setTabVisible(0, true);
+            CHECK(!dot->isHidden()); // a tab shown again shows its buttons, as in Qt
+            delete dotBar.style();
+        }
 }
 
 static void testViewTail() {
@@ -1868,6 +1976,68 @@ static void testFontFallback() {
         CHECK(found > 0);
 }
 
+// Found building the AstuteDDS Inspector and GVA ToolX on Nt.
+static void testAstuteToolGaps() {
+    // QGuiApplication::palette() is the palette of the QApplication, and setPalette() through it reaches it too
+    CHECK(QGuiApplication::palette() == QApplication::palette());
+    QPalette red = QApplication::palette();
+    red.setColor(QPalette::Window, QColor(0xAA, 0x10, 0x10));
+    QGuiApplication::setPalette(red);
+    CHECK(QApplication::palette().color(QPalette::Window) == QColor(0xAA, 0x10, 0x10));
+    CHECK(QGuiApplication::palette().color(QPalette::Window) == QColor(0xAA, 0x10, 0x10));
+    QGuiApplication::setPalette(QPalette());
+    CHECK(QGuiApplication::palette() == QApplication::palette());
+
+    // QTableWidget spans: a title over four columns, drawn and hit as one cell, moving with its row
+    QTableWidget table(3, 4);
+    table.resize(420, 200);
+    for (int c = 0; c < 4; ++c)
+        table.setColumnWidth(c, 80);
+    auto *title = new QTableWidgetItem("Title");
+    title->setBackground(QColor(0x20, 0xC0, 0x40));
+    table.setItem(0, 0, title);
+    table.setItem(1, 2, new QTableWidgetItem("cell"));
+    table.setSpan(0, 0, 1, 4);
+    CHECK(table.columnSpan(0, 0) == 4 && table.rowSpan(0, 0) == 1 && table.columnSpan(0, 1) == 1);
+    CHECK(table.visualItemRect(title).width() == 4 * 80);
+    table.show();
+    settle();
+    const QRect cell2 = table.visualItemRect(table.item(1, 2));
+    CHECK(table.itemAt(QPoint(cell2.center().x(), table.visualItemRect(title).center().y())) == title);
+    const QImage shown = table.viewport()->grab().toImage();
+    CHECK(shown.pixelColor(3 * 80 + 40, table.visualItemRect(title).center().y()) == QColor(0x20, 0xC0, 0x40));
+    table.insertRow(0);
+    CHECK(table.columnSpan(1, 0) == 4 && table.columnSpan(0, 0) == 1);
+    table.removeRow(1);
+    CHECK(table.columnSpan(0, 0) == 1 && table.item(0, 2) == nullptr);
+    table.setSpan(1, 1, 2, 2);
+    table.setRowCount(2); // the span is cut to the rows that are left
+    CHECK(table.rowSpan(1, 1) == 1 && table.columnSpan(1, 1) == 2);
+    table.setRowCount(0);
+    table.setRowCount(3);
+    CHECK(table.columnSpan(1, 1) == 1);
+    table.setSpan(0, 0, 2, 2);
+    table.clearSpans();
+    CHECK(table.rowSpan(0, 0) == 1);
+
+    // connect() with a sender in a QPointer, as Qt takes the sender type from the signal
+    QWidget parent;
+    QPointer<QPushButton> button = new QPushButton("Go", &parent);
+    int clicks = 0, contextClicks = 0;
+    QObject::connect(button, &QPushButton::clicked, &parent, [&] { ++clicks; });
+    QObject::connect(button, &QPushButton::clicked, [&] { ++contextClicks; });
+    button->click();
+    CHECK(clicks == 1 && contextClicks == 1);
+
+    // findChild() and findChildren() with options only
+    auto *inner = new QWidget(&parent);
+    new QPushButton("Deep", inner);
+    CHECK(parent.findChild<QPushButton *>(Qt::FindDirectChildrenOnly) == button.data());
+    CHECK(parent.findChildren<QPushButton *>(Qt::FindDirectChildrenOnly).size() == 1);
+    CHECK(parent.findChildren<QPushButton *>().size() == 2 && parent.findChild<QPushButton *>() != nullptr);
+    CHECK(parent.findChild<QPushButton *>("Go") == nullptr); // a name is an object name, not the text
+}
+
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     QTemporaryDir dir;
@@ -1897,6 +2067,7 @@ int main(int argc, char *argv[]) {
     testTextAndCoreTail();
     testReportedGaps();
     testFontFallback();
+    testAstuteToolGaps();
     std::printf("%s\n", g_failures ? "FAILED" : "PASSED");
     return g_failures ? 1 : 0;
 }

@@ -1,0 +1,9 @@
+Scanning directory '.'...
+Updating 'app_de.ts'...
+    Found 40 source text(s) (40 new and 0 already existing)
+--- stderr
+main.cxx:41: Setting translation IDs using //= or #= is deprecated and will be removed in the upcoming versions.
+main.cxx:58: Class 'NoMacro' lacks Q_OBJECT macro
+qualify.cxx:49: Qualifying with unknown namespace/class ::Q2
+qualify.cxx:53: Qualifying with unknown namespace/class ::Q
+qualify.cxx:55: Qualifying with unknown namespace/class ::Q2

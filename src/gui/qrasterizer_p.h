@@ -145,6 +145,9 @@ struct Surface {
 
     // Fills the polygons with the shader, antialiased.
     void fill(const Polygons &polygons, FillRule rule, const Shader &shader);
+    // Fills the polygons with the shader, aliased: a pixel is filled if its centre is inside them, and a centre on
+    // an edge counts only on the right edge of a span or on the bottom edge of a shape, as Qt strokes aliased.
+    void fillAliased(const Polygons &polygons, FillRule rule, const Shader &shader);
     // Blends `layer` over this surface with the given opacity. With a mask, the alpha of the mask scales it too.
     void composite(const Surface &layer, double opacity, const Surface *mask);
 };

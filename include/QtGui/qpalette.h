@@ -29,6 +29,7 @@ public:
         ToolTipBase,
         ToolTipText,
         PlaceholderText,
+        Accent,
         NColorRoles,
         Foreground = WindowText,
         Background = Window
@@ -68,6 +69,7 @@ public:
     const QBrush &linkVisited() const { return brush(LinkVisited); }
     const QBrush &alternateBase() const { return brush(AlternateBase); }
     const QBrush &placeholderText() const { return brush(PlaceholderText); }
+    const QBrush &accent() const { return brush(Accent); }
 
     friend bool operator==(const QPalette &a, const QPalette &b) noexcept {
         for (int g = 0; g < NColorGroups; ++g)

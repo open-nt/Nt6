@@ -1,0 +1,11 @@
+Material 3 Expressive, for Qt Widgets code.
+
+QMaterialStyle draws Nt Widgets in the look of Material 3 Expressive: the colour scheme, the shapes, the sizes and the motion.
+
+The whole scheme is made from one seed colour. On Android 12 and later it takes the colour of the system's theme, and it is light or dark as the system says. A default button becomes a filled button, a flat button a text button, and a QCalendarWidget the date picker.
+
+It is meant for Android first and works on every platform. The style is Nt only; the rest of your program stays plain Qt API.
+
+https://open-nt.github.io/Nt6/
+
+#android #materialdesign #cpp #qt #opensource

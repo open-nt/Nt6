@@ -6,6 +6,7 @@
 /*!
     \page nt-serialbus.html
     \title Using Nt SerialBus
+    \ingroup guides
     \brief Sending and receiving CAN frames on Linux SocketCAN, Zephyr and a virtual bus.
 
     Nt SerialBus is the CAN part of Qt Serial Bus. It depends only on Nt Core, so it also runs

@@ -1,0 +1,129 @@
+# Builds the CI image ghcr.io/open-nt/nt6: Ubuntu, AlmaLinux or Arch Linux with Nt 6 (development
+# files and tools), CMake, the C++ compiler, Ninja and Xvfb from packages.open-nt.org
+# (packaging/container/Dockerfile), for amd64 and arm64 (Arch Linux: amd64 only; AlmaLinux 10 has no
+# Xvfb, as Enterprise Linux 10 has no X server).
+# Projects that build against Nt on GitHub's hosted runners then need no install step:
+#
+#   jobs:
+#     build:
+#       runs-on: ubuntu-latest
+#       container: ghcr.io/open-nt/nt6:6.2-24.04   # or :6.2.3-alma10, :6-arch, :latest, ...
+#
+# Tags, for each system <os> (22.04, 24.04 and 26.04 for Ubuntu, alma9 and alma10 for AlmaLinux 9
+# and 10, arch for Arch Linux):
+#
+#   <version>-<os>          6.2.3-alma10   that release; never moves
+#   <major>.<minor>-<os>    6.2-alma10     the newest release of 6.2
+#   <major>-<os>            6-alma10       the newest release of 6
+#   <os>                    alma10         the newest release
+#
+# and the same without -<os> for Ubuntu 24.04 (6.2.3, 6.2, 6), with latest for its newest release.
+# A tag that moves goes to a release only when it is the newest final release (v* tag without a
+# hyphen) of that series, so rebuilding an older release by hand leaves them where they are.
+# Pin a project to <major>.<minor>-<os> to get the fixes of that series and no new minor
+# version, or to <version>-<os> to keep one release. slsa.yml calls this after r2-repos.yml has put a final release on
+# packages.open-nt.org; run it by hand to rebuild, for example for a new Ubuntu base image.
+# After the first push, make the package public once (org Packages > nt6 > Package settings).
+name: CI image
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The Nt release to put in the image (default the VERSION file)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: ghcr.io/open-nt/nt6 (${{ matrix.os }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ['22.04', '24.04', '26.04', alma9, alma10, arch]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tags
+        id: tags
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          OS: ${{ matrix.os }}
+        run: |
+          ver=${INPUT_VERSION:-$(cat VERSION)}
+          case "$ver" in *-*) echo "::error::$ver is a pre-release; packages.open-nt.org has final releases only"; exit 1;; esac
+          img=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/nt6
+          platforms=linux/amd64,linux/arm64
+          case "$OS" in
+            alma*) base=almalinux:${OS#alma} ;;
+            arch) base=archlinux:latest; platforms=linux/amd64 ;;
+            *) base=ubuntu:$OS ;;
+          esac
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+          # The newest final release whose version starts with $1 (6.2., 6., or nothing).
+          newest() {
+            git ls-remote --tags --refs "https://github.com/$GITHUB_REPOSITORY" 'v*' |
+              sed -n 's|.*refs/tags/v||p' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' |
+              awk -v p="$1" 'index($0, p) == 1' | sort -V | tail -n 1
+          }
+          minor=${ver%.*} major=${ver%%.*}
+          tags="$img:$ver-$OS"
+          [ "$(newest "$minor.")" = "$ver" ] && tags="$tags,$img:$minor-$OS"
+          [ "$(newest "$major.")" = "$ver" ] && tags="$tags,$img:$major-$OS"
+          [ "$(newest '')" = "$ver" ] && tags="$tags,$img:$OS"
+          if [ "$OS" = 24.04 ]; then
+            tags="$tags,$img:$ver"
+            [ "$(newest "$minor.")" = "$ver" ] && tags="$tags,$img:$minor"
+            [ "$(newest "$major.")" = "$ver" ] && tags="$tags,$img:$major"
+            [ "$(newest '')" = "$ver" ] && tags="$tags,$img:latest"
+          fi
+          echo "Tags: $tags"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: packaging/container
+          platforms: ${{ steps.tags.outputs.platforms }}
+          build-args: |
+            BASE=${{ steps.tags.outputs.base }}
+            NT_VERSION=${{ steps.tags.outputs.version }}
+          tags: ${{ steps.tags.outputs.tags }}
+          push: true
+
+  smoke:
+    name: Build packaging/consumer in the image (${{ matrix.os }})
+    needs: [image]
+    runs-on: ubuntu-latest
+    # Read access too, so that the image can be pulled while the package is still private.
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ['22.04', '24.04', '26.04', alma9, alma10, arch]
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/nt6:${{ matrix.os }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cmake -S packaging/consumer -B build -G Ninja
+          cmake --build build
+          build/consumer

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Nt glTF Viewer
+GenericName=3D Model Viewer
+Comment=Show a glTF 2.0 scene with hardware ray tracing
+Exec=ntgltfview %f
+Icon=org.open_nt.ntgltfview
+Terminal=false
+Categories=Graphics;3DGraphics;Viewer;Qt;
+MimeType=model/gltf+json;model/gltf-binary;
+Keywords=gltf;glb;3d;model;ray tracing;
+StartupWMClass=ntgltfview

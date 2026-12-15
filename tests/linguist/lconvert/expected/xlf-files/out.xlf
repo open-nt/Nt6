@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:trolltech="urn:trolltech:names:ts:document:1.0">
+  <file original="f0.cpp" datatype="cpp" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg1" approved="yes">
+        <source xml:space="preserve">s0</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f1.h" datatype="c" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg2" approved="yes">
+        <source xml:space="preserve">s1</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f2.hpp" datatype="cpp" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg3" approved="yes">
+        <source xml:space="preserve">s2</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f3.cxx" datatype="cpp" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg4" approved="yes">
+        <source xml:space="preserve">s3</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f4.c" datatype="c" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg5" approved="yes">
+        <source xml:space="preserve">s4</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f5.cc" datatype="c" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg6" approved="yes">
+        <source xml:space="preserve">s5</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f6.hxx" datatype="cpp" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg7" approved="yes">
+        <source xml:space="preserve">s6</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f7.ui" datatype="x-trolltech-designer-ui" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg8" approved="yes">
+        <source xml:space="preserve">s7</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f8.jui" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg9" approved="yes">
+        <source xml:space="preserve">s8</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f9.java" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg10" approved="yes">
+        <source xml:space="preserve">s9</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f10.js" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg11" approved="yes">
+        <source xml:space="preserve">s10</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f11.qml" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg12" approved="yes">
+        <source xml:space="preserve">s11</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f12.py" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg13" approved="yes">
+        <source xml:space="preserve">s12</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f13.ts" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg14" approved="yes">
+        <source xml:space="preserve">s13</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f14.txt" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg15" approved="yes">
+        <source xml:space="preserve">s14</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f15.mm" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg16" approved="yes">
+        <source xml:space="preserve">s15</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f16.m" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg17" approved="yes">
+        <source xml:space="preserve">s16</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f17.qs" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg18" approved="yes">
+        <source xml:space="preserve">s17</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f18.ui.h" datatype="c" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg19" approved="yes">
+        <source xml:space="preserve">s18</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f19" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg20" approved="yes">
+        <source xml:space="preserve">s19</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="f20.idl" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg21" approved="yes">
+        <source xml:space="preserve">s20</source>
+        <target xml:space="preserve">t</target>
+        <context-group purpose="location"><context context-type="linenumber">1</context></context-group>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg22" approved="yes">
+        <source xml:space="preserve">variants only</source>
+        <target xml:space="preserve">l❢s</target>
+      </trans-unit>
+      <trans-unit id="_msg23" approved="yes">
+        <source xml:space="preserve">old only</source>
+        <alt-trans>
+          <source xml:space="preserve">o</source>
+          <target xml:space="preserve">tt</target>
+        </alt-trans>
+      </trans-unit>
+      <trans-unit id="_msg24">
+        <source xml:space="preserve">old unf</source>
+        <alt-trans>
+          <source xml:space="preserve">o</source>
+          <target xml:space="preserve" state="needs-review-translation">tt</target>
+        </alt-trans>
+      </trans-unit>
+      <group restype="x-gettext-plurals">
+        <trans-unit id="_msg25[0]" approved="yes">
+          <source xml:space="preserve">pfin</source>
+          <target xml:space="preserve">a</target>
+        </trans-unit>
+        <trans-unit id="_msg25[1]" approved="yes">
+          <source xml:space="preserve">pfin</source>
+          <target xml:space="preserve"></target>
+        </trans-unit>
+      </group>
+      <group restype="x-gettext-plurals" translate="no">
+        <trans-unit id="_msg26[0]" approved="yes">
+          <source xml:space="preserve">pvan</source>
+          <target xml:space="preserve">a</target>
+        </trans-unit>
+        <trans-unit id="_msg26[1]" approved="yes">
+          <source xml:space="preserve">pvan</source>
+          <target xml:space="preserve">b</target>
+        </trans-unit>
+      </group>
+      <trans-unit id="_msg27" translate="no" approved="yes">
+        <source xml:space="preserve">vanished noloc</source>
+        <target xml:space="preserve">v</target>
+      </trans-unit>
+      <trans-unit id="_msg28" approved="yes">
+        <source xml:space="preserve">c&#x1;<ph id="ph1" ctype="x-ch-bel">\a</ph><ph id="ph2" ctype="x-ch-bs">\b</ph>	
+<ph id="ph3" ctype="x-ch-vt">\v</ph><ph id="ph4" ctype="x-ch-ff">\f</ph>&#x1b;&#x1f;</source>
+        <target xml:space="preserve">c&#x1;<ph id="ph5" ctype="x-ch-bel">\a</ph><ph id="ph6" ctype="x-ch-bs">\b</ph>	
+<ph id="ph7" ctype="x-ch-vt">\v</ph><ph id="ph8" ctype="x-ch-ff">\f</ph>&#x1b;&#x1f;</target>
+        <note from="translator">t&#x1;<ph id="ph9" ctype="x-ch-bel">\a</ph><ph id="ph10" ctype="x-ch-bs">\b</ph>	
+<ph id="ph11" ctype="x-ch-vt">\v</ph><ph id="ph12" ctype="x-ch-ff">\f</ph>&#x1b;&#x1f;</note>
+      </trans-unit>
+    </group>
+  </body></file>
+  <file original="Obsolete_PO_entries" datatype="plaintext" source-language="en" target-language="de"><body>
+    <group restype="x-trolltech-linguist-context" resname="C">
+      <trans-unit id="_msg29" translate="no">
+        <source xml:space="preserve">obsolete noloc</source>
+        <target xml:space="preserve">v</target>
+      </trans-unit>
+    </group>
+  </body></file>
+</xliff>

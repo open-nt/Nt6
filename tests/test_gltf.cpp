@@ -416,6 +416,110 @@ void testHierarchy() {
     CHECK(noScenes.instances().size() == 3);
 }
 
+void testAnimations() {
+    // Node 0 (a parent at (10, 0, 0)) has child 1, which animation "move" translates linearly from
+    // (0, 0, 0) at t = 1 to (4, 0, 0) at t = 3 and turns in steps; animation "spline" scales node 2
+    // along a cubic spline. Channel 3 has no node and a fourth uses an extension's path.
+    Bytes b;
+    b.f32(1).f32(3);                                 // 0: times
+    b.f32(0).f32(0).f32(0).f32(4).f32(0).f32(0);     // 8: translations
+    b.f32(0).f32(0).f32(0).f32(1);                   // 32: rotations, identity
+    b.f32(0).f32(0).f32(0.7071068f).f32(0.7071068f); // 48: then 90 degrees about Z
+    b.f32(0).f32(1);                                 // 64: spline times
+    // 72: spline keys: in-tangent, value, out-tangent; scale 1 to 3 with zero tangents
+    for (float v : {0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 3.f, 3.f, 3.f, 0.f, 0.f, 0.f})
+        b.f32(v);
+    const QByteArray json = QStringLiteral(R"({
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": %1, "uri": "%2"}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": 8},
+            {"buffer": 0, "byteOffset": 8, "byteLength": 24},
+            {"buffer": 0, "byteOffset": 32, "byteLength": 32},
+            {"buffer": 0, "byteOffset": 64, "byteLength": 8},
+            {"buffer": 0, "byteOffset": 72, "byteLength": 72}
+        ],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR"},
+            {"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5126, "count": 2, "type": "VEC4"},
+            {"bufferView": 3, "componentType": 5126, "count": 2, "type": "SCALAR"},
+            {"bufferView": 4, "componentType": 5126, "count": 6, "type": "VEC3"}
+        ],
+        "nodes": [
+            {"translation": [10, 0, 0], "children": [1, 2]},
+            {"translation": [7, 7, 7], "scale": [2, 2, 2]},
+            {}
+        ],
+        "animations": [
+            {"name": "move",
+             "samplers": [{"input": 0, "output": 1}, {"input": 0, "output": 2, "interpolation": "STEP"}],
+             "channels": [{"sampler": 0, "target": {"node": 1, "path": "translation"}},
+                          {"sampler": 1, "target": {"node": 1, "path": "rotation"}},
+                          {"sampler": 0, "target": {"path": "translation"}},
+                          {"sampler": 0, "target": {"node": 1, "path": "pointer"}}]},
+            {"name": "spline",
+             "samplers": [{"input": 3, "output": 4, "interpolation": "CUBICSPLINE"}],
+             "channels": [{"sampler": 0, "target": {"node": 2, "path": "scale"}}]}
+        ]
+    })")
+                                .arg(b.data.size())
+                                .arg(dataUri(b.data))
+                                .toUtf8();
+    Document doc;
+    CHECK(doc.loadFromData(json));
+    CHECK(doc.errorString().isEmpty());
+    CHECK(doc.animations().size() == 2);
+    if (doc.animations().size() != 2)
+        return;
+    const Animation &move = doc.animations().at(0);
+    CHECK(move.name == QLatin1StringView("move"));
+    CHECK(move.channels.size() == 3); // the "pointer" channel is left out
+    CHECK(move.channels.at(2).node == -1);
+    CHECK(move.samplers.at(1).interpolation == AnimationSampler::Step);
+    CHECK(move.samplers.at(0).components == 3 && move.samplers.at(1).components == 4);
+    CHECK(fuzzyEqual(move.duration(), 3.0f));
+    CHECK(fuzzyEqual(doc.nodes().at(1).translation, QVector3D(7, 7, 7)));
+    CHECK(fuzzyEqual(doc.nodes().at(1).scale, QVector3D(2, 2, 2)));
+
+    // Halfway: (2, 0, 0) under the parent, the rotation still the first step; the scale stays.
+    QList<Node> nodes = doc.nodes();
+    move.apply(2.0f, &nodes);
+    CHECK(fuzzyEqual(nodes.at(1).translation, QVector3D(2, 0, 0)));
+    CHECK(fuzzyEqual(nodes.at(1).rotation.scalar(), 1.0f));
+    CHECK(fuzzyEqual(nodes.at(1).transform.map(QVector3D(1, 0, 0)), QVector3D(4, 0, 0)));
+    QList<Instance> posed = doc.instances(nodes);
+    CHECK(posed.size() == 3);
+    if (posed.size() == 3)
+        CHECK(fuzzyEqual(posed.at(1).transform.map(QVector3D()), QVector3D(12, 0, 0)));
+    // Before the first key the first value holds, after the last the last.
+    move.apply(0.0f, &nodes);
+    CHECK(fuzzyEqual(nodes.at(1).translation, QVector3D(0, 0, 0)));
+    move.apply(5.0f, &nodes);
+    CHECK(fuzzyEqual(nodes.at(1).translation, QVector3D(4, 0, 0)));
+    CHECK(fuzzyEqual(nodes.at(1).transform.map(QVector3D(1, 0, 0)), QVector3D(4, 2, 0)));
+
+    // The spline: at the middle, with zero tangents, half way between 1 and 3.
+    const Animation &spline = doc.animations().at(1);
+    CHECK(spline.samplers.at(0).components == 3);
+    nodes = doc.nodes();
+    spline.apply(0.5f, &nodes);
+    CHECK(fuzzyEqual(nodes.at(2).scale, QVector3D(2, 2, 2)));
+    spline.apply(0.25f, &nodes);
+    CHECK(fuzzyEqual(nodes.at(2).scale.x(), 1.0f + 2.0f * 0.15625f));
+    CHECK(fuzzyEqual(nodes.at(1).translation, QVector3D(7, 7, 7))); // not moved by "spline"
+
+    CHECK(doc.instances(QList<Node>()).isEmpty());
+    spline.apply(1.0f, nullptr); // no crash
+
+    // Times that do not increase, and an output of the wrong size, are errors.
+    QByteArray bad = json;
+    bad.replace(R"("output": 2, "interpolation": "STEP")", R"("output": 4, "interpolation": "STEP")");
+    Document badDoc;
+    CHECK(!badDoc.loadFromData(bad));
+    CHECK(badDoc.error() == Document::DataError);
+}
+
 void testMaterialsCamerasLights() {
     const QByteArray json = R"({
         "asset": {"version": "2.1", "copyright": "CC0"},
@@ -634,6 +738,7 @@ int main(int argc, char **argv) {
     testCustomAttributes();
     testModes();
     testHierarchy();
+    testAnimations();
     testMaterialsCamerasLights();
     testExternalFiles();
     testErrors();

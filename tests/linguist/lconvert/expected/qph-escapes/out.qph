@@ -1,0 +1,51 @@
+<!DOCTYPE QPH>
+<QPH>
+<phrase>
+    <source>a&#1;b</source>
+    <target>t</target>
+</phrase>
+<phrase>
+    <source>a&#7;b</source>
+    <target>t</target>
+</phrase>
+<phrase>
+    <source>a&#8;b</source>
+    <target>t</target>
+</phrase>
+<phrase>
+    <source>a&#11;b</source>
+    <target>t</target>
+</phrase>
+<phrase>
+    <source>a&#12;b</source>
+    <target>t</target>
+</phrase>
+<phrase>
+    <source>ab</source>
+    <target>t</target>
+</phrase>
+<phrase>
+    <source>a&#27;b</source>
+    <target>t</target>
+</phrase>
+<phrase>
+    <source>ab</source>
+    <target>t</target>
+</phrase>
+<phrase>
+    <source>emoji 😀 ¤</source>
+    <target>t</target>
+</phrase>
+<phrase>
+    <source>trail
+
+</source>
+    <target>t</target>
+</phrase>
+<phrase>
+    <source>x
+
+y</source>
+    <target>t</target>
+</phrase>
+</QPH>

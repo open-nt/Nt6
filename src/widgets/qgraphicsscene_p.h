@@ -160,6 +160,8 @@ struct QGraphicsView::Private {
     Qt::Alignment alignment = Qt::AlignCenter;
     ViewportAnchor transformationAnchor = AnchorViewCenter;
     ViewportAnchor resizeAnchor = NoAnchor;
+    QPointF lastCenter;        // the scene point in the middle of the viewport, which the anchors keep there
+    bool keepCenter = false;   // the scroll bars are being set up: lastCenter is not what they show meanwhile
     ViewportUpdateMode updateMode = MinimalViewportUpdate;
     OptimizationFlags optimizationFlags;
     DragMode dragMode = NoDrag;

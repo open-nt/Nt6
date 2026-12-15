@@ -86,6 +86,11 @@ namespace QtPrivate {
 namespace {
 
 void applyPriority(pthread_t handle, QThread::Priority priority) {
+#ifdef __EMSCRIPTEN__
+    // The web has no scheduling policies or priorities.
+    (void)handle;
+    (void)priority;
+#else
     if (priority == QThread::InheritPriority)
         return;
     int policy = 0;
@@ -109,6 +114,7 @@ void applyPriority(pthread_t handle, QThread::Priority priority) {
                                             (QThread::TimeCriticalPriority - QThread::LowestPriority);
     }
     pthread_setschedparam(handle, policy, &param); // best effort: real-time policies need privileges
+#endif
 }
 
 // Zephyr allocates the stack of a thread from the kernel heap, and its default is far too small for a

@@ -1,0 +1,30 @@
+<!DOCTYPE QPH>
+<QPH language="pl" sourcelanguage="en_GB">
+<phrase>
+    <source>with id &amp; &lt;tag&gt; &quot;q&quot; &apos;a&apos;</source>
+    <target>long❢s</target>
+    <definition>dis</definition>
+</phrase>
+<phrase>
+    <source>%n files</source>
+    <target>a@@c</target>
+    <definition>pdis</definition>
+</phrase>
+<phrase>
+    <source>ctl &#1; tab	nl
+end  two  spaces </source>
+    <target>t&#7;</target>
+</phrase>
+<phrase>
+    <source>second ctx same file</source>
+    <target>x</target>
+</phrase>
+<phrase>
+    <source>java</source>
+    <target>o</target>
+</phrase>
+<phrase>
+    <source>exts</source>
+    <target>e</target>
+</phrase>
+</QPH>

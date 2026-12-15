@@ -1,13 +1,15 @@
 // MIT License - see LICENSE
 //
 // Tests for Vulkan in Nt GUI: QVulkanInstance, QVulkanFunctions and QVulkanDeviceFunctions, QVulkanWindow before it
-// has a surface (the offscreen platform makes none), and a triangle traced with VK_KHR_ray_tracing_pipeline into an
+// is shown and on the offscreen platform, where it has no surface, and a triangle traced with VK_KHR_ray_tracing_pipeline into an
 // image and read back, on the first device that traces rays. Everything after the first check is skipped when the
 // Vulkan loader is missing, and the ray tracing part when no device supports it; Mesa's lavapipe does, in software.
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qfile.h>
 #include <QtCore/qtenvironmentvariables.h>
+#include <QtGui/qcolor.h>
 #include <QtGui/qguiapplication.h>
+#include <QtGui/qimage.h>
 #include <QtGui/qvulkanfunctions.h>
 #include <QtGui/qvulkaninstance.h>
 #include <QtGui/qvulkanwindow.h>
@@ -231,8 +233,62 @@ void testDevice(QVulkanInstance &inst) {
     inst.resetDeviceFunctions(dev);
 }
 
-// QVulkanWindow can tell about the devices before it is shown; on the offscreen platform there is no surface, so
-// showing it does not make it valid, and does not crash.
+// Clears each frame to one colour, for the headless window below.
+class ClearRenderer : public QVulkanWindowRenderer {
+public:
+    explicit ClearRenderer(QVulkanWindow *window) : m_window(window) {}
+    void startNextFrame() override {
+        VkClearValue clear{};
+        clear.color = {{0.0f, 1.0f, 0.0f, 1.0f}};
+        VkClearDepthStencilValue depth{1.0f, 0};
+        VkClearValue values[2] = {clear, {}};
+        values[1].depthStencil = depth;
+        VkRenderPassBeginInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        info.renderPass = m_window->defaultRenderPass();
+        info.framebuffer = m_window->currentFramebuffer();
+        const QSize size = m_window->swapChainImageSize();
+        info.renderArea.extent = {static_cast<uint32_t>(size.width()), static_cast<uint32_t>(size.height())};
+        info.clearValueCount = 2;
+        info.pClearValues = values;
+        QVulkanDeviceFunctions *df = m_window->vulkanInstance()->deviceFunctions(m_window->device());
+        df->vkCmdBeginRenderPass(m_window->currentCommandBuffer(), &info, VK_SUBPASS_CONTENTS_INLINE);
+        df->vkCmdEndRenderPass(m_window->currentCommandBuffer());
+        m_window->frameReady();
+    }
+
+private:
+    QVulkanWindow *m_window;
+};
+
+class ClearWindow : public QVulkanWindow {
+public:
+    QVulkanWindowRenderer *createRenderer() override { return new ClearRenderer(this); }
+};
+
+// On the offscreen platform a QVulkanWindow has no surface and renders into images of its own: it becomes valid,
+// renders, and grab() reads the frame back, after a resize at the new size too.
+void testHeadlessWindow(QVulkanInstance &inst) {
+    ClearWindow window;
+    window.setVulkanInstance(&inst);
+    window.resize(48, 32);
+    window.show();
+    for (int i = 0; i < 20 && !window.isValid(); ++i)
+        QCoreApplication::processEvents();
+    CHECK(window.isValid());
+    CHECK(window.supportsGrab());
+    const QImage image = window.grab();
+    CHECK(image.size() == QSize(48, 32));
+    CHECK(!image.isNull() && image.pixelColor(24, 16) == QColor(0, 255, 0));
+    CHECK(window.swapChainImageCount() == window.concurrentFrameCount());
+    window.resize(20, 10);
+    for (int i = 0; i < 5; ++i)
+        QCoreApplication::processEvents();
+    CHECK(window.grab().size() == QSize(20, 10));
+    window.hide();
+}
+
+// QVulkanWindow can tell about the devices before it is shown, and is not valid until then.
 void testWindowWithoutSurface(QVulkanInstance &inst) {
     QVulkanWindow window;
     CHECK(window.surfaceType() == QSurface::VulkanSurface);
@@ -260,12 +316,7 @@ void testWindowWithoutSurface(QVulkanInstance &inst) {
     CHECK(window.sampleCountFlagBits() == VK_SAMPLE_COUNT_2_BIT);
     window.setFlags(QVulkanWindow::PersistentResources);
     CHECK(window.flags() == QVulkanWindow::PersistentResources);
-    window.resize(64, 64);
-    window.show();
-    QCoreApplication::processEvents();
-    QCoreApplication::processEvents();
-    CHECK(!window.isValid()); // the offscreen platform makes no Vulkan surfaces
-    window.hide();
+    CHECK(!window.isValid()); // testHeadlessWindow() shows one
 }
 
 // Ray tracing, headless: one triangle, traced into a 64x64 image that is read back.
@@ -841,6 +892,7 @@ int main(int argc, char *argv[]) {
     testInstance(inst);
     testDevice(inst);
     testWindowWithoutSurface(inst);
+    testHeadlessWindow(inst);
 
     RayTracingTest rayTracing(inst);
     if (rayTracing.findDevice())

@@ -127,6 +127,14 @@ double pixelOverlap(int pixel, double a, double b) {
     return std::max(0.0, std::min<double>(pixel + 1, b) - std::max<double>(pixel, a));
 }
 
+// The coverage of the pixel by the span from `a` to `b`: the overlap, or else whether the centre lies within it, the
+// start excluded and the end included, as Qt strokes aliased.
+double pixelCoverage(int pixel, double a, double b, bool antialias) {
+    if (antialias)
+        return pixelOverlap(pixel, a, b);
+    return a < pixel + 0.5 && pixel + 0.5 <= b ? 1.0 : 0.0;
+}
+
 } // namespace
 
 void QRasterPaintEngine::updateClipMask(const QPaintEngineState &state) {
@@ -154,7 +162,7 @@ void QRasterPaintEngine::updateClipMask(const QPaintEngineState &state) {
     for (const QPaintEngineState::ClipPath &clip : state.m_clipPaths) {
         QtRasterPrivate::PathGeometry geometry;
         if (!QtRasterPrivate::pathGeometry(clip.path, QTransform::fromTranslate(-bounds.x(), -bounds.y()), true,
-                                           QPen(Qt::NoPen), clip.antialias, &geometry)) {
+                                           QPen(Qt::NoPen), false, &geometry)) {
             std::fill(m_mask.begin(), m_mask.end(), uchar(0)); // an empty path clips everything
             return;
         }
@@ -503,6 +511,13 @@ void QRasterPaintEngine::drawImage(const QRect &rect, const QImage &image, const
     const bool opaqueFast = opacity == 255 && srcFormat != QImage::Format_ARGB32;
     const bool over = m_state.compositionMode() == QPainter::CompositionMode_SourceOver;
     const QImage::Format dstFormat = m_image->format();
+    // The usual case, an opaque picture onto a 32-bit device (a map tile, a buffer onto the window): the pixels are
+    // stored as they are read, with no conversion of the format and no call for each one.
+    const bool plainSource = srcFormat == QImage::Format_ARGB32_Premultiplied || srcFormat == QImage::Format_RGB32 ||
+                             srcFormat == QImage::Format_ARGB32;
+    const bool plainDevice = dstFormat == QImage::Format_ARGB32_Premultiplied || dstFormat == QImage::Format_RGB32;
+    const bool plain = plainSource && plainDevice && over && opacity == 255 && !m_masked;
+    const uint opaqueBits = srcFormat == QImage::Format_RGB32 ? 0xff000000u : 0u;
     std::vector<int> columns; // the column of the image for each pixel of a row: the same for every row
     for (const QRect &clip : m_clip) {
         const QRect r = target.intersected(clip);
@@ -521,6 +536,18 @@ void QRasterPaintEngine::drawImage(const QRect &rect, const QImage &image, const
                                                                    static_cast<std::size_t>(m_maskRect.width())
                                              : nullptr;
             const int maskLeft = m_maskRect.left();
+            if (plain) {
+                const int *column = columns.data();
+                for (int x = r.left(); x <= r.right(); ++x, ++column) {
+                    const QRgb p = srcLine[*column] | opaqueBits;
+                    const uint alpha = p >> 24;
+                    if (alpha == 255u)
+                        dstLine[x] = p; // premultiplied or not, an opaque pixel is stored the same
+                    else if (alpha != 0u)
+                        blend(dstLine + x, srcFormat == QImage::Format_ARGB32 ? qPremultiply(p) : p, 255);
+                }
+                continue;
+            }
             for (int x = r.left(); x <= r.right(); ++x) {
                 QRgb p = toPremultiplied(srcLine[columns[static_cast<std::size_t>(x - r.left())]], srcFormat);
                 if (!opaqueFast)
@@ -582,10 +609,14 @@ void QRasterPaintEngine::drawTransformedImage(const QRectF &rect, const QImage &
     const int left = static_cast<int>(std::floor(sr.left())), top = static_cast<int>(std::floor(sr.top()));
     const int right = std::max(left, static_cast<int>(std::ceil(sr.right())) - 1);
     const int bottom = std::max(top, static_cast<int>(std::ceil(sr.bottom())) - 1);
+    // The pixels are read straight from the image's memory: scanLine() for each one costs a call.
+    const uchar *const bits = image.constBits();
+    const qsizetype stride = image.bytesPerLine();
+    auto stored = [&](int x, int y) { return asPixels(bits + static_cast<qsizetype>(y) * stride)[x]; };
     auto pixelAt = [&](int x, int y) {
         x = std::clamp(x, left, right);
         y = std::clamp(y, top, bottom);
-        return toPremultiplied(asPixels(image.constScanLine(y))[x], srcFormat);
+        return toPremultiplied(stored(x, y), srcFormat);
     };
     // The position in the image of the device point (x, y).
     auto toImage = [&](double x, double y) {
@@ -595,40 +626,125 @@ void QRasterPaintEngine::drawTransformedImage(const QRectF &rect, const QImage &
     auto inside = [&](const QPointF &p) {
         return p.x() >= sr.left() && p.x() < sr.right() && p.y() >= sr.top() && p.y() < sr.bottom();
     };
+    auto sample = [&](const QPointF &center) {
+        if (!smooth)
+            return pixelAt(static_cast<int>(std::floor(center.x())), static_cast<int>(std::floor(center.y())));
+        const double u = center.x() - 0.5, v = center.y() - 0.5;
+        const int ix = static_cast<int>(std::floor(u)), iy = static_cast<int>(std::floor(v));
+        const int fx = static_cast<int>((u - ix) * 256.0), fy = static_cast<int>((v - iy) * 256.0);
+        return bilinear(pixelAt(ix, iy), pixelAt(ix + 1, iy), pixelAt(ix, iy + 1), pixelAt(ix + 1, iy + 1), fx, fy);
+    };
+    // A pixel that may lie on the edge of the image, or outside it: each sample is tested.
+    auto edgePixel = [&](int x, int y, uint *dstLine) {
+        const QPointF center = toImage(x + 0.5, y + 0.5);
+        int coverage = 255;
+        if (antialias) {
+            int samples = 0;
+            for (const double dy : {0.25, 0.75}) {
+                for (const double dx : {0.25, 0.75})
+                    samples += inside(toImage(x + dx, y + dy)) ? 1 : 0;
+            }
+            if (samples == 0)
+                return;
+            coverage = samples * 255 / 4;
+        } else if (!inside(center)) {
+            return;
+        }
+        if (coverage = clipped(x, y, coverage); coverage != 0)
+            blend(dstLine + x, scaleChannels(sample(center), opacity), coverage);
+    };
+
+    // Without perspective the position in the image is linear in x and y, so along a row of the device the image
+    // is entered and left once: the pixels in between are all inside, and need no test and no matrix product.
+    // Only the few pixels round the two crossings are drawn as edge pixels. This is most of a rotated picture
+    // (a map turned to the heading), which is drawn again on every frame of a drag.
+    const bool affine = toUser.isAffine();
+    const double dudx = toUser.m11() * scaleX, dudy = toUser.m21() * scaleX;
+    const double dvdx = toUser.m12() * scaleY, dvdy = toUser.m22() * scaleY;
+    const double u00 = (toUser.dx() - originX) * scaleX + sr.left();
+    const double v00 = (toUser.dy() - originY) * scaleY + sr.top();
+    // Narrows [lo, hi] to the x where min <= at0 + step * x <= max. Returns false if there is none.
+    auto narrow = [](double at0, double step, double min, double max, double *lo, double *hi) {
+        if (step == 0.0)
+            return at0 >= min && at0 <= max;
+        double a = (min - at0) / step, b = (max - at0) / step;
+        if (a > b)
+            std::swap(a, b);
+        *lo = std::max(*lo, a);
+        *hi = std::min(*hi, b);
+        return *lo <= *hi;
+    };
+    const bool sourceOver = m_state.compositionMode() == QPainter::CompositionMode_SourceOver;
+    const QImage::Format dstFormat = m_image->format();
+    // The sample points of a pixel: the rows and the first and last column offsets.
+    const double rowsAA[] = {0.25, 0.75}, rowsCenter[] = {0.5};
+    const double *const rows = antialias ? rowsAA : rowsCenter;
+    const int rowCount = antialias ? 2 : 1;
+    const double firstOffset = antialias ? 0.25 : 0.5, lastOffset = antialias ? 0.75 : 0.5;
+
     for (const QRect &clip : m_clip) {
         const QRect r = bounds.intersected(clip);
         if (r.isEmpty())
             continue;
         for (int y = r.top(); y <= r.bottom(); ++y) {
             uint *dstLine = asPixels(m_image->scanLine(y));
-            for (int x = r.left(); x <= r.right(); ++x) {
-                const QPointF center = toImage(x + 0.5, y + 0.5);
-                int coverage = 255;
-                if (antialias) {
-                    int samples = 0;
-                    for (const double dy : {0.25, 0.75}) {
-                        for (const double dx : {0.25, 0.75})
-                            samples += inside(toImage(x + dx, y + dy)) ? 1 : 0;
-                    }
-                    if (samples == 0)
-                        continue;
-                    coverage = samples * 255 / 4;
-                } else if (!inside(center)) {
-                    continue;
-                }
-                QRgb p;
-                if (smooth) {
-                    const double u = center.x() - 0.5, v = center.y() - 0.5;
-                    const int ix = static_cast<int>(std::floor(u)), iy = static_cast<int>(std::floor(v));
-                    const int fx = static_cast<int>((u - ix) * 256.0), fy = static_cast<int>((v - iy) * 256.0);
-                    p = bilinear(pixelAt(ix, iy), pixelAt(ix + 1, iy), pixelAt(ix, iy + 1), pixelAt(ix + 1, iy + 1), fx,
-                                 fy);
-                } else {
-                    p = pixelAt(static_cast<int>(std::floor(center.x())), static_cast<int>(std::floor(center.y())));
-                }
-                if (coverage = clipped(x, y, coverage); coverage != 0)
-                    blend(dstLine + x, scaleChannels(p, opacity), coverage);
+            if (!affine) {
+                for (int x = r.left(); x <= r.right(); ++x)
+                    edgePixel(x, y, dstLine);
+                continue;
             }
+            // Where the sample rows of this row of pixels cross the image: `any` holds every x that some row has
+            // inside, `all` the x that every row has inside.
+            const double far = 1e18;
+            double anyLo = far, anyHi = -far, allLo = -far, allHi = far;
+            bool every = true;
+            for (int i = 0; i < rowCount; ++i) {
+                const double sy = y + rows[i];
+                double lo = -far, hi = far;
+                if (narrow(u00 + dudy * sy, dudx, sr.left(), sr.right(), &lo, &hi) &&
+                    narrow(v00 + dvdy * sy, dvdx, sr.top(), sr.bottom(), &lo, &hi)) {
+                    anyLo = std::min(anyLo, lo);
+                    anyHi = std::max(anyHi, hi);
+                    allLo = std::max(allLo, lo);
+                    allHi = std::min(allHi, hi);
+                } else {
+                    every = false;
+                }
+            }
+            if (anyLo > anyHi)
+                continue; // no row touches the image
+            // As pixels, each range a pixel wider or narrower than computed, so that rounding cannot put an edge
+            // pixel among the inner ones or leave one out.
+            const double minX = r.left() - 2.0, maxX = r.right() + 2.0;
+            const int touchLo = std::max(r.left(), static_cast<int>(std::floor(std::clamp(anyLo - lastOffset, minX, maxX))) - 1);
+            const int touchHi = std::min(r.right(), static_cast<int>(std::ceil(std::clamp(anyHi - firstOffset, minX, maxX))) + 1);
+            int innerLo = touchHi + 1, innerHi = touchHi; // empty
+            if (every && allLo <= allHi) {
+                innerLo = std::max(touchLo, static_cast<int>(std::ceil(std::clamp(allLo - firstOffset, minX, maxX))) + 1);
+                innerHi = std::min(touchHi, static_cast<int>(std::floor(std::clamp(allHi - lastOffset, minX, maxX))) - 1);
+                if (innerLo > innerHi) {
+                    innerLo = touchHi + 1;
+                    innerHi = touchHi;
+                }
+            }
+            for (int x = touchLo; x < innerLo; ++x)
+                edgePixel(x, y, dstLine);
+            const double rowU = u00 + dudy * (y + 0.5), rowV = v00 + dvdy * (y + 0.5);
+            for (int x = innerLo; x <= innerHi; ++x) {
+                const double u = rowU + dudx * (x + 0.5), v = rowV + dvdx * (x + 0.5);
+                // Clamped as the edge pixels are: a row that runs along the far edge of the image maps onto it.
+                QRgb p = smooth ? sample(QPointF(u, v)) : pixelAt(static_cast<int>(u), static_cast<int>(v));
+                if (opacity != 255)
+                    p = scaleChannels(p, opacity);
+                // An opaque pixel that is not clipped replaces what is there: no blending.
+                if (sourceOver && !m_masked && qAlpha(p) == 255) {
+                    dstLine[x] = fromPremultiplied(p, dstFormat);
+                } else if (const int coverage = clipped(x, y, 255); coverage != 0) {
+                    blend(dstLine + x, p, coverage);
+                }
+            }
+            for (int x = innerHi + 1; x <= touchHi; ++x)
+                edgePixel(x, y, dstLine);
         }
     }
 }
@@ -703,7 +819,7 @@ raster::Path QtRasterPrivate::toRasterPath(const QPainterPath &path) {
 }
 
 bool QtRasterPrivate::pathGeometry(const QPainterPath &path, const QTransform &toDevice, bool fill, const QPen &pen,
-                                   bool antialias, PathGeometry *out) {
+                                   bool shiftAliased, PathGeometry *out) {
     out->fill.clear();
     out->stroke.clear();
     out->evenOdd = path.fillRule() == Qt::OddEvenFill;
@@ -737,10 +853,10 @@ bool QtRasterPrivate::pathGeometry(const QPainterPath &path, const QTransform &t
     style.dashOffset = pen.dashOffset() * (pen.isCosmetic() ? unit / scale : unit);
     raster::strokeContours(contours, style, m, tolerance, &out->stroke);
     // An aliased stroke of an odd number of device pixels is moved half a pixel, so that a line on whole coordinates
-    // covers whole pixels; one of an even number does so already. Aliased pixels are those covered at least half, so
-    // every stroke is also moved by 1/64 of a pixel, so that an edge through the middle of a pixel takes it on one
-    // side only and the stroke is as many pixels wide as the pen, wherever it lies.
-    if (!antialias) {
+    // covers whole pixels; one of an even number does so already. Pixels filled by coverage are those covered at least
+    // half, so every stroke is also moved by 1/64 of a pixel, so that an edge through the middle of a pixel takes it
+    // on one side only and the stroke is as many pixels wide as the pen, wherever it lies.
+    if (shiftAliased) {
         const double shift = (std::lround(style.width * scale) % 2 != 0 ? 0.5 : 0.0) + 1.0 / 64.0;
         for (raster::Pt &pt : out->stroke.points) {
             pt.x += shift;
@@ -792,12 +908,105 @@ void QRasterPaintEngine::drawPath(const QPainterPath &path) {
     const QTransform t = m_state.transform();
     raster::PathGeometry geometry;
     const bool fill = m_state.brush().style() != Qt::NoBrush;
-    if (!raster::pathGeometry(path, t, fill, m_state.pen(), m_state.renderHints() & QPainter::Antialiasing, &geometry))
+    // Aliased, the raster engine fills the pixels whose centres are inside, which needs no shift.
+    if (!raster::pathGeometry(path, t, fill, m_state.pen(), false, &geometry))
         return;
     if (fill)
         paintCoverage(&geometry.fill, geometry.evenOdd, m_state.brush(), false, t);
-    if (!geometry.stroke.points.empty())
+    if (!geometry.stroke.points.empty() && !drawThinStroke(path, t))
         paintCoverage(&geometry.stroke, false, m_state.pen().brush(), true, t);
+}
+
+bool QRasterPaintEngine::drawThinStroke(const QPainterPath &path, const QTransform &toDevice) {
+    const QPen &pen = m_state.pen();
+    if ((m_state.renderHints() & QPainter::Antialiasing) || pen.style() != Qt::SolidLine ||
+        pen.brush().style() != Qt::SolidPattern)
+        return false;
+    const raster::Mat m = toMat(toDevice);
+    const double scale = std::max(1e-9, m.scale());
+    const double width = pen.widthF() > 0.0 ? pen.widthF() : 1.0;
+    if ((pen.isCosmetic() ? width : width * scale) > 1.0 + 1e-9)
+        return false;
+    const QRgb color = premultiplied(pen.color());
+    const auto plot = [&](int x, int y) {
+        if (x < 0 || y < 0 || x >= m_image->width() || y >= m_image->height())
+            return;
+        for (const QRect &c : m_clip) {
+            if (c.contains(x, y)) {
+                const int coverage = clipped(x, y, 255);
+                if (coverage != 0)
+                    blend(asPixels(m_image->scanLine(y)) + x, color, coverage);
+                return;
+            }
+        }
+    };
+    // The pixels of the line from `a` to `b`, as Qt draws them. Along the axis on which the line is longer, those
+    // whose middles lie within it, the start excluded and the end included; each end is moved out half a pixel if
+    // `extendA` or `extendB` is set. Across it, the pixel that holds the line at the same place in each pixel along:
+    // where its first end, on that axis, is in its own. Unless `withB` is set, the pixel that holds `b` is left out:
+    // the next line starts with it.
+    const double limit = 1e7;
+    const auto segment = [&](raster::Pt a, raster::Pt b, bool extendA, bool extendB, bool withB) {
+        const bool steep = std::fabs(b.y - a.y) > std::fabs(b.x - a.x);
+        if (steep) {
+            std::swap(a.x, a.y);
+            std::swap(b.x, b.y);
+        }
+        a.x = std::clamp(a.x, -limit, limit);
+        b.x = std::clamp(b.x, -limit, limit);
+        const double skip = withB ? -limit * 2.0 : std::floor(b.x);
+        if (b.x < a.x) {
+            std::swap(a, b);
+            std::swap(extendA, extendB);
+        }
+        const double slope = b.x != a.x ? (b.y - a.y) / (b.x - a.x) : 0.0;
+        const double lo = a.x - (extendA ? 0.5 : 0.0), hi = b.x + (extendB ? 0.5 : 0.0);
+        const double offset = a.x - std::floor(a.x);
+        // The pixels i with lo < i + 0.5 <= hi, within the image.
+        const double extent = steep ? m_image->height() : m_image->width();
+        const double first = std::max(0.0, std::floor(lo + 0.5)), end = std::min(extent, std::floor(hi + 0.5));
+        for (int u = static_cast<int>(first); u < static_cast<int>(end); ++u) {
+            const double along = u;
+            if (along == skip)
+                continue;
+            const double at = std::clamp(along + offset, a.x, b.x); // within the line, which may be a piece of a curve
+            const double across = std::floor(std::clamp(a.y + (at - a.x) * slope, -limit, limit));
+            const int v = static_cast<int>(across);
+            if (steep)
+                plot(v, u);
+            else
+                plot(u, v);
+        }
+    };
+    const raster::Path p = raster::toRasterPath(path);
+    for (const raster::Path::Contour &c : p.flatten(0.2 / scale)) {
+        std::vector<raster::Pt> points;
+        for (const raster::Pt &pt : c.points) {
+            const raster::Pt d = m.map(pt);
+            if (!std::isfinite(d.x) || !std::isfinite(d.y))
+                return true;
+            if (points.empty() || points.back().x != d.x || points.back().y != d.y)
+                points.push_back(d);
+        }
+        if (points.empty())
+            continue;
+        if (c.closed && points.size() > 1 &&
+            (points.front().x != points.back().x || points.front().y != points.back().y))
+            points.push_back(points.front());
+        if (points.size() == 1) {
+            if (pen.capStyle() != Qt::FlatCap)
+                plot(static_cast<int>(std::floor(std::clamp(points[0].x, -limit, limit))),
+                     static_cast<int>(std::floor(std::clamp(points[0].y, -limit, limit))));
+            continue;
+        }
+        // Where lines meet, the pixel is drawn once, by the second line. The ends of an open outline have the cap.
+        const bool cap = pen.capStyle() != Qt::FlatCap;
+        for (std::size_t i = 1; i < points.size(); ++i) {
+            const bool start = i == 1 && !c.closed, finish = i + 1 == points.size() && !c.closed;
+            segment(points[i - 1], points[i], start ? cap : true, finish ? cap : true, finish);
+        }
+    }
+    return true;
 }
 
 void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, const QBrush &brush, bool pen,
@@ -844,7 +1053,8 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
         std::vector<unsigned> columns(static_cast<std::size_t>(box.width()));
         int fullFirst = box.right() + 1, fullLast = box.left() - 1;
         for (int x = box.left(); x <= box.right(); ++x) {
-            const unsigned c = static_cast<unsigned>(std::lround(pixelOverlap(x, rx0, rx1) * 255.0));
+            const unsigned c =
+                static_cast<unsigned>(std::lround(pixelCoverage(x, rx0, rx1, antialias || !pen) * 255.0));
             columns[static_cast<std::size_t>(x - box.left())] = c;
             if (c == 255u) {
                 fullFirst = std::min(fullFirst, x);
@@ -860,7 +1070,8 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
         for (const QRect &clip : m_clip) {
             const QRect r = clip.intersected(box);
             for (int y = r.top(); y <= r.bottom(); ++y) {
-                const unsigned row = static_cast<unsigned>(std::lround(pixelOverlap(y, ry0, ry1) * 255.0));
+                const unsigned row =
+                    static_cast<unsigned>(std::lround(pixelCoverage(y, ry0, ry1, antialias || !pen) * 255.0));
                 if (row == 0u)
                     continue;
                 uint *line = asPixels(m_image->scanLine(y));
@@ -896,7 +1107,12 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
         }
         raster::Shader white;
         white.color = 0xffffffffu;
-        coverage.fill(shifted, evenOdd ? raster::FillRule::EvenOdd : raster::FillRule::NonZero, white);
+        // An aliased stroke covers a pixel if the pixel's centre is inside, as in Qt; an aliased fill covers it if it
+        // covers at least half of it, which is what Qt fills.
+        if (antialias || !pen)
+            coverage.fill(shifted, evenOdd ? raster::FillRule::EvenOdd : raster::FillRule::NonZero, white);
+        else
+            coverage.fillAliased(shifted, evenOdd ? raster::FillRule::EvenOdd : raster::FillRule::NonZero, white);
         for (std::size_t i = 0; i < count; ++i) {
             const QRect r = clips[i].intersected(area);
             for (int y = r.top(); y <= r.bottom(); ++y) {

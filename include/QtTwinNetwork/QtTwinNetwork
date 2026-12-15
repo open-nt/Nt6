@@ -1,1 +1,3 @@
+#include <QtTwin/QtTwin>
+#include <QtComms/QtComms>
 #include "qtwinreplicator.h"

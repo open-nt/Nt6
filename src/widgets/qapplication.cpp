@@ -2,12 +2,14 @@
 #include <QtWidgets/qstylefactory.h>
 
 #include "gui/qpa/qplatformintegration_p.h"
+#include "qcoreapplication_p.h"
 #include "gui/qshortcut_p.h"
 #include <QtWidgets/qapplication.h>
 
 #include "qwidget_p.h"
 
 #include <QtCore/qcoreapplication.h>
+#include <QtCore/qfile.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qstylehints.h>
 #include <QtWidgets/qmessagebox.h>
@@ -25,24 +27,11 @@ std::unique_ptr<QStyle> g_style;
 // The style that the user asked for, with -style or QT_STYLE_OVERRIDE; empty if neither names one that there is.
 QString g_userStyle;
 
-// What the user asks for on the command line ("-style name" or "-style=name", with one dash or two), or else with
-// the environment variable; empty without either.
-QString styleAskedFor(const QStringList &arguments) {
-    QString name;
-    for (qsizetype i = 1; i < arguments.size(); ++i) {
-        QString argument = arguments.at(i);
-        if (argument == QLatin1String("--"))
-            break;
-        if (argument.startsWith(QLatin1String("--")))
-            argument = argument.mid(1);
-        if (argument == QLatin1String("-style") && i + 1 < arguments.size())
-            name = arguments.at(++i);
-        else if (argument.startsWith(QLatin1String("-style=")))
-            name = argument.mid(7);
-    }
-    if (name.isEmpty())
-        name = QString::fromLocal8Bit(qgetenv("QT_STYLE_OVERRIDE"));
-    return name;
+// What the user asks for: the -style option, or else the environment variable; empty without either.
+QString styleAskedFor(const QString &option) {
+    if (!option.isEmpty())
+        return option;
+    return QString::fromLocal8Bit(qgetenv("QT_STYLE_OVERRIDE"));
 }
 QPalette *g_palette = nullptr;
 std::vector<QWidget *> g_topLevels;
@@ -118,6 +107,12 @@ bool desktopIsGnome(const QString &desktop) {
             return true;
     }
     return false;
+}
+
+bool runsOnGnomeDesktop() {
+    static const bool gnome = QGuiApplication::platformName() == QLatin1String("xcb") &&
+                              desktopIsGnome(QString::fromLocal8Bit(qgetenv("XDG_CURRENT_DESKTOP")));
+    return gnome;
 }
 
 QStyle *createDefaultStyle() {
@@ -224,9 +219,13 @@ bool WidgetAccess::blockedByModal(const QWidget *top) {
     style, and one that the program set before it made the application. A call of setStyle() after that wins over
     both. QStyleFactory::keys() has the names; for any other name there is a warning, and the default stays.
 
+    \c{-stylesheet file} (or \c{-stylesheet=file}) sets the application's style sheet from a file. QApplication
+    takes the options it reads (\c{-style}, \c{-stylesheet} and \c{-widgetcount}) out of \c argc and \c argv, and so
+    out of arguments(), as in Qt.
+
     \differences
-    The \c{-style} option stays in arguments(), so a program that parses them with QCommandLineParser has to know it;
-    \c QT_STYLE_OVERRIDE needs nothing from the program. There is no \c{-stylesheet} option.
+    \c{-widgetcount} is taken out of the command line but prints nothing, and the arguments after \c{--} are left
+    alone, where Qt takes its options from them too.
     Style sheets are a subset of Qt's (see QWidget::setStyleSheet()), the effects of
     setEffectEnabled() and the navigation mode are only kept, and beep() makes no sound. There are no
     \c setActiveWindow() and \c setFont() for classes.
@@ -285,8 +284,14 @@ QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv)
     g_app = this;
     QtPrivate::setShortcutContextMatcher(widgetShortcutMatcher);
     QtPrivate::setDesktopSettingsHandler(desktopSettingsChanged);
+    QtPrivate::setApplicationPaletteHandlers(
+        [] { return QApplication::palette(); }, [](const QPalette &palette) { QApplication::setPalette(palette); });
+    // The options of QApplication leave the command line, as in Qt; -widgetcount does nothing.
+    const QHash<QString, QString> taken = QtPrivate::takeApplicationOptions(
+        argc, argv,
+        {{"style", true, true, false}, {"stylesheet", true, true, false}, {"widgetcount", false, false, false}});
     // The user's choice of style replaces one that the program set before it made the application.
-    const QString asked = styleAskedFor(arguments());
+    const QString asked = styleAskedFor(taken.value(QStringLiteral("style")));
     if (!asked.isEmpty()) {
         if (std::unique_ptr<QStyle> there{QStyleFactory::create(asked)}) {
             g_userStyle = asked;
@@ -296,6 +301,14 @@ QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv)
             qWarning("QApplication: there is no style \"%s\"; the styles are %s", qPrintable(asked),
                      qPrintable(QStyleFactory::keys().join(QStringLiteral(", "))));
         }
+    }
+    // -stylesheet names a file that holds the application's style sheet.
+    if (const QString sheet = taken.value(QStringLiteral("stylesheet")); !sheet.isEmpty()) {
+        QFile file(sheet);
+        if (file.open(QIODevice::ReadOnly | QIODevice::Text))
+            setStyleSheet(QString::fromUtf8(file.readAll()));
+        else
+            qWarning("QApplication: cannot read the style sheet %s", qPrintable(sheet));
     }
     // The default palette follows the color scheme, unless the application set its own.
     QObject::connect(styleHints(), &QStyleHints::colorSchemeChanged, this, [] {
@@ -310,6 +323,7 @@ QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv)
 QApplication::~QApplication() {
     QtPrivate::setShortcutContextMatcher(nullptr);
     QtPrivate::setDesktopSettingsHandler(nullptr);
+    QtPrivate::setApplicationPaletteHandlers(nullptr, nullptr);
     g_app = nullptr;
     g_style.reset();
     g_userStyle.clear();
@@ -402,6 +416,23 @@ QList<QWidget *> QApplication::topLevelWidgets() {
     for (QWidget *w : g_topLevels)
         list.append(w);
     return list;
+}
+
+/*!
+    \reimp
+
+    A QEvent::LanguageChange event, which QCoreApplication::installTranslator() and removeTranslator() send, is
+    posted on to every window, once however many arrive before it is delivered; each window passes it to its
+    children (see QWidget::changeEvent()).
+*/
+bool QApplication::event(QEvent *e) {
+    if (e->type() == QEvent::LanguageChange) {
+        for (QWidget *w : g_topLevels) {
+            QCoreApplication::removePostedEvents(w, QEvent::LanguageChange);
+            QCoreApplication::postEvent(w, new QEvent(QEvent::LanguageChange));
+        }
+    }
+    return QGuiApplication::event(e);
 }
 
 /*!

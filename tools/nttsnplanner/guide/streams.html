@@ -1,0 +1,69 @@
+<!-- MIT License - see LICENSE -->
+<html><head><title>Streams, latency and sizing a schedule</title></head><body>
+<h1>5. Streams, latency and sizing a schedule</h1>
+
+<p>A schedule exists to carry <b>streams</b>: steady flows of frames from one talker to one or more listeners, such as
+a control loop, a camera or a sensor. Describe your streams first; the schedule follows from them.</p>
+
+<h2>Describing a stream</h2>
+
+<p>Each row of the <b>Streams</b> tab is a stream:</p>
+
+<ul>
+<li><b>Name</b>: your name for it, used in warnings.</li>
+<li><b>Destination, Port</b>: where its frames go: often a multicast group, so that several listeners can receive them.</li>
+<li><b>Priority</b>: the socket priority its program sends with, 0 to 15. With the priority map, this picks its class.</li>
+<li><b>Period (µs)</b>: how often it sends: 1000 for once a millisecond.</li>
+<li><b>Frame (bytes)</b>: the largest frame it sends, without the Ethernet overhead.</li>
+<li><b>Frames</b>: how many frames it sends each period.</li>
+<li><b>Latency limit (µs)</b>: the longest a frame may wait before it is sent; 0 for no limit.</li>
+<li><b>Class</b>: the traffic class it falls in, from its priority. It cannot be typed; see <a href="classes.html">Priorities, traffic classes and queues</a>.</li>
+<li><b>Mbit/s</b>: the bandwidth it uses on the link.</li>
+</ul>
+
+<h2>Period and cycle</h2>
+
+<p>How a stream's period relates to the cycle matters:</p>
+
+<ul>
+<li><b>Period equal to the cycle</b> (or a whole multiple of it): the stream sends once per cycle, and its program can
+  time its frame to arrive just before the window. Nothing waits. This is the ideal: it is why the cycle is usually
+  chosen as the period of the main control loop.</li>
+<li><b>Period shorter than the cycle</b>: the stream sends several frames per cycle, but its class has only the windows
+  the schedule gives it. Frames made between windows wait for the next one. Either give the class a window in each
+  period (several entries per cycle), or check that the longest wait fits the latency limit.</li>
+</ul>
+
+<h2>Latency</h2>
+
+<p>The <b>latency</b> that matters here is the time from a frame being ready to its leaving the card. In a scheduled
+class it is at most the longest stretch of the cycle in which the class's gate is closed, plus the frame's own
+time. The planner works this out for each stream whose period is shorter than the cycle, and warns if it exceeds the
+stream's latency limit. Across a network, each hop adds its own wait and the link's propagation; if the switches'
+schedules are lined up with the talker's (the same cycle, base times offset by the hop delay), a frame finds every
+gate open as it arrives.</p>
+
+<h2>Sizing a schedule from the streams</h2>
+
+<p><b>Schedule ▸ Size from Streams</b> (also on the toolbar) builds a schedule for you:</p>
+
+<ol>
+<li>For each class that carries a stream, in order of class, it makes one entry that opens only that class's gate.
+  Its interval is the class's frames in one cycle, plus a guard band, rounded up to a whole microsecond.</li>
+<li>A last entry fills the rest of the cycle, open to every class that carries no stream (best effort).</li>
+<li>If the windows do not fit in the cycle, it says so in the status bar and leaves the schedule as it was.</li>
+</ol>
+
+<p>Size from the streams first, then adjust by hand: drag boundaries in the view, split a window into several
+entries for streams with short periods, or open best-effort gates in the critical windows when the critical streams
+leave room.</p>
+
+<h2>The Problems list</h2>
+
+<p>The list to the right checks the plan every time it changes. It reports what the TSN configuration itself gets
+wrong (such as a gate mask opening a class that does not exist, or queues that overlap), and what the planner works
+out: a stream whose class has no window, a window too short for its frames and guard band, and a stream that may
+wait longer than its latency limit. "No problems" means every stream fits.</p>
+
+<p><i>Next:</i> <a href="linux.html">TSN on Linux</a></p>
+</body></html>

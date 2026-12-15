@@ -6,6 +6,7 @@
 /*!
     \page brand.html
     \title Nt Brand Guide
+    \ingroup about
     \brief How to use the Nt name and logo, including the Nt Development logo and version names.
 
     This guide covers the Nt logo, its colour variations, the secondary Nt

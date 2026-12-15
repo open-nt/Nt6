@@ -94,6 +94,7 @@ public:
     QImage scaledToWidth(int width, Qt::TransformationMode mode = Qt::FastTransformation) const;
     QImage scaledToHeight(int height, Qt::TransformationMode mode = Qt::FastTransformation) const;
     void detach();
+    qreal devicePixelRatio() const;
     void setDevicePixelRatio(qreal ratio);
     bool isDetached() const noexcept;
     qint64 cacheKey() const;

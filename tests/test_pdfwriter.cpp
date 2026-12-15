@@ -236,9 +236,10 @@ static void testWriter(const QString &dir) {
         painter.setOpacity(1.0);
         painter.setPen(Qt::black);
         painter.setFont(QFont(QStringLiteral("Helvetica"), 24));
-        // A point is a point: 24 pt at 300 dpi is 100 pixels, so the line spacing is about that.
+        // A point is a point: 24 pt at 300 dpi is 100 pixels, so the line spacing is about that. The fonts that stand
+        // in for Helvetica differ: TeX Gyre Heros, which fontconfig picks where it is installed, gives 143.
         const QFontMetrics metrics = painter.fontMetrics();
-        CHECK(metrics.height() > 80 && metrics.height() < 140);
+        CHECK(metrics.height() > 80 && metrics.height() < 160);
         CHECK(QFontMetrics(painter.font(), &writer).height() == metrics.height());
         CHECK(QFontMetrics(painter.font()).height() < metrics.height() / 2);
         painter.drawText(QRect(0, 1500, 2000, 200), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Hello PDF"));

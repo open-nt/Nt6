@@ -167,6 +167,7 @@ EngineData::~EngineData() {
     rt->qmlHas = nullptr;
     rt->qmlRead = nullptr;
     rt->qmlWrite = nullptr;
+    rt->translationRead = nullptr;
 }
 
 EngineData *EngineData::of(const QObject *object) {
@@ -330,6 +331,7 @@ void EngineData::installHooks() {
         return d && (d->property(name) || d->methods.contains(name) || d->signalParameters.contains(name) ||
                      d->enums.contains(name));
     };
+    rt->translationRead = [this] { noteRead(translationKey()); };
     rt->qmlRead = [this](QObject *o, const QString &name, int index) {
         if (m_capture.empty())
             return;
@@ -1071,8 +1073,7 @@ using QtQmlPrivate::EngineData;
     \differences
     Documents are interpreted, not compiled. There are no network URLs, image providers, URL interceptors,
     plugins or offline storage. QML types are registered with qmlRegisterType() and the other functions
-    of \c{<qqml.h>}; the \c QML_ELEMENT macros compile but do nothing. retranslate() does nothing, as Nt
-    has no translations.
+    of \c{<qqml.h>}; the \c QML_ELEMENT macros compile but do nothing.
     \enddifferences
 
     \sa QQmlComponent, QQmlContext, QQmlApplicationEngine, {Using Nt QML}
@@ -1213,9 +1214,18 @@ void QQmlEngine::setContextForObject(QObject *object, QQmlContext *context) {
 }
 
 /*!
-    Does nothing: Nt has no translations.
+    \since 5.10
+    Evaluates again every binding that translated a text with \c qsTr(), \c qsTranslate() or \c qsTrId(). Call
+    it after installing or removing a translator, so that the user interface shows the new language:
+
+    \code
+    QCoreApplication::installTranslator(&translator);
+    engine.retranslate();
+    \endcode
+
+    \sa QCoreApplication::installTranslator()
 */
-void QQmlEngine::retranslate() {}
+void QQmlEngine::retranslate() { m_data->changed(EngineData::translationKey()); }
 
 // Returns the engine of the context that object was made in, or nullptr.
 QQmlEngine *qmlEngine(const QObject *object) {

@@ -5,7 +5,9 @@
 #include <QtNetwork/qhostaddress.h>
 #include <QtNetwork/qsslconfiguration.h>
 
+#include <QtCore/qdiriterator.h>
 #include <QtCore/qfileinfo.h>
+#include <QtCore/qregularexpression.h>
 #include <QtNetwork/qsslerror.h>
 
 #include "qtlsbackend_p.h"
@@ -125,8 +127,7 @@ QSslConfiguration *g_default = nullptr;
 
     \differences
     There is no \c verify(), \c isBlacklisted(), \c extensions(), \c publicKey(),
-    \c toText() or PKCS#12 import. fromPath() takes a single file, not a
-    wildcard pattern.
+    \c toText() or PKCS#12 import.
     \enddifferences
 
     \sa QSslKey, QSslConfiguration
@@ -274,13 +275,60 @@ QByteArray QSslCertificate::toPem() const {
 QByteArray QSslCertificate::toDer() const { return m_der; }
 
 /*!
-    Returns the certificates in the file \a path, in the given \a format.
+    \enum QSslCertificate::PatternSyntax
+
+    How fromPath() reads its path.
+
+    \value RegularExpression The path is a regular expression that the whole path of each file must match.
+    \value Wildcard The path is a wildcard pattern (\c{*}, \c{?} and \c{[...]}), as a shell reads it: \c{*} and
+        \c{?} do not match a \c{/}.
+    \value FixedString The path names one file.
+*/
+
+/*!
+    Returns the certificates in the files that \a path names, in the given \a format.
+
+    With \a syntax FixedString, the default, \a path is one file. With Wildcard or RegularExpression it is a
+    pattern: the directory before its first pattern character is searched, with its subdirectories, and every
+    file whose whole path matches the pattern is read. For example the wildcard \c{*.pem} after the directory
+    \c{/etc/ssl/certs}, or \c{*} after \c{/system/etc/security/cacerts} for Android's certificate authorities, one
+    per file.
 
     \sa fromData()
 */
-QList<QSslCertificate> QSslCertificate::fromPath(const QString &path, QSsl::EncodingFormat format) {
-    QFile file(path);
-    return file.open(QIODevice::ReadOnly) ? fromData(file.readAll(), format) : QList<QSslCertificate>();
+QList<QSslCertificate> QSslCertificate::fromPath(const QString &path, QSsl::EncodingFormat format,
+                                                 PatternSyntax syntax) {
+    if (syntax == PatternSyntax::FixedString) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? fromData(file.readAll(), format) : QList<QSslCertificate>();
+    }
+    // The directory to search: everything up to the last '/' before the first pattern character.
+    const QString special =
+        syntax == PatternSyntax::Wildcard ? QStringLiteral("*?[") : QStringLiteral("$()*+.?[]^{}|\\");
+    qsizetype first = path.size();
+    for (const QChar c : special) {
+        const qsizetype at = path.indexOf(c);
+        if (at >= 0 && at < first)
+            first = at;
+    }
+    const qsizetype slash = path.lastIndexOf(QLatin1Char('/'), first);
+    const QString root = slash > 0 ? path.left(slash) : (slash == 0 ? QStringLiteral("/") : QStringLiteral("."));
+    const QRegularExpression pattern(QRegularExpression::anchoredPattern(
+        syntax == PatternSyntax::Wildcard
+            ? QRegularExpression::wildcardToRegularExpression(path, QRegularExpression::UnanchoredWildcardConversion)
+            : path));
+    if (!pattern.isValid())
+        return {};
+    QList<QSslCertificate> out;
+    QDirIterator it(root, QDir::Files, QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
+    while (it.hasNext()) {
+        const QString file = it.next();
+        // A relative pattern matches the path as written, without the "./" the iterator puts in front.
+        const QString candidate = slash < 0 && file.startsWith(QStringLiteral("./")) ? file.mid(2) : file;
+        if (pattern.match(candidate).hasMatch())
+            out += fromPath(file, format, PatternSyntax::FixedString);
+    }
+    return out;
 }
 
 /*!
@@ -651,8 +699,9 @@ QSsl::SslProtocol QSslCipher::protocol() const { return m_protocol; }
 
     \differences
     caCertificates() lists only certificates you added: system ones are used by
-    OpenSSL directly. systemCaCertificates() reads them from the bundle file of
-    the system. usesSystemCaCertificates() is an Nt addition. A cipher or a
+    OpenSSL directly (on Android, from its certificate store, as
+    systemCaCertificates() reads it). systemCaCertificates() reads them from
+    the bundle file of the system, or Android's store. usesSystemCaCertificates() is an Nt addition. A cipher or a
     backend option that OpenSSL does not accept makes the handshake fail,
     where Qt warns and goes on. The elliptic curves are set as the backend
     option \c Groups; \c setEllipticCurves() is absent, as are session
@@ -966,9 +1015,22 @@ QSsl::SslProtocol QSslConfiguration::sessionProtocol() const { return m_sessionP
     \since 6.0
 
     Returns the certificate authorities of the system, read from its bundle file: the one of Debian and Ubuntu,
-    Fedora and Red Hat, openSUSE, or Alpine and macOS, whichever exists. The list is empty if there is none.
+    Fedora and Red Hat, openSUSE, or Alpine and macOS, whichever exists. On Android they are read from its store
+    of one file per authority: the updatable one of the Conscrypt module (Android 14 and later), or else the
+    system image's. The list is empty if there is none.
 */
 QList<QSslCertificate> QSslConfiguration::systemCaCertificates() {
+#ifdef __ANDROID__
+    for (const char *dir : {"/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"}) {
+        if (!QFileInfo(QString::fromLatin1(dir)).isDir())
+            continue;
+        const QList<QSslCertificate> found = QSslCertificate::fromPath(
+            QString::fromLatin1(dir) + QStringLiteral("/*"), QSsl::Pem, QSslCertificate::PatternSyntax::Wildcard);
+        if (!found.isEmpty())
+            return found;
+    }
+    return {};
+#else
     for (const char *path : {"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
                              "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem"}) {
         const QString file = QString::fromLatin1(path);
@@ -976,6 +1038,7 @@ QList<QSslCertificate> QSslConfiguration::systemCaCertificates() {
             return QSslCertificate::fromPath(file);
     }
     return {};
+#endif
 }
 
 /*!

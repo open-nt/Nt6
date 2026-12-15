@@ -1,0 +1,52 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"X-Language: pl_PL\n"
+"X-Source-Language: en_GB\n"
+"X-Qt-Contexts: true\n"
+
+# tc one
+# tc two
+#. line one
+#. line two
+#: a.cpp:3 b dir/c.cpp:4
+#| msgctxt "oldcomm"
+#| msgid "old \"src\""
+msgctxt "Ctx|disamb~|with pipe"
+msgid ""
+"Quote \" backslash \\ tab\t newline\n"
+"next line and a very long text that will need to be wrapped somewhere around "
+"the seventy ninth column, surely, yes indeed it will"
+msgstr ""
+
+#. ts-id my.id
+msgctxt "Ctx|"
+msgid "with id"
+msgstr ""
+
+#, qt-format
+msgctxt "Ctx|"
+msgid "%n apples"
+msgid_plural "%n apple(s)"
+msgstr[0] ""
+
+msgctxt "Ctx|"
+msgid "a\n"
+msgstr ""
+
+msgctxt "Ctx|"
+msgid ""
+"line1\n"
+"line2\n"
+"line3"
+msgstr ""
+
+msgid "no context"
+msgstr ""
+
+msgctxt "Ctx~|pipe|"
+msgid "pipe ctx"
+msgstr ""

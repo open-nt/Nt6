@@ -83,12 +83,15 @@ constexpr int kMinimumRowHeight = 20;
 }
 
 /*!
-    Constructs a tree view with the given \a parent. It selects rows, and its header stretches the last column.
+    Constructs a tree view with the given \a parent. It selects rows, and its header stretches the last column and
+    aligns its labels to the left.
 */
 QTreeView::QTreeView(QWidget *parent) : QAbstractItemView(parent), m_header(new QHeaderView(Qt::Horizontal, this)) {
     setSelectionBehavior(SelectRows);
     setFocusPolicy(Qt::StrongFocus);
     m_header->setStretchLastSection(true);
+    m_header->m_numberSections = false; // a section shows the model's text, and nothing if it has none
+    m_header->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter); // as Qt's tree views; tables center
     connectHeader();
     QTreeView::updateGeometries(); // not virtually: the object is still being made
 }
@@ -712,7 +715,7 @@ void QTreeView::syncHeader() {
     QStringList labels;
     for (int c = 0; c < columns; ++c) {
         const QVariant label = model()->headerData(c, Qt::Horizontal, Qt::DisplayRole);
-        labels.append(label.isValid() ? label.toString() : QString::number(c + 1));
+        labels.append(label.toString());
     }
     m_header->setLabels(labels);
     m_header->update();
@@ -1379,7 +1382,7 @@ void QTreeView::keyPressEvent(QKeyEvent *event) {
     default: {
         // Typing starts an editor, which gets the character that was typed.
         const QString text = event->text();
-        const bool printable = !text.isEmpty() && text.at(0).isPrint() &&
+        const bool printable = !text.isEmpty() && QChar::isPrint(text.toUcs4().value(0)) &&
                                !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier));
         if (printable && current.isValid() && edit(current, AnyKeyPressed, event) && state() == EditingState) {
             if (QWidget *editor = QApplication::focusWidget(); editor && editor != this)

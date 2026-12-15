@@ -37,8 +37,10 @@
 #include "qpa/qwindowsysteminterface_p.h"
 #include "qtooltip_p.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 
 static int g_failures = 0;
@@ -952,7 +954,7 @@ static void testGroupBox() {
     option.checkable = true;
     const QRect title = box.style()->subElementRect(QStyle::SE_GroupBoxTitle, &option, &box);
     const QRect indicator = box.style()->subElementRect(QStyle::SE_GroupBoxIndicator, &option, &box);
-    CHECK(title.top() == 0 && title.height() == box.fontMetrics().height() && title.contains(indicator));
+    CHECK(title.top() == 0 && title.height() == std::max(box.fontMetrics().height(), 14) && title.contains(indicator));
     CHECK(box.style()->subElementRect(QStyle::SE_GroupBoxContents, &option, &box).top() > title.height());
     click(&box, indicator.center());
     CHECK(box.isChecked() && first.isEnabled() && clicked == QList<int>({1}) && toggled.last() == 1);
@@ -1439,7 +1441,8 @@ static void testToolButton() {
           button.sizePolicy().verticalPolicy() == QSizePolicy::Fixed);
     button.setText("Open");
     const QFontMetrics fm = button.fontMetrics();
-    CHECK(button.sizeHint() == QSize(fm.horizontalAdvance("Open") + 14, fm.height() + 7));
+    // As with Qt's Fusion: 8 by 7 pixels around the contents, and 8 more across for a text.
+    CHECK(button.sizeHint() == QSize(fm.horizontalAdvance("Open") + 16, fm.height() + 7));
     button.setArrowType(Qt::DownArrow);
     CHECK(button.arrowType() == Qt::DownArrow && button.sizeHint() == QSize(24, 23));
     button.setArrowType(Qt::NoArrow);
@@ -2248,9 +2251,87 @@ static void testWindowStates() {
     CHECK(!child.isMaximized() && child.windowState() == Qt::WindowNoState);
 }
 
+// A label with a buddy shows "&Name:" as "Name:" with the N underlined, as Qt does; without one it shows the "&".
+static void testLabelMnemonic() {
+    QWidget top;
+    QLineEdit edit(&top);
+    QLabel plain("Name:", &top), marked("&Name:", &top), alone("&Name:", &top);
+    marked.setBuddy(&edit);
+    CHECK(marked.sizeHint() == plain.sizeHint());
+    if (QFontMetrics(alone.font()).horizontalAdvance(QLatin1Char('&')) > 0) // no width without a font engine
+        CHECK(alone.sizeHint().width() > plain.sizeHint().width());
+    for (QLabel *label : {&plain, &marked})
+        label->resize(plain.sizeHint() + QSize(4, 8));
+    const QImage a = plain.grab().toImage(), b = marked.grab().toImage();
+    CHECK(a.size() == b.size());
+    // The only difference is the underline, below the baseline of the text.
+    const int baseline = (a.height() - plain.fontMetrics().height()) / 2 + plain.fontMetrics().ascent();
+    int above = 0, below = 0;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x)
+            if (a.pixel(x, y) != b.pixel(x, y))
+                ++(y > baseline ? below : above);
+    CHECK(above == 0 && below > 0);
+    // Taking the buddy away shows the "&" again.
+    marked.setBuddy(nullptr);
+    CHECK(marked.sizeHint() == alone.sizeHint());
+}
+
+// The options of QGuiApplication and QApplication leave argc, argv and arguments(), as in Qt. The test runs itself
+// again as "args-probe" with options, and the probe prints what is left of its command line.
+static int argumentsProbe(int argc, char **argv) {
+    QApplication app(argc, argv);
+    QStringList left;
+    for (int i = 0; i < argc; ++i)
+        left << QString::fromUtf8(argv[i]);
+    left.removeFirst();
+    QStringList arguments = QCoreApplication::arguments();
+    arguments.removeFirst();
+    std::printf("argv=%s\n", qPrintable(left.join(QLatin1Char('|'))));
+    std::printf("arguments=%s\n", qPrintable(arguments.join(QLatin1Char('|'))));
+    std::printf("platform=%s\n", qPrintable(QGuiApplication::platformName()));
+    std::printf("style=%s\n", qPrintable(QApplication::style()->name()));
+    std::printf("reverse=%d\n", QGuiApplication::layoutDirection() == Qt::RightToLeft ? 1 : 0);
+    std::printf("sheet=%s\n", qPrintable(app.styleSheet().trimmed()));
+    return 0;
+}
+
+static void testCommandLineOptions() {
+    QTemporaryDir dir;
+    const QString sheetFile = dir.filePath(QStringLiteral("app.qss"));
+    QFile sheet(sheetFile);
+    CHECK(sheet.open(QIODevice::WriteOnly));
+    sheet.write("QLabel { color: red; }\n");
+    sheet.close();
+    const auto run = [](const QStringList &arguments) {
+        QProcess process;
+        process.start(QCoreApplication::applicationFilePath(), QStringList{QStringLiteral("args-probe")} + arguments);
+        process.waitForFinished(60000);
+        return QString::fromUtf8(process.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    };
+    const QStringList out =
+        run({"-platform", "offscreen", "a", "-reverse", "--style", "Fusion", "-stylesheet", sheetFile, "-qwindowtitle",
+             "T", "-widgetcount", "-name", "n", "-qmljsdebugger", "-session", "s", "--", "-style", "x"});
+    // -name is an option of Qt's xcb platform, and -qmljsdebugger counts only with "=": both stay. So does
+    // everything after "--".
+    const QString left = "args-probe|a|-name|n|-qmljsdebugger|--|-style|x";
+    CHECK(out.value(0) == "argv=" + left);
+    CHECK(out.value(1) == "arguments=" + left);
+    CHECK(out.value(2) == "platform=offscreen");
+    CHECK(out.value(3).compare("style=fusion", Qt::CaseInsensitive) == 0);
+    CHECK(out.value(4) == "reverse=1");
+    CHECK(out.value(5) == "sheet=QLabel { color: red; }");
+    // A -style with no name after it stays, as in Qt; a -platform without one is taken.
+    const QStringList alone = run({"b", "-style"});
+    CHECK(alone.value(1) == "arguments=args-probe|b|-style");
+    CHECK(run({"-style=Fusion", "-stylesheet=" + sheetFile, "-platform"}).value(1) == "arguments=args-probe");
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     ::setenv("QT_SCALE_FACTOR", "1", 1);
+    if (argc > 1 && std::strcmp(argv[1], "args-probe") == 0)
+        return argumentsProbe(argc, argv);
     QApplication app(argc, argv);
     // The tests look for the colors of the light palette, whatever the desktop uses.
     app.styleHints()->setColorScheme(Qt::ColorScheme::Light);
@@ -2276,6 +2357,8 @@ int main(int argc, char **argv) {
     testLineEditClearButton();
     testShortcutContexts();
     testWindowStates();
+    testLabelMnemonic();
+    testCommandLineOptions();
     if (g_failures == 0)
         std::puts("all control tests passed");
     return g_failures == 0 ? 0 : 1;

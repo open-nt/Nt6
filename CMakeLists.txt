@@ -33,7 +33,19 @@ else()
     set(NT_ANDROID OFF)
 endif()
 
-option(NT_BUILD_TESTS "Build tests" ${_nt_hosted})
+# WebAssembly (Emscripten's toolchain file, EMSCRIPTEN is set) builds Nt Core and Nt GUI, with the wasm platform that
+# draws the windows into a canvas of the page. See doc/wasm.h.
+if(EMSCRIPTEN)
+    set(NT_WASM ON)
+else()
+    set(NT_WASM OFF)
+endif()
+
+if(NT_WASM)
+    option(NT_BUILD_TESTS "Build tests" OFF)
+else()
+    option(NT_BUILD_TESTS "Build tests" ${_nt_hosted})
+endif()
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtCompilerOptions.cmake)
 
@@ -45,7 +57,7 @@ endif()
 # loader library is opened at run time. QT_FEATURE_vulkan in qconfig.h tells programs whether the classes are there.
 option(NT_USE_VULKAN "Build Vulkan support of Nt GUI (QVulkanInstance, QVulkanWindow)" ON)
 set(NT_HAVE_VULKAN OFF)
-if(NT_USE_VULKAN AND NOT NT_ZEPHYR)
+if(NT_USE_VULKAN AND NOT NT_ZEPHYR AND NOT NT_WASM)
     find_path(NT_VULKAN_INCLUDE_DIR vulkan/vulkan.h)
     if(NT_VULKAN_INCLUDE_DIR)
         set(NT_HAVE_VULKAN ON)
@@ -177,14 +189,17 @@ if(NOT NT_ZEPHYR)
     # On Windows QLibrary does not load anything yet.
     target_sources(NtCore PRIVATE src/qlibrary.cpp src/qpluginloader.cpp)
 endif()
+# QFileSystemWatcher polls on the web and on Windows, which have no inotify.
+if(NOT NT_ZEPHYR)
+    target_sources(NtCore PRIVATE src/qfilesystemwatcher.cpp)
+endif()
 if(NOT NT_ZEPHYR AND NOT WIN32)
     target_sources(NtCore PRIVATE
-        src/qfilesystemwatcher.cpp
         src/qprocess.cpp
         src/qstorageinfo.cpp
         src/qsystemsemaphore.cpp)
-    # Android has no POSIX shared memory (shm_open); QSharedMemory is left out as on Zephyr.
-    if(NT_ANDROID)
+    # Android and the web have no POSIX shared memory (shm_open); QSharedMemory is left out as on Zephyr.
+    if(NT_ANDROID OR NT_WASM)
         target_compile_definitions(NtCore PUBLIC QT_NO_SHAREDMEMORY)
     else()
         target_sources(NtCore PRIVATE src/qsharedmemory.cpp)
@@ -242,7 +257,7 @@ elseif(WIN32)
         src/windows/qwindowspaths.cpp
         src/windows/qwindowswait.cpp)
     target_compile_definitions(NtCore
-        PUBLIC QT_NO_FILESYSTEMWATCHER QT_NO_PROCESS QT_NO_SHAREDMEMORY QT_NO_STORAGEINFO QT_NO_SYSTEMSEMAPHORE
+        PUBLIC QT_NO_PROCESS QT_NO_SHAREDMEMORY QT_NO_STORAGEINFO QT_NO_SYSTEMSEMAPHORE
         # <windows.h> must not take the names min and max.
         PUBLIC NOMINMAX
         PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 _FILE_OFFSET_BITS=64)
@@ -258,6 +273,12 @@ elseif(WIN32)
         "$<BUILD_INTERFACE:$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:${CMAKE_CURRENT_SOURCE_DIR}/cmake/windows/nt.rc>>")
 else()
     target_link_libraries(NtCore PUBLIC Threads::Threads)
+    # A program of the web runs its event loop with Asyncify: exec() and the other waits of Nt Core give the browser its
+    # turn with emscripten_sleep(), so that main() and app.exec() work as on the other systems.
+    if(NT_WASM)
+        target_link_options(NtCore INTERFACE "SHELL:-s ASYNCIFY=1" "SHELL:-s ASYNCIFY_STACK_SIZE=131072"
+                                             "SHELL:-s ALLOW_MEMORY_GROWTH=1" "SHELL:-s STACK_SIZE=1048576")
+    endif()
     # QJniObject, QJniEnvironment and QNativeInterface::QAndroidApplication.
     if(NT_ANDROID)
         target_sources(NtCore PRIVATE src/android/qcontent_android.cpp src/android/qjni_android.cpp
@@ -284,7 +305,14 @@ if(CMAKE_CROSSCOMPILING)
 endif()
 set(NT_HAVE_ZLIB OFF)
 set(NT_HAVE_ZSTD OFF)
-if(NT_USE_ZLIB)
+if(NT_USE_ZLIB AND NT_WASM)
+    # The zlib port of Emscripten, which its compiler fetches and builds the first time it is asked for.
+    # GLOBAL, as a static NtCore names it to the programs that link it, which may be in another directory.
+    add_library(ZLIB::ZLIB INTERFACE IMPORTED GLOBAL)
+    target_compile_options(ZLIB::ZLIB INTERFACE "SHELL:-s USE_ZLIB=1")
+    target_link_options(ZLIB::ZLIB INTERFACE "SHELL:-s USE_ZLIB=1")
+    set(NT_HAVE_ZLIB ON)
+elseif(NT_USE_ZLIB)
     find_package(ZLIB QUIET)
     if(ZLIB_FOUND)
         set(NT_HAVE_ZLIB ON)
@@ -317,6 +345,9 @@ function(nt_link_compression target)
     endif()
 endfunction()
 nt_link_compression(NtCore)
+if(NT_WASM AND NT_HAVE_ZLIB)
+    target_link_options(NtCore INTERFACE "SHELL:-s USE_ZLIB=1") # the programs link the port
+endif()
 
 nt_set_compile_options(NtCore)
 
@@ -360,9 +391,32 @@ endif()
 # TLS uses the system's OpenSSL, or Mbed TLS on Zephyr (CONFIG_NT_TLS). Without either, QSslSocket and https:
 # are absent. The two libraries sit behind src/network/qtlsbackend_p.h.
 option(NT_USE_OPENSSL "Build TLS support with the system OpenSSL" ${_nt_hosted})
+# The Android NDK has no OpenSSL. NT_ANDROID_OPENSSL_ROOT names a build of it for Android, laid out as KDAB's
+# android_openssl (<root>/ssl_3/include, <root>/ssl_3/<ABI>/libssl.a and libcrypto.a), which is linked
+# statically. It is not part of Nt; see doc/android.h. Without it Nt for Android has no TLS.
+set(NT_ANDROID_OPENSSL_ROOT "" CACHE PATH "OpenSSL for Android, in the layout of KDAB's android_openssl")
+if(ANDROID AND NT_USE_OPENSSL AND NT_ANDROID_OPENSSL_ROOT)
+    set(OPENSSL_USE_STATIC_LIBS ON)
+    set(OPENSSL_INCLUDE_DIR "${NT_ANDROID_OPENSSL_ROOT}/ssl_3/include" CACHE PATH "OpenSSL headers" FORCE)
+    set(OPENSSL_SSL_LIBRARY "${NT_ANDROID_OPENSSL_ROOT}/ssl_3/${ANDROID_ABI}/libssl.a" CACHE FILEPATH "libssl" FORCE)
+    set(OPENSSL_CRYPTO_LIBRARY "${NT_ANDROID_OPENSSL_ROOT}/ssl_3/${ANDROID_ABI}/libcrypto.a" CACHE FILEPATH
+        "libcrypto" FORCE)
+endif()
 set(NT_HAVE_OPENSSL OFF)
 if(NT_USE_OPENSSL)
+    if(ANDROID)
+        # FindOpenSSL asks pkg-config for a static OpenSSL's dependencies; the build machine's openssl.pc would add
+        # its own libraries (jitterentropy, zstd) to an Android link, so pkg-config sees none during the lookup.
+        set(_nt_pkg_config_libdir "$ENV{PKG_CONFIG_LIBDIR}")
+        set(_nt_pkg_config_path "$ENV{PKG_CONFIG_PATH}")
+        set(ENV{PKG_CONFIG_LIBDIR} "${CMAKE_CURRENT_BINARY_DIR}/no-pkgconfig")
+        set(ENV{PKG_CONFIG_PATH} "")
+    endif()
     find_package(OpenSSL 1.1.1 QUIET)
+    if(ANDROID)
+        set(ENV{PKG_CONFIG_LIBDIR} "${_nt_pkg_config_libdir}")
+        set(ENV{PKG_CONFIG_PATH} "${_nt_pkg_config_path}")
+    endif()
     if(OPENSSL_FOUND)
         set(NT_HAVE_OPENSSL ON)
     else()
@@ -715,6 +769,56 @@ endif()
 nt_set_compile_options(NtDevice)
 endif()
 
+# Nt Tsn (Nt only): time-sensitive networking. QTsnClock (PTP clocks), QTsnCycleTimer, QTsnUdpSocket with launch
+# times, the gate schedule, credit-based shapers and their JSON configuration. Linux installs it as tc qdiscs (taprio,
+# mqprio, etf, cbs) over rtnetlink; Zephyr (CONFIG_NT_TSN) hands it to the Ethernet driver's Qbv, Qav and TXTIME
+# offloads. The platform part is in src/tsn/*_linux.cpp and, for Zephyr, in src/zephyr.
+if((NT_ZEPHYR AND CONFIG_NT_TSN) OR (NOT NT_ZEPHYR AND NOT NT_ANDROID AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+add_library(NtTsn
+    src/tsn/qtsnclock.cpp
+    src/tsn/qtsnconfiguration.cpp
+    src/tsn/qtsnconfiguration_yang.cpp
+    src/tsn/qtsncreditshaper.cpp
+    src/tsn/qtsncycletimer.cpp
+    src/tsn/qtsninterface.cpp
+    src/tsn/qtsnmonitor.cpp
+    src/tsn/qtsnptpmanagement.cpp
+    src/tsn/qtsnredundantudpsocket.cpp
+    src/tsn/qtsnschedule.cpp
+    src/tsn/qtsnsequencerecovery.cpp
+    src/tsn/qtsnstatistics.cpp
+    src/tsn/qtsnstream.cpp
+    src/tsn/qtsnstreamfilter.cpp
+    src/tsn/qtsntimesync.cpp
+    src/tsn/qtsntrafficcontrol.cpp
+    src/tsn/qtsnudpsocket.cpp
+)
+add_library(Nt::Tsn ALIAS NtTsn)
+target_include_directories(NtTsn
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtTsn>
+        $<INSTALL_INTERFACE:include/nt6/QtTsn>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/tsn
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/network
+)
+target_link_libraries(NtTsn PUBLIC NtCore NtNetwork)
+if(NT_ZEPHYR)
+    target_compile_options(NtTsn PRIVATE ${NT_ZEPHYR_PRIVATE_OPTIONS})
+    target_include_directories(NtTsn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/zephyr)
+    set(_nt_tsn_zephyr_backend src/zephyr/qtsnplatform_zephyr.cpp)
+    target_sources(NtTsn PRIVATE ${_nt_tsn_zephyr_backend})
+    # Zephyr's headers use variadic macros with no arguments, which -Wpedantic reports.
+    set_source_files_properties(${_nt_tsn_zephyr_backend} PROPERTIES COMPILE_OPTIONS -Wno-pedantic)
+else()
+    target_sources(NtTsn PRIVATE
+        src/tsn/qtsnnetlink_linux.cpp
+        src/tsn/qtsnplatform_linux.cpp
+        src/tsn/qtsntimesync_linux.cpp)
+endif()
+nt_set_compile_options(NtTsn)
+endif()
+
 # Nt Mqtt: the MQTT 3.1, 3.1.1 and 5 client of Qt MQTT, on Nt Network. Zephyr builds it when CONFIG_NT_MQTT asks.
 if(NOT NT_ZEPHYR OR CONFIG_NT_MQTT)
 add_library(NtMqtt
@@ -761,6 +865,46 @@ target_include_directories(NtCast
 )
 target_link_libraries(NtCast PUBLIC NtNetwork)
 nt_set_compile_options(NtCast)
+endif()
+
+# Nt Installer: the engine of the Qt Installer Framework (see doc/internal/installer-framework-plan.md): the settings
+# and packages of an installer, its operations with undo, installing and removing. The archives are tar and zip, with
+# the compression libraries that are found; liblzma (tar.xz) is looked for here. Hosted platforms with processes only.
+if(NOT NT_ZEPHYR AND NOT NT_WASM AND NOT NT_ANDROID AND NOT WIN32)
+add_library(NtInstaller
+    src/installer/archive.cpp
+    src/installer/binarycontent.cpp
+    src/installer/component.cpp
+    src/installer/operation.cpp
+    src/installer/operations.cpp
+    src/installer/packageinfo.cpp
+    src/installer/packagemanagercore.cpp
+    src/installer/settings.cpp)
+add_library(Nt::Installer ALIAS NtInstaller)
+target_include_directories(NtInstaller
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtInstaller>
+        $<INSTALL_INTERFACE:include/nt6/QtInstaller>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/installer
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtInstaller PUBLIC NtCore)
+nt_link_compression(NtInstaller)
+option(NT_USE_LZMA "Read and write tar.xz archives in Nt Installer with the system liblzma" ON)
+set(NT_HAVE_LZMA OFF)
+if(NT_USE_LZMA AND NOT CMAKE_CROSSCOMPILING)
+    find_package(LibLZMA QUIET)
+    if(LIBLZMA_FOUND)
+        set(NT_HAVE_LZMA ON)
+        target_compile_definitions(NtInstaller PRIVATE NT_HAVE_LZMA)
+        target_include_directories(NtInstaller SYSTEM PRIVATE ${LIBLZMA_INCLUDE_DIRS})
+        target_link_libraries(NtInstaller PRIVATE ${LIBLZMA_LIBRARIES})
+    else()
+        message(WARNING "liblzma was not found: building Nt Installer without tar.xz archives")
+    endif()
+endif()
+nt_set_compile_options(NtInstaller)
 endif()
 
 # Nt SerialBus: the CAN part of Qt Serial Bus. It needs Nt Core only. Linux has SocketCAN, Zephyr (CONFIG_NT_SERIALBUS)
@@ -926,6 +1070,7 @@ add_library(NtGui
     src/gui/qfontinfo.cpp
     src/gui/qfontdatabase.cpp
     src/gui/qfontengine.cpp
+    src/gui/qopentypekerning.cpp
     src/gui/qfontmetrics.cpp
     src/gui/qguiapplication.cpp
     src/gui/qclipboard.cpp
@@ -974,6 +1119,7 @@ add_library(NtGui
     src/gui/qstylehints.cpp
     src/gui/qsurface.cpp
     src/gui/qsurfaceformat.cpp
+    src/gui/qsyntaxhighlighter.cpp
     src/gui/qtestsupport_gui.cpp
     src/gui/qtextdocument.cpp
     src/gui/qtextformat.cpp
@@ -1005,6 +1151,11 @@ if(NT_ANDROID)
     # ANativeActivity_onCreate lives in a static library, which the linker would not otherwise pull in.
     target_link_options(NtGui INTERFACE "LINKER:--undefined=ANativeActivity_onCreate")
 endif()
+if(NT_WASM)
+    # The platform of the web: the windows are drawn into a canvas of the page, with the mouse, touch and keyboard
+    # events of the browser. See doc/wasm.h.
+    target_sources(NtGui PRIVATE src/gui/platforms/wasm/qwasmintegration.cpp)
+endif()
 if(WIN32)
     # The platform of Windows: Win32 windows and software rendering into them. See doc/windows.h.
     target_sources(NtGui PRIVATE
@@ -1027,7 +1178,7 @@ target_include_directories(NtGui
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(NtGui PUBLIC NtCore)
-if(NOT WIN32)
+if(NOT WIN32 AND NOT NT_WASM)
     # The XDG desktop portal, which is reached over D-Bus.
     target_sources(NtGui PRIVATE src/gui/qdesktopportal.cpp)
     target_link_libraries(NtGui PRIVATE NtDBus)
@@ -1044,7 +1195,18 @@ endif()
 # library still builds, but fonts have fixed metrics and draw nothing.
 option(NT_USE_FREETYPE "Build text support of Nt GUI with FreeType and fontconfig" ON)
 set(NT_HAVE_FREETYPE OFF)
-if(NT_USE_FREETYPE AND (NT_ANDROID OR WIN32))
+if(NT_USE_FREETYPE AND NT_WASM)
+    # The web has no font files: FreeType is the port of Emscripten, and the fonts of third_party/noto-sans are
+    # embedded into each program, at /fonts in its file system.
+    target_compile_options(NtGui PRIVATE "SHELL:-s USE_FREETYPE=1")
+    target_link_options(NtGui INTERFACE "SHELL:-s USE_FREETYPE=1")
+    foreach(_nt_font NotoSans-Regular.ttf NotoSans-Bold.ttf NotoSansMono-Regular.ttf)
+        target_link_options(NtGui INTERFACE
+            "SHELL:--embed-file ${CMAKE_CURRENT_SOURCE_DIR}/third_party/noto-sans/${_nt_font}@/fonts/${_nt_font}")
+    endforeach()
+    set(NT_HAVE_FREETYPE ON)
+    set(NT_FT_WASM ON)
+elseif(NT_USE_FREETYPE AND (NT_ANDROID OR WIN32))
     # Windows has no FreeType or fontconfig of its own either; the fonts are the files in its font folders.
     # Android has no FreeType for NDK code, and no fontconfig: FreeType is built from source, and the fonts are the
     # files in /system/fonts. NT_FREETYPE_SOURCE_DIR names a checkout or an unpacked release; without it the
@@ -1082,6 +1244,8 @@ if(NT_HAVE_FREETYPE)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_FREETYPE)
     if(NT_FT_ANDROID)
         target_link_libraries(NtGui PRIVATE freetype)
+    elseif(NT_FT_WASM)
+        # The flags above bring the port in.
     else()
         target_include_directories(NtGui SYSTEM PRIVATE ${NT_FT_INCLUDE_DIRS})
         target_link_directories(NtGui PRIVATE ${NT_FT_LIBRARY_DIRS})
@@ -1118,7 +1282,7 @@ endif()
 # needs no library of its own, only the SPI and GPIO devices of Linux at run time.
 option(NT_USE_SSD1322 "Build the ssd1322 platform of Nt GUI (an SPI OLED panel)" ON)
 set(NT_HAVE_SSD1322 OFF)
-if(NT_USE_SSD1322 AND TARGET NtGpio AND NOT NT_ANDROID)
+if(NT_USE_SSD1322 AND TARGET NtGpio AND NOT NT_ANDROID AND NOT NT_WASM)
     set(NT_HAVE_SSD1322 ON)
     target_sources(NtGui PRIVATE src/gui/platforms/ssd1322/qssd1322integration.cpp)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_SSD1322)
@@ -1305,6 +1469,23 @@ endif()
 target_compile_definitions(NtWidgets PUBLIC QT_WIDGETS_LIB)
 nt_set_compile_options(NtWidgets)
 
+# Nt Installer GUI: the wizard of an installer and of its maintenance tool, on Nt Installer and Nt Widgets.
+if(TARGET NtInstaller AND TARGET NtWidgets)
+add_library(NtInstallerGui
+    src/installergui/packagemanagergui.cpp)
+add_library(Nt::InstallerGui ALIAS NtInstallerGui)
+target_include_directories(NtInstallerGui
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtInstallerGui>
+        $<INSTALL_INTERFACE:include/nt6/QtInstallerGui>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/installer
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtInstallerGui PUBLIC NtInstaller NtWidgets)
+nt_set_compile_options(NtInstallerGui)
+endif()
+
 add_library(NtSvg
     src/svg/qsvgdocument.cpp
     src/svg/qsvggenerator.cpp
@@ -1398,6 +1579,132 @@ target_include_directories(NtPdfWidgets
 )
 target_link_libraries(NtPdfWidgets PUBLIC NtPdf NtWidgets)
 nt_set_compile_options(NtPdfWidgets)
+
+# The .ui tree, read by Nt UI Tools and by ntuic.
+set(NT_UI_DOM_SOURCES src/uitools/ui_dom.cpp)
+
+# Nt UI Tools: QUiLoader builds the widgets of a Qt Widgets Designer form (.ui) while the program runs.
+add_library(NtUiTools
+    src/uitools/quiloader.cpp
+    ${NT_UI_DOM_SOURCES}
+    src/uitools/uibuilder.cpp
+    src/uitools/uiplugins.cpp
+)
+add_library(Nt::UiTools ALIAS NtUiTools)
+add_library(Qt6::UiTools ALIAS NtUiTools)
+target_include_directories(NtUiTools
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtUiTools>
+        $<INSTALL_INTERFACE:include/nt6/QtUiTools>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtUiPlugin>
+        $<INSTALL_INTERFACE:include/nt6/QtUiPlugin>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/uitools
+)
+target_link_libraries(NtUiTools PUBLIC NtWidgets)
+nt_set_compile_options(NtUiTools)
+
+# Qt6::UiPlugin: the interfaces of custom widget plugins of Designer (QtUiPlugin), for a plugin project to link with.
+add_library(NtUiPlugin INTERFACE)
+add_library(Nt::UiPlugin ALIAS NtUiPlugin)
+add_library(Qt6::UiPlugin ALIAS NtUiPlugin)
+target_include_directories(NtUiPlugin
+    INTERFACE
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtUiPlugin>
+        $<INSTALL_INTERFACE:include/nt6/QtUiPlugin>
+)
+target_link_libraries(NtUiPlugin INTERFACE NtWidgets)
+
+# Nt Designer: the form editor of Qt Widgets Designer, as a library (the form window, the property sheet, the widget box,
+# the object inspector and the property editor) and the program ntdesigner around it.
+add_library(NtDesigner
+    src/designer/qdesignerformwindowinterface.cpp
+    src/designer/formwindow.cpp
+    src/designer/formlayout.cpp
+    src/designer/formedit.cpp
+    src/designer/propertysheet.cpp
+    src/designer/widgetbox.cpp
+    src/designer/objectinspector.cpp
+    src/designer/propertyeditor.cpp
+    src/designer/signalsloteditor.cpp
+    src/designer/actioneditor.cpp
+    src/designer/pluginmanager.cpp
+    src/designer/qdesignerformeditorinterface.cpp
+    src/designer/qrcfile.cpp
+    src/designer/resourcebrowser.cpp
+)
+add_library(Nt::Designer ALIAS NtDesigner)
+add_library(Qt6::Designer ALIAS NtDesigner)
+target_include_directories(NtDesigner
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtDesigner>
+        $<INSTALL_INTERFACE:include/nt6/QtDesigner>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/designer
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/uitools
+)
+target_link_libraries(NtDesigner PUBLIC NtWidgets NtUiTools NtIcons PRIVATE NtSvg)
+nt_set_compile_options(NtDesigner)
+
+# The Nt logo (assets/nt-logo.svg) compiled into a desktop tool at :/nt/logo/nt-logo.svg, for its about box, and the
+# tool's window icon (tools/common/ntapplogo.h): its own icon from assets/tool-icons/<icon>.svg when ICON names one,
+# drawn like the logo, or else the logo.
+function(nt_add_tool_logo target)
+    cmake_parse_arguments(_nt_logo "" "ICON" "" ${ARGN})
+    nt_add_resources(${target} ntapplogo_${target} PREFIX /nt/logo
+        BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/nt-logo.svg)
+    if(_nt_logo_ICON)
+        nt_add_resources(${target} ntappicon_${target} PREFIX /nt/logo
+            BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/tool-icons
+            FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/tool-icons/${_nt_logo_ICON}.svg)
+        target_compile_definitions(${target} PRIVATE NT_APP_ICON=":/nt/logo/${_nt_logo_ICON}.svg")
+    endif()
+endfunction()
+
+# ntdesigner: the form editor, a main window of form windows around NtDesigner. Its window is tested too.
+set(NT_DESIGNER_APP_SOURCES tools/ntdesigner/mainwindow.cpp tools/ntdesigner/templates.cpp
+    tools/ntdesigner/ntwidgets.cpp)
+add_executable(ntdesigner
+    tools/ntdesigner/main.cpp
+    ${NT_DESIGNER_APP_SOURCES}
+)
+target_include_directories(ntdesigner PRIVATE src/designer src/uitools tools/ntdesigner tools/common)
+target_compile_definitions(ntdesigner PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+target_link_libraries(ntdesigner PRIVATE NtDesigner NtSvg)
+nt_set_compile_options(ntdesigner)
+
+# Nt Print Support: QPrinter paints PDF with the engine of QPdfWriter, through the private headers of Nt GUI, and
+# hands it to CUPS through its command line tools on Unix. Other platforms have no printers yet.
+if(NOT NT_ANDROID)
+add_library(NtPrintSupport
+    src/printsupport/qabstractprintdialog.cpp
+    src/printsupport/qpagesetupdialog.cpp
+    src/printsupport/qprintbackend.cpp
+    src/printsupport/qprintdialog.cpp
+    src/printsupport/qprinter.cpp
+    src/printsupport/qprinterinfo.cpp
+    src/printsupport/qprintpreviewdialog.cpp
+    src/printsupport/qprintpreviewwidget.cpp
+)
+if(UNIX AND NOT APPLE AND NOT NT_WASM)
+    target_sources(NtPrintSupport PRIVATE src/printsupport/qprintbackend_cups.cpp)
+else()
+    target_sources(NtPrintSupport PRIVATE src/printsupport/qprintbackend_none.cpp)
+endif()
+add_library(Nt::PrintSupport ALIAS NtPrintSupport)
+add_library(Qt6::PrintSupport ALIAS NtPrintSupport)
+target_include_directories(NtPrintSupport
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtPrintSupport>
+        $<INSTALL_INTERFACE:include/nt6/QtPrintSupport>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/printsupport
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/gui
+)
+target_link_libraries(NtPrintSupport PUBLIC NtWidgets)
+target_compile_definitions(NtPrintSupport PUBLIC QT_PRINTSUPPORT_LIB)
+nt_set_compile_options(NtPrintSupport)
+endif() # NOT NT_ANDROID
 
 # Nt Charts draws its shapes with the rasterizer of Nt GUI, through its private header.
 add_library(NtCharts
@@ -1643,8 +1950,10 @@ endif() # NOT NT_ANDROID
 # Nt Positioning: the core of Qt Positioning (coordinates, shapes, position sources, NMEA 0183). It depends only on
 # Nt Core.
 add_library(NtPositioning
+    src/positioning/qgeoaddress.cpp
     src/positioning/qgeocircle.cpp
     src/positioning/qgeocoordinate.cpp
+    src/positioning/qgeopath.cpp
     src/positioning/qgeopositioninfo.cpp
     src/positioning/qgeopositioninfosource.cpp
     src/positioning/qgeorectangle.cpp
@@ -1666,6 +1975,43 @@ if(NT_ANDROID)
     target_sources(NtPositioning PRIVATE src/positioning/qgeopositioninfosource_android.cpp)
 endif()
 nt_set_compile_options(NtPositioning)
+
+# Nt Location: geocoding and routing with the API of Qt Location, and the built-in "osm" provider (Nominatim and
+# OSRM) over Nt Network. Nt Location Widgets adds QGeoMapWidget, which draws tiled maps in Widgets applications.
+if(TARGET NtPositioning AND TARGET NtNetwork)
+    add_library(NtLocation
+        src/location/qgeomanagers.cpp
+        src/location/qgeoosm.cpp
+        src/location/qgeoreply.cpp
+        src/location/qgeoroute.cpp
+        src/location/qgeoserviceprovider.cpp
+    )
+    add_library(Nt::Location ALIAS NtLocation)
+    add_library(Qt6::Location ALIAS NtLocation)
+    target_include_directories(NtLocation
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtLocation>
+            $<INSTALL_INTERFACE:include/nt6/QtLocation>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/location
+    )
+    target_link_libraries(NtLocation PUBLIC NtPositioning NtNetwork)
+    nt_set_compile_options(NtLocation)
+
+    if(TARGET NtWidgets)
+        add_library(NtLocationWidgets
+            src/locationwidgets/qgeomapwidget.cpp
+        )
+        add_library(Nt::LocationWidgets ALIAS NtLocationWidgets)
+        target_include_directories(NtLocationWidgets
+            PUBLIC
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtLocationWidgets>
+                $<INSTALL_INTERFACE:include/nt6/QtLocationWidgets>
+        )
+        target_link_libraries(NtLocationWidgets PUBLIC NtLocation NtWidgets)
+        nt_set_compile_options(NtLocationWidgets)
+    endif()
+endif()
 
 # Nt TextToSpeech: Qt TextToSpeech, with the engine of Android (android.speech.tts), and on Linux speech-dispatcher
 # (spoken to over its socket, no libspeechd) and Piper (run as a process).
@@ -1757,6 +2103,7 @@ target_include_directories(NtComms
 )
 target_link_libraries(NtComms PUBLIC NtCore NtNetwork)
 nt_set_compile_options(NtComms)
+
 
 # Nt Twin Network: shares Nt Twin entities between the peers of an Nt Comms session as DIS 7 Entity State PDUs,
 # with the host's model admission checks. It joins the two so that Nt Twin itself needs no network.
@@ -1945,6 +2292,9 @@ endif()
 if(TARGET NtDevice)
 nt_moc_library(NtDevice include/QtDevice)
 endif()
+if(TARGET NtTsn)
+nt_moc_library(NtTsn include/QtTsn)
+endif()
 if(NOT NT_ZEPHYR OR CONFIG_NT_MQTT)
 if(NOT NT_HAVE_TLS)
     set(NT_MOC_DEFINES -DQT_NO_SSL)
@@ -1954,6 +2304,14 @@ set(NT_MOC_DEFINES)
 endif()
 if(TARGET NtCast)
 nt_moc_library(NtCast include/QtCast)
+endif()
+if(TARGET NtInstaller)
+set(NT_MOC_HEADER_GLOB "*.h")
+nt_moc_library(NtInstaller include/QtInstaller)
+if(TARGET NtInstallerGui)
+    nt_moc_library(NtInstallerGui include/QtInstallerGui)
+endif()
+set(NT_MOC_HEADER_GLOB)
 endif()
 if(NOT NT_ZEPHYR OR CONFIG_NT_FM)
 nt_moc_library(NtFM include/QtFM)
@@ -1972,7 +2330,7 @@ set(NT_MOC_DEFINES)
 nt_moc_library(NtHttpServer include/QtHttpServer)
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_HTTPSERVER
 if(NOT NT_ZEPHYR)
-if(WIN32)
+if(WIN32 OR NT_WASM)
     nt_moc_library(NtGui include/QtGui) # src/gui/qpa only declares the desktop portal as a QObject
 else()
     nt_moc_library(NtGui include/QtGui src/gui/qpa)
@@ -1982,6 +2340,33 @@ nt_moc_library(NtSvg include/QtSvg)
 nt_moc_library(NtSvgWidgets include/QtSvgWidgets)
 nt_moc_library(NtPdf include/QtPdf)
 nt_moc_library(NtPdfWidgets include/QtPdfWidgets)
+
+nt_moc_library(NtUiTools include/QtUiTools)
+nt_moc_library(NtDesigner include/QtDesigner)
+nt_enable_automoc(NtDesigner)
+nt_enable_automoc(ntdesigner)
+
+# The widgets of Nt's other modules go into the widget box when this build has the module
+foreach(_nt_dw SVG:NtSvgWidgets CHARTS:NtCharts MULTIMEDIA:NtMultimediaWidgets LOCATION:NtLocationWidgets
+        OPENGL:NtOpenGLWidgets)
+    string(REPLACE ":" ";" _nt_dw_parts "${_nt_dw}")
+    list(GET _nt_dw_parts 0 _nt_dw_name)
+    list(GET _nt_dw_parts 1 _nt_dw_target)
+    # The Windows port has no Nt Network, which the location and multimedia widgets need.
+    if(TARGET ${_nt_dw_target} AND NOT (WIN32 AND _nt_dw_name MATCHES "^(LOCATION|MULTIMEDIA)$"))
+        target_link_libraries(ntdesigner PRIVATE ${_nt_dw_target})
+        target_compile_definitions(ntdesigner PRIVATE NT_DESIGNER_${_nt_dw_name})
+    endif()
+endforeach()
+if(TARGET NtLocation)
+    nt_moc_library(NtLocation include/QtLocation)
+endif()
+if(TARGET NtLocationWidgets)
+    nt_moc_library(NtLocationWidgets include/QtLocationWidgets)
+endif()
+if(TARGET NtPrintSupport)
+    nt_moc_library(NtPrintSupport include/QtPrintSupport)
+endif()
 nt_moc_library(NtCharts include/QtCharts)
 nt_moc_library(NtQml include/QtQml src/qml)
 nt_moc_library(NtFMQml include/QtFMQml)
@@ -2012,6 +2397,125 @@ endif()
 add_executable(Nt::rcc ALIAS ntrcc)
 add_executable(Qt6::rcc ALIAS ntrcc)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtRcc.cmake)
+
+# User interface compiler and its CMake helpers. It reads the .ui tree of Nt UI Tools and needs Nt Core only.
+if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
+    add_executable(ntuic tools/ntuic/main.cpp ${NT_UI_DOM_SOURCES})
+    target_include_directories(ntuic PRIVATE src/uitools)
+    target_compile_definitions(ntuic PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    target_link_libraries(ntuic PRIVATE NtCore)
+    nt_set_compile_options(ntuic)
+    add_executable(Nt::uic ALIAS ntuic)
+    add_executable(Qt6::uic ALIAS ntuic)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtUic.cmake)
+endif()
+
+# Nt Linguist: ntlrelease and ntlupdate (later ntlconvert and ntlinguist) on a private library of the TS and .qm formats
+# and of the C++ and .ui extractors.
+# See doc/internal/linguist-plan.md.
+if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
+    add_library(NtLinguistPrivate STATIC
+        tools/linguist/shared/cpp.cpp
+        tools/linguist/shared/formnames.cpp
+        tools/linguist/shared/js.cpp
+        tools/linguist/shared/locales.cpp
+        tools/linguist/shared/plurals.cpp
+        tools/linguist/shared/po.cpp
+        tools/linguist/shared/qph.cpp
+        tools/linguist/shared/qm.cpp
+        tools/linguist/shared/trfunctions.cpp
+        tools/linguist/shared/ts.cpp
+        tools/linguist/shared/tswriter.cpp
+        tools/linguist/shared/ui.cpp
+        tools/linguist/shared/xliff.cpp
+    )
+    target_include_directories(NtLinguistPrivate PUBLIC tools/linguist/shared)
+    target_link_libraries(NtLinguistPrivate PUBLIC NtCore)
+    nt_set_compile_options(NtLinguistPrivate)
+    add_executable(ntlrelease tools/ntlrelease/main.cpp)
+    target_compile_definitions(ntlrelease PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    target_link_libraries(ntlrelease PRIVATE NtLinguistPrivate)
+    nt_set_compile_options(ntlrelease)
+    add_executable(ntlupdate tools/ntlupdate/main.cpp)
+    target_compile_definitions(ntlupdate PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    target_link_libraries(ntlupdate PRIVATE NtLinguistPrivate)
+    nt_set_compile_options(ntlupdate)
+    add_executable(ntlconvert tools/ntlconvert/main.cpp)
+    target_compile_definitions(ntlconvert PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    target_link_libraries(ntlconvert PRIVATE NtLinguistPrivate)
+    nt_set_compile_options(ntlconvert)
+    add_executable(Nt::lrelease ALIAS ntlrelease)
+    add_executable(Qt6::lrelease ALIAS ntlrelease)
+    add_executable(Nt::lupdate ALIAS ntlupdate)
+    add_executable(Qt6::lupdate ALIAS ntlupdate)
+    add_executable(Nt::lconvert ALIAS ntlconvert)
+    add_executable(Qt6::lconvert ALIAS ntlconvert)
+    # ntlinguist: the translator's window, Qt Linguist's counterpart (Widgets). Its window is tested too.
+    if(TARGET NtWidgets AND NOT NT_ZEPHYR)
+        set(NT_LINGUIST_APP_SOURCES tools/ntlinguist/batchtranslationdialog.cpp tools/ntlinguist/datamodel.cpp
+            tools/ntlinguist/finddialog.cpp tools/ntlinguist/formpreviewview.cpp tools/ntlinguist/mainwindow.cpp tools/ntlinguist/messageeditor.cpp
+            tools/ntlinguist/messagemodel.cpp
+            tools/ntlinguist/phrasebook.cpp tools/ntlinguist/phrasebookbox.cpp tools/ntlinguist/printout.cpp
+            tools/ntlinguist/sourcecodeview.cpp tools/ntlinguist/statisticsdialog.cpp tools/ntlinguist/translationsettingsdialog.cpp
+            tools/ntlinguist/validator.cpp)
+        add_executable(ntlinguist tools/ntlinguist/main.cpp ${NT_LINGUIST_APP_SOURCES})
+        target_include_directories(ntlinguist PRIVATE tools/ntlinguist tools/common)
+        nt_add_tool_logo(ntlinguist ICON ntlinguist)
+        target_compile_definitions(ntlinguist PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+        target_link_libraries(ntlinguist PRIVATE NtLinguistPrivate NtWidgets NtPrintSupport NtUiTools NtIcons NtSvg)
+        # The tool bar icons, drawn by assets/linguist-icons/make_icons.py in the style of Nt Designer's.
+        file(GLOB _nt_linguist_icons CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/linguist-icons/*.svg)
+        nt_add_resources(ntlinguist ntlinguisticons PREFIX /nt/linguist-icons
+            BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/linguist-icons FILES ${_nt_linguist_icons})
+        nt_set_compile_options(ntlinguist)
+        nt_enable_automoc(ntlinguist)
+
+        add_executable(nt_linguist_app_tests tests/test_linguist_app.cpp ${NT_LINGUIST_APP_SOURCES})
+        target_include_directories(nt_linguist_app_tests PRIVATE tools/ntlinguist tools/common)
+        nt_add_tool_logo(nt_linguist_app_tests ICON ntlinguist)
+        target_compile_definitions(nt_linguist_app_tests PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+        target_link_libraries(nt_linguist_app_tests PRIVATE NtLinguistPrivate NtWidgets NtPrintSupport NtUiTools NtIcons NtSvg)
+        nt_add_resources(nt_linguist_app_tests ntlinguisticons PREFIX /nt/linguist-icons
+            BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/linguist-icons FILES ${_nt_linguist_icons})
+        add_test(NAME nt_linguist_app_tests COMMAND nt_linguist_app_tests)
+        set_tests_properties(nt_linguist_app_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_linguist_app_tests)
+        nt_enable_automoc(nt_linguist_app_tests)
+    endif()
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtLinguist.cmake)
+endif()
+
+# nttsnplanner: plans the gate schedule and streams of a TSN interface and saves the JSON of QTsnConfiguration (Nt
+# Widgets and Nt Tsn, so Linux only). Its window is tested on the offscreen platform.
+if(TARGET NtWidgets AND TARGET NtTsn AND NOT NT_ZEPHYR)
+    set(NT_TSNPLANNER_APP_SOURCES tools/nttsnplanner/mainwindow.cpp tools/nttsnplanner/planner.cpp
+        tools/nttsnplanner/scheduleview.cpp tools/nttsnplanner/guidewindow.cpp)
+    # The TSN guide (Help > TSN Guide), compiled in.
+    file(GLOB _nt_tsnplanner_guide CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/guide/*.html)
+    add_executable(nttsnplanner tools/nttsnplanner/main.cpp ${NT_TSNPLANNER_APP_SOURCES})
+    target_include_directories(nttsnplanner PRIVATE tools/nttsnplanner tools/common)
+    target_compile_definitions(nttsnplanner PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    target_link_libraries(nttsnplanner PRIVATE NtWidgets NtTsn NtSvg)
+    nt_add_tool_logo(nttsnplanner ICON nttsnplanner)
+    nt_add_resources(nttsnplanner nttsnplannerguide PREFIX /nttsnplanner/guide
+        BASE ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/guide FILES ${_nt_tsnplanner_guide})
+    nt_set_compile_options(nttsnplanner)
+    nt_enable_automoc(nttsnplanner)
+    if(NT_BUILD_TESTS)
+        add_executable(nt_tsnplanner_app_tests tests/test_tsnplanner_app.cpp ${NT_TSNPLANNER_APP_SOURCES})
+        target_include_directories(nt_tsnplanner_app_tests PRIVATE tools/nttsnplanner tests/data)
+        # The C++ header the planner wrote for the test's plan, compiled into the test and compared with what it writes now.
+        target_compile_definitions(nt_tsnplanner_app_tests
+            PRIVATE NT_TSNPLANNER_RICH_PLAN="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/tsnplanner_rich_plan.inc")
+        target_link_libraries(nt_tsnplanner_app_tests PRIVATE NtWidgets NtTsn)
+        nt_add_resources(nt_tsnplanner_app_tests nttsnplannerguidetests PREFIX /nttsnplanner/guide
+            BASE ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/guide FILES ${_nt_tsnplanner_guide})
+        add_test(NAME nt_tsnplanner_app_tests COMMAND nt_tsnplanner_app_tests)
+        set_tests_properties(nt_tsnplanner_app_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_tsnplanner_app_tests)
+        nt_enable_automoc(nt_tsnplanner_app_tests)
+    endif()
+endif()
 
 # Nt Material Symbols: Google's icons, which are NOT MIT licensed (Apache 2.0, see third_party/material-symbols), in a
 # library of their own that nothing else in Nt links with. It is installed as a component of its own.
@@ -2050,6 +2554,14 @@ if(NOT NT_ZEPHYR AND TARGET NtGui)
               ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons-Solid.ttf ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons-Thin.ttf
               ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/codepoints.json
               ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/aliases.json)
+endif()
+
+# The widget box icons, drawn by assets/designer-icons/make_icons.py, are compiled in and drawn with Nt SVG.
+if(TARGET NtDesigner)
+file(GLOB _nt_designer_icons CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons/*.svg)
+nt_add_resources(NtDesigner ntdesignericons PREFIX /nt/designer-icons
+    BASE ${CMAKE_CURRENT_SOURCE_DIR}/assets/designer-icons FILES ${_nt_designer_icons})
+nt_add_tool_logo(ntdesigner ICON ntdesigner)
 endif()
 
 # Nt Brand Icons: logos of social networks, operating systems and Linux distributions from Simple Icons (CC0, the logos are
@@ -2136,7 +2648,7 @@ endif()
 # Nt Flags: national flags drawn from shapes as images, SVG or painter output. The flags whose emblem cannot be
 # constructed are public-domain SVG files from Wikimedia Commons (third_party/flag-emblems), compiled in as resources
 # and drawn with Nt SVG.
-if(NOT NT_ANDROID AND NOT NT_ZEPHYR AND TARGET NtSvg)
+if(NOT NT_ZEPHYR AND TARGET NtSvg)
     add_library(NtFlags
         src/flags/qcountryflag.cpp
     )
@@ -2219,6 +2731,19 @@ if(WIN32)
     endforeach()
 endif()
 
+# The WebAssembly port builds Nt Core and Nt GUI; the other libraries stay out of the default build. See doc/wasm.h.
+if(NT_WASM)
+    set(_nt_wasm_targets NtCore NtGui)
+    get_property(_nt_all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_nt_target IN LISTS _nt_all_targets)
+        get_target_property(_nt_type ${_nt_target} TYPE)
+        if(_nt_type MATCHES "LIBRARY$|^EXECUTABLE$" AND NOT _nt_type STREQUAL "INTERFACE_LIBRARY"
+           AND NOT _nt_target IN_LIST _nt_wasm_targets)
+            set_target_properties(${_nt_target} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+        endif()
+    endforeach()
+endif()
+
 # The rest is the documentation, the packages and the tests, none of which is cross built. A cross build for Android
 # installs the libraries and the CMake package, so that applications can be built against them.
 if(CMAKE_CROSSCOMPILING)
@@ -2234,12 +2759,23 @@ add_executable(ndoc tools/ndoc/main.cpp)
 add_executable(Nt::ndoc ALIAS ndoc)
 target_compile_definitions(ndoc PRIVATE NT_VERSION_STRING="${NT_VERSION}")
 nt_set_compile_options(ndoc)
-# ntgltfview: shows a glTF 2.0 scene with hardware ray tracing in a QVulkanWindow, to check what Nt glTF loaded. The
+# ntpaths: where the installation keeps its files, as Qt's qtpaths reports them, and --describe for editors.
+include(GNUInstallDirs)
+add_executable(ntpaths tools/ntpaths/main.cpp)
+target_compile_definitions(ntpaths PRIVATE NT_VERSION_STRING="${NT_VERSION}"
+    NT_CMAKE_DIR="${CMAKE_INSTALL_LIBDIR}/cmake/Nt6")
+target_link_libraries(ntpaths PRIVATE Nt::Core)
+nt_set_compile_options(ntpaths)
+add_executable(Nt::paths ALIAS ntpaths)
+# ntgltfview: shows a glTF 2.0 scene with hardware ray tracing in a QVulkanWindow (in a main window with menus and an
+# animations sidebar, or alone for --snapshot), to check what Nt glTF loaded. The
 # SPIR-V shaders are checked in (tools/ntgltfview/shaders/compile.sh rebuilds them with glslc).
 if(NT_HAVE_VULKAN)
     nt_add_resources(ntgltfview_resources tools/ntgltfview/shaders/ntgltfview.qrc)
     add_executable(ntgltfview tools/ntgltfview/main.cpp tools/ntgltfview/dlss.cpp ${ntgltfview_resources})
-    target_link_libraries(ntgltfview PRIVATE Nt::Gltf Nt::Gui Nt::Gamepad)
+    target_link_libraries(ntgltfview PRIVATE Nt::Gltf Nt::Gui Nt::Widgets Nt::Gamepad Nt::Svg)
+    target_include_directories(ntgltfview PRIVATE tools/common)
+    nt_add_tool_logo(ntgltfview)
     nt_set_compile_options(ntgltfview)
     # DLSS Super Resolution is opt-in: NVIDIA's SDK is proprietary (its licence applies, and its libraries must not be
     # redistributed), so Nt neither bundles nor finds it. Pass a checkout of github.com/NVIDIA/DLSS to build it in.
@@ -2256,6 +2792,30 @@ if(NT_HAVE_VULKAN)
         message(WARNING "NT_DLSS_SDK_DIR=${NT_DLSS_SDK_DIR} lacks include/nvsdk_ngx_helpers_vk.h or lib/Linux_x86_64/libnvsdk_ngx.a")
     endif()
     target_compile_definitions(ntgltfview PRIVATE NT_DLSS_LIBRARY_DIR="${_nt_dlss_library_dir}")
+endif()
+
+# The tools of Nt Installer, named after those of the Qt Installer Framework: ntinstallerbase is the program that every
+# installer and maintenance tool is, ntbinarycreator puts the data of an installer behind a copy of it, and
+# ntarchivegen packs an archive.
+if(TARGET NtInstaller AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(ntinstallerbase tools/ntinstallerbase/main.cpp)
+    target_link_libraries(ntinstallerbase PRIVATE Nt::Installer)
+    if(TARGET NtInstallerGui)
+        # with the wizard, which is shown when no command is given
+        target_link_libraries(ntinstallerbase PRIVATE Nt::InstallerGui)
+        target_compile_definitions(ntinstallerbase PRIVATE NT_INSTALLER_GUI)
+    endif()
+    target_compile_definitions(ntinstallerbase PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    nt_set_compile_options(ntinstallerbase)
+    add_executable(ntbinarycreator tools/ntbinarycreator/main.cpp)
+    target_include_directories(ntbinarycreator PRIVATE src/installer)
+    target_link_libraries(ntbinarycreator PRIVATE Nt::Installer)
+    nt_set_compile_options(ntbinarycreator)
+    add_dependencies(ntbinarycreator ntinstallerbase)
+    add_executable(ntarchivegen tools/ntarchivegen/main.cpp)
+    target_include_directories(ntarchivegen PRIVATE src/installer)
+    target_link_libraries(ntarchivegen PRIVATE Nt::Installer)
+    nt_set_compile_options(ntarchivegen)
 endif()
 
 # ntcast: tries Cast devices from the command line with Nt Cast: lists them, shows their status, plays a URL, and puts
@@ -2307,6 +2867,43 @@ endif()
 
 if(NT_BUILD_TESTS)
     enable_testing()
+    if(TARGET ntlrelease)
+        add_executable(nt_linguist_tests tests/test_linguist.cpp)
+        target_compile_definitions(nt_linguist_tests PRIVATE
+            NT_LINGUIST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist" NT_LRELEASE="$<TARGET_FILE:ntlrelease>")
+        target_link_libraries(nt_linguist_tests PRIVATE NtLinguistPrivate)
+        add_dependencies(nt_linguist_tests ntlrelease ntlupdate)
+        add_test(NAME nt_linguist_tests COMMAND nt_linguist_tests)
+        nt_set_compile_options(nt_linguist_tests)
+        # Against Qt's own lrelease, when it is installed: every case, with the summary it prints.
+        add_test(NAME nt_lrelease_compare_tests
+            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/compare_lrelease.sh $<TARGET_FILE:ntlrelease>)
+        set_tests_properties(nt_lrelease_compare_tests PROPERTIES SKIP_RETURN_CODE 77)
+        # ntlupdate on two rounds of a source tree, against what Qt's lupdate wrote (and lupdate itself, if installed).
+        add_test(NAME nt_lupdate_tests
+            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/lupdate/compare.sh $<TARGET_FILE:ntlupdate>)
+        # The same on JavaScript and QML files, with probes on each point of their syntax and meta comments.
+        add_test(NAME nt_lupdate_qml_tests
+            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/lupdate-qml/compare.sh $<TARGET_FILE:ntlupdate>)
+        # ntlconvert's formats, filters and merging, against what Qt's lconvert wrote (and lconvert itself, if installed).
+        add_test(NAME nt_lconvert_tests
+            COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/lconvert/compare.sh $<TARGET_FILE:ntlconvert>)
+        # qt_add_translations() and friends in a project built against Nt installed in a temporary prefix (and
+        # against Qt, when its LinguistTools package is there). Not with sanitizers: the project is built without them.
+        if(NOT NT_SANITIZE)
+            add_test(NAME nt_linguist_cmake_tests
+                COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/linguist/cmake/run.sh ${CMAKE_CURRENT_BINARY_DIR})
+            set_tests_properties(nt_linguist_cmake_tests PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+        endif()
+    endif()
+
+    add_executable(nt_ntpaths_tests tests/test_ntpaths.cpp)
+    target_compile_definitions(nt_ntpaths_tests PRIVATE NT_NTPATHS="$<TARGET_FILE:ntpaths>"
+        NT_VERSION_STRING="${NT_VERSION}" NT_CMAKE_DIR="${CMAKE_INSTALL_LIBDIR}/cmake/Nt6")
+    target_link_libraries(nt_ntpaths_tests PRIVATE Nt::Core)
+    add_dependencies(nt_ntpaths_tests ntpaths)
+    add_test(NAME nt_ntpaths_tests COMMAND nt_ntpaths_tests)
+    nt_set_compile_options(nt_ntpaths_tests)
 
     add_executable(nt_tests tests/test_main.cpp)
     target_link_libraries(nt_tests PRIVATE Nt::Core)
@@ -2666,6 +3263,13 @@ if(NT_BUILD_TESTS)
     endif()
 
     # The widget tests run on the offscreen platform too, and play the window system with the private headers.
+    # QSyntaxHighlighter, the block states and data it keeps, and QPlainTextEdit drawing its formats.
+    add_executable(nt_syntaxhighlighter_tests tests/test_syntaxhighlighter.cpp)
+    target_link_libraries(nt_syntaxhighlighter_tests PRIVATE Nt::Widgets)
+    add_test(NAME nt_syntaxhighlighter_tests COMMAND nt_syntaxhighlighter_tests)
+    set_tests_properties(nt_syntaxhighlighter_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_syntaxhighlighter_tests)
+
     add_executable(nt_widgets_tests tests/test_widgets.cpp)
     target_include_directories(nt_widgets_tests PRIVATE src/gui src/widgets)
     target_link_libraries(nt_widgets_tests PRIVATE Nt::Widgets)
@@ -2767,6 +3371,66 @@ if(NT_BUILD_TESTS)
     nt_set_compile_options(nt_touch_tests)
 
     # The Qt APIs that the ldm programs needed: widgets, item views, icons, context menus, keys and more.
+    # A custom widget plugin of Designer, built as a module. The programs that load it export their symbols (the
+    # libraries are static), as for the plugin test above.
+    nt_wrap_cpp(designer_plugin_moc tests/plugins/designerplugin.h)
+    add_library(nt_test_designerplugin MODULE ${designer_plugin_moc})
+    target_include_directories(nt_test_designerplugin PRIVATE tests/plugins ${CMAKE_CURRENT_SOURCE_DIR}/include
+        $<TARGET_PROPERTY:NtCore,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(nt_test_designerplugin PRIVATE $<TARGET_PROPERTY:NtCore,INTERFACE_COMPILE_DEFINITIONS>)
+    set_target_properties(nt_test_designerplugin PROPERTIES PREFIX "lib" SUFFIX ".so"
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/test_designer_plugins)
+
+    add_executable(nt_uitools_tests tests/test_uitools.cpp)
+    target_include_directories(nt_uitools_tests PRIVATE src/uitools)
+    target_compile_definitions(nt_uitools_tests PRIVATE NT_UI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui")
+    target_link_libraries(nt_uitools_tests PRIVATE Nt::UiTools)
+    set_target_properties(nt_uitools_tests PROPERTIES ENABLE_EXPORTS ON)
+    target_compile_definitions(nt_uitools_tests PRIVATE
+        NT_TEST_DESIGNER_PLUGIN_DIR="${CMAKE_CURRENT_BINARY_DIR}/test_designer_plugins")
+    add_dependencies(nt_uitools_tests nt_test_designerplugin)
+    add_test(NAME nt_uitools_tests COMMAND nt_uitools_tests)
+    set_tests_properties(nt_uitools_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_uitools_tests)
+    nt_enable_automoc(nt_uitools_tests)
+
+    add_executable(nt_designer_tests tests/test_designer.cpp)
+    target_include_directories(nt_designer_tests PRIVATE src/designer src/uitools)
+    target_compile_definitions(nt_designer_tests PRIVATE NT_UI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui")
+    target_link_libraries(nt_designer_tests PRIVATE Nt::Designer Nt::Test)
+    set_target_properties(nt_designer_tests PROPERTIES ENABLE_EXPORTS ON)
+    target_compile_definitions(nt_designer_tests PRIVATE
+        NT_TEST_DESIGNER_PLUGIN_DIR="${CMAKE_CURRENT_BINARY_DIR}/test_designer_plugins")
+    add_dependencies(nt_designer_tests nt_test_designerplugin)
+    add_test(NAME nt_designer_tests COMMAND nt_designer_tests)
+    set_tests_properties(nt_designer_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_designer_tests)
+
+    add_executable(nt_designer_app_tests tests/test_designer_app.cpp ${NT_DESIGNER_APP_SOURCES})
+    target_include_directories(nt_designer_app_tests PRIVATE src/designer src/uitools tools/ntdesigner)
+    target_link_libraries(nt_designer_app_tests PRIVATE Nt::Designer)
+    target_compile_definitions(nt_designer_app_tests PRIVATE NT_FONT_FILE="${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons.ttf")
+    add_test(NAME nt_designer_app_tests COMMAND nt_designer_app_tests)
+    set_tests_properties(nt_designer_app_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_designer_app_tests)
+    nt_enable_automoc(nt_designer_app_tests)
+
+    if(TARGET ntuic)
+        nt_wrap_ui(NT_UIC_TEST_HEADERS tests/ui/dialog.ui tests/ui/mainwindow.ui)
+        add_executable(nt_uic_tests tests/test_uic.cpp ${NT_UIC_TEST_HEADERS})
+        target_include_directories(nt_uic_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" tests/ui)
+        target_compile_definitions(nt_uic_tests PRIVATE NT_UI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/ui")
+        target_link_libraries(nt_uic_tests PRIVATE Nt::UiTools)
+        add_test(NAME nt_uic_tests COMMAND nt_uic_tests)
+        set_tests_properties(nt_uic_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_uic_tests)
+    endif()
+    add_executable(nt_widgets_properties_tests tests/test_widgets_properties.cpp)
+    target_link_libraries(nt_widgets_properties_tests PRIVATE Nt::Widgets)
+    add_test(NAME nt_widgets_properties_tests COMMAND nt_widgets_properties_tests)
+    set_tests_properties(nt_widgets_properties_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_widgets_properties_tests)
+    nt_enable_automoc(nt_widgets_properties_tests)
     add_executable(nt_ldm_gaps_tests tests/test_ldm_gaps.cpp)
     target_include_directories(nt_ldm_gaps_tests PRIVATE src/gui)
     target_link_libraries(nt_ldm_gaps_tests PRIVATE Nt::Widgets Nt::Network Nt::Svg Nt::Test Nt::WebSockets)
@@ -2954,6 +3618,12 @@ if(NT_BUILD_TESTS)
         nt_set_compile_options(nt_rhi_vulkan_tests)
     endif()
 
+    # The module headers include those of the modules they build on.
+    add_executable(nt_umbrella_headers_tests tests/test_umbrella_headers.cpp)
+    target_link_libraries(nt_umbrella_headers_tests PRIVATE Nt::SvgWidgets Nt::Network)
+    add_test(NAME nt_umbrella_headers_tests COMMAND nt_umbrella_headers_tests)
+    nt_set_compile_options(nt_umbrella_headers_tests)
+
     # Nt SVG: the reader, the rasterizer, the generator and the widget, on the offscreen platform.
     add_executable(nt_svg_tests tests/test_svg.cpp)
     target_include_directories(nt_svg_tests PRIVATE src/svg src/gui)
@@ -2973,6 +3643,16 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_pdf_tests COMMAND nt_pdf_tests)
     set_tests_properties(nt_pdf_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_pdf_tests)
+
+    # Nt Print Support: QPrinter to PDF, preview pages, and CUPS through stand-ins for lpstat, lpoptions and lp.
+    if(TARGET NtPrintSupport)
+        add_executable(nt_printsupport_tests tests/test_printsupport.cpp)
+        target_include_directories(nt_printsupport_tests PRIVATE src/printsupport src/gui)
+        target_link_libraries(nt_printsupport_tests PRIVATE Nt::PrintSupport)
+        add_test(NAME nt_printsupport_tests COMMAND nt_printsupport_tests)
+        set_tests_properties(nt_printsupport_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_printsupport_tests)
+    endif()
 
     # Nt Charts: the model, axes and ticks, drawing through pixels, the mouse and zooming, offscreen.
     add_executable(nt_charts_tests tests/test_charts.cpp)
@@ -3113,6 +3793,30 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_mqtt_tests COMMAND nt_mqtt_tests)
     nt_set_compile_options(nt_mqtt_tests)
 
+    # Nt Installer: archives, the data behind an installer, operations, and whole installations made with
+    # ntbinarycreator and run from the command line, below a temporary directory.
+    if(TARGET ntbinarycreator)
+        add_executable(nt_installer_tests tests/test_installer.cpp)
+        target_include_directories(nt_installer_tests PRIVATE src/installer)
+        target_link_libraries(nt_installer_tests PRIVATE Nt::Installer)
+        add_dependencies(nt_installer_tests ntbinarycreator ntinstallerbase)
+        add_test(NAME nt_installer_tests COMMAND nt_installer_tests)
+        set_tests_properties(nt_installer_tests PROPERTIES ENVIRONMENT
+            "NT_NTBINARYCREATOR=$<TARGET_FILE:ntbinarycreator>;NT_NTINSTALLERBASE=$<TARGET_FILE:ntinstallerbase>")
+        nt_set_compile_options(nt_installer_tests)
+    endif()
+
+    # Nt Installer GUI: the wizard installs and removes a product on the offscreen platform.
+    if(TARGET ntbinarycreator AND TARGET NtInstallerGui)
+        add_executable(nt_installer_gui_tests tests/test_installer_gui.cpp)
+        target_link_libraries(nt_installer_gui_tests PRIVATE Nt::InstallerGui)
+        add_dependencies(nt_installer_gui_tests ntbinarycreator ntinstallerbase)
+        add_test(NAME nt_installer_gui_tests COMMAND nt_installer_gui_tests)
+        set_tests_properties(nt_installer_gui_tests PROPERTIES ENVIRONMENT
+            "QT_QPA_PLATFORM=offscreen;NT_NTBINARYCREATOR=$<TARGET_FILE:ntbinarycreator>;NT_NTINSTALLERBASE=$<TARGET_FILE:ntinstallerbase>")
+        nt_set_compile_options(nt_installer_gui_tests)
+    endif()
+
     # ntcast's test card and the server that hands it out, with no device.
     if(TARGET ntcast)
         add_executable(nt_ntcast_tests tests/test_ntcast.cpp)
@@ -3145,6 +3849,17 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_positioning_tests COMMAND nt_positioning_tests)
     nt_set_compile_options(nt_positioning_tests)
 
+    # Nt Location: the routing value classes, polyline decoding, a provider of the application's own, and the
+    # OpenStreetMap provider against a mock Nominatim and OSRM; QGeoMapWidget with offline, cached and served tiles.
+    if(TARGET NtLocationWidgets)
+        add_executable(nt_location_tests tests/test_location.cpp)
+        target_include_directories(nt_location_tests PRIVATE src/location)
+        target_link_libraries(nt_location_tests PRIVATE Nt::LocationWidgets)
+        add_test(NAME nt_location_tests COMMAND nt_location_tests)
+        set_tests_properties(nt_location_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_location_tests)
+    endif()
+
     # Nt TextToSpeech: QVoice, and QTextToSpeech with the speechd engine against a speech-dispatcher played by the
     # test on a socket of its own (queue, words, pause and resume, voices, settings, a lost daemon).
     if(UNIX AND NOT APPLE AND NOT NT_ANDROID)
@@ -3167,6 +3882,16 @@ if(NT_BUILD_TESTS)
     target_include_directories(nt_comms_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/comms)
     add_test(NAME nt_comms_tests COMMAND nt_comms_tests)
     nt_set_compile_options(nt_comms_tests)
+
+    # Nt Tsn: schedule and shaper arithmetic, the JSON configuration, the rtnetlink messages, clocks, the cycle timer,
+    # the ring buffer across threads and launch-time datagrams on the loopback interface.
+    if(TARGET NtTsn)
+        add_executable(nt_tsn_tests tests/test_tsn.cpp)
+        target_link_libraries(nt_tsn_tests PRIVATE Nt::Tsn)
+        target_include_directories(nt_tsn_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/tsn)
+        add_test(NAME nt_tsn_tests COMMAND nt_tsn_tests)
+        nt_set_compile_options(nt_tsn_tests)
+    endif()
 
     # Nt Twin Network: entities shared between sessions on the loopback interface, model admission, heartbeats,
     # staleness and host migration.

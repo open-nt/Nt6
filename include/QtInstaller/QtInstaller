@@ -1,0 +1,8 @@
+#include <QtCore/QtCore>
+// MIT License - see LICENSE
+#pragma once
+
+#include <QtInstaller/component.h>
+#include <QtInstaller/operation.h>
+#include <QtInstaller/packagemanagercore.h>
+#include <QtInstaller/settings.h>

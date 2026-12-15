@@ -9,6 +9,7 @@
 
 class QFontComboBox : public QComboBox {
     Q_OBJECT
+    Q_PROPERTY(QFontDatabase::WritingSystem writingSystem READ writingSystem WRITE setWritingSystem)
     Q_PROPERTY(FontFilters fontFilters READ fontFilters WRITE setFontFilters)
     Q_PROPERTY(QFont currentFont READ currentFont WRITE setCurrentFont NOTIFY currentFontChanged)
 public:
@@ -20,6 +21,7 @@ public:
         ProportionalFonts = 0x8
     };
     Q_DECLARE_FLAGS(FontFilters, FontFilter)
+    Q_FLAG(FontFilters)
 
     explicit QFontComboBox(QWidget *parent = nullptr);
     ~QFontComboBox() override;

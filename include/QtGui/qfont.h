@@ -133,6 +133,8 @@ public:
     void setOverline(bool enable) { m_overline = enable; }
     bool strikeOut() const { return m_strikeOut; }
     void setStrikeOut(bool enable) { m_strikeOut = enable; }
+    bool kerning() const { return m_kerning; }
+    void setKerning(bool enable) { m_kerning = enable; }
 
     friend bool operator==(const QFont &a, const QFont &b) noexcept {
         return a.m_family == b.m_family && a.m_families == b.m_families && a.m_pointSize == b.m_pointSize &&
@@ -140,7 +142,7 @@ public:
                a.m_styleHint == b.m_styleHint && a.m_styleStrategy == b.m_styleStrategy && a.m_stretch == b.m_stretch &&
                a.m_letterSpacingType == b.m_letterSpacingType && a.m_letterSpacing == b.m_letterSpacing &&
                a.m_wordSpacing == b.m_wordSpacing && a.m_hinting == b.m_hinting && a.m_underline == b.m_underline &&
-               a.m_overline == b.m_overline && a.m_strikeOut == b.m_strikeOut;
+               a.m_overline == b.m_overline && a.m_strikeOut == b.m_strikeOut && a.m_kerning == b.m_kerning;
     }
     friend bool operator!=(const QFont &a, const QFont &b) noexcept { return !(a == b); }
 
@@ -154,6 +156,7 @@ private:
     bool m_underline = false;
     bool m_overline = false;
     bool m_strikeOut = false;
+    bool m_kerning = true;
     int m_styleHint = AnyStyle;
     int m_styleStrategy = PreferDefault;
     int m_stretch = AnyStretch;

@@ -1207,7 +1207,7 @@ void QTableView::keyPressEvent(QKeyEvent *event) {
     default: {
         const QString text = event->text();
         const bool printable =
-            !text.isEmpty() && text.at(0).isPrint() && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier));
+            !text.isEmpty() && QChar::isPrint(text.toUcs4().value(0)) && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier));
         if (printable && current.isValid() && edit(current, AnyKeyPressed, event) && state() == EditingState) {
             if (QWidget *editor = QApplication::focusWidget(); editor && editor != this)
                 QCoreApplication::sendEvent(editor, event);

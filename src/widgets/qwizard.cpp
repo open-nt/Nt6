@@ -184,8 +184,10 @@ QWizard::QWizard(QWidget *parent, Qt::WindowFlags flags) : QDialog(parent, flags
     QFont bold = m_title->font();
     bold.setBold(true);
     m_title->setFont(bold);
+    m_title->setObjectName(QStringLiteral("NtWizardTitle")); // for style sheets
     m_subTitle = new QLabel(m_header);
     m_subTitle->setWordWrap(true);
+    m_subTitle->setObjectName(QStringLiteral("NtWizardSubTitle"));
     headerLayout->addWidget(m_title);
     headerLayout->addWidget(m_subTitle);
     main->addWidget(m_header);

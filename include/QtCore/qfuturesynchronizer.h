@@ -133,7 +133,7 @@ private:
     void finishQuietly() noexcept {
         try {
             waitForFinished();
-        } catch (...) {
+        } catch (...) { // NOLINT(bugprone-empty-catch): the destructor waits, and must not throw what a future threw
         }
     }
 

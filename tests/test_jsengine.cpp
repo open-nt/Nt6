@@ -6,6 +6,7 @@
 #include <QtCore/qdatetime.h>
 #include <QtCore/qobject.h>
 #include <QtCore/qpointer.h>
+#include <QtCore/qtranslator.h>
 #include <QtQml/QJSEngine>
 #include <QtQml/QJSValue>
 #include <QtQml/QJSValueIterator>
@@ -403,6 +404,51 @@ static void testQObjects() {
     CHECK(engine.evaluate("typeof console.log").toString() == "function");
 }
 
+// Translates every text to "[context|source|disambiguation|n]", except "keep".
+class EchoTranslator : public QTranslator {
+public:
+    QString translate(const char *context, const char *source, const char *disambiguation, int n) const override {
+        if (QByteArray(source) == "keep")
+            return QString();
+        return QStringLiteral("[%1|%2|%3|%4]")
+            .arg(QString::fromUtf8(context), QString::fromUtf8(source), QString::fromUtf8(disambiguation))
+            .arg(n);
+    }
+    bool isEmpty() const override { return false; }
+};
+
+static void testTranslation() {
+    QJSEngine engine;
+    engine.installExtensions(QJSEngine::TranslationExtension);
+    EchoTranslator translator;
+    QCoreApplication::installTranslator(&translator);
+    // The context of qsTr() is the file name without its directory and last extension.
+    CHECK(engine.evaluate("qsTr('Hi')", "Foo.js").toString() == "[Foo|Hi||-1]");
+    CHECK(engine.evaluate("qsTr('Hi')", "dir/Form.ui.qml").toString() == "[Form.ui|Hi||-1]");
+    CHECK(engine.evaluate("qsTr('Hi')", "qrc:/ui/Main.qml?v=2#top").toString() == "[Main|Hi||-1]");
+    CHECK(engine.evaluate("qsTr('Hi')").toString() == "[|Hi||-1]");
+    CHECK(engine.evaluate("qsTr('Hi', 'menu', 3)", "Foo.js").toString() == "[Foo|Hi|menu|3]");
+    CHECK(engine.evaluate("qsTr('keep')", "Foo.js").toString() == "keep");
+    // A function keeps the context of the file it was written in.
+    engine.evaluate("function greet() { return qsTr('Hi') }", "Greeter.js");
+    CHECK(engine.evaluate("greet()", "Other.js").toString() == "[Greeter|Hi||-1]");
+    CHECK(engine.evaluate("qsTranslate('Ctx', 'Hi')", "Foo.js").toString() == "[Ctx|Hi||-1]");
+    CHECK(engine.evaluate("qsTranslate('Ctx', 'Hi', 'menu', 2)").toString() == "[Ctx|Hi|menu|2]");
+    CHECK(engine.evaluate("qsTrId('app-hello') + qsTrId('app-files', 4)", "Foo.js").toString() ==
+          "[|app-hello||-1][|app-files||4]");
+    CHECK(engine.evaluate("QT_TR_NOOP('Hi') + QT_TRANSLATE_NOOP('Ctx', 'Bye') + QT_TRID_NOOP('id')").toString() ==
+          "HiByeid");
+    // The arguments are checked as in Qt.
+    const QJSValue badDisambiguation = engine.evaluate("qsTranslate('Ctx', 'Hi', undefined, 3)");
+    CHECK(badDisambiguation.isError() &&
+          badDisambiguation.toString().contains("third argument (disambiguation) must be a string"));
+    CHECK(engine.evaluate("qsTr()").toString() == "Error: qsTr() requires at least one argument" &&
+          engine.evaluate("qsTr(1)").toString() == "Error: qsTr(): first argument (sourceText) must be a string" &&
+          engine.evaluate("qsTr('Hi', '', 'x')").isError() && engine.evaluate("qsTrId()").isError());
+    QCoreApplication::removeTranslator(&translator);
+    CHECK(engine.evaluate("qsTr('Hi')", "Foo.js").toString() == "Hi");
+}
+
 static void testGarbage() {
     QJSEngine engine;
     QJSValue keep = engine.evaluate("var g = {}; ({ kept: 1 })");
@@ -425,6 +471,7 @@ int main(int argc, char *argv[]) {
     testValues();
     testErrors();
     testQObjects();
+    testTranslation();
     testGarbage();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);

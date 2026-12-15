@@ -1,0 +1,13 @@
+Nine modules became 48.
+
+When I first wrote about Nt ("Nut"), the clean-room, MIT-licensed implementation of the Qt 6 API, it had nine modules. Nt 6.2 has 48.
+
+Thirty follow Qt: Charts, Multimedia, Sql, Qml, Mqtt, Protobuf, Sensors, Serial Bus, Positioning, Location, Print Support, Text To Speech, a Wayland compositor and more. Eighteen are Nt only, such as glTF, GPIO, Barcode, Cast, Twin and Nt Icons.
+
+It also runs in more places: Linux first, then Android, Windows, Zephyr and the web, each at its own stage.
+
+Over the next seven posts I'll show what is new, one feature each, and say plainly how far each one has come.
+
+https://github.com/open-nt/Nt6
+
+#cpp #qt #opensource #embedded #linux

@@ -1,0 +1,60 @@
+# head 1
+#
+# head 3
+msgid ""
+msgstr ""
+"Project-Id-Version: P\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Language: de_DE\n"
+"X-Source-Language: en\n"
+"X-Qt-Contexts: true\n"
+"Report-Msgid-Bugs-To: \n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#
+# tc a
+#. ec a
+#. ts-id the.id
+#. ec b
+#: f.cpp:-1 g.cpp
+#: h.cpp:12
+#, fuzzy, qt-format
+#, c-format
+msgctxt "A~|B|C~~D"
+msgid "m1"
+msgstr "t1❢t2"
+
+#, fuzzy
+#~ msgctxt "A|"
+#~ msgid "obs fuzzy"
+#~ msgstr "o"
+
+#~ msgctxt "A|"
+#~ msgid "obs plain"
+#~ msgstr ""
+
+msgctxt "A|"
+msgid "untr"
+msgstr ""
+
+#, fuzzy
+msgctxt "A|"
+msgid "fuzzy empty"
+msgstr ""
+
+msgctxt "noBar"
+msgid "nobar"
+msgstr "x"
+
+msgid "esc \x41\x4a\101 \a\b\f\v\r end"
+msgstr "y"
+
+msgid "same"
+msgid_plural "same"
+msgstr[0] "s0"
+msgstr[1] "s1"
+msgstr[2] "s2"
+
+msgid "fewer"
+msgid_plural "fewers"
+msgstr[0] "f0"

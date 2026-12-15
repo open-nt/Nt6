@@ -145,7 +145,36 @@ struct Node {
     int light = -1;
     QList<int> children;
     QMatrix4x4 transform;
+    QVector3D translation;
+    QQuaternion rotation;
+    QVector3D scale = QVector3D(1.0f, 1.0f, 1.0f);
     QJsonObject extras;
+};
+
+struct AnimationSampler {
+    enum Interpolation { Linear, Step, CubicSpline };
+
+    Interpolation interpolation = Linear;
+    QList<float> input;
+    QList<float> output;
+    int components = 0;
+};
+
+struct AnimationChannel {
+    enum Path { Translation, Rotation, Scale, Weights };
+
+    int sampler = -1;
+    int node = -1;
+    Path path = Translation;
+};
+
+struct Animation {
+    QString name;
+    QList<AnimationChannel> channels;
+    QList<AnimationSampler> samplers;
+
+    float duration() const;
+    void apply(float time, QList<Node> *nodes) const;
 };
 
 struct Scene {
@@ -192,10 +221,12 @@ public:
     const QList<Image> &images() const;
     const QList<Camera> &cameras() const;
     const QList<Light> &lights() const;
+    const QList<Animation> &animations() const;
 
     int parentNode(int node) const;
     QMatrix4x4 worldTransform(int node) const;
     QList<Instance> instances(int scene = -1) const;
+    QList<Instance> instances(const QList<Node> &nodes, int scene = -1) const;
 
 private:
     QSharedDataPointer<DocumentData> d;

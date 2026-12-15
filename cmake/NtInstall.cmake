@@ -3,15 +3,21 @@
 # Install rules and the CMake package (find_package(Nt6)).
 #
 # Headers go to <prefix>/include/nt6 so that Nt can sit next to a real Qt without
-# clashing. Two components are installed:
+# clashing. Each library is a component of its own, Nt<Module> (NtCore, NtGui, ...): its library, its headers
+# and Nt6<Module>Targets.cmake, which find_package(Nt6) reads if it is there. So is each tool, by its name
+# (Tool_ntmoc, Tool_ntrcc, Tool_ndoc, ...). The Base component holds the rest of the CMake package. Grouped, they make
+# the packages of the distributions (see NtPackaging.cmake):
 #
-#   Development  headers, static or shared libraries, CMake package
-#   Tools        ntmoc, ntrcc, ndoc, ntdisplayemu, ntcast and, with Vulkan, ntgltfview
+#   Development  Base and the libraries: headers, static or shared libraries, CMake package
+#   Tools        ntmoc, ntrcc, ndoc, ntpaths, ntuic, ntlupdate, ntlrelease, ntlconvert, ntdisplayemu, ntcast, ntinstallerbase, ntbinarycreator, ntarchivegen, ntsb and, with Vulkan, ntgltfview
 #
 # and, apart from them, IconPacks (Nt Icon Packs: fonts of Lucide, Material Design Icons, Phosphor, Tabler and Codicons), FontAwesome (Nt Font Awesome: Font Awesome Free, SIL OFL and CC BY 4.0), BrandIcons (Nt Brand Icons: Simple Icons logos, CC0, trademarks of their owners; the copyright
 # file says so) and MaterialSymbols: Nt Material Symbols, whose icons are Google's and licensed under Apache 2.0,
 # not MIT. Everything of it, the CMake targets file and the license among it, is in that component alone, so that the
 # others hold nothing under that license and work without it.
+#
+# The lists NT_LIBRARY_COMPONENTS and NT_TOOL_COMPONENTS name the components, and NT_COMPONENT_DEPENDS_<component>
+# the libraries that a library needs, for the installer.
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -19,93 +25,142 @@ include(CMakePackageConfigHelpers)
 set(NT_INSTALL_INCLUDEDIR ${CMAKE_INSTALL_INCLUDEDIR}/nt6)
 set(NT_INSTALL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/Nt6)
 
-set(NT_MODULES Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets Svg SvgWidgets Pdf PdfWidgets Charts OpenGL OpenGLWidgets Qml FM FMQml Gamepad Gltf Barcode Flags Icons Positioning TextToSpeech Sensors Protobuf ProtobufWellKnownTypes SerialBus Mqtt Cast Device Twin Comms TwinNetwork Multimedia MultimediaWidgets Concurrent Xml Test)
-set(NT_INSTALL_TARGETS)
-set(NT_INSTALL_INCLUDES)
+set(NT_MODULES Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes SerialBus Mqtt Cast Installer Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml UiTools Designer InstallerGui Test WaylandCompositor)
+set(NT_INSTALL_MODULES)
 foreach(module IN LISTS NT_MODULES)
     # A cross build for Android leaves out some modules (see doc/android.h).
     if(TARGET Nt${module})
-        set_target_properties(Nt${module} PROPERTIES EXPORT_NAME ${module})
-        list(APPEND NT_INSTALL_TARGETS Nt${module})
-        list(APPEND NT_INSTALL_INCLUDES include/Qt${module})
+        list(APPEND NT_INSTALL_MODULES ${module})
     endif()
 endforeach()
-if(TARGET NtWaylandCompositor)
-        install(TARGETS NtWaylandCompositor
-        EXPORT Nt6Targets
-        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Development
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Development)
-endif()
-if(NOT CMAKE_CROSSCOMPILING)
-    set_target_properties(ntmoc PROPERTIES EXPORT_NAME moc)
-    set_target_properties(ndoc PROPERTIES EXPORT_NAME ndoc)
-    set_target_properties(ntrcc PROPERTIES EXPORT_NAME rcc)
-    if(TARGET ntprotobufgen)
-        set_target_properties(ntprotobufgen PROPERTIES EXPORT_NAME protobufgen)
+
+# What each library links of the others, and from that the order in which Nt6Config.cmake reads their files.
+set(NT_LIBRARY_COMPONENTS)
+foreach(module IN LISTS NT_INSTALL_MODULES)
+    get_target_property(_nt_links Nt${module} LINK_LIBRARIES)
+    get_target_property(_nt_interface Nt${module} INTERFACE_LINK_LIBRARIES)
+    string(REGEX MATCHALL "Nt(::)?[A-Za-z0-9]+" _nt_names "${_nt_links};${_nt_interface}")
+    set(NT_COMPONENT_DEPENDS_Nt${module})
+    foreach(_nt_name IN LISTS _nt_names)
+        string(REGEX REPLACE "^Nt(::)?" "" _nt_name "${_nt_name}")
+        if(NOT _nt_name STREQUAL module AND _nt_name IN_LIST NT_INSTALL_MODULES)
+            list(APPEND NT_COMPONENT_DEPENDS_Nt${module} Nt${_nt_name})
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES NT_COMPONENT_DEPENDS_Nt${module})
+    list(APPEND NT_LIBRARY_COMPONENTS Nt${module})
+endforeach()
+set(NT_EXPORT_ORDER)
+set(_nt_left ${NT_INSTALL_MODULES})
+while(_nt_left)
+    set(_nt_placed FALSE)
+    foreach(module IN LISTS _nt_left)
+        set(_nt_ready TRUE)
+        foreach(_nt_dependency IN LISTS NT_COMPONENT_DEPENDS_Nt${module})
+            string(REGEX REPLACE "^Nt" "" _nt_dependency "${_nt_dependency}")
+            if(NOT _nt_dependency IN_LIST NT_EXPORT_ORDER)
+                set(_nt_ready FALSE)
+            endif()
+        endforeach()
+        if(_nt_ready)
+            list(APPEND NT_EXPORT_ORDER ${module})
+            list(REMOVE_ITEM _nt_left ${module})
+            set(_nt_placed TRUE)
+        endif()
+    endforeach()
+    if(NOT _nt_placed)
+        message(FATAL_ERROR "The Nt libraries ${_nt_left} depend on each other in a circle")
     endif()
+endwhile()
+
+foreach(module IN LISTS NT_INSTALL_MODULES)
+    set_target_properties(Nt${module} PROPERTIES EXPORT_NAME ${module})
+    set(_nt_targets Nt${module})
+    if(module STREQUAL "UiTools" AND TARGET NtUiPlugin)
+        # Qt6::UiPlugin is exported with Nt UI Tools, whose component ships the headers.
+        set_target_properties(NtUiPlugin PROPERTIES EXPORT_NAME UiPlugin)
+        list(APPEND _nt_targets NtUiPlugin)
+    endif()
+    if(module STREQUAL "Gui" AND TARGET freetype)
+        # Nt GUI for Android is built with a FreeType of its own, which the static library needs when it is linked.
+        set_target_properties(freetype PROPERTIES EXPORT_NAME freetype)
+        list(APPEND _nt_targets freetype)
+    endif()
+    install(TARGETS ${_nt_targets}
+        EXPORT Nt6${module}Targets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Nt${module}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Nt${module})
+    if(IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/Qt${module})
+        install(DIRECTORY include/Qt${module}
+            DESTINATION ${NT_INSTALL_INCLUDEDIR}
+            COMPONENT Nt${module}
+            PATTERN "*_p.h" EXCLUDE)
+    endif()
+    install(EXPORT Nt6${module}Targets
+        NAMESPACE Nt6::
+        DESTINATION ${NT_INSTALL_CMAKEDIR}
+        COMPONENT Nt${module})
+endforeach()
+
+# The interfaces of the custom widget plugins of Designer (QtUiPlugin) ship with Nt UI Tools, which loads the plugins.
+if(TARGET NtUiTools)
+    install(DIRECTORY include/QtUiPlugin
+        DESTINATION ${NT_INSTALL_INCLUDEDIR}
+        COMPONENT NtUiTools)
 endif()
 
-install(TARGETS ${NT_INSTALL_TARGETS}
-    EXPORT Nt6Targets
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Development
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Development)
+# The tools, one component each; those that CMake code uses are exported, each in a file of its own.
+set(NT_TOOL_COMPONENTS)
+set(NT_TOOL_EXPORTS)
 if(NOT CMAKE_CROSSCOMPILING)
-    install(TARGETS ntmoc ntrcc ndoc
-        EXPORT Nt6Targets
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Tools)
-    if(TARGET ntprotobufgen)
-        install(TARGETS ntprotobufgen
-            EXPORT Nt6Targets
-            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Tools)
-    endif()
+    foreach(_nt_tool ntmoc ntrcc ndoc ntpaths ntprotobufgen ntuic ntlupdate ntlrelease ntlconvert ntlinguist ntdesigner ntdisplayemu ntcast ntinstallerbase ntbinarycreator ntarchivegen ntgltfview ntsb nttsnplanner)
+        if(NOT TARGET ${_nt_tool})
+            continue()
+        endif()
+        # Tool_<name>: component names do not tell case apart, and ntcast is not NtCast.
+        list(APPEND NT_TOOL_COMPONENTS Tool_${_nt_tool})
+        if(_nt_tool MATCHES "^(ntmoc|ntrcc|ndoc|ntprotobufgen|ntuic|ntlupdate|ntlrelease|ntlconvert)$")
+            string(REGEX REPLACE "^nt(.)" "\\1" _nt_export "${_nt_tool}")
+            set_target_properties(${_nt_tool} PROPERTIES EXPORT_NAME ${_nt_export})
+            install(TARGETS ${_nt_tool}
+                EXPORT Nt6Tool${_nt_export}Targets
+                RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Tool_${_nt_tool})
+            install(EXPORT Nt6Tool${_nt_export}Targets
+                NAMESPACE Nt6::
+                DESTINATION ${NT_INSTALL_CMAKEDIR}
+                COMPONENT Tool_${_nt_tool})
+            list(APPEND NT_TOOL_EXPORTS Tool${_nt_export})
+        else()
+            install(TARGETS ${_nt_tool} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Tool_${_nt_tool})
+        endif()
+    endforeach()
 endif()
-if(TARGET freetype)
-    # Nt GUI for Android is built with a FreeType of its own, which the static library needs when it is linked.
-    set_target_properties(freetype PROPERTIES EXPORT_NAME freetype)
-    install(TARGETS freetype
-        EXPORT Nt6Targets
-        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Development)
-endif()
-if(TARGET ntdisplayemu)
-    install(TARGETS ntdisplayemu RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Tools)
-endif()
-if(TARGET ntcast)
-    install(TARGETS ntcast RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Tools)
-endif()
-if(TARGET ntgltfview)
-    install(TARGETS ntgltfview RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Tools)
-endif()
-
-install(DIRECTORY ${NT_INSTALL_INCLUDES}
-    DESTINATION ${NT_INSTALL_INCLUDEDIR}
-    COMPONENT Development
-    PATTERN "*_p.h" EXCLUDE)
+# What Nt6Config.cmake reads: the tools, then the libraries in the order of their dependencies.
+set(NT_EXPORT_PARTS ${NT_TOOL_EXPORTS} ${NT_EXPORT_ORDER})
 
 # The headers of the well-known types are generated by ntprotobufgen.
 if(TARGET NtProtobufWellKnownTypes)
     install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated/QtProtobufWellKnownTypes/
         DESTINATION ${NT_INSTALL_INCLUDEDIR}/QtProtobufWellKnownTypes
-        COMPONENT Development
+        COMPONENT NtProtobufWellKnownTypes
         FILES_MATCHING PATTERN "*.qpb.h")
 endif()
 
 # qconfig.h is generated; qassoc_p.h is private, but qmap.h and qhash.h include it.
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/generated/QtCore/qconfig.h include/QtCore/qassoc_p.h
     DESTINATION ${NT_INSTALL_INCLUDEDIR}/QtCore
-    COMPONENT Development)
+    COMPONENT NtCore)
 # The code that ntprotobufgen writes includes qprotobufcodec_p.h, so a project that runs the generator against an
 # installed Nt needs it, although it is private.
-install(FILES include/QtProtobuf/qprotobufcodec_p.h
-    DESTINATION ${NT_INSTALL_INCLUDEDIR}/QtProtobuf
-    COMPONENT Development)
-install(EXPORT Nt6Targets
-    NAMESPACE Nt6::
-    DESTINATION ${NT_INSTALL_CMAKEDIR}
-    COMPONENT Development)
+if(TARGET NtProtobuf)
+    install(FILES include/QtProtobuf/qprotobufcodec_p.h
+        DESTINATION ${NT_INSTALL_INCLUDEDIR}/QtProtobuf
+        COMPONENT NtProtobuf)
+endif()
 # One icon of Nt Icons follows an ISC licensed one of Lucide: the notice goes with the headers.
 install(FILES assets/icons/NOTICE.md
     DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nt6-icons
-    COMPONENT Development)
+    COMPONENT Base)
 
 if(TARGET NtMaterialSymbols)
     set_target_properties(NtMaterialSymbols PROPERTIES EXPORT_NAME MaterialSymbols)
@@ -304,8 +359,8 @@ if(NT_ANDROID)
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/nt-android.toolchain.cmake.in
         ${CMAKE_CURRENT_BINARY_DIR}/nt-android.toolchain.cmake @ONLY)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/nt-android.toolchain.cmake
-        DESTINATION ${NT_INSTALL_CMAKEDIR} COMPONENT Development)
-    install(FILES cmake/android/NtActivity.java DESTINATION ${NT_INSTALL_CMAKEDIR}/android COMPONENT Development)
+        DESTINATION ${NT_INSTALL_CMAKEDIR} COMPONENT Base)
+    install(FILES cmake/android/NtActivity.java DESTINATION ${NT_INSTALL_CMAKEDIR}/android COMPONENT Base)
     # Qt 6 projects find Nt under Qt's own package name.
     configure_package_config_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/cmake/Qt6Config.cmake.in
@@ -317,29 +372,85 @@ if(NT_ANDROID)
         COMPATIBILITY AnyNewerVersion)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/Qt6Config.cmake ${CMAKE_CURRENT_BINARY_DIR}/Qt6ConfigVersion.cmake
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Qt6
-        COMPONENT Development)
+        COMPONENT Base)
 endif()
 install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/Nt6Config.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/Nt6ConfigVersion.cmake
     cmake/NtMoc.cmake
     cmake/NtRcc.cmake
+    cmake/NtUic.cmake
     cmake/NtProtobuf.cmake
+    cmake/NtLinguist.cmake
+    cmake/NtLinguistProject.cmake
     cmake/NtDoc.cmake
     cmake/NtAndroid.cmake
     cmake/NtAndroidApk.cmake
     DESTINATION ${NT_INSTALL_CMAKEDIR}
-    COMPONENT Development)
+    COMPONENT Base)
 
 # Debian wants /usr/share/doc/<package>/copyright in every package.
 install(FILES LICENSE
     DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/libnt6-dev
     RENAME copyright
-    COMPONENT Development)
-install(FILES LICENSE
-    DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nt6-tools
-    RENAME copyright
-    COMPONENT Tools)
+    COMPONENT Base)
+if(TARGET ntmoc AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nt6-tools
+        RENAME copyright
+        COMPONENT Tool_ntmoc)
+endif()
+if(TARGET ntlupdate AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nt6-linguist
+        RENAME copyright
+        COMPONENT Tool_ntlupdate)
+endif()
+if(TARGET ntdesigner AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nt6-designer
+        RENAME copyright
+        COMPONENT Tool_ntdesigner)
+endif()
+if(TARGET nttsnplanner AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nt6-tsnplanner
+        RENAME copyright
+        COMPONENT Tool_nttsnplanner)
+endif()
+# The desktop tools on the desktops of Linux and the BSDs: their desktop entries, which open their files, and their
+# icons under the name of each entry (so that each package holds its own file): the tool's own icon from
+# assets/tool-icons, drawn like the Nt logo, or the Nt logo itself.
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
+    foreach(_nt_tool ntlinguist ntdesigner ntgltfview nttsnplanner)
+        if(NOT TARGET ${_nt_tool})
+            continue()
+        endif()
+        install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/tools/${_nt_tool}/org.open_nt.${_nt_tool}.desktop
+            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
+            COMPONENT Tool_${_nt_tool})
+        set(_nt_icon ${CMAKE_CURRENT_SOURCE_DIR}/assets/tool-icons/${_nt_tool}.svg)
+        if(NOT EXISTS ${_nt_icon})
+            set(_nt_icon ${CMAKE_CURRENT_SOURCE_DIR}/assets/nt-logo.svg)
+        endif()
+        install(FILES ${_nt_icon}
+            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
+            RENAME org.open_nt.${_nt_tool}.svg
+            COMPONENT Tool_${_nt_tool})
+        # A hicolor theme with an icon-theme.cache that predates these icons hides them from GTK, which trusts the
+        # cache while the theme folder itself is unchanged: refresh it on a plain install into a live prefix. A
+        # package (DESTDIR, or a staging prefix with no cache) leaves that to the package manager's triggers.
+        install(CODE "
+            set(_nt_hicolor \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor\")
+            if(\"\$ENV{DESTDIR}\" STREQUAL \"\" AND EXISTS \"\${_nt_hicolor}/icon-theme.cache\")
+                find_program(_nt_gtk_update_icon_cache NAMES gtk-update-icon-cache gtk4-update-icon-cache)
+                if(_nt_gtk_update_icon_cache)
+                    execute_process(COMMAND \${_nt_gtk_update_icon_cache} -q -t -f \${_nt_hicolor})
+                endif()
+            endif()"
+            COMPONENT Tool_${_nt_tool})
+    endforeach()
+endif()
 
 # "make uninstall" removes the files listed in install_manifest*.txt.
 set(NT_UNINSTALL_KEEP_DIRS
@@ -348,6 +459,11 @@ set(NT_UNINSTALL_KEEP_DIRS
     ${CMAKE_INSTALL_FULL_INCLUDEDIR}
     ${CMAKE_INSTALL_FULL_DATAROOTDIR}
     ${CMAKE_INSTALL_FULL_DATAROOTDIR}/doc
+    ${CMAKE_INSTALL_FULL_DATAROOTDIR}/applications
+    ${CMAKE_INSTALL_FULL_DATAROOTDIR}/icons
+    ${CMAKE_INSTALL_FULL_DATAROOTDIR}/icons/hicolor
+    ${CMAKE_INSTALL_FULL_DATAROOTDIR}/icons/hicolor/scalable
+    ${CMAKE_INSTALL_FULL_DATAROOTDIR}/icons/hicolor/scalable/apps
     ${CMAKE_INSTALL_FULL_LIBDIR}/cmake)
 if(NOT TARGET uninstall)
     add_custom_target(uninstall

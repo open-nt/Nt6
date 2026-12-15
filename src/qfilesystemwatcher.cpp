@@ -9,8 +9,43 @@
 #include <QtCore/qsocketnotifier.h>
 #include <QtCore/qtimer.h>
 
+#include <cerrno>
 #include <dirent.h>
+#if defined(__EMSCRIPTEN__) || defined(_WIN32)
+// The web and Windows have no inotify: inotify_init1() fails, so every path is polled.
+#include <cstdint>
+struct inotify_event {
+    int wd;
+    uint32_t mask, cookie, len;
+};
+enum : uint32_t {
+    IN_MODIFY = 0x2,
+    IN_ATTRIB = 0x4,
+    IN_MOVED_FROM = 0x40,
+    IN_MOVED_TO = 0x80,
+    IN_MOVE = 0xc0,
+    IN_CREATE = 0x100,
+    IN_DELETE = 0x200,
+    IN_DELETE_SELF = 0x400,
+    IN_MOVE_SELF = 0x800,
+    IN_UNMOUNT = 0x2000,
+    IN_Q_OVERFLOW = 0x4000,
+    IN_IGNORED = 0x8000,
+    IN_ISDIR = 0x40000000
+};
+enum { IN_NONBLOCK = 04000, IN_CLOEXEC = 02000000 };
+static int inotify_init1(int) {
+    errno = ENOSYS;
+    return -1;
+}
+static int inotify_add_watch(int, const char *, uint32_t) {
+    errno = ENOSYS;
+    return -1;
+}
+static int inotify_rm_watch(int, int) { return -1; }
+#else
 #include <sys/inotify.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -42,6 +77,25 @@ struct Snapshot {
     bool operator!=(const Snapshot &o) const { return !(*this == o); }
 };
 
+#ifdef _WIN32
+// The narrow stat() of Windows does not take UTF-8 names, so the snapshot is made with QFileInfo.
+Snapshot takeSnapshot(const QString &absolutePath) {
+    Snapshot s;
+    const QFileInfo info(absolutePath);
+    if (!info.exists())
+        return s;
+    s.exists = true;
+    s.isDir = info.isDir();
+    s.size = info.size();
+    s.mtimeNs = info.lastModified().toMSecsSinceEpoch() * 1000000;
+    s.mode = info.isWritable() ? 1u : 0u;
+    if (s.isDir) {
+        s.names = QDir(absolutePath).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
+        s.names.sort();
+    }
+    return s;
+}
+#else
 Snapshot takeSnapshot(const QString &absolutePath) {
     Snapshot s;
     const QByteArray encoded = absolutePath.toUtf8();
@@ -64,6 +118,7 @@ Snapshot takeSnapshot(const QString &absolutePath) {
     }
     return s;
 }
+#endif
 
 QString normalized(const QString &path) {
     QString p = path;
@@ -324,8 +379,8 @@ struct QFileSystemWatcher::Private {
     changes of one path can produce a single signal.
 
     \differences
-    The platform is Linux only, using inotify. If inotify is not available,
-    or the kernel limit of watches is reached for a path, that path is polled
+    The platform engine is inotify, on Linux. On Windows and the web there is none, and every path is polled. If
+    inotify is not available, or the kernel limit of watches is reached for a path, that path is polled
     by comparing \c stat() results and directory listings every 200 ms
     instead, which cannot see changes that are undone within an interval. The
     polled engine can be forced for all paths by giving the watcher the

@@ -1,8 +1,9 @@
 // MIT License - see LICENSE
 #include "qfontengine_p.h"
+#include "qopentypekerning_p.h"
 
 #ifdef NT_HAVE_FREETYPE
-#if !defined(__ANDROID__) && !defined(_WIN32)
+#if !defined(__ANDROID__) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #define NT_HAVE_FONTCONFIG 1
 #include <fontconfig/fontconfig.h>
 #endif
@@ -10,6 +11,7 @@
 #include FT_FREETYPE_H
 #include FT_OUTLINE_H
 #include FT_TRUETYPE_TABLES_H
+#include FT_TRUETYPE_TAGS_H
 #endif
 
 #include <QtGui/qpainterpath.h>
@@ -129,7 +131,8 @@ const AppFont *findAppFont(const QStringList &families, const QFont &font) {
 }
 
 #ifndef NT_HAVE_FONTCONFIG
-// Without fontconfig (Android and Windows), the fonts of the system are the files in its font directories.
+// Without fontconfig (Android, Windows and the web), the fonts of the system are the files in its font directories. On
+// the web these are the fonts that Nt GUI embeds into the program, at /fonts (see third_party/noto-sans).
 struct SystemFont {
     QString family;
     std::string path;
@@ -165,6 +168,8 @@ const std::vector<SystemFont> &systemFonts() {
         dirs.push_back(std::string(windows && *windows ? windows : "C:/Windows") + "/Fonts");
         if (const char *local = std::getenv("LOCALAPPDATA"); local && *local)
             dirs.push_back(std::string(local) + "/Microsoft/Windows/Fonts");
+#elif defined(__EMSCRIPTEN__)
+        const std::vector<std::string> dirs = {"/fonts"};
 #else
         const std::vector<std::string> dirs = {"/system/fonts", "/system/product/fonts", "/product/fonts",
                                                "/data/fonts/files"};
@@ -219,6 +224,10 @@ const std::vector<SystemFont> &systemFonts() {
 constexpr const char *kSansFamilies[] = {"segoe ui", "arial", "tahoma"};
 constexpr const char *kSerifFamilies[] = {"times new roman", "cambria", "georgia"};
 constexpr const char *kMonoFamilies[] = {"consolas", "cascadia mono", "courier new"};
+#elif defined(__EMSCRIPTEN__)
+constexpr const char *kSansFamilies[] = {"noto sans"};
+constexpr const char *kSerifFamilies[] = {"noto serif", "noto sans"};
+constexpr const char *kMonoFamilies[] = {"noto sans mono"};
 #else
 constexpr const char *kSansFamilies[] = {"roboto", "noto sans"};
 constexpr const char *kSerifFamilies[] = {"noto serif"};
@@ -502,8 +511,9 @@ int outlineCubicTo(const FT_Vector *c1, const FT_Vector *c2, const FT_Vector *to
 double QFontEngine::pixelSizeOf(const QFont &font) {
     if (font.pixelSize() > 0)
         return font.pixelSize();
+    // A point size becomes a whole number of pixels, rounded, as in Qt: 11 points at 96 dpi are 15 pixels.
     const double points = font.pointSizeF() > 0 ? font.pointSizeF() : 10.0;
-    return points * 96.0 / 72.0;
+    return std::max(1.0, std::round(points * 96.0 / 72.0));
 }
 
 std::shared_ptr<QFontEngine> QFontEngine::create(const QFont &font, double scale) {
@@ -514,7 +524,7 @@ std::shared_ptr<QFontEngine> QFontEngine::create(const QFont &font, double scale
                             std::to_string(static_cast<int>(font.styleHint())) + "|" +
                             std::to_string(static_cast<int>(font.letterSpacingType())) + ":" +
                             std::to_string(font.letterSpacing()) + ":" + std::to_string(font.wordSpacing() * scale) +
-                            "|" + std::to_string(g_appFontGeneration.load());
+                            (font.kerning() ? "|k|" : "|n|") + std::to_string(g_appFontGeneration.load());
     EngineCache &c = cache();
     {
         std::lock_guard<std::mutex> lock(c.mutex);
@@ -530,6 +540,7 @@ std::shared_ptr<QFontEngine> QFontEngine::create(const QFont &font, double scale
     engine->m_weight = static_cast<int>(font.weight());
     engine->m_italic = font.italic();
     engine->m_styleHint = static_cast<int>(font.styleHint());
+    engine->m_kerning = font.kerning();
     if (font.letterSpacingType() == QFont::AbsoluteSpacing)
         engine->m_letterExtra64 = static_cast<int>(std::lround(font.letterSpacing() * scale * 64.0));
     else
@@ -541,6 +552,17 @@ std::shared_ptr<QFontEngine> QFontEngine::create(const QFont &font, double scale
 
 QFontEngine::QFontEngine(void *face, double pixelSize) : m_face(face), m_pixelSize(pixelSize) { measure(); }
 
+QString QFontEngine::familyName() const {
+#ifdef NT_HAVE_FREETYPE
+    if (m_face) {
+        std::lock_guard<std::mutex> lock(libraryMutex());
+        if (const char *name = static_cast<FT_Face>(m_face)->family_name)
+            return QString::fromUtf8(name);
+    }
+#endif
+    return QString();
+}
+
 int QFontEngine::spacedAdvance64(char32_t codePoint, int glyphAdvance64) const {
     int advance = glyphAdvance64;
     if (m_letterPercent != 100.0)
@@ -549,6 +571,51 @@ int QFontEngine::spacedAdvance64(char32_t codePoint, int glyphAdvance64) const {
     if (codePoint == ' ')
         advance += m_wordExtra64;
     return advance;
+}
+
+int QFontEngine::kerning64(char32_t left, char32_t right) {
+#ifdef NT_HAVE_FREETYPE
+    if (!m_kerning || !m_face)
+        return 0;
+    const std::uint64_t key = (static_cast<std::uint64_t>(left) << 32) | right;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const auto known = m_kerningPairs.find(key);
+    if (known != m_kerningPairs.end())
+        return known->second;
+    int value = 0;
+    {
+        std::lock_guard<std::mutex> libLock(libraryMutex());
+        auto face = static_cast<FT_Face>(m_face);
+        if (!m_kerningRead) {
+            m_kerningRead = true;
+            FT_ULong length = 0;
+            if (FT_Load_Sfnt_Table(face, TTAG_GPOS, 0, nullptr, &length) == 0 && length > 0) {
+                std::vector<std::uint8_t> table(length);
+                if (FT_Load_Sfnt_Table(face, TTAG_GPOS, 0, table.data(), &length) == 0)
+                    m_gpos = std::make_unique<QtPrivate::OpenTypeKerning>(std::move(table));
+            }
+        }
+        const FT_UInt a = FT_Get_Char_Index(face, left);
+        const FT_UInt b = FT_Get_Char_Index(face, right);
+        // A font with kerning in GPOS has it there; an older one may have a 'kern' table, which FreeType reads.
+        if (a && b && m_gpos && !m_gpos->isEmpty()) {
+            if (a <= 0xFFFF && b <= 0xFFFF && FT_IS_SCALABLE(face)) {
+                const int units = m_gpos->adjustment(static_cast<std::uint16_t>(a), static_cast<std::uint16_t>(b));
+                value = static_cast<int>(FT_MulFix(units, face->size->metrics.x_scale));
+            }
+        } else if (a && b && FT_HAS_KERNING(face)) {
+            FT_Vector delta{};
+            if (FT_Get_Kerning(face, a, b, FT_KERNING_UNFITTED, &delta) == 0)
+                value = static_cast<int>(delta.x);
+        }
+    }
+    m_kerningPairs.emplace(key, value);
+    return value;
+#else
+    (void)left;
+    (void)right;
+    return 0;
+#endif
 }
 
 QFontEngine::~QFontEngine() {
@@ -580,7 +647,12 @@ void QFontEngine::measure() {
         m_leading = std::max(0, line - m_ascent - m_descent);
         const FT_UInt x = FT_Get_Char_Index(face, 'x');
         m_xHeight = m_ascent / 2;
-        if (x && FT_Load_Glyph(face, x, FT_LOAD_NO_BITMAP) == 0)
+        // Like Qt, prefer the x-height the font declares (OS/2 sxHeight, from version 2), rounded, and measure the
+        // glyph only when it declares none.
+        const auto *os2 = static_cast<const TT_OS2 *>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
+        if (FT_IS_SCALABLE(face) && os2 && os2->version >= 2 && os2->sxHeight > 0)
+            m_xHeight = static_cast<int>((FT_MulFix(os2->sxHeight, sm.y_scale) + 32) >> 6);
+        else if (x && FT_Load_Glyph(face, x, FT_LOAD_NO_BITMAP) == 0)
             m_xHeight = static_cast<int>(face->glyph->metrics.height >> 6);
         const FT_UInt h = FT_Get_Char_Index(face, 'H');
         m_capHeight = m_ascent;
@@ -588,7 +660,9 @@ void QFontEngine::measure() {
             m_capHeight = static_cast<int>(face->glyph->metrics.height >> 6);
         const FT_UInt n = FT_Get_Char_Index(face, '0');
         m_averageCharWidth = static_cast<int>(m_pixelSize / 2);
-        if (n && FT_Load_Glyph(face, n, FT_LOAD_NO_BITMAP) == 0)
+        if (FT_IS_SCALABLE(face) && os2 && os2->xAvgCharWidth > 0)
+            m_averageCharWidth = static_cast<int>((FT_MulFix(os2->xAvgCharWidth, sm.x_scale) + 32) >> 6);
+        else if (n && FT_Load_Glyph(face, n, FT_LOAD_NO_BITMAP) == 0)
             m_averageCharWidth = static_cast<int>((face->glyph->advance.x + 32) >> 6);
         return;
     }
@@ -632,7 +706,34 @@ QFontEngine *QFontEngine::fallbackFor(char32_t codePoint) {
                     break;
                 }
             }
+            // An application font comes before the system's: first one of the same family, as when two fonts of a
+            // pack share a family name and each has its own characters, then any other.
             if (!use) {
+                std::lock_guard<std::mutex> appLock(appFonts().mutex);
+                const char *own = static_cast<FT_Face>(m_face)->family_name;
+                const QString family = own ? QString::fromUtf8(own).toLower() : QString();
+                for (int pass = 0; pass < 2 && !opened; ++pass) {
+                    for (const AppFont &f : appFonts().fonts) {
+                        bool same = false;
+                        for (const QString &name : f.families)
+                            same = same || (!family.isEmpty() && name.toLower() == family);
+                        if (same != (pass == 0))
+                            continue;
+                        FT_Face candidate = nullptr;
+                        if (FT_New_Memory_Face(library(), reinterpret_cast<const FT_Byte *>(f.data.constData()),
+                                               static_cast<FT_Long>(f.data.size()), 0, &candidate) != 0)
+                            continue;
+                        if (FT_Get_Char_Index(candidate, codePoint) != 0 &&
+                            FT_Set_Char_Size(candidate, 0, static_cast<FT_F26Dot6>(std::lround(m_pixelSize * 64.0)), 72,
+                                             72) == 0) {
+                            opened = candidate;
+                            break;
+                        }
+                        FT_Done_Face(candidate);
+                    }
+                }
+            }
+            if (!use && !opened) {
                 const FaceFile file =
                     fallbackFile(codePoint, m_weight, m_italic, static_cast<QFont::StyleHint>(m_styleHint));
                 if (!file.path.empty() && FT_New_Face(library(), file.path.c_str(), file.index, &opened) == 0 &&
@@ -685,7 +786,7 @@ const QGlyph &QFontEngine::glyph(char32_t codePoint) {
             FT_GlyphSlot slot = face->glyph;
             // The unhinted advance (16.16 pixels, here in 26.6), so that text is as wide at every size and
             // scale as the font's design says, rather than rounded to whole pixels by the hinter.
-            g.advance64 = static_cast<int>((slot->linearHoriAdvance + 512) >> 10);
+            g.advance64 = static_cast<int>(slot->linearHoriAdvance >> 10);
             g.left = slot->bitmap_left;
             g.top = slot->bitmap_top;
             g.width = static_cast<int>(slot->bitmap.width);

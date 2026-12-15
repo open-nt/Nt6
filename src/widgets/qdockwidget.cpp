@@ -4,6 +4,7 @@
 #include <QtGui/qaction.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
+#include "qfusionstyle_p.h"
 #include <QtWidgets/qstyleoption.h>
 #include <QtWidgets/qmainwindow.h>
 #include <QtWidgets/qtoolbutton.h>
@@ -14,6 +15,20 @@ namespace {
 
 constexpr int kFrame = 1;       // the frame around a dock widget
 constexpr int kTitleMargin = 3; // around the text of the title bar
+
+// With Fusion a dock widget looks as in Qt: no frame while docked, a title bar one pixel above and below the text,
+// and buttons of 18 by 14 pixels with the style's framed icons.
+constexpr QSize kFusionButton(18, 14);
+
+int frameOf(const QDockWidget *dock) {
+    return QtPrivate::fusionStyle(dock->style()) && !dock->isFloating() ? 0 : kFrame;
+}
+
+int titleMarginOf(const QDockWidget *dock) {
+    return QtPrivate::fusionStyle(dock->style())
+               ? dock->style()->pixelMetric(QStyle::PM_DockWidgetTitleMargin, nullptr, dock)
+               : kTitleMargin;
+}
 
 } // namespace
 
@@ -40,8 +55,10 @@ constexpr int kTitleMargin = 3; // around the text of the title bar
 
     \differences
     A dock widget cannot be dragged to another side of the window or into a floating position; setFloating() and the
-    title bar move it. A vertical title bar (\c DockWidgetVerticalTitleBar) is drawn horizontally. The title bar
-    buttons show "x" and "+" instead of icons.
+    title bar move it. A vertical title bar (\c DockWidgetVerticalTitleBar) is drawn horizontally. With Fusion the
+    title bar looks as in Qt (no frame while docked, the framed icons of QStyle::SP_TitleBarNormalButton and
+    QStyle::SP_DockWidgetCloseButton), except that Qt dims the title in an inactive window with its dark palette and Nt
+    does not; with the other styles the buttons show "x" and "+" instead of icons.
     \enddifferences
 
     \sa QMainWindow
@@ -78,11 +95,16 @@ QDockWidget::QDockWidget(QWidget *parent, Qt::WindowFlags flags) : QWidget(paren
 QDockWidget::~QDockWidget() = default;
 
 void QDockWidget::init(const QString &title) {
+    // The title buttons have Qt's object names and, as in Qt, take no keyboard focus.
     m_closeButton = new QToolButton(this);
+    m_closeButton->setObjectName(QStringLiteral("qt_dockwidget_closebutton"));
+    m_closeButton->setFocusPolicy(Qt::NoFocus);
     m_closeButton->setText(QStringLiteral("x"));
     m_closeButton->setAutoRaise(true);
     m_closeButton->setToolTip(QStringLiteral("Close"));
     m_floatButton = new QToolButton(this);
+    m_floatButton->setObjectName(QStringLiteral("qt_dockwidget_floatbutton"));
+    m_floatButton->setFocusPolicy(Qt::NoFocus);
     m_floatButton->setText(QStringLiteral("+"));
     m_floatButton->setAutoRaise(true);
     m_floatButton->setToolTip(QStringLiteral("Float"));
@@ -178,6 +200,37 @@ void QDockWidget::setFloating(bool floating) {
 }
 
 /*!
+    \since 6.3
+
+    Returns the side of the main window that the dock widget is docked at, or \c Qt::NoDockWidgetArea if it is not in
+    a main window.
+
+    \sa setDockLocation(), QMainWindow::dockWidgetArea()
+*/
+Qt::DockWidgetArea QDockWidget::dockLocation() const {
+    if (const auto *window = dynamic_cast<const QMainWindow *>(parentWidget()))
+        return window->dockWidgetArea(const_cast<QDockWidget *>(this));
+    return Qt::NoDockWidgetArea;
+}
+
+/*!
+    \since 6.3
+
+    Moves the dock widget to the side \a area of its main window, as QMainWindow::addDockWidget() does. Nothing
+    happens if the dock widget is not in a main window or \a area is not one side.
+
+    \sa dockLocation()
+*/
+void QDockWidget::setDockLocation(Qt::DockWidgetArea area) {
+    auto *window = dynamic_cast<QMainWindow *>(parentWidget());
+    if (!window || area == dockLocation())
+        return;
+    if (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea || area == Qt::TopDockWidgetArea ||
+        area == Qt::BottomDockWidgetArea)
+        window->addDockWidget(area, this);
+}
+
+/*!
     \fn bool QDockWidget::isFloating() const
 
     Returns whether the dock widget floats as a window.
@@ -252,10 +305,16 @@ void QDockWidget::setTitleBarWidget(QWidget *widget) {
 int QDockWidget::titleHeight() const {
     if (m_customTitle)
         return m_customTitle->sizeHint().height();
-    return std::max(fontMetrics().height() + 2 * kTitleMargin, m_closeButton->sizeHint().height());
+    const int margin = titleMarginOf(this);
+    if (QtPrivate::fusionStyle(style()))
+        return std::max(fontMetrics().height(), kFusionButton.height()) + 2 * margin;
+    return std::max(fontMetrics().height() + 2 * margin, m_closeButton->sizeHint().height());
 }
 
-QRect QDockWidget::titleRect() const { return QRect(kFrame, kFrame, width() - 2 * kFrame, titleHeight()); }
+QRect QDockWidget::titleRect() const {
+    const int frame = frameOf(this);
+    return QRect(frame, frame, width() - 2 * frame, titleHeight());
+}
 
 void QDockWidget::layoutParts() {
     if (!m_closeButton)
@@ -263,23 +322,44 @@ void QDockWidget::layoutParts() {
     const QRect title = titleRect();
     if (m_customTitle)
         m_customTitle->setGeometry(title);
-    const int side = title.height();
+    const bool fusion = QtPrivate::fusionStyle(style()) != nullptr;
+    // Fusion's buttons keep their size, a pixel apart and from the right, and sit as high as in Qt (a pixel above the
+    // middle of the title bar).
+    const QSize size = fusion ? kFusionButton : QSize(title.height(), title.height());
+    const int gap = fusion ? 1 : 0;
     int right = title.right() + 1;
     for (QToolButton *button : {m_closeButton, m_floatButton}) {
         if (button->isHidden())
             continue;
-        right -= side;
-        button->setGeometry(right, title.top(), side, side);
+        right -= size.width() + gap;
+        const int top = fusion ? (title.height() - size.height() - 1) / 2 : (title.height() - size.height()) / 2;
+        button->setGeometry(right, title.top() + top, size.width(), size.height());
     }
+    const int frame = frameOf(this);
     if (m_widget)
-        m_widget->setGeometry(QRect(kFrame, title.bottom() + 1, width() - 2 * kFrame,
-                                    std::max(0, height() - title.height() - 2 * kFrame)));
+        m_widget->setGeometry(
+            QRect(frame, title.bottom() + 1, width() - 2 * frame, std::max(0, height() - title.height() - 2 * frame)));
 }
 
 void QDockWidget::updateButtons() {
     m_closeButton->setVisible(!m_customTitle && m_features.testFlag(DockWidgetClosable));
     m_floatButton->setVisible(!m_customTitle && m_features.testFlag(DockWidgetFloatable));
     m_floatButton->setToolTip(isFloating() ? QStringLiteral("Dock") : QStringLiteral("Float"));
+    // Fusion shows its framed icons, the other styles a character.
+    const bool fusion = QtPrivate::fusionStyle(style()) != nullptr;
+    m_closeButton->setIcon(fusion ? style()->standardIcon(QStyle::SP_DockWidgetCloseButton, nullptr, this) : QIcon());
+    m_floatButton->setIcon(fusion ? style()->standardIcon(QStyle::SP_TitleBarNormalButton, nullptr, this) : QIcon());
+    m_closeButton->setText(fusion ? QString() : QStringLiteral("x"));
+    m_floatButton->setText(fusion ? QString() : QStringLiteral("+"));
+    for (QToolButton *button : {m_closeButton, m_floatButton}) {
+        if (fusion) {
+            button->setIconSize(kFusionButton - QSize(8, 4));
+            button->setFixedSize(kFusionButton);
+        } else {
+            button->setMinimumSize(0, 0);
+            button->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+        }
+    }
     layoutParts();
 }
 
@@ -288,8 +368,9 @@ void QDockWidget::updateButtons() {
 */
 QSize QDockWidget::sizeHint() const {
     const QSize content = m_widget ? m_widget->sizeHint().expandedTo(m_widget->minimumSizeHint()) : QSize(0, 0);
-    const int titleWidth = fontMetrics().horizontalAdvance(windowTitle()) + 2 * kTitleMargin + 2 * titleHeight();
-    return QSize(std::max(content.width(), titleWidth) + 2 * kFrame, content.height() + titleHeight() + 2 * kFrame);
+    const int titleWidth = fontMetrics().horizontalAdvance(windowTitle()) + 2 * titleMarginOf(this) + 2 * titleHeight();
+    const int frame = frameOf(this);
+    return QSize(std::max(content.width(), titleWidth) + 2 * frame, content.height() + titleHeight() + 2 * frame);
 }
 
 /*!
@@ -297,8 +378,9 @@ QSize QDockWidget::sizeHint() const {
 */
 QSize QDockWidget::minimumSizeHint() const {
     const QSize content = m_widget ? m_widget->minimumSizeHint() : QSize(0, 0);
-    return QSize(std::max(content.width(), 2 * titleHeight()) + 2 * kFrame,
-                 std::max(0, content.height()) + titleHeight() + 2 * kFrame);
+    const int frame = frameOf(this);
+    return QSize(std::max(content.width(), 2 * titleHeight()) + 2 * frame,
+                 std::max(0, content.height()) + titleHeight() + 2 * frame);
 }
 
 /*!
@@ -307,6 +389,24 @@ QSize QDockWidget::minimumSizeHint() const {
 void QDockWidget::paintEvent(QPaintEvent *event) {
     (void)event;
     QPainter painter(this);
+    if (QtPrivate::fusionStyle(style())) {
+        // The style draws the frame of a floating dock widget and the title.
+        QStyleOptionDockWidget option;
+        initStyleOption(&option);
+        if (isFloating()) {
+            option.rect = rect();
+            style()->drawPrimitive(QStyle::PE_FrameDockWidget, &option, &painter, this);
+        }
+        if (m_customTitle)
+            return;
+        QRect title = titleRect();
+        for (QToolButton *button : {m_closeButton, m_floatButton})
+            if (!button->isHidden())
+                title.setRight(std::min(title.right(), button->geometry().left() - 1));
+        option.rect = title;
+        style()->drawControl(QStyle::CE_DockWidgetTitle, &option, &painter, this);
+        return;
+    }
     const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
     painter.setPen(palette().color(group, QPalette::Mid));
     painter.setBrush(Qt::NoBrush);
@@ -403,7 +503,10 @@ void QDockWidget::hideEvent(QHideEvent *event) {
     \reimp
 */
 void QDockWidget::changeEvent(QEvent *event) {
-    if (event->type() == QEvent::WindowTitleChange || event->type() == QEvent::FontChange) {
+    if (event->type() == QEvent::StyleChange)
+        updateButtons();
+    if (event->type() == QEvent::WindowTitleChange || event->type() == QEvent::FontChange ||
+        event->type() == QEvent::StyleChange) {
         updateGeometry();
         layoutParts();
         update();

@@ -1743,7 +1743,7 @@ void QAbstractItemView::doAutoScroll() {
 */
 void QAbstractItemView::keyPressEvent(QKeyEvent *event) {
     const QString text = event->text();
-    if (!text.isEmpty() && text.at(0).isPrint() && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) &&
+    if (!text.isEmpty() && QChar::isPrint(text.toUcs4().value(0)) && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) &&
         m_model) {
         keyboardSearch(text);
         event->accept();

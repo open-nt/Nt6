@@ -1,0 +1,48 @@
+<!DOCTYPE QPH>
+<QPH language="de">
+<phrase>
+    <source>b fin</source>
+    <target>B</target>
+</phrase>
+<phrase>
+    <source>a unf</source>
+    <target>A</target>
+</phrase>
+<phrase>
+    <source>c unf empty</source>
+    <target></target>
+</phrase>
+<phrase>
+    <source>d obs</source>
+    <target>D</target>
+</phrase>
+<phrase>
+    <source>e van</source>
+    <target>E</target>
+</phrase>
+<phrase>
+    <source>f van empty</source>
+    <target></target>
+</phrase>
+<phrase>
+    <source>g obs empty</source>
+    <target></target>
+</phrase>
+<phrase>
+    <source>h fin empty</source>
+    <target></target>
+</phrase>
+<phrase>
+    <source>i plural empty</source>
+    <target>x@</target>
+</phrase>
+<phrase>
+    <source>a unf</source>
+    <target>AA</target>
+    <definition>dis</definition>
+</phrase>
+<phrase>
+    <source>x</source>
+    <target>X</target>
+</phrase>
+</QPH>

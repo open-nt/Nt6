@@ -7,6 +7,7 @@
 /*!
     \page nt-icons.html
     \title Nt Icons and Brand Icons
+    \ingroup guides
     \brief The icon font of Nt, the brand logos and the icon packs, with their glyphs shown.
 
     Nt has icon fonts of its own and packages the fonts of other open projects. \b{Nt Icons} (\c Nt::Icons, MIT) is

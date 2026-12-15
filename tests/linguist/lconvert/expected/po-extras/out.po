@@ -1,0 +1,35 @@
+# Header comment
+# second
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Language: xx\n"
+"X-Qt-Contexts: true\n"
+
+msgctxt "dd~~x~|y"
+msgid "only disamb"
+msgstr "t"
+
+#| msgid_plural "old pl"
+msgid "tilde ~ in text"
+msgstr "t"
+
+#| msgid "oldpl"
+#| msgid_plural "old pl"
+msgid "pl"
+msgid_plural "pl"
+msgstr[0] "a"
+
+#: r.cpp:5 r.cpp:-1
+msgid "unf empty"
+msgstr ""
+
+#, no-c-format, fuzzy
+#~ msgid "van"
+#~ msgstr "v"
+
+msgctxt "Tilde~~ctx|"
+msgid "s"
+msgstr "t"

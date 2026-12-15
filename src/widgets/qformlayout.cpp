@@ -54,7 +54,7 @@ int labelHeightLimit(const QLayoutItem *label, int hintHeight) {
     \image widgets/qformlayout.png QFormLayout in the light color scheme
 
     \differences
-    A new label cannot be given a buddy. There is no \c takeRow(), no \c removeRow() for a widget or a layout, and no \c setSpacing()
+    A new label for a field layout has no buddy. There is no \c takeRow(), no \c removeRow() for a widget or a layout, and no \c setSpacing()
     that is different from QLayout::setSpacing(). The form alignment only places the form when it is smaller than the space it has. The defaults
     are those of the Fusion style: the labels are on the left, and the fields grow.
     \enddifferences
@@ -206,10 +206,14 @@ void QFormLayout::insertRow(int row, QWidget *label, QLayout *field) {
 /*!
     \overload
 
-    Inserts a row at \a row, with a new label that has \a labelText before \a field.
+    Inserts a row at \a row, with a new label that has \a labelText before \a field. The label is the buddy of \a field.
 */
 void QFormLayout::insertRow(int row, const QString &labelText, QWidget *field) {
-    insertRow(row, labelText.isEmpty() ? nullptr : newLabel(labelText), field);
+    QWidget *label = labelText.isEmpty() ? nullptr : newLabel(labelText);
+    // As in Qt: the new label is the buddy of the field, so that a mnemonic of the text works.
+    if (auto *l = qobject_cast<QLabel *>(label))
+        l->setBuddy(field);
+    insertRow(row, label, field);
 }
 
 /*!
@@ -639,6 +643,34 @@ void QFormLayout::setFormAlignment(Qt::Alignment alignment) {
     m_formAlignment = alignment;
     invalidate();
 }
+
+/*!
+    \since 6.3
+
+    Sets fieldGrowthPolicy() back to its default, QFormLayout::AllNonFixedFieldsGrow.
+*/
+void QFormLayout::resetFieldGrowthPolicy() { setFieldGrowthPolicy(AllNonFixedFieldsGrow); }
+
+/*!
+    \since 6.3
+
+    Sets rowWrapPolicy() back to its default, QFormLayout::DontWrapRows.
+*/
+void QFormLayout::resetRowWrapPolicy() { setRowWrapPolicy(DontWrapRows); }
+
+/*!
+    \since 6.3
+
+    Sets labelAlignment() back to its default, \c Qt::AlignLeft.
+*/
+void QFormLayout::resetLabelAlignment() { setLabelAlignment(Qt::AlignLeft); }
+
+/*!
+    \since 6.3
+
+    Sets formAlignment() back to its default, \c{Qt::AlignLeft | Qt::AlignTop}.
+*/
+void QFormLayout::resetFormAlignment() { setFormAlignment(Qt::AlignLeft | Qt::AlignTop); }
 
 /*!
     Returns the space between the label column and the field column: the one that setHorizontalSpacing() set, or

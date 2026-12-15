@@ -1139,6 +1139,41 @@ static void testDecorationPosition() {
     CHECK(redAt(QStyleOptionViewItem::Right, QPoint(110, 40)) && !redAt(QStyleOptionViewItem::Right, QPoint(10, 40)));
 }
 
+// A section of a header shows the icon of the model's header data; a tree view leaves a section that has no text
+// blank rather than numbering it.
+static void testHeaderIcon() {
+    class Model : public QAbstractTableModel {
+    public:
+        int rowCount(const QModelIndex &parent = QModelIndex()) const override { return parent.isValid() ? 0 : 1; }
+        int columnCount(const QModelIndex &parent = QModelIndex()) const override { return parent.isValid() ? 0 : 2; }
+        QVariant data(const QModelIndex &, int) const override { return {}; }
+        QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
+            if (orientation != Qt::Horizontal || section != 0)
+                return role == Qt::DisplayRole ? QVariant(QStringLiteral("Name")) : QVariant();
+            if (role == Qt::DecorationRole) {
+                QPixmap red(16, 16);
+                red.fill(Qt::red);
+                return QIcon(red);
+            }
+            return role == Qt::ToolTipRole ? QVariant(QStringLiteral("tip")) : QVariant();
+        }
+    };
+    Model model;
+    QTreeView view;
+    view.setModel(&model);
+    view.resize(240, 120);
+    view.header()->resizeSection(0, 60);
+    view.show();
+    const QImage image = view.header()->grab().toImage();
+    int red = 0;
+    for (int x = 0; x < 60; ++x)
+        for (int y = 0; y < image.height(); ++y)
+            red += image.pixelColor(x, y) == QColor(Qt::red);
+    CHECK(red >= 100); // the 16x16 icon, perhaps scaled to the small icon size
+    // Only the icon: the section is no wider than the icon and its margins, without a number.
+    CHECK(view.header()->sectionSizeHint(0) <= 16 + 3 * view.style()->pixelMetric(QStyle::PM_HeaderMargin) + 4);
+}
+
 static void testFlatModel() {
     QStringListModel model;
     QStringList words;
@@ -2005,6 +2040,7 @@ int main(int argc, char **argv) {
     testTableView();
     testTreeScrolledColumns();
     testDecorationPosition();
+    testHeaderIcon();
     testDataWidgetMapper();
     testItemDelegate();
     testUndoView();

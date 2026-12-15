@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!-- MIT License - see LICENSE. The page of the GUI test: the canvas is the screen of the wasm platform. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nt wasm: loading</title>
+<style>
+html, body { margin: 0; height: 100%; background: #202020; }
+#screen { display: block; width: 100vw; height: 100vh; outline: none; }
+</style>
+</head>
+<body>
+<canvas id="screen"></canvas>
+<script>
+var Module = { canvas: document.getElementById('screen') };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

@@ -1,2 +1,4 @@
+#include <QtMultimedia/QtMultimedia>
+#include <QtWidgets/QtWidgets>
 #include "qvideowidget.h"
 #include "qgraphicsvideoitem.h"

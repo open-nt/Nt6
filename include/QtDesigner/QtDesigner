@@ -1,0 +1,4 @@
+#include <QtWidgets/QtWidgets>
+#include <QtUiTools/QtUiTools>
+#include "qdesignerformwindowinterface.h"
+#include "qdesignerformeditorinterface.h"

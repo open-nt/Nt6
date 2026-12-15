@@ -58,6 +58,28 @@ int main(int argc, char **argv) {
         a.unlock();
         CHECK(b.tryLock(10));
     }
+    {
+        // QFileSystemWatcher polls on Windows: a changed file and a new file in a folder are noticed.
+        const QString watched = tmp.path() + "/watched.txt";
+        QFile(watched).open(QIODevice::WriteOnly);
+        QFileSystemWatcher watcher;
+        CHECK(watcher.addPath(watched) && watcher.addPath(tmp.path()));
+        int fileSignals = 0, dirSignals = 0;
+        QObject::connect(&watcher, &QFileSystemWatcher::fileChanged, [&] { ++fileSignals; });
+        QObject::connect(&watcher, &QFileSystemWatcher::directoryChanged, [&] { ++dirSignals; });
+        QThread::msleep(50);
+        {
+            QFile f(watched);
+            CHECK(f.open(QIODevice::WriteOnly));
+            f.write("changed");
+        }
+        QFile(tmp.path() + "/new.txt").open(QIODevice::WriteOnly);
+        QEventLoop loop;
+        QTimer::singleShot(1000, &loop, &QEventLoop::quit);
+        loop.exec();
+        CHECK(fileSignals >= 1);
+        CHECK(dirSignals >= 1);
+    }
     CHECK(!QCoreApplication::applicationFilePath().isEmpty());
     CHECK(QFileInfo::exists(QCoreApplication::applicationFilePath()));
     CHECK(QDateTime(QDate(2026, 6, 1), QTime(12, 0)).toUTC().isValid());

@@ -8,9 +8,9 @@ class QStyleOptionSlider;
 class QDial : public QAbstractSlider {
     Q_OBJECT
     Q_PROPERTY(bool wrapping READ wrapping WRITE setWrapping)
-    Q_PROPERTY(bool notchesVisible READ notchesVisible WRITE setNotchesVisible)
-    Q_PROPERTY(qreal notchTarget READ notchTarget WRITE setNotchTarget)
     Q_PROPERTY(int notchSize READ notchSize)
+    Q_PROPERTY(qreal notchTarget READ notchTarget WRITE setNotchTarget)
+    Q_PROPERTY(bool notchesVisible READ notchesVisible WRITE setNotchesVisible)
 public:
     explicit QDial(QWidget *parent = nullptr);
     ~QDial() override;

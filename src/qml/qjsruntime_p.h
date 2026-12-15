@@ -325,6 +325,9 @@ public:
     std::function<bool(QObject *object, const QString &name)> qmlHas;
     std::function<void(QObject *object, const QString &name, int propertyIndex)> qmlRead;
     std::function<void(QObject *object, const QString &name)> qmlWrite;
+    // Called when a script translates a text with qsTr() and its siblings, so that a binding that does is
+    // evaluated again by QQmlEngine::retranslate().
+    std::function<void()> translationRead;
     // Conversions of C++ types that the runtime does not know, added by the QML engine.
     std::function<bool(const QVariant &variant, Value *out)> fromVariantHook;
     std::function<bool(const Value &value, QMetaType target, QVariant *out)> toVariantHook;

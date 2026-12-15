@@ -7,6 +7,7 @@
 #include "qwidget_p.h"
 #include "qwidgetutil_p.h"
 
+#include <QtCore/qpointer.h>
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdebug.h>
 #include <QtGui/qaction.h>
@@ -187,7 +188,37 @@ void WidgetAccess::paintTree(QWidget *top, const QRegion &region) {
     paintRecursive(top, QPoint(0, 0), QRect(QPoint(0, 0), top->size()), region);
 }
 
+void WidgetAccess::sendPendingMoveAndResizeEvents(QWidget *w, bool recursive) {
+    // The layouts these events run were skipped while hidden; as one pass, each widget is asked its hints once.
+    const QtPrivate::LayoutMemo::Scope pass;
+    QWidget::Data &d = *w->m_d;
+    if (d.pendingMove) {
+        d.pendingMove = false;
+        QMoveEvent move(d.geometry.topLeft(), QPoint());
+        QCoreApplication::sendEvent(w, &move);
+    }
+    if (d.pendingResize) {
+        d.pendingResize = false;
+        QResizeEvent resize(d.geometry.size(), QSize());
+        QCoreApplication::sendEvent(w, &resize);
+    }
+    if (recursive) {
+        for (QWidget *child : childWidgets(w))
+            if (!child->isWindow())
+                sendPendingMoveAndResizeEvents(child, true);
+    }
+}
+
+void WidgetAccess::prepareHiddenForPaint(QWidget *w) {
+    if (w->isVisible())
+        return;
+    activateLayout(w); // it may resize the widget to fit, which is held back as well
+    sendPendingMoveAndResizeEvents(w, true);
+}
+
 void WidgetAccess::sendShowEvents(QWidget *w) {
+    const QtPrivate::LayoutMemo::Scope pass;
+    sendPendingMoveAndResizeEvents(w, false);
     QShowEvent event;
     QCoreApplication::sendEvent(w, &event);
     for (QWidget *child : childWidgets(w))
@@ -525,6 +556,7 @@ QWidget::QWidget(QWidget *parent, Qt::WindowFlags f) : QObject(parent), m_d(std:
     Destroys the widget, its child widgets and its layout. A window is closed without a close event.
 */
 QWidget::~QWidget() {
+    m_d->destroying = true;
     // Deleting a child may delete other children, such as the popup of a combo box, so look at the list afresh each time.
     for (bool found = true; found;) {
         found = false;
@@ -789,6 +821,7 @@ void QWidget::setInputMethodHints(Qt::InputMethodHints hints) {
     \sa render()
 */
 QPixmap QWidget::grab(const QRect &rectangle) {
+    WidgetAccess::prepareHiddenForPaint(this);
     QRect r = rectangle;
     if (r.width() < 0)
         r.setWidth(width() - r.x());
@@ -897,6 +930,7 @@ void QWidget::render(QPainter *painter, const QPoint &targetOffset, const QRegio
                      RenderFlags renderFlags) {
     if (!painter || !painter->isActive() || size().isEmpty())
         return;
+    WidgetAccess::prepareHiddenForPaint(this);
     const QPaintDevice *device = painter->device();
     const qreal ratio = device && device->devicePixelRatio() > 0 ? device->devicePixelRatio() : 1.0;
     QImage image(QSize(qRound(width() * ratio), qRound(height() * ratio)), QImage::Format_ARGB32_Premultiplied);
@@ -933,6 +967,7 @@ void QWidget::render(QPaintDevice *target, const QPoint &targetOffset, const QRe
     (void)renderFlags;
     if (!target || target->paintingActive() || g_render.target)
         return;
+    WidgetAccess::prepareHiddenForPaint(this);
     WidgetAccess::activateLayout(this);
     const QRegion source = sourceRegion.isEmpty() ? QRegion(rect()) : sourceRegion.intersected(rect());
     g_render = {target, this, targetOffset};
@@ -1003,13 +1038,24 @@ void WidgetAccess::applyLocalGeometry(QWidget *w, const QRect &rect) {
         return;
     d.geometry = rect;
     d.geometrySet = true;
+    // As in Qt, a widget that is not visible gets no move or resize event now: they are sent when it shows. A widget
+    // resized in its own constructor (setMinimumWidth() does) so does not run its resizeEvent() before it is built.
+    const bool deliver = w->isVisible() || (w->window()->m_d->showing && w->isVisibleTo(w->window()));
     if (rect.topLeft() != old.topLeft()) {
-        QMoveEvent move(rect.topLeft(), old.topLeft());
-        QCoreApplication::sendEvent(w, &move);
+        if (deliver && !d.pendingMove) {
+            QMoveEvent move(rect.topLeft(), old.topLeft());
+            QCoreApplication::sendEvent(w, &move);
+        } else {
+            d.pendingMove = true;
+        }
     }
     if (rect.size() != old.size()) {
-        QResizeEvent resize(rect.size(), old.size());
-        QCoreApplication::sendEvent(w, &resize);
+        if (deliver && !d.pendingResize) {
+            QResizeEvent resize(rect.size(), old.size());
+            QCoreApplication::sendEvent(w, &resize);
+        } else {
+            d.pendingResize = true;
+        }
         if (QWidget *parent = up(w)) {
             if (parent->m_d->childChanged)
                 parent->m_d->childChanged(w);
@@ -1303,7 +1349,9 @@ void QWidget::adjustSize() {
 */
 void QWidget::updateGeometry() {
     QtPrivate::LayoutMemo::forget(); // a layout pass under way asked for hints that this changes
-    if (QWidget *p = WidgetAccess::up(this)) {
+    if (m_d->destroying)
+        return;
+    if (QWidget *p = WidgetAccess::up(this); p && !p->m_d->destroying) {
         if (p->m_d->layout)
             p->m_d->layout->invalidate();
         if (p->m_d->childChanged)
@@ -1933,12 +1981,16 @@ void QWidget::setVisible(bool visible) {
                 m_d->window->setTransientParent(p->window()->windowHandle());
             if (m_d->window->isVisible())
                 return;
+            // As in Qt, the window is visible to its widgets from here: what show events and layouts change
+            // reaches them now, not later.
+            m_d->showing = true;
             if (!m_d->geometrySet)
                 adjustSize();
             m_d->window->setGeometry(m_d->geometry);
             WidgetAccess::activateLayout(this);
             WidgetAccess::sendShowEvents(this);
             m_d->window->show();
+            m_d->showing = false;
         } else {
             m_d->hiddenExplicitly = true;
             if (m_d->window)
@@ -1946,6 +1998,11 @@ void QWidget::setVisible(bool visible) {
         }
         return;
     }
+    // Showing a widget that is shown, or hiding one that is hidden, changes nothing, as in Qt. A layout that shows its
+    // widgets each time it places them (QMainWindow does, for the tabs of its dock widgets) would otherwise ask for
+    // itself again, and repaint, without end.
+    if (visible ? !m_d->hiddenExplicitly && !m_d->pendingShow : m_d->hiddenExplicitly)
+        return;
     const bool wasVisible = isVisible();
     if (visible) {
         m_d->hiddenExplicitly = false;
@@ -2016,6 +2073,27 @@ void QWidget::raise() {
     if (QWidget *p = WidgetAccess::up(this)) {
         QObject::setParent(nullptr);
         QObject::setParent(p);
+        // An open popup, a menu with its submenus, is part of its window in Nt: it stays above the widget that was
+        // raised, as a popup window does (a main window raises the tabs of its dock widgets when it lays them out).
+        const QWidget *top = window();
+        QWidget *popup = top->m_d->window ? top->m_d->window->popup() : nullptr;
+        const auto inPopup = [popup](const QWidget *w) {
+            for (; w; w = w->m_d->popupParent.data())
+                if (w == popup)
+                    return true;
+            return false;
+        };
+        if (popup && popup->isVisible() && !inPopup(this)) {
+            const QObjectList siblings = p->children(); // a copy: the order changes below
+            for (QObject *child : siblings) {
+                auto *w = dynamic_cast<QWidget *>(child);
+                if (w && w != this && w->isVisible() && inPopup(w)) {
+                    w->QObject::setParent(nullptr);
+                    w->QObject::setParent(p);
+                    w->update();
+                }
+            }
+        }
         update();
     } else if (m_d->window) {
         m_d->window->raise();
@@ -2817,6 +2895,20 @@ bool QWidget::event(QEvent *e) {
     case QEvent::IconTextChange:
         changeEvent(e);
         return true;
+    case QEvent::LanguageChange: {
+        // The widget first, then its children, each through its own event() so that event filters see it.
+        changeEvent(e);
+        std::vector<QPointer<QWidget>> children;
+        for (QWidget *child : WidgetAccess::childWidgets(this))
+            children.emplace_back(child);
+        for (const QPointer<QWidget> &child : children) {
+            if (!child)
+                continue; // deleted by an earlier sibling's handler
+            QEvent childEvent(QEvent::LanguageChange);
+            QCoreApplication::sendEvent(child.data(), &childEvent);
+        }
+        return true;
+    }
     default:
         return QObject::event(e);
     }
@@ -3119,8 +3211,20 @@ void QWidget::leaveEvent(QEvent *event) {
 /*!
     Handles the change \a event, which is of the type EnabledChange, FontChange, PaletteChange, StyleChange,
     ParentChange, WindowTitleChange, WindowActivate, WindowDeactivate, MouseTrackingChange, LayoutDirectionChange,
-    LocaleChange, WindowIconChange or IconTextChange. The default repaints the
+    LocaleChange, WindowIconChange, IconTextChange or LanguageChange. The default repaints the
     widget, and lays it out again if its size hint may have changed.
+
+    A LanguageChange arrives after a translator is installed or removed (see
+    QCoreApplication::installTranslator()); the widget gets it first, then its children. A form made with
+    \c ntuic sets its texts again there:
+
+    \code
+    void MainWindow::changeEvent(QEvent *event) {
+        if (event->type() == QEvent::LanguageChange)
+            ui.retranslateUi(this);
+        QMainWindow::changeEvent(event);
+    }
+    \endcode
 */
 void QWidget::changeEvent(QEvent *event) {
     switch (event->type()) {

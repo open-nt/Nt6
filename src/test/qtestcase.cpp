@@ -39,6 +39,7 @@
 /*!
     \page nt-test.html
     \title Writing Tests with Nt Test
+    \ingroup guides
     \brief How to write, build and run a test, and the macros Nt Test provides.
 
     A test is a QObject with \c Q_OBJECT whose private slots are the test

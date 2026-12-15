@@ -1,0 +1,2 @@
+//% "src"
+qsTranslate("C", "x");

@@ -1,0 +1,48 @@
+<!-- MIT License - see LICENSE -->
+<html><head><title>Glossary</title></head><body>
+<h1>Glossary</h1>
+
+<dl>
+<dt><b>802.1AS, gPTP</b></dt><dd>The generalized Precision Time Protocol: synchronises the clocks of a TSN network.
+  <a href="timing.html">Time</a></dd>
+<dt><b>802.1Qbv</b></dt><dd>Scheduled traffic: the gates and gate control list. <a href="gates.html">Gates</a></dd>
+<dt><b>802.1Qbu, 802.3br</b></dt><dd>Frame preemption: express frames interrupt preemptible ones, which the MAC merge layer finishes afterwards.</dd>
+<dt><b>Bandwidth</b></dt><dd>A stream's bits per second on the wire, overhead included.
+  <a href="frames.html">Frame times</a></dd>
+<dt><b>Base time</b></dt><dd>The TAI time at which the cycles start; cycles start every whole cycle after it.</dd>
+<dt><b>Best effort</b></dt><dd>Traffic with no timing guarantee: it uses whatever the critical classes leave.</dd>
+<dt><b>CBS</b></dt><dd>The credit-based shaper (802.1Qav), which spreads a class's frames evenly.</dd>
+<dt><b>CLOCK_TAI</b></dt><dd>The Linux system clock in TAI, which has no leap seconds.</dd>
+<dt><b>Cycle, cycle time</b></dt><dd>The period after which the gate control list repeats.</dd>
+<dt><b>Entry</b></dt><dd>One step of the gate control list: a command, a gate mask and an interval.</dd>
+<dt><b>ETF</b></dt><dd>Earliest TxTime First: a Linux qdisc that sends each frame at its launch time.</dd>
+<dt><b>Gate</b></dt><dd>The switch in front of a traffic class's queues: open, its frames may be sent.</dd>
+<dt><b>Gate control list (GCL)</b></dt><dd>The timetable of entries that opens and closes the gates.</dd>
+<dt><b>Gate mask</b></dt><dd>One bit per class, set for each gate an entry opens; written in hexadecimal.</dd>
+<dt><b>Grandmaster</b></dt><dd>The clock that all others in a gPTP network follow.</dd>
+<dt><b>Guard band</b></dt><dd>Time before a window in which no frame may start that would run into it.
+  <a href="frames.html">Frame times</a></dd>
+<dt><b>Interval</b></dt><dd>How long an entry lasts.</dd>
+<dt><b>Jitter</b></dt><dd>Variation in delay from one frame to the next.</dd>
+<dt><b>Latency</b></dt><dd>Here: how long a frame waits from being ready until it leaves the card.</dd>
+<dt><b>Launch time, TxTime</b></dt><dd>The time stamped on a frame at which the card should send it.</dd>
+<dt><b>Listener, talker</b></dt><dd>The receiver and the sender of a stream.</dd>
+<dt><b>Offload</b></dt><dd>Letting the network card, rather than the kernel, run the schedule.</dd>
+<dt><b>PCP</b></dt><dd>Priority Code Point: the 3-bit priority in a VLAN tag.</dd>
+<dt><b>PHC</b></dt><dd>PTP hardware clock: the clock on a network card that timestamps frames.</dd>
+<dt><b>Priority map</b></dt><dd>Which traffic class each socket priority belongs to.
+  <a href="classes.html">Classes</a></dd>
+<dt><b>qdisc</b></dt><dd>Queueing discipline: Linux's way of scheduling an interface's outgoing frames.</dd>
+<dt><b>Queue</b></dt><dd>A hardware transmit queue of the network card; each class has a range of them.</dd>
+<dt><b>Socket priority</b></dt><dd>The priority, 0 to 15, a Linux program gives its packets with
+  <tt>SO_PRIORITY</tt>.</dd>
+<dt><b>Stream</b></dt><dd>A steady flow of frames from a talker to listeners, with a period, frame size and
+  latency limit. <a href="streams.html">Streams</a></dd>
+<dt><b>taprio</b></dt><dd>Time-aware priority: Linux's 802.1Qbv qdisc. <a href="linux.html">Linux</a></dd>
+<dt><b>TAI</b></dt><dd>International Atomic Time: steady time with no leap seconds, 37 seconds ahead of UTC.</dd>
+<dt><b>Traffic class</b></dt><dd>A group of frames scheduled the same way, with its own gate.</dd>
+<dt><b>Window</b></dt><dd>A stretch of the cycle during which a class's gate is open.</dd>
+</dl>
+
+<p><a href="index.html">Back to the start</a></p>
+</body></html>

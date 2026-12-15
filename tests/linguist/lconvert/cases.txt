@@ -1,0 +1,79 @@
+# The cases of the ntlconvert tests: a name, the output file and the arguments. A case runs the tool in a copy of
+# inputs/ with "-o <output>" and the arguments. expected/<name>/ holds the output and what Qt's lconvert printed,
+# with its exit code (make_expected.sh). lconvert writes the extras of an XLIFF element in a random order (that of a
+# hash), so no XLIFF case has more than one on an element.
+copy                out.ts  types.ts
+copy-relative       out.ts  relative.ts
+copy-stdout         -       translated.ts
+no-obsolete         out.ts  -no-obsolete types.ts
+no-finished         out.ts  -no-finished types.ts
+no-untranslated     out.ts  -no-untranslated types.ts
+drop-translations   out.ts  -drop-translations types.ts
+no-ui-lines         out.ts  -no-ui-lines ui-lines.ts
+drop-tags           out.ts  -drop-tags a -drop-tags po-flags types.ts
+drop-tags-either    out.ts  -drop-tags foo|po-flags types.ts
+sort                out.ts  -sort-contexts -sort-messages order.ts
+languages           out.ts  -target-language ja -source-language fr_CA -drop-tags foo order.ts
+locations-none      out.ts  -locations none translated.ts
+locations-relative  out.ts  -locations relative translated.ts
+locations-absolute  out.ts  -locations absolute relative.ts
+pluralonly          out.ts  -pluralonly -no-obsolete translated.ts
+merge               out.ts  types.ts later.ts
+merge-relative      out.ts  later.ts types.ts
+merge-header        out.ts  -i order.ts -i later.ts
+merge-duplicates    out.ts  -verbose types.ts duplicates.ts
+merge-cut           out.ts  duplicates.ts types.ts
+cut                 out.ts  cut.ts
+cut-empty           out.ts  cut-empty.ts
+cut-filtered        out.ts  -no-finished cut.ts
+cut-dropped         out.ts  -drop-translations cut.ts
+cut-untranslated    out.ts  -no-untranslated cut-empty.ts
+missing             out.ts  missing.ts
+po                  out.po  types.ts
+po-of               out.ts  -of po translated.ts
+po-messages         out.po  po-messages.ts
+po-wrap             out.po  po-wrap.ts
+po-wrap-prefix      out.po  po-wrap-prefix.ts
+po-long             out.po  po-long.ts
+po-escapes          out.po  po-escapes.ts
+po-extras           out.po  po-extras.ts
+po-format           out.po  po-format.ts
+po-relative         out.po  relative.ts
+po-variant          out.po  plural-sr-latin.ts
+pot                 out.pot types.ts
+pot-plurals         out.pot translated.ts
+unknown-format      out.ts  -of xyz types.ts
+read-po             out.ts  read.po
+read-po-po          out.po  read.po
+read-po-guess       out.ts  fr.po
+read-po-guess-name  out.ts  app_pt-PT.po
+read-po-roundtrip   out.ts  types.po
+read-po-merge       out.ts  types.ts types.po later.ts
+read-pot            out.ts  -no-obsolete messages.pot
+read-po-premature   out.ts  bad-premature.po
+read-po-bad-line    out.ts  bad-line.po
+read-po-bad-header  out.ts  bad-header.po
+read-po-bad-escape  out.ts  bad-escape.po
+xlf                 out.xlf xlf-messages.ts
+xlf-files           out.xlf xlf-files.ts
+xlf-translated      out.xlf translated.ts
+xlf-relative        out.xlf relative.ts
+xlf-of              out.ts  -of xlf -target-language pt_BR cut.ts
+read-xlf            out.ts  messages.xlf
+read-xlf-files      out.ts  files.xlf
+read-xlf-po         out.po  files.xlf
+read-xlf-merge      out.ts  translated.ts messages.xlf
+qph                 out.qph types.ts
+qph-escapes         out.qph po-escapes.ts
+qph-messages        out.qph xlf-messages.ts
+read-qph            out.ts  phrases.qph
+read-qph-broken     out.ts  broken.qph
+read-qph-merge      out.ts  -no-untranslated translated.ts phrases.qph
+qm                  out.qm  types.ts
+qm-of               out.ts  -of qm translated.ts
+read-qm             out.ts  basic.qm
+read-qm-compressed  out.ts  compress-groups.qm
+read-qm-one-form    out.po  plural-ja.qm
+read-qm-bad         out.ts  bad.qm
+read-qm-short       out.ts  short.qm
+read-qm-cut         out.ts  cut.qm

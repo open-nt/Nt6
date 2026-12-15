@@ -6,6 +6,7 @@
 /*!
     \page nt-sql.html
     \title Using Nt SQL
+    \ingroup guides
     \brief How to connect to an SQL database, run statements with bound values, and show tables in models.
 
     Nt SQL gives access to SQL databases: QSqlDatabase stands for a connection, QSqlQuery runs

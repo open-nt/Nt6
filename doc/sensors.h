@@ -6,6 +6,7 @@
 /*!
     \page nt-sensors.html
     \title Using Nt Sensors
+    \ingroup guides
     \brief Reading accelerometers, gyroscopes, magnetometers and environmental sensors on Linux and Zephyr.
 
     Nt Sensors is a subset of Qt Sensors. It depends only on Nt Core, so it also runs headless and on
@@ -34,11 +35,11 @@
 
     \table
     \header \li Class \li Reading \li Values
-    \row \li QAccelerometer \li QAccelerometerReading \li x, y, z in m/s\unicode{0xb2}
+    \row \li QAccelerometer \li QAccelerometerReading \li x, y, z in m/s²
     \row \li QGyroscope \li QGyroscopeReading \li x, y, z in degrees a second
     \row \li QMagnetometer \li QMagnetometerReading \li x, y, z in tesla
-    \row \li QPressureSensor \li QPressureReading \li pressure in pascals, temperature in \unicode{0xb0}C
-    \row \li QAmbientTemperatureSensor \li QAmbientTemperatureReading \li temperature in \unicode{0xb0}C
+    \row \li QPressureSensor \li QPressureReading \li pressure in pascals, temperature in °C
+    \row \li QAmbientTemperatureSensor \li QAmbientTemperatureReading \li temperature in °C
     \row \li QHumiditySensor \li QHumidityReading \li relative humidity in percent
     \row \li QLightSensor \li QLightReading \li illuminance in lux
     \row \li QProximitySensor \li QProximityReading \li whether something is close

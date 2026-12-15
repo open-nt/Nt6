@@ -1,0 +1,1 @@
+qsTranslate("C", `${x} tail`);

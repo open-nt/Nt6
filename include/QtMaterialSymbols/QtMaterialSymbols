@@ -1,2 +1,4 @@
+#include <QtGui/QtGui>
+#include <QtSvg/QtSvg>
 #pragma once
 #include "qmaterialsymbols.h"

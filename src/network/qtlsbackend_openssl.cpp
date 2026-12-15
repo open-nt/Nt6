@@ -3,6 +3,7 @@
 #include "qtlsbackend_p.h"
 
 #include <QtNetwork/qhostaddress.h>
+#include <QtNetwork/qsslconfiguration.h>
 #include <QtNetwork/qsslsocket.h>
 
 #include <openssl/asn1.h>
@@ -594,6 +595,19 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
         if (setup.systemCaCertificates)
             SSL_CTX_set_default_verify_paths(ctx);
         X509_STORE *store = SSL_CTX_get_cert_store(ctx);
+#ifdef __ANDROID__
+        // OpenSSL's default paths do not exist on Android: add the system's authorities from its store, read once.
+        if (setup.systemCaCertificates) {
+            static const QList<QSslCertificate> android = QSslConfiguration::systemCaCertificates();
+            for (const QSslCertificate &ca : android) {
+                X509 *x = unwrapCertificate(ca);
+                if (x) {
+                    X509_STORE_add_cert(store, x);
+                    X509_free(x);
+                }
+            }
+        }
+#endif
         for (const QSslCertificate &ca : setup.caCertificates) {
             X509 *x = unwrapCertificate(ca);
             if (x) {

@@ -3,6 +3,8 @@
 
 #include "../gui/qpa/qplatformintegration_p.h"
 #include <QtGui/qguiapplication.h>
+#include <QtGui/qicon.h>
+#include <QtGui/qimage.h>
 #include <QtGui/qpainter.h>
 #include <QtGui/qstylehints.h>
 #include <QtWidgets/qgroupbox.h>
@@ -45,6 +47,21 @@ void drawMnemonicText(QPainter *p, const QRect &rect, int flags, const QString &
 } // namespace QtPrivate
 
 namespace {
+
+// The part of a tab at the top or bottom that its text is centred in: what its buttons leave.
+QRect tabTextRect(const QStyleOptionTab *tab) {
+    QRect r = tab->rect;
+    const bool across = tab->shape == QTabBar::RoundedNorth || tab->shape == QTabBar::RoundedSouth ||
+                        tab->shape == QTabBar::TriangularNorth || tab->shape == QTabBar::TriangularSouth;
+    if (!across)
+        return r;
+    if (tab->leftButtonSize.isValid() && tab->leftButtonSize.width() > 0)
+        r.setLeft(r.left() + tab->leftButtonSize.width() + 4);
+    if (tab->rightButtonSize.isValid() && tab->rightButtonSize.width() > 0)
+        r.setRight(r.right() - tab->rightButtonSize.width() - 4);
+    return r;
+}
+
 
 using QtPrivate::drawMnemonicText;
 
@@ -142,7 +159,9 @@ QRect groupTitleRect(const QStyleOptionGroupBox *box) {
         left = box->rect.right() + 1 - width;
     else if (box->textAlignment & Qt::AlignHCenter)
         left = box->rect.left() + (box->rect.width() - width) / 2;
-    return QRect(left, box->rect.top(), width, box->fontMetrics.height());
+    // The check box is not cut off by a font smaller than it, as in Qt.
+    const int height = box->checkable ? std::max(box->fontMetrics.height(), 14) : box->fontMetrics.height();
+    return QRect(left, box->rect.top(), width, height);
 }
 
 } // namespace
@@ -189,6 +208,24 @@ void QFusionStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *o
     case PE_FrameMenu:
         proxy()->drawPrimitive(PE_PanelMenu, option, painter, widget);
         break;
+    case PE_IndicatorToolBarHandle: {
+        // As Qt's: two lines of six dots across the bar, each a dark pixel with a light edge below and to its right.
+        const QRect handle = option->rect;
+        const bool horizontal = option->state & State_Horizontal;
+        const int across =
+            horizontal ? handle.top() + (handle.height() - 1) / 2 - 8 : handle.left() + (handle.width() - 1) / 2 - 6;
+        for (int line = 0; line < 2; ++line) {
+            for (int dot = 0; dot < 6; ++dot) {
+                const int along = (horizontal ? handle.left() : handle.top()) + 5 + 3 * line;
+                const QPoint at = horizontal ? QPoint(along, across + 3 * dot) : QPoint(across + 3 * dot, along);
+                const QColor light(255, 255, 255, 90);
+                painter->fillRect(QRect(at, QSize(1, 1)), QColor(136, 136, 136, 130));
+                painter->fillRect(QRect(at + QPoint(1, 0), QSize(1, 2)), light);
+                painter->fillRect(QRect(at + QPoint(0, 1), QSize(1, 1)), light);
+            }
+        }
+        break;
+    }
     case PE_FrameStatusBarItem:
     case PE_FrameDockWidget:
     case PE_FrameWindow:
@@ -392,8 +429,9 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
         break;
     case CE_TabBarTabLabel:
         if (const auto *tab = qstyleoption_cast<const QStyleOptionTab *>(option))
-            proxy()->drawItemText(painter, tab->rect, Qt::AlignCenter, tab->palette, tab->state & State_Enabled,
-                                  QtPrivate::withoutMnemonics(tab->text), QPalette::WindowText);
+            proxy()->drawItemText(painter, tabTextRect(tab), Qt::AlignCenter, tab->palette,
+                                  tab->state & State_Enabled, QtPrivate::withoutMnemonics(tab->text),
+                                  QPalette::WindowText);
         break;
     case CE_ComboBoxLabel:
         if (const auto *combo = qstyleoption_cast<const QStyleOptionComboBox *>(option)) {
@@ -424,10 +462,47 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
         break;
     }
     case CE_DockWidgetTitle:
+        // As Qt's: the title on the window's background, without a frame, cut short with an ellipsis.
         if (const auto *dock = qstyleoption_cast<const QStyleOptionDockWidget *>(option)) {
-            painter->fillRect(dock->rect, dock->palette.color(group, QPalette::Window));
-            proxy()->drawItemText(painter, dock->rect.adjusted(4, 0, -4, 0), Qt::AlignLeft | Qt::AlignVCenter,
-                                  dock->palette, dock->state & State_Enabled, dock->title, QPalette::WindowText);
+            const QRect text = dock->rect.adjusted(4, 0, -4, 0);
+            proxy()->drawItemText(
+                painter, text, Qt::AlignLeft | Qt::AlignVCenter, dock->palette, dock->state & State_Enabled,
+                dock->fontMetrics.elidedText(dock->title, Qt::ElideRight, text.width()), QPalette::WindowText);
+        }
+        break;
+    case CE_ToolBar:
+        if (const auto *bar = qstyleoption_cast<const QStyleOptionToolBar *>(option)) {
+            // As Qt draws it: a gradient across the bar from a little lighter than the window to the window, a dark
+            // line with a light one inside it on the side of the window's content, and a light first row on a
+            // horizontal bar. Every colour comes from the window's.
+            const QRect r = bar->rect;
+            const QColor window = bar->palette.color(group, QPalette::Window);
+            const bool vertical = bar->toolBarArea == Qt::LeftToolBarArea || bar->toolBarArea == Qt::RightToolBarArea;
+            QLinearGradient gradient(QPointF(r.topLeft()),
+                                     vertical ? QPointF(r.right() - 2, r.top()) : QPointF(r.left(), r.bottom() - 2));
+            gradient.setColorAt(0, window.lighter(104));
+            gradient.setColorAt(1, window);
+            painter->fillRect(r, gradient);
+            const QColor dark(0, 0, 0, 60);
+            const QColor light(255, 255, 255, 90);
+            // Lines of a pen a pixel wide, on the pixel coordinates: on a screen of twice the density they lie half a
+            // pixel earlier than the pixels, as in Qt.
+            painter->save();
+            const auto line = [painter](const QColor &color, QPoint from, QPoint to) {
+                painter->setPen(color);
+                painter->drawLine(from, to);
+            };
+            if (bar->toolBarArea == Qt::LeftToolBarArea) {
+                line(dark, r.topRight(), r.bottomRight());
+            } else if (bar->toolBarArea == Qt::RightToolBarArea) {
+                line(dark, r.topLeft(), r.bottomLeft());
+                line(light, r.topLeft() + QPoint(1, 0), r.bottomLeft() + QPoint(1, 0));
+            } else {
+                line(light, r.topLeft(), r.topRight());
+                line(dark, r.bottomLeft() - QPoint(0, 1), r.bottomRight() - QPoint(0, 1));
+                line(light, r.bottomLeft(), r.bottomRight());
+            }
+            painter->restore();
         }
         break;
     case CE_ItemViewItem:
@@ -486,7 +561,10 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
         if (!button->icon.isNull()) {
             // The icon and the text are centered together, the icon first.
             const QSize iconSize = button->iconSize.isValid() ? button->iconSize : QSize(16, 16);
-            const int textWidth = button->text.isEmpty() ? 0 : painter->fontMetrics().horizontalAdvance(button->text);
+            const int textWidth =
+                button->text.isEmpty()
+                    ? 0
+                    : painter->fontMetrics().horizontalAdvance(QtPrivate::withoutMnemonics(button->text));
             const int gap = button->text.isEmpty() ? 0 : 4;
             const int left = textRect.left() + (textRect.width() - iconSize.width() - gap - textWidth) / 2;
             const QRect iconRect(left, textRect.top() + (textRect.height() - iconSize.height()) / 2, iconSize.width(),
@@ -495,9 +573,11 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
             button->icon.paint(painter, iconRect, Qt::AlignCenter, mode,
                                (option->state & State_On) ? QIcon::On : QIcon::Off);
             textRect.setLeft(iconRect.right() + 1 + gap);
-            painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, button->text);
+            drawMnemonicText(painter, textRect, Qt::AlignLeft | Qt::AlignVCenter, button->text,
+                             proxy()->styleHint(SH_UnderlineShortcut, option, widget) != 0);
         } else {
-            painter->drawText(textRect, static_cast<int>(Qt::AlignCenter) | Qt::TextSingleLine, button->text);
+            drawMnemonicText(painter, textRect, static_cast<int>(Qt::AlignCenter), button->text,
+                             proxy()->styleHint(SH_UnderlineShortcut, option, widget) != 0);
         }
         painter->restore();
         break;
@@ -515,13 +595,14 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
         const auto *button = static_cast<const QStyleOptionButton *>(option);
         painter->save();
         painter->setPen(option->palette.color(group, QPalette::WindowText));
-        painter->drawText(button->rect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, button->text);
+        drawMnemonicText(painter, button->rect, Qt::AlignLeft | Qt::AlignVCenter, button->text,
+                         proxy()->styleHint(SH_UnderlineShortcut, option, widget) != 0);
         painter->restore();
         if (option->state & State_HasFocus) {
             QStyleOption focus;
             focus.state = option->state;
             focus.palette = option->palette;
-            const int w = option->fontMetrics.horizontalAdvance(button->text);
+            const int w = option->fontMetrics.horizontalAdvance(QtPrivate::withoutMnemonics(button->text));
             focus.rect =
                 QRect(button->rect.left() - 2, button->rect.center().y() - option->fontMetrics.height() / 2 - 1, w + 4,
                       option->fontMetrics.height() + 2);
@@ -858,6 +939,18 @@ void QFusionStyle::drawControl(ControlElement element, const QStyleOption *optio
             drawArrow(painter, center, header->sortIndicator == QStyleOptionHeader::SortDown,
                       option->palette.color(group, QPalette::ButtonText));
             text.setRight(center.x() - 8);
+        }
+        if (!header->icon.isNull()) {
+            // The icon in the small icon size, aligned in the section as it asks; the text follows it.
+            const int size = proxy()->pixelMetric(PM_SmallIconSize, option, widget);
+            const QRect icon =
+                alignedRect(option->direction, header->iconAlignment | Qt::AlignVCenter, QSize(size, size), text);
+            const QIcon::Mode mode = option->state & State_Enabled ? QIcon::Normal : QIcon::Disabled;
+            header->icon.paint(painter, icon, Qt::AlignCenter, mode);
+            if (header->iconAlignment & Qt::AlignRight)
+                text.setRight(icon.left() - margin);
+            else
+                text.setLeft(icon.right() + 1 + margin);
         }
         painter->setPen(option->palette.color(group, QPalette::ButtonText));
         painter->drawText(text, int(header->textAlignment) | Qt::AlignVCenter | Qt::TextSingleLine,
@@ -1242,9 +1335,9 @@ int QFusionStyle::pixelMetric(PixelMetric metric, const QStyleOption *option, co
     case PM_DialogButtonsSeparator:
     case PM_ToolBarSeparatorExtent:
     case PM_RadioButtonLabelSpacing:
+    case PM_DockWidgetSeparatorExtent: // as Qt's: the gap that resizes dock areas
         return 6;
     case PM_DefaultFrameWidth:
-    case PM_DockWidgetSeparatorExtent:
     case PM_DockWidgetFrameWidth:
     case PM_MenuPanelWidth:
     case PM_ToolBarFrameWidth:
@@ -1402,8 +1495,12 @@ QSize QFusionStyle::sizeFromContents(ContentsType type, const QStyleOption *opti
         return QSize(contentsSize.width() + 8 + proxy()->pixelMetric(PM_ComboBoxArrowWidth, option, widget),
                      contentsSize.height() + m + 2 * proxy()->pixelMetric(PM_DefaultFrameWidth, option, widget));
     }
-    case CT_ToolButton:
-        return QSize(contentsSize.width() + 14, contentsSize.height() + 7);
+    case CT_ToolButton: {
+        // As Qt's: 8 by 7 pixels around the contents, and 8 more across when there is a text.
+        const auto *button = qstyleoption_cast<const QStyleOptionButton *>(option);
+        const int text = button && !button->text.isEmpty() ? 8 : 0;
+        return QSize(contentsSize.width() + 8 + text, contentsSize.height() + 7);
+    }
     case CT_MenuItem: {
         const auto *item = static_cast<const QStyleOptionMenuItem *>(option);
         if (item->menuItemType == QStyleOptionMenuItem::Separator)
@@ -1427,6 +1524,111 @@ QSize QFusionStyle::sizeFromContents(ContentsType type, const QStyleOption *opti
     return contentsSize;
 }
 
+namespace {
+
+// The buttons of a title bar as Qt's Fusion draws them, at 10 by 10 pixels: a frame with rounded corners around a
+// cross for close or a window for restore, in one colour at these opacities, whatever the palette.
+constexpr int kTitleButtonSize = 10;
+constexpr unsigned char kTitleButtonClose[kTitleButtonSize][kTitleButtonSize] = {
+    {25, 102, 102, 102, 102, 102, 102, 102, 102, 25}, {96, 94, 54, 51, 51, 51, 51, 54, 94, 96},
+    {96, 57, 192, 116, 0, 0, 115, 192, 57, 96},       {96, 54, 113, 255, 122, 113, 255, 121, 54, 96},
+    {96, 54, 0, 113, 255, 255, 121, 0, 54, 96},       {96, 54, 0, 113, 255, 255, 121, 0, 54, 96},
+    {96, 54, 113, 255, 121, 113, 255, 121, 54, 96},   {96, 57, 192, 115, 0, 0, 115, 192, 57, 96},
+    {96, 94, 54, 51, 51, 51, 51, 54, 94, 96},         {25, 102, 102, 102, 102, 102, 102, 102, 102, 25},
+};
+constexpr unsigned char kTitleButtonRestore[kTitleButtonSize][kTitleButtonSize] = {
+    {25, 102, 102, 102, 102, 102, 102, 102, 102, 25}, {96, 94, 51, 51, 51, 51, 51, 51, 94, 96},
+    {96, 54, 0, 129, 136, 136, 136, 138, 54, 96},     {96, 54, 129, 196, 199, 199, 180, 137, 54, 96},
+    {96, 54, 137, 0, 0, 0, 200, 137, 54, 96},         {96, 54, 137, 0, 0, 0, 200, 137, 54, 96},
+    {96, 54, 137, 0, 0, 0, 202, 139, 54, 96},         {96, 54, 146, 136, 136, 136, 135, 0, 54, 96},
+    {96, 94, 51, 51, 51, 51, 51, 51, 94, 96},         {25, 102, 102, 102, 102, 102, 102, 102, 102, 25},
+};
+
+// The same at 20 by 20 pixels, for a screen of twice the density: a clear pixel around a frame of two pixels, and the
+// glyph in the 14 by 14 inside.
+constexpr int kTitleButtonSize2x = 20;
+constexpr unsigned char kTitleButtonClose2x[14][14] = {
+    {0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0},
+    {0, 41, 230, 107, 0, 0, 0, 0, 0, 0, 100, 233, 46, 0},
+    {16, 233, 255, 254, 104, 0, 0, 0, 0, 104, 254, 255, 233, 16},
+    {0, 100, 253, 255, 254, 107, 0, 0, 100, 253, 255, 254, 107, 0},
+    {0, 0, 100, 253, 255, 254, 107, 100, 253, 255, 254, 107, 0, 0},
+    {0, 0, 0, 100, 253, 255, 254, 254, 255, 254, 107, 0, 0, 0},
+    {0, 0, 0, 0, 100, 254, 255, 255, 254, 107, 0, 0, 0, 0},
+    {0, 0, 0, 0, 100, 254, 255, 255, 254, 107, 0, 0, 0, 0},
+    {0, 0, 0, 100, 253, 255, 254, 254, 255, 254, 107, 0, 0, 0},
+    {0, 0, 100, 253, 255, 254, 107, 100, 253, 255, 254, 107, 0, 0},
+    {0, 100, 253, 255, 254, 107, 0, 0, 100, 253, 255, 254, 107, 0},
+    {16, 233, 255, 254, 104, 0, 0, 0, 0, 104, 254, 255, 233, 16},
+    {0, 41, 230, 107, 0, 0, 0, 0, 0, 0, 100, 233, 45, 0},
+    {0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0},
+};
+constexpr unsigned char kTitleButtonRestore2x[14][14] = {
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    {0, 0, 0, 39, 153, 153, 153, 153, 153, 153, 153, 153, 59, 0},
+    {0, 0, 0, 122, 200, 119, 119, 119, 119, 119, 119, 182, 154, 0},
+    {0, 37, 119, 184, 226, 182, 182, 182, 182, 181, 36, 119, 154, 0},
+    {0, 159, 198, 169, 214, 214, 214, 214, 214, 249, 180, 119, 154, 0},
+    {0, 159, 114, 0, 0, 0, 0, 0, 0, 216, 181, 119, 154, 0},
+    {0, 159, 114, 0, 0, 0, 0, 0, 0, 216, 181, 119, 154, 0},
+    {0, 159, 114, 0, 0, 0, 0, 0, 0, 216, 181, 119, 154, 0},
+    {0, 159, 114, 0, 0, 0, 0, 0, 0, 216, 181, 119, 154, 0},
+    {0, 159, 114, 0, 0, 0, 0, 0, 0, 216, 220, 191, 154, 0},
+    {0, 159, 114, 0, 0, 0, 0, 0, 0, 173, 191, 136, 46, 0},
+    {0, 159, 170, 102, 102, 102, 102, 102, 102, 195, 118, 0, 0, 0},
+    {0, 76, 187, 187, 187, 187, 187, 187, 187, 186, 47, 0, 0, 0},
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+};
+
+QIcon titleButtonIcon(const unsigned char (&glyph)[kTitleButtonSize][kTitleButtonSize],
+                      const unsigned char (&glyph2x)[14][14]) {
+    // The glyph's ink, #6c6a67, at the given alpha.
+    const auto withAlpha = [](int alpha) { return qRgba(108, 106, 103, alpha); };
+    QImage image(kTitleButtonSize, kTitleButtonSize, QImage::Format_ARGB32);
+    for (int y = 0; y < kTitleButtonSize; ++y) {
+        for (int x = 0; x < kTitleButtonSize; ++x)
+            image.setPixel(x, y, withAlpha(glyph[y][x]));
+    }
+    QImage image2x(kTitleButtonSize2x, kTitleButtonSize2x, QImage::Format_ARGB32);
+    for (int y = 0; y < kTitleButtonSize2x; ++y) {
+        for (int x = 0; x < kTitleButtonSize2x; ++x) {
+            const int ring = std::min({x, y, kTitleButtonSize2x - 1 - x, kTitleButtonSize2x - 1 - y});
+            const bool corner = (x == 1 || x == kTitleButtonSize2x - 2) && (y == 1 || y == kTitleButtonSize2x - 2);
+            const bool innerCorner = (x == 2 || x == kTitleButtonSize2x - 3) && (y == 2 || y == kTitleButtonSize2x - 3);
+            const bool across = y == ring; // the top or bottom edge of its ring, rather than a side
+            const bool bottom = y == kTitleButtonSize2x - 1 - ring;
+            int alpha = 0;
+            if (ring == 1)
+                alpha = corner ? 99 : (across || bottom) ? 187 : 191;
+            else if (ring == 2)
+                alpha = innerCorner ? 167 : (across || bottom) ? 102 : 108;
+            else if (ring >= 3)
+                alpha = glyph2x[y - 3][x - 3];
+            image2x.setPixel(x, y, withAlpha(alpha));
+        }
+    }
+    QIcon icon(QPixmap::fromImage(image));
+    icon.addPixmap(QPixmap::fromImage(image2x));
+    return icon;
+}
+
+} // namespace
+
+QIcon QFusionStyle::standardIcon(StandardPixmap standardIcon, const QStyleOption *option, const QWidget *widget) const {
+    // The styles built on Fusion keep the common icons.
+    if (QtPrivate::fusionStyle(this) != this)
+        return QStyle::standardIcon(standardIcon, option, widget);
+    switch (standardIcon) {
+    case SP_TitleBarCloseButton:
+    case SP_DockWidgetCloseButton:
+        return titleButtonIcon(kTitleButtonClose, kTitleButtonClose2x);
+    case SP_TitleBarNormalButton:
+        return titleButtonIcon(kTitleButtonRestore, kTitleButtonRestore2x);
+    default:
+        return QStyle::standardIcon(standardIcon, option, widget);
+    }
+}
+
 QPalette QFusionStyle::standardPalette() const {
     const QStyleHints *hints = QGuiApplication::styleHints();
     const QColor accent = QtPrivate::platformAccentColor();
@@ -1448,6 +1650,8 @@ QPalette QFusionStyle::standardPalette() const {
     if (accent.isValid())
         palette.setColor(QPalette::Highlight, accent);
     for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::ButtonText, QPalette::Text})
-        palette.setColor(QPalette::Disabled, role, QColor(0x7f, 0x7f, 0x7f));
+        palette.setColor(QPalette::Disabled, role, QColor(0x94, 0x94, 0x94));
+    // The text of an inactive window is dimmed, as the title of a dock widget shows.
+    palette.setColor(QPalette::Inactive, QPalette::WindowText, QColor(0xff, 0xff, 0xff, 0xa6));
     return palette;
 }

@@ -10,8 +10,26 @@
 #include <QtCore/qelapsedtimer.h>
 
 using QtJSPrivate::EngineAccess;
+using QtJSPrivate::ErrorType;
 using QtJSPrivate::Runtime;
 using QtJSPrivate::Value;
+
+QByteArray QtJSPrivate::translationContext(const QString &file) {
+    QString path = file;
+    const qsizetype colon = path.indexOf(QChar(u':'));
+    if (colon > 1 && colon < path.indexOf(QChar(u'/'))) { // a URL: drop its query and fragment
+        for (const QChar c : {QChar(u'?'), QChar(u'#')}) {
+            const qsizetype end = path.indexOf(c);
+            if (end >= 0)
+                path.truncate(end);
+        }
+    }
+    path = path.mid(path.lastIndexOf(QChar(u'/')) + 1);
+    const qsizetype dot = path.lastIndexOf(QChar(u'.'));
+    if (dot > 0)
+        path.truncate(dot);
+    return path.toUtf8();
+}
 
 /*!
     \module NtQml
@@ -95,8 +113,10 @@ using QtJSPrivate::Value;
 
     Optional parts of the global object.
 
-    \value TranslationExtension \c qsTr(), \c qsTranslate() and the \c QT_TR_NOOP() family. Nt returns the
-           text untranslated.
+    \value TranslationExtension \c qsTr(), \c qsTranslate(), \c qsTrId() and the \c QT_TR_NOOP() family,
+           which translate with the translators of QCoreApplication::installTranslator(). The context of
+           \c qsTr() is the name of the script's file without its directory and last extension, as given to
+           evaluate() (\c{"Main"} for \c{"qrc:/ui/Main.qml"}).
     \value ConsoleExtension \c console.log() and its siblings, and \c print().
     \value GarbageCollectionExtension \c gc().
     \value AllExtensions All of them.
@@ -412,14 +432,74 @@ void QJSEngine::installExtensions(Extensions extensions, const QJSValue &object)
                   });
     }
     if (extensions & TranslationExtension) {
+        // The arguments are checked as Qt checks them: the texts must be strings and the count a number.
+        const auto text = [](Runtime &rt, const Values &args, std::size_t i, const char *function, const char *what) {
+            if (i >= args.size())
+                rt.throwError(ErrorType::Error,
+                              QStringLiteral("%1() requires at least %2")
+                                  .arg(QLatin1String(function),
+                                       i == 0 ? QStringLiteral("one argument") : QStringLiteral("two arguments")));
+            if (!args[i].isString())
+                rt.throwError(
+                    ErrorType::Error,
+                    QStringLiteral("%1(): %2 must be a string").arg(QLatin1String(function), QLatin1String(what)));
+            return rt.toString(args[i]).toUtf8();
+        };
+        const auto optionalText = [](Runtime &rt, const Values &args, std::size_t i, const char *function,
+                                     const char *what) {
+            if (i >= args.size())
+                return QByteArray();
+            if (!args[i].isString())
+                rt.throwError(
+                    ErrorType::Error,
+                    QStringLiteral("%1(): %2 must be a string").arg(QLatin1String(function), QLatin1String(what)));
+            return rt.toString(args[i]).toUtf8();
+        };
+        const auto count = [](Runtime &rt, const Values &args, std::size_t i, const char *function, const char *what) {
+            if (i >= args.size())
+                return -1;
+            if (!args[i].isNumber())
+                rt.throwError(
+                    ErrorType::Error,
+                    QStringLiteral("%1(): %2 must be a number").arg(QLatin1String(function), QLatin1String(what)));
+            return static_cast<int>(rt.toNumber(args[i]));
+        };
+        const auto translate = [](Runtime &rt, const QByteArray &context, const QByteArray &source,
+                                  const QByteArray &disambiguation, int n) {
+            if (rt.translationRead)
+                rt.translationRead();
+            return Value::string(
+                QCoreApplication::translate(context.constData(), source.constData(),
+                                            disambiguation.isNull() ? nullptr : disambiguation.constData(), n));
+        };
+        addMethod(*runtime, o, QStringLiteral("qsTr"), 1,
+                  [=](Runtime &rt, const Value &, const Values &args, QtJSPrivate::Object *) {
+                      const QByteArray source = text(rt, args, 0, "qsTr", "first argument (sourceText)");
+                      const QByteArray disambiguation =
+                          optionalText(rt, args, 1, "qsTr", "second argument (disambiguation)");
+                      const int n = count(rt, args, 2, "qsTr", "third argument (n)");
+                      return translate(rt, QtJSPrivate::translationContext(rt.currentFile), source, disambiguation, n);
+                  });
+        addMethod(*runtime, o, QStringLiteral("qsTranslate"), 2,
+                  [=](Runtime &rt, const Value &, const Values &args, QtJSPrivate::Object *) {
+                      const QByteArray context = text(rt, args, 0, "qsTranslate", "first argument (context)");
+                      const QByteArray source = text(rt, args, 1, "qsTranslate", "second argument (sourceText)");
+                      const QByteArray disambiguation =
+                          optionalText(rt, args, 2, "qsTranslate", "third argument (disambiguation)");
+                      const int n = count(rt, args, 3, "qsTranslate", "fourth argument (n)");
+                      return translate(rt, context, source, disambiguation, n);
+                  });
+        addMethod(*runtime, o, QStringLiteral("qsTrId"), 1,
+                  [=](Runtime &rt, const Value &, const Values &args, QtJSPrivate::Object *) {
+                      const QByteArray id = text(rt, args, 0, "qsTrId", "first argument (id)");
+                      const int n = count(rt, args, 1, "qsTrId", "second argument (n)");
+                      return translate(rt, QByteArray(""), id, QByteArray(), n);
+                  });
         const auto identity = [](std::size_t textIndex) {
             return [textIndex](Runtime &rt, const Value &, const Values &args, QtJSPrivate::Object *) {
                 return Value::string(textIndex < args.size() ? rt.toString(args[textIndex]) : QString());
             };
         };
-        addMethod(*runtime, o, QStringLiteral("qsTr"), 1, identity(0));
-        addMethod(*runtime, o, QStringLiteral("qsTrId"), 1, identity(0));
-        addMethod(*runtime, o, QStringLiteral("qsTranslate"), 2, identity(1));
         addMethod(*runtime, o, QStringLiteral("QT_TR_NOOP"), 1, identity(0));
         addMethod(*runtime, o, QStringLiteral("QT_TRID_NOOP"), 1, identity(0));
         addMethod(*runtime, o, QStringLiteral("QT_TRANSLATE_NOOP"), 2, identity(1));

@@ -1,1 +1,2 @@
+#include <QtCore/QtCore>
 #include "qdom.h"

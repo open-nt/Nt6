@@ -8,6 +8,9 @@
 #include <QtGui/qstylehints.h>
 #include <QtGui/qwindow.h>
 #include <QtWidgets/qstatusbar.h>
+#include <QtWidgets/qtoolbutton.h>
+#include <QtWidgets/qtreewidget.h>
+#include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qabstractbutton.h>
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
@@ -246,6 +249,75 @@ static void testSizePolicy() {
           (Qt::Horizontal | Qt::Vertical));
 }
 
+// The colors of Qt's Fusion with a dark GNOME desktop, and the color group that a style option takes from the state of
+// its widget, as in Qt: a dock widget's title in a window that is not active is dimmed.
+static void testPaletteGroups() {
+    std::unique_ptr<QStyle> fusion(QStyleFactory::create(QStringLiteral("Fusion")));
+    QStyleHints *hints = QApplication::styleHints();
+    const Qt::ColorScheme scheme = hints->colorScheme();
+    hints->setColorScheme(Qt::ColorScheme::Dark);
+    const QPalette dark = fusion->standardPalette();
+    hints->setColorScheme(scheme);
+    CHECK(dark.color(QPalette::Active, QPalette::WindowText) == QColor(Qt::white));
+    CHECK(dark.color(QPalette::Inactive, QPalette::WindowText) == QColor(0xff, 0xff, 0xff, 0xa6));
+    CHECK(dark.color(QPalette::Inactive, QPalette::Text) == QColor(Qt::white));
+    CHECK(dark.color(QPalette::Disabled, QPalette::Text) == QColor(0x94, 0x94, 0x94) &&
+          dark.color(QPalette::Disabled, QPalette::ButtonText) == QColor(0x94, 0x94, 0x94));
+    CHECK(dark.color(QPalette::Accent) == QColor(0x30, 0x8c, 0xc6));
+
+    QWidget hidden;
+    QStyleOption option;
+    option.initFrom(&hidden);
+    CHECK(option.palette.currentColorGroup() == QPalette::Active); // a window that is not shown paints as active
+    hidden.setEnabled(false);
+    option.initFrom(&hidden);
+    CHECK(option.palette.currentColorGroup() == QPalette::Disabled);
+
+    QWidget first;
+    QWidget second;
+    first.resize(50, 50);
+    second.resize(50, 50);
+    first.show();
+    second.show();
+    second.activateWindow();
+    for (int i = 0; i < 20 && QApplication::activeWindow() != &second; ++i)
+        QCoreApplication::processEvents();
+    if (QApplication::activeWindow() == &second) {
+        option.initFrom(&first);
+        CHECK(option.palette.currentColorGroup() == QPalette::Inactive && !(option.state & QStyle::State_Active));
+        option.initFrom(&second);
+        CHECK(option.palette.currentColorGroup() == QPalette::Active && (option.state & QStyle::State_Active));
+    }
+
+    // drawItemText() uses the current group, or the disabled one (read back from the ink, where there are fonts)
+    QPalette groups;
+    groups.setColor(QPalette::Active, QPalette::WindowText, Qt::red);
+    groups.setColor(QPalette::Inactive, QPalette::WindowText, Qt::green);
+    groups.setColor(QPalette::Disabled, QPalette::WindowText, Qt::blue);
+    QFont big = QApplication::font();
+    big.setPixelSize(30);
+    if (QFontMetrics(big).inFont(QChar('M'))) {
+        const std::tuple<QPalette::ColorGroup, bool, QRgb> cases[] = {{QPalette::Active, true, 0xffff0000u},
+                                                                      {QPalette::Inactive, true, 0xff00ff00u},
+                                                                      {QPalette::Inactive, false, 0xff0000ffu}};
+        for (const auto &[group, enabled, expected] : cases) {
+            groups.setCurrentColorGroup(group);
+            QImage image(40, 40, QImage::Format_ARGB32);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            painter.setFont(big);
+            fusion->drawItemText(&painter, image.rect(), Qt::AlignCenter, groups, enabled, QStringLiteral("M"),
+                                 QPalette::WindowText);
+            painter.end();
+            bool found = false;
+            for (int y = 0; y < 40 && !found; ++y)
+                for (int x = 0; x < 40 && !found; ++x)
+                    found = image.pixel(x, y) == expected;
+            CHECK(found);
+        }
+    }
+}
+
 static void testPalette() {
     QPalette p;
     CHECK(p.color(QPalette::Window) == QColor(0xef, 0xef, 0xef) && p.window().color() == QColor(0xef, 0xef, 0xef));
@@ -253,6 +325,12 @@ static void testPalette() {
     CHECK(p.color(QPalette::Disabled, QPalette::Text) == QColor(0xbe, 0xbe, 0xbe));
     CHECK(p.color(QPalette::Inactive, QPalette::Text) == QColor(Qt::black) && p.text().color() == QColor(Qt::black));
     CHECK(p.color(QPalette::Active, QPalette::PlaceholderText).alpha() == 0x80);
+    // The disabled colors and the accent of Qt's default palette
+    CHECK(p.color(QPalette::Disabled, QPalette::PlaceholderText) == QColor(0, 0, 0, 0x80));
+    CHECK(p.color(QPalette::Disabled, QPalette::Dark) == QColor(0xbe, 0xbe, 0xbe) &&
+          p.color(QPalette::Disabled, QPalette::Shadow) == QColor(0xb1, 0xb1, 0xb1));
+    CHECK(p.accent().color() == QColor(0x30, 0x8c, 0xc6) &&
+          p.color(QPalette::Disabled, QPalette::Accent) == QColor(0x91, 0x91, 0x91));
     CHECK(p.currentColorGroup() == QPalette::Active);
     p.setCurrentColorGroup(QPalette::Disabled);
     CHECK(p.color(QPalette::Text) == QColor(0xbe, 0xbe, 0xbe) &&
@@ -1012,6 +1090,55 @@ static void testSizeHelpersAndOptions() {
     CHECK(style->subElementRect(QStyle::SE_PushButtonContents, &option) == QRect(6, 3, 88, 14));
 }
 
+// A widget that resizes itself in its constructor, before its members are set (GVA ToolX's welcome page calls
+// setMinimumWidth() there): Qt sends it no resize event until it shows, so its resizeEvent() can use them.
+class ResizedInConstructor : public QWidget {
+public:
+    explicit ResizedInConstructor(QWidget *parent = nullptr) : QWidget(parent) {
+        setMinimumWidth(700);
+        resize(720, 300);
+        move(5, 6);
+        m_label = new QWidget(this);
+    }
+    QStringList log;
+    QSize lastOldSize{1, 1};
+
+protected:
+    void resizeEvent(QResizeEvent *e) override {
+        log << (m_label ? "resize" : "resize-before-built");
+        lastOldSize = e->oldSize();
+    }
+    void moveEvent(QMoveEvent *) override { log << (m_label ? "move" : "move-before-built"); }
+    void showEvent(QShowEvent *) override { log << "show"; }
+
+private:
+    QWidget *m_label = nullptr;
+};
+
+static void testPendingResizeEvents() {
+    ResizedInConstructor top;
+    CHECK(top.log.isEmpty() && top.size() == QSize(720, 300) && top.pos() == QPoint(5, 6));
+    top.setAttribute(Qt::WA_DontShowOnScreen);
+    top.show();
+    CHECK(top.log == QStringList({"move", "resize", "show"}) && !top.lastOldSize.isValid());
+    top.log.clear();
+    top.resize(740, 310); // shown: sent now, with the old size
+    CHECK(top.log == QStringList({"resize"}) && top.lastOldSize == QSize(720, 300));
+
+    // A child of a shown window, created hidden: its events wait until it shows, then come before its show event.
+    auto *child = new ResizedInConstructor(&top);
+    CHECK(child->log.isEmpty());
+    child->show();
+    CHECK(child->log == QStringList({"move", "resize", "show"}));
+    child->log.clear();
+    child->hide();
+    child->resize(730, 200);
+    CHECK(child->log.isEmpty());
+    child->show();
+    CHECK(child->log == QStringList({"resize", "show"}));
+    top.hide();
+}
+
 static void testWidgetBasics() {
     Probe top;
     CHECK(top.isWindow() && top.parentWidget() == nullptr && top.window() == &top && top.windowHandle() == nullptr);
@@ -1033,18 +1160,26 @@ static void testWidgetBasics() {
     CHECK(child.geometry() == QRect(10, 20, 150, 60) && child.pos() == QPoint(10, 20) &&
           child.size() == QSize(150, 60));
     CHECK(child.x() == 10 && child.y() == 20 && child.width() == 150 && child.height() == 60);
+    // As in Qt, a widget that is not visible gets its move and resize events later: when it shows, or is grabbed
+    // (the old size is then invalid). Several changes while hidden give one event each.
+    CHECK(child.log.isEmpty());
+    (void)child.grab();
     CHECK(child.log == QStringList({"move", "resize"}) && child.lastSize == QSize(150, 60) &&
-          child.lastOldSize == QSize(100, 30));
+          !child.lastOldSize.isValid());
     CHECK(child.lastMove == QPoint(10, 20));
     child.log.clear();
+    (void)child.grab(); // nothing pending
     child.setGeometry(10, 20, 150, 60); // no change
+    CHECK(child.log.isEmpty());
     child.move(QPoint(11, 20));
-    CHECK(child.log == QStringList({"move"}));
-    child.log.clear();
     child.resize(QSize(151, 61));
     child.resize(152, 61);
     child.move(12, 21);
-    CHECK(child.geometry() == QRect(12, 21, 152, 61) && child.log.size() == 3);
+    CHECK(child.geometry() == QRect(12, 21, 152, 61) && child.log.isEmpty());
+    (void)child.grab();
+    CHECK(child.log == QStringList({"move", "resize"}) && child.lastSize == QSize(152, 61) &&
+          child.lastMove == QPoint(12, 21));
+    child.log.clear();
     child.setGeometry(QRect(10, 10, -5, -5).normalized()); // normalized
     CHECK(child.width() >= 0);
     child.setGeometry(0, 0, 100, 30);
@@ -2181,6 +2316,36 @@ static void testStyleSheets() {
     button->setChecked(true);
     CHECK(buttonInk(button) == QColor(7, 8, 9));
     top.setStyleSheet(QString());
+
+    // The background of a scroll area is its viewport's, the Base of the palette, and the selection colours are its
+    // Highlight and HighlightedText; elsewhere the background stays a box and Base is left alone
+    auto *tree = new QTreeWidget(&top);
+    auto *edit = new QLineEdit(&top);
+    const QColor base = tree->palette().color(QPalette::Base);
+    top.setStyleSheet(QStringLiteral("QTreeWidget { background-color: #00152B; selection-background-color: #0B3D6E;"
+                                     " selection-color: #FFFFFF } QLabel, QLineEdit { background-color: #00152B }"));
+    CHECK(edit->palette().color(QPalette::Base) == QColor(0x00, 0x15, 0x2B));
+    CHECK(tree->palette().color(QPalette::Base) == QColor(0x00, 0x15, 0x2B));
+    CHECK(tree->palette().color(QPalette::Highlight) == QColor(0x0B, 0x3D, 0x6E) &&
+          tree->palette().color(QPalette::HighlightedText) == QColor(Qt::white));
+    CHECK(label->palette().color(QPalette::Base) == base);
+    top.setStyleSheet(QString());
+    CHECK(tree->palette().color(QPalette::Base) == base);
+
+    // A tool button with a background from a style sheet shows it, also when checked: a color swatch.
+    QToolButton swatch;
+    swatch.setCheckable(true);
+    swatch.setFixedSize(22, 22);
+    swatch.setStyleSheet(QStringLiteral("QToolButton{background:#2e7d32;border:1px solid #666;}"
+                                        "QToolButton:checked{border:3px solid #0072ff;}"));
+    swatch.show();
+    QCoreApplication::processEvents();
+    QImage shown = swatch.grab().toImage();
+    CHECK(shown.pixelColor(11, 11) == QColor(0x2e, 0x7d, 0x32) && shown.pixelColor(0, 11) == QColor(0x66, 0x66, 0x66));
+    swatch.setChecked(true);
+    QCoreApplication::processEvents();
+    shown = swatch.grab().toImage();
+    CHECK(shown.pixelColor(11, 11) == QColor(0x2e, 0x7d, 0x32) && shown.pixelColor(1, 11) == QColor(0x00, 0x72, 0xff));
 }
 
 static void testStatusBarWidths() {
@@ -3280,16 +3445,114 @@ static void testPolishAndCommonStyle() {
     QApplication::setStyle(nullptr);
 }
 
+// A translator that knows one message, Greeter/"Hello".
+class OneMessageTranslator : public QTranslator {
+public:
+    QString translate(const char *context, const char *source, const char *, int) const override {
+        return QByteArray(context) == "Greeter" && QByteArray(source) == "Hello" ? QStringLiteral("Hallo") : QString();
+    }
+    bool isEmpty() const override { return false; }
+};
+
+static void testLanguageChange() {
+    static QStringList received;
+    struct Recorder : QWidget {
+        QString name;
+        Recorder(const QString &n, QWidget *parent = nullptr) : QWidget(parent), name(n) {}
+        void changeEvent(QEvent *e) override {
+            if (e->type() == QEvent::LanguageChange)
+                received << name;
+            QWidget::changeEvent(e);
+        }
+    };
+    struct Greeter : QLabel {
+        Greeter() { retranslateUi(); }
+        void retranslateUi() { setText(QCoreApplication::translate("Greeter", "Hello")); }
+        void changeEvent(QEvent *e) override {
+            if (e->type() == QEvent::LanguageChange)
+                retranslateUi();
+            QLabel::changeEvent(e);
+        }
+    };
+    struct Counter : QObject {
+        int count = 0;
+        bool eat = false;
+        QObject *only = nullptr; // an event filter on the application sees every object's events
+        bool eventFilter(QObject *o, QEvent *e) override {
+            if (e->type() != QEvent::LanguageChange || (only && o != only))
+                return false;
+            ++count;
+            return eat;
+        }
+    };
+    QCoreApplication::processEvents();
+    received.clear();
+    Counter atApp;
+    atApp.only = qApp;
+    qApp->installEventFilter(&atApp);
+    Recorder top(QStringLiteral("top"));
+    Recorder child(QStringLiteral("child"), &top);
+    Recorder grand(QStringLiteral("grand"), &child);
+    Recorder hidden(QStringLiteral("hidden"), &top);
+    hidden.hide();
+    Recorder lone(QStringLiteral("lone")); // a window that is never shown
+    top.show();
+    Greeter greeter;
+    CHECK(greeter.text() == QLatin1String("Hello"));
+
+    // The application gets it at once; each window, posted, passes it to its children after its own changeEvent().
+    OneMessageTranslator translator;
+    CHECK(QCoreApplication::installTranslator(&translator));
+    CHECK(atApp.count == 1 && received.isEmpty());
+    QCoreApplication::processEvents();
+    CHECK(received.size() == 5 && received.contains(QLatin1String("lone")));
+    received.removeAll(QLatin1String("lone"));
+    CHECK((received == QStringList{QStringLiteral("top"), QStringLiteral("child"), QStringLiteral("grand"),
+                                   QStringLiteral("hidden")}));
+    CHECK(greeter.text() == QLatin1String("Hallo"));
+
+    // Two changes before the events are delivered reach each widget once.
+    received.clear();
+    CHECK(QCoreApplication::removeTranslator(&translator) && QCoreApplication::installTranslator(&translator));
+    QCoreApplication::processEvents();
+    CHECK(atApp.count == 3 && received.count(QLatin1String("grand")) == 1 && received.size() == 5);
+
+    // A widget's event filter sees it, and stops it from reaching the widget's children.
+    received.clear();
+    Counter atChild;
+    atChild.eat = true;
+    child.installEventFilter(&atChild);
+    CHECK(QCoreApplication::removeTranslator(&translator));
+    QCoreApplication::processEvents();
+    CHECK(atChild.count == 1 && !received.contains(QLatin1String("child")) &&
+          !received.contains(QLatin1String("grand")) && received.contains(QLatin1String("hidden")));
+    CHECK(greeter.text() == QLatin1String("Hello"));
+    child.removeEventFilter(&atChild);
+
+    // Installing an empty translator changes nothing.
+    received.clear();
+    QTranslator empty;
+    CHECK(QCoreApplication::installTranslator(&empty));
+    QCoreApplication::processEvents();
+    CHECK(atApp.count == 4 && received.isEmpty());
+    CHECK(QCoreApplication::removeTranslator(&empty));
+    QCoreApplication::processEvents();
+    qApp->removeEventFilter(&atApp);
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     ::setenv("QT_SCALE_FACTOR", "1", 1);
     QApplication app(argc, argv);
     testSizePolicy();
     testPalette();
+    testPaletteGroups();
     testApplication();
+    testLanguageChange();
     testRender();
     testSizeHelpersAndOptions();
     testWidgetBasics();
+    testPendingResizeEvents();
     testVisibilityAndEnabled();
     testGeometryOfWindows();
     testPainting();

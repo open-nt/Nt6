@@ -35,6 +35,21 @@ using QtPrivate::ntAdwaitaOver;
 
 namespace {
 
+// The part of a tab at the top or bottom that its text is centred in: what its buttons leave.
+QRect tabTextRect(const QStyleOptionTab *tab) {
+    QRect r = tab->rect;
+    const bool across = tab->shape == QTabBar::RoundedNorth || tab->shape == QTabBar::RoundedSouth ||
+                        tab->shape == QTabBar::TriangularNorth || tab->shape == QTabBar::TriangularSouth;
+    if (!across)
+        return r;
+    if (tab->leftButtonSize.isValid() && tab->leftButtonSize.width() > 0)
+        r.setLeft(r.left() + tab->leftButtonSize.width() + 4);
+    if (tab->rightButtonSize.isValid() && tab->rightButtonSize.width() > 0)
+        r.setRight(r.right() - tab->rightButtonSize.width() - 4);
+    return r;
+}
+
+
 // The channels of the animations of a widget.
 enum Channel { HoverChannel, CheckChannel, SwitchChannel, StretchChannel, FillChannel, ValueChannel };
 
@@ -669,7 +684,7 @@ void QNtAdwaitaStyle::drawTab(const QStyleOption *option, QPainter *painter) con
         strokeRounded(painter, segment, radius, c.accent, 2);
     if (!tab->text.isEmpty()) {
         painter->setPen(option->palette.color(enabled ? QPalette::Active : QPalette::Disabled, QPalette::WindowText));
-        QtPrivate::drawMnemonicText(painter, option->rect, Qt::AlignCenter, tab->text, false);
+        QtPrivate::drawMnemonicText(painter, tabTextRect(tab), Qt::AlignCenter, tab->text, false);
     }
 }
 

@@ -1,0 +1,150 @@
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Language: de\n"
+"X-Qt-Contexts: true\n"
+
+#: f0.cpp:1
+msgctxt "C|"
+msgid "s0"
+msgstr "t"
+
+#: f1.h:1
+msgctxt "C|"
+msgid "s1"
+msgstr "t"
+
+#: f2.hpp:1
+msgctxt "C|"
+msgid "s2"
+msgstr "t"
+
+#: f3.cxx:1
+msgctxt "C|"
+msgid "s3"
+msgstr "t"
+
+#: f4.c:1
+msgctxt "C|"
+msgid "s4"
+msgstr "t"
+
+#: f5.cc:1
+msgctxt "C|"
+msgid "s5"
+msgstr "t"
+
+#: f6.hxx:1
+msgctxt "C|"
+msgid "s6"
+msgstr "t"
+
+#: f7.ui:1
+msgctxt "C|"
+msgid "s7"
+msgstr "t"
+
+#: f8.jui:1
+msgctxt "C|"
+msgid "s8"
+msgstr "t"
+
+#: f9.java:1
+msgctxt "C|"
+msgid "s9"
+msgstr "t"
+
+#: f10.js:1
+msgctxt "C|"
+msgid "s10"
+msgstr "t"
+
+#: f11.qml:1
+msgctxt "C|"
+msgid "s11"
+msgstr "t"
+
+#: f12.py:1
+msgctxt "C|"
+msgid "s12"
+msgstr "t"
+
+#: f13.ts:1
+msgctxt "C|"
+msgid "s13"
+msgstr "t"
+
+#: f14.txt:1
+msgctxt "C|"
+msgid "s14"
+msgstr "t"
+
+#: f15.mm:1
+msgctxt "C|"
+msgid "s15"
+msgstr "t"
+
+#: f16.m:1
+msgctxt "C|"
+msgid "s16"
+msgstr "t"
+
+#: f17.qs:1
+msgctxt "C|"
+msgid "s17"
+msgstr "t"
+
+#: f18.ui.h:1
+msgctxt "C|"
+msgid "s18"
+msgstr "t"
+
+#: f19:1
+msgctxt "C|"
+msgid "s19"
+msgstr "t"
+
+#: f20.idl:1
+msgctxt "C|"
+msgid "s20"
+msgstr "t"
+
+msgctxt "C|"
+msgid "variants only"
+msgstr "l❢s"
+
+#| msgid "o"
+msgctxt "C|"
+msgid "old only"
+msgstr "tt"
+
+#, fuzzy
+#| msgid "o"
+msgctxt "C|"
+msgid "old unf"
+msgstr "tt"
+
+msgctxt "C|"
+msgid "pfin"
+msgid_plural "pfin"
+msgstr[0] "a"
+msgstr[1] ""
+
+#~ msgctxt "C|"
+#~ msgid "pvan"
+#~ msgid_plural "pvan"
+#~ msgstr[0] "a"
+#~ msgstr[1] "b"
+
+#~ msgctxt "C|"
+#~ msgid "vanished noloc"
+#~ msgstr "v"
+
+#: Obsolete_PO_entries:-1
+#, fuzzy
+#~ msgctxt "C|"
+#~ msgid "obsolete noloc"
+#~ msgstr "v"

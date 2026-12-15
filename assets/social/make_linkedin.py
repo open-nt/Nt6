@@ -113,7 +113,7 @@ def p1():
         t.text(x + cw / 2, y + 44 + 64, big, FONT("Bold", 64), NEON, "mm")
         t.text(x + cw / 2, y + 44 + 118, small, FONT("Regular", 26), MUTED, "mm")
     takeaway(t, "The Qt 6 API, module by module, under the MIT license.")
-    t.save("nt-linkedin-1-what-is-nt.png")
+    t.save("nt-linkedin-1-what-is-nt/nt-linkedin-1-what-is-nt.png")
 
 
 # 2 ---------------------------------------------------------------
@@ -129,7 +129,7 @@ def p2():
         t.wrap(PAD + 30, y + 72, body, FONT("Regular", 27), W - 2 * PAD - 60, WHITE, 1.25)
         y += 168 + 20
     takeaway(t, "A familiar API, independent code, a permissive license.")
-    t.save("nt-linkedin-2-clean-room-mit.png")
+    t.save("nt-linkedin-2-clean-room-mit/nt-linkedin-2-clean-room-mit.png")
 
 
 # 3 ---------------------------------------------------------------
@@ -147,7 +147,7 @@ def p3():
     y = bullet(t, PAD, y + 30, "ntmoc, a small MIT tool, generates the signal bodies.", 30)
     y = bullet(t, PAD, y + 12, "signals:, slots:, emit and pointer-to-member connect() work as in Qt.", 30)
     takeaway(t, "Q_OBJECT, signals, slots and emit work as you know them.")
-    t.save("nt-linkedin-3-signals-slots.png")
+    t.save("nt-linkedin-3-signals-slots/nt-linkedin-3-signals-slots.png")
 
 
 # 4 ---------------------------------------------------------------
@@ -169,7 +169,7 @@ def p4():
     t.wrap(PAD, gy + 3 * ch + 2 * gap + 30, "Partial means the classes Nt needs first are there and the rest is coming. Every class lists what differs from Qt.",
            FONT("Regular", 28), W - 2 * PAD, MUTED, 1.3)
     takeaway(t, "Each class documents exactly where it differs from Qt.")
-    t.save("nt-linkedin-4-modules.png")
+    t.save("nt-linkedin-4-modules/nt-linkedin-4-modules.png")
 
 
 # 5 ---------------------------------------------------------------
@@ -184,7 +184,7 @@ def p5():
     y = bullet(t, PAD, y + 22, "Headers install to /usr/include/nt6, so Nt can sit next to Qt.", 34)
     y = bullet(t, PAD, y + 22, "Packages for Ubuntu, Enterprise Linux, Arch and snap.", 34)
     takeaway(t, "Find the package, link a module, and you are building.")
-    t.save("nt-linkedin-5-cmake.png")
+    t.save("nt-linkedin-5-cmake/nt-linkedin-5-cmake.png")
 
 
 # 6 ---------------------------------------------------------------
@@ -201,7 +201,7 @@ def p6():
     y = bullet(t, PAD, y + 44, "Typed routes: <arg> arrives as a QString, an int or a double.", 34)
     y = bullet(t, PAD, y + 22, "Serves TCP, TLS (HTTPS) and local sockets.", 34)
     takeaway(t, "QHttpServer and QTcpServer, the way Qt has them.")
-    t.save("nt-linkedin-6-web-service.png")
+    t.save("nt-linkedin-6-web-service/nt-linkedin-6-web-service.png")
 
 
 # 7 ---------------------------------------------------------------
@@ -223,7 +223,7 @@ def p7():
         t.paste(page, x, top)
     t.text(PAD, top - 40, "hello_widgets: one of every widget, live", FONT("Regular", 26), MUTED, "lm")
     takeaway(t, "Dark or light, following your desktop theme.")
-    t.save("nt-linkedin-7-widgets.png")
+    t.save("nt-linkedin-7-widgets/nt-linkedin-7-widgets.png")
 
 
 # 8 ---------------------------------------------------------------
@@ -247,14 +247,14 @@ def p8():
     t.paste(icon, PAD + 36, top + 33)
     t.text(PAD + 36 + 64 + 28, top + 65, "Star it. Fork it. Send a PR.", FONT("Bold", 44), PINE, "lm")
     takeaway(t, "Open source and welcoming. Pick an issue and say hello.")
-    t.save("nt-linkedin-8-contribute.png")
+    t.save("nt-linkedin-8-contribute/nt-linkedin-8-contribute.png")
 
 
 for fn in (p1, p2, p3, p4, p5, p6, p7, p8):
     fn()
 
 # a contact sheet to look at the whole series
-names = sorted(n for n in os.listdir(OUT) if n.startswith("nt-linkedin-") and n.endswith(".png"))
+names = sorted(os.path.join(n, n + ".png") for n in os.listdir(OUT) if n.startswith("nt-linkedin-"))  # one folder per post
 cell_w, cell_h = 405, 506
 sheet = Image.new("RGB", (4 * cell_w + 5 * 20, 2 * cell_h + 3 * 20), (20, 24, 24))
 for i, n in enumerate(names[:8]):

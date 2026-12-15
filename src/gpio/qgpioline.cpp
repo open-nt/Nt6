@@ -28,6 +28,7 @@
 /*!
     \page nt-gpio.html
     \title Using Nt GPIO
+    \ingroup guides
     \brief Naming a GPIO line, reading a push-to-talk switch, driving an LED, and getting permission on Linux.
 
     Link \c Nt::Gpio (or \c Nt6::Gpio from an installed package) and include \c{<QGpioLine>}.

@@ -1,3 +1,7 @@
+#include <QtCore/QtCore>
+#ifndef QT_NO_CAMERA
+#include <QtGui/QtGui>
+#endif
 #include "qaudiobuffer.h"
 #include "qaudiodecoder.h"
 #include "qaudiodevice.h"

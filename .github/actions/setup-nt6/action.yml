@@ -1,0 +1,50 @@
+# MIT License - see LICENSE
+#
+# Installs Nt from the package repositories at https://packages.open-nt.org (final releases only),
+# so that a workflow can build against it with find_package(Qt6) without building Nt itself:
+#
+#   - uses: open-nt/Nt6/.github/actions/setup-nt6@main
+#     with:
+#       version: latest          # or a release, such as 6.2.1
+#
+# Works on the Ubuntu runners (22.04, 24.04, 26.04; amd64 and arm64), in ubuntu:* job containers,
+# in Enterprise Linux 9 and 10 containers (almalinux:*, rockylinux:*) and in archlinux containers
+# (x86_64), where it runs as root without sudo. The work is done by
+# packaging/container/install-nt6.sh, which the CI image ghcr.io/open-nt/nt6 uses too; a job that
+# runs in that image needs no install step.
+name: Set up Nt 6
+description: Installs Nt 6 (development files and tools) from packages.open-nt.org on Ubuntu, Enterprise Linux or Arch Linux.
+
+inputs:
+  version:
+    description: The Nt release to install, such as 6.2.1, or latest.
+    default: latest
+  packages:
+    description: >-
+      The Nt packages to install. The development package (libnt6-dev, nt6-devel on Enterprise
+      Linux, nt6 on Arch Linux, which has the tools too; any of the names works everywhere) also
+      brings the libraries it needs to link.
+    default: libnt6-dev nt6-tools
+  toolchain:
+    description: Also install CMake, the C++ compiler and Ninja.
+    default: 'true'
+  extra-packages:
+    description: More distribution packages to install in the same step, as named on that distribution.
+    default: ''
+
+outputs:
+  version:
+    description: The Nt version that was installed.
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: sh
+      env:
+        NT_VERSION: ${{ inputs.version }}
+        NT_PACKAGES: ${{ inputs.packages }}
+        NT_TOOLCHAIN: ${{ inputs.toolchain == 'true' && '1' || '0' }}
+        NT_EXTRA: ${{ inputs.extra-packages }}
+      run: sh "$GITHUB_ACTION_PATH/../../../packaging/container/install-nt6.sh"

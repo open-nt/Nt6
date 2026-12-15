@@ -1,0 +1,55 @@
+# Builds the graphical Linux installer of Nt (nt6-<version>-Linux.run) with CPack's IFW
+# generator, which drives Nt's own ntbinarycreator and ntinstallerbase (see doc/installer.h).
+# Built on Ubuntu 22.04, so that it runs on that glibc and newer. CMake comes from PyPI at the
+# version the installer is checked with: Ubuntu 22.04's CMake is older than the IFW settings it
+# needs.
+#
+# Called by docs.yml, which puts the installer of main on the downloads page, and by slsa.yml,
+# which attaches the installer of a release to the release.
+name: Installer
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Linux installer (x86-64)
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - name: Install git
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
+
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          packaging/install-deps.sh
+          apt-get install -y --no-install-recommends python3-pip
+          pip3 install cmake==4.2.3
+          hash -r
+          cmake --version
+
+      - name: Build the installer
+        run: |
+          cmake -S . -B build -DNT_BUILD_TESTS=OFF
+          cmake --build build --target installer -j "$(nproc)"
+          mkdir dist
+          cp build/nt6-*-Linux.run dist/
+
+      - name: Check that it installs
+        run: |
+          run=$(ls dist/nt6-*-Linux.run)
+          QT_QPA_PLATFORM=offscreen "$run" --root "$RUNNER_TEMP/nt" --accept-licenses --confirm-command install
+          test -x "$RUNNER_TEMP/nt/bin/ntmoc"
+          test -f "$RUNNER_TEMP/nt/lib/cmake/Nt6/Nt6Config.cmake"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-installer
+          path: dist/*
+          if-no-files-found: error

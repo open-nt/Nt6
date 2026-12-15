@@ -802,7 +802,7 @@ void QOpenGL2PaintEngine::drawPath(const QPainterPath &path) {
     raster::PathGeometry geometry;
     const bool fill = m_state.brush().style() != Qt::NoBrush;
     if (!raster::pathGeometry(path, m_state.transform(), fill, m_state.pen(),
-                              m_state.renderHints() & QPainter::Antialiasing, &geometry))
+                              !(m_state.renderHints() & QPainter::Antialiasing), &geometry))
         return;
     if (fill && setBrush(m_state.brush()))
         fillPolygons(geometry.fill, geometry.evenOdd);

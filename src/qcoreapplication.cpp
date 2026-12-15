@@ -3,6 +3,7 @@
 
 #include "dispatcher.h"
 #include "qabstracteventdispatcher_p.h"
+#include "qcoreapplication_p.h"
 #include "qobject_p.h"
 #include "threaddata_p.h"
 
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <atomic>
 #include <climits>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -335,6 +337,59 @@ void QCoreApplication::removeNativeEventFilter(QAbstractNativeEventFilter *filte
     \sa applicationName()
 */
 QStringList QCoreApplication::arguments() { return g_arguments; }
+
+QHash<QString, QString> QtPrivate::takeApplicationOptions(int &argc, char **argv,
+                                                          std::initializer_list<ApplicationOption> options) {
+    QHash<QString, QString> found;
+    if (!argv || argc < 1)
+        return found;
+    int kept = 1;
+    int i = 1;
+    for (; i < argc; ++i) {
+        const char *argument = argv[i];
+        if (std::strcmp(argument, "--") == 0)
+            break; // the rest belongs to the program
+        bool taken = false;
+        if (argument[0] == '-') {
+            const char *bare = argument + (argument[1] == '-' ? 2 : 1);
+            for (const ApplicationOption &option : options) {
+                const std::size_t n = std::strlen(option.name);
+                if (std::strncmp(bare, option.name, n) != 0)
+                    continue;
+                const QString name = QString::fromLatin1(option.name);
+                if (bare[n] == '\0' && option.value) {
+                    if (i + 1 < argc) {
+                        found.insert(name, QString::fromUtf8(argv[++i]));
+                        taken = true;
+                    } else if (option.takenWithoutValue) {
+                        found.insert(name, QString());
+                        taken = true;
+                    }
+                } else if (bare[n] == '\0' && !option.equals) {
+                    found.insert(name, QString());
+                    taken = true;
+                } else if (bare[n] == '=' && option.equals) {
+                    found.insert(name, QString::fromUtf8(bare + n + 1));
+                    taken = true;
+                }
+                if (taken)
+                    break;
+            }
+        }
+        if (!taken)
+            argv[kept++] = argv[i];
+    }
+    for (; i < argc; ++i)
+        argv[kept++] = argv[i];
+    if (kept < argc)
+        argv[kept] = nullptr;
+    argc = kept;
+    // arguments() is the command line that is left, as in Qt.
+    g_arguments.clear();
+    for (int k = 0; k < argc; ++k)
+        g_arguments.append(QString::fromUtf8(argv[k]));
+    return found;
+}
 
 /*!
     \since 4.0

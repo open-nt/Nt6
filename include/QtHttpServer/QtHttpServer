@@ -1,3 +1,5 @@
+#include <QtNetwork/QtNetwork>
+#include <QtWebSockets/QtWebSockets>
 #include "qabstracthttpserver.h"
 #include "qhttpserver.h"
 #include "qhttpserverrequest.h"

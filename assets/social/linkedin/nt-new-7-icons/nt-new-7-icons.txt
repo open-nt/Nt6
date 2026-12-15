@@ -1,0 +1,13 @@
+550 icons, four weights.
+
+Nt Icons is an icon font drawn for Nt, MIT licensed like the rest: some 550 icons in regular, light, thin and solid, in the look of GNOME's symbolic icons.
+
+A glyph takes the colour of the text around it, so one font serves a light and a dark style. The names are those of the freedesktop icon naming specification, and the icons that Font Awesome has too answer to its names and code points.
+
+One line gives a button its icon: QIconFont::icon("edit-find", color).
+
+Need more? Brand logos and the Lucide, Phosphor, Tabler and Font Awesome Free fonts come as separate packages, under their own licenses.
+
+https://open-nt.github.io/Nt6/
+
+#cpp #qt #icons #opensource #design

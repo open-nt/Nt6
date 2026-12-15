@@ -1,3 +1,4 @@
+#include <QtGui/QtGui>
 #include "qsvggenerator.h"
 #include "qsvgrenderer.h"
 #include "qtsvgglobal.h"

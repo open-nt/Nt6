@@ -1,0 +1,3 @@
+Warning: dropping duplicate messages in 'compress-groups.qm'
+(try -verbose for more info).
+exit 0

@@ -1,3 +1,4 @@
+#include <QtNetwork/QtNetwork>
 #include "qmaskgenerator.h"
 #include "qwebsocket.h"
 #include "qwebsocketcorsauthenticator.h"

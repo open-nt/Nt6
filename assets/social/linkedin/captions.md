@@ -1,6 +1,6 @@
 # Nt Explained: LinkedIn captions
 
-Each caption is also in a `.txt` file next to its image, with the same name. Post one image per day (or one a week), in order. Each caption goes with the image of the same number, 1080 x 1350 (4:5).
+Each post has its own folder, named after it, with the image and the caption in a `.txt` file of the same name. Post one image per day (or one a week), in order. Each caption goes with the image of the same number, 1080 x 1350 (4:5).
 Put the link in the first comment if you want the post to reach further, or leave it in the text.
 
 Repository: https://github.com/open-nt/Nt6
@@ -8,7 +8,7 @@ Documentation: https://open-nt.github.io/Nt6/
 
 ---
 
-## 1. What is Nt? (`nt-linkedin-1-what-is-nt.png`)
+## 1. What is Nt? (`nt-linkedin-1-what-is-nt/nt-linkedin-1-what-is-nt.png`)
 
 If you write C++ with Qt, meet Nt ("Nut"): a small, clean-room implementation of the Qt 6 API under the MIT license.
 
@@ -24,7 +24,7 @@ https://github.com/open-nt/Nt6
 
 ---
 
-## 2. Clean-room and MIT, explained (`nt-linkedin-2-clean-room-mit.png`)
+## 2. Clean-room and MIT, explained (`nt-linkedin-2-clean-room-mit/nt-linkedin-2-clean-room-mit.png`)
 
 Two words in Nt's description deserve a proper explanation.
 
@@ -40,7 +40,7 @@ https://github.com/open-nt/Nt6
 
 ---
 
-## 3. Signals and slots, no moc (`nt-linkedin-3-signals-slots.png`)
+## 3. Signals and slots, no moc (`nt-linkedin-3-signals-slots/nt-linkedin-3-signals-slots.png`)
 
 Signals and slots are the heart of Qt code. In Nt they work the way you expect: Q_OBJECT, signals:, slots:, emit and pointer-to-member connect().
 
@@ -54,7 +54,7 @@ https://github.com/open-nt/Nt6
 
 ---
 
-## 4. Nine modules, built one by one (`nt-linkedin-4-modules.png`)
+## 4. Nine modules, built one by one (`nt-linkedin-4-modules/nt-linkedin-4-modules.png`)
 
 Qt is big. Nt is growing a module at a time: Core, Network, Serial Port, D-Bus, HTTP Server, WebSockets, GUI, Widgets and Test.
 
@@ -68,7 +68,7 @@ https://open-nt.github.io/Nt6/
 
 ---
 
-## 5. Three lines of CMake (`nt-linkedin-5-cmake.png`)
+## 5. Three lines of CMake (`nt-linkedin-5-cmake/nt-linkedin-5-cmake.png`)
 
 Using Nt in a project takes three lines:
 
@@ -84,7 +84,7 @@ https://github.com/open-nt/Nt6
 
 ---
 
-## 6. A web service in six lines (`nt-linkedin-6-web-service.png`)
+## 6. A web service in six lines (`nt-linkedin-6-web-service/nt-linkedin-6-web-service.png`)
 
 An HTTP service with Nt HTTP Server:
 
@@ -102,7 +102,7 @@ https://github.com/open-nt/Nt6
 
 ---
 
-## 7. Widgets, the Qt way (`nt-linkedin-7-widgets.png`)
+## 7. Widgets, the Qt way (`nt-linkedin-7-widgets/nt-linkedin-7-widgets.png`)
 
 Nt Widgets is the newest part: labels, buttons, line edits, sliders, spin boxes, tables, lists, text editors, menus and more, drawn with a Fusion-like style.
 
@@ -116,7 +116,7 @@ https://github.com/open-nt/Nt6
 
 ---
 
-## 8. Trust it, improve it (`nt-linkedin-8-contribute.png`)
+## 8. Trust it, improve it (`nt-linkedin-8-contribute/nt-linkedin-8-contribute.png`)
 
 Why trust a young library? Because of what happens before every commit: ./check.sh builds with -Werror, runs clang-tidy and cppcheck, runs the tests, checks that every public class is documented, and repeats the tests under AddressSanitizer, UBSan and ThreadSanitizer. CI builds Nt on Ubuntu 22.04, 24.04 and 26.04, Enterprise Linux 9 and 10, and Arch Linux.
 

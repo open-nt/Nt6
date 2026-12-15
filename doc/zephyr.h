@@ -6,6 +6,7 @@
 /*!
     \page nt-zephyr.html
     \title Nt on Zephyr
+    \ingroup platforms
     \brief Cross building Nt Core and Nt Network for a board that runs the Zephyr RTOS.
 
     Nt Core and Nt Network build as a Zephyr module, for headless devices in the class of the
@@ -216,6 +217,31 @@
     receives. Give each board a client identifier of its own with QMqttClient::setClientId(): the
     random one needs an entropy driver.
 
+    \section1 Time-Sensitive Networking
+
+    \c CONFIG_NT_TSN, with \c CONFIG_NT_NETWORK, builds Nt Tsn, linked as \c Nt::Tsn; see
+    \l{Using Nt Tsn}. On Zephyr:
+
+    \list
+    \li QTsnClock() reads the PTP clock of the first Ethernet interface that has one
+        (\c CONFIG_PTP_CLOCK), which gPTP (\c CONFIG_NET_GPTP) keeps in step with the grandmaster.
+        A board without one falls back to the kernel's real-time clock, which is not synchronized.
+    \li QTsnCycleTimer sleeps in kernel ticks and polls the clock for the last
+        \c CONFIG_NT_TSN_SPIN_US microseconds of each wait; a tick of 1 ms
+        (\c CONFIG_SYS_CLOCK_TICKS_PER_SEC=1000) keeps the polling short.
+    \li QTsnUdpSocket uses the socket options of Zephyr's network stack: priorities 0 to 7,
+        \c SO_TXTIME and \c SO_TIMESTAMPING, which \c CONFIG_NT_TSN turns on.
+    \li QTsnInterface::apply() hands the schedule, shapers and launch-time queues to the Ethernet
+        driver's 802.1Qbv, 802.1Qav and TXTIME offloads through Zephyr's Ethernet management
+        requests. Zephyr has no qdiscs, so what the driver does not offload is refused with a
+        message. The priority map is the one Zephyr was built with (\c CONFIG_NET_TC_TX_COUNT).
+    \endlist
+
+    In Zephyr 4.5 the ENET controllers of the i.MX RT1170 give a PTP clock and timestamps for
+    gPTP but no offloads; the NETC switch of the i.MX RT1180 and i.MX 95 offloads 802.1Qbv on its
+    DSA ports (\c CONFIG_NET_QBV). \c zephyr/tsn in the \l{Nt Examples}{examples repository}
+    checks all of this and prints \c PASS; its board file for the MIMXRT1170-EVKB turns gPTP on.
+
     \section1 Serial Ports
 
     \c CONFIG_NT_SERIALPORT, with \c CONFIG_SERIAL, builds Nt SerialPort, linked as
@@ -359,10 +385,12 @@
          not yet run on the board.
     \row \li NXP MIMXRT1170-EVK (\c mimxrt1170_evk@A/mimxrt1176/cm7, revision A) \li Nt Multimedia
          audio builds for its WM8960, untested, without QAudioHeadset.
+    \row \li NXP MIMXRT1170-EVKB, TSN \li Nt Tsn builds for it with gPTP on its ENET controller;
+         not yet run on the board.
     \row \li Arm MPS2 AN385 in QEMU (\c mps2/an385) \li Runs the self-checking sample, without audio;
          QSerialPort on its second UART, Nt Mqtt over its emulated Ethernet,
-         \c CONFIG_NT_STORAGE on a simulated flash partition and QWatchdog resetting a hung event loop
-         have run on it too.
+         \c CONFIG_NT_STORAGE on a simulated flash partition, QWatchdog resetting a hung event loop
+         and the Nt Tsn sample (without a PTP clock) have run on it too.
     \endtable
 
     \section1 Host Tools

@@ -6,6 +6,7 @@
 /*!
     \page nt-xml.html
     \title Using Nt XML
+    \ingroup guides
     \brief How to read an XML document into a tree, walk and change the tree, and write it out.
 
     Nt XML holds a whole XML document in memory as a tree of nodes: the document is a QDomDocument,

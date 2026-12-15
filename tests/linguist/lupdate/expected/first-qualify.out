@@ -1,0 +1,6 @@
+Updating 'app_de.ts'...
+    Found 7 source text(s) (7 new and 0 already existing)
+--- stderr
+qualify.cxx:49: Qualifying with unknown namespace/class ::Q2
+qualify.cxx:53: Qualifying with unknown namespace/class ::Q
+qualify.cxx:55: Qualifying with unknown namespace/class ::Q2

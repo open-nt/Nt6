@@ -6,6 +6,7 @@
 /*!
     \page nt-vulkan.html
     \title Using Nt Vulkan
+    \ingroup guides
     \brief How to create a Vulkan instance, render into a window with QVulkanWindow, and trace rays with
     VK_KHR_ray_tracing_pipeline.
 
@@ -195,9 +196,9 @@
 
     \section1 What Is Not There Yet
 
-    Only the \c xcb platform presents; the \c offscreen platform creates no surfaces, so QVulkanWindow is not valid
-    there, while QVulkanInstance serves headless rendering and compute, which is how the tests trace rays in CI with
-    lavapipe. There is no QRhi, no Qt Quick and no Qt Quick 3D yet; the ray tracing classes of a 3D scene module
+    The \c xcb platform presents to the screen. The \c offscreen platform has no surfaces: there a QVulkanWindow
+    renders into images of its own, on any device, and grab() reads its frames back, with no display, which is how
+    \l{Using Nt glTF Viewer}{\c ntgltfview} takes snapshots and the tests trace rays in CI with lavapipe. There is no QRhi, no Qt Quick and no Qt Quick 3D yet; the ray tracing classes of a 3D scene module
     will be built on these Vulkan classes. See the \e{Differences from Qt} section of each class for the rest.
 
     \sa QVulkanInstance, QVulkanWindow, QVulkanWindowRenderer, QVulkanFunctions, QVulkanDeviceFunctions,

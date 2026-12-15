@@ -18,6 +18,21 @@
 #include <mutex>
 #include <thread>
 
+// Under AddressSanitizer the video is decoded in software: Intel's VA-API driver (iHD) frees images with delete[]
+// that it allocated with malloc, which ASan reports as an alloc-dealloc mismatch in vaDestroyImage.
+#if defined(__SANITIZE_ADDRESS__)
+#define NT_TEST_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define NT_TEST_ASAN 1
+#endif
+#endif
+#ifdef NT_TEST_ASAN
+static const char *const g_defaultHwDecode = "none";
+#else
+static const char *const g_defaultHwDecode = nullptr;
+#endif
+
 static int g_failures = 0;
 #define CHECK(cond)                                                                                                    \
     do {                                                                                                               \
@@ -897,6 +912,7 @@ void testPlaybackRate(const QTemporaryDir &dir) {
     g_world->takePlayed();
 }
 
+#ifdef NT_HAVE_FFMPEG
 // Makes a 2 s, 320x240 clip at 25 frames a second with a 440 Hz tone, with the ffmpeg program: H.264 and AAC in
 // MP4, or MPEG-4 part 2 where there is no H.264 encoder. Returns an empty string without the program.
 QString makeClip(const QTemporaryDir &dir) {
@@ -917,6 +933,7 @@ QString makeClip(const QTemporaryDir &dir) {
     }
     return QString();
 }
+#endif
 
 // The FFmpeg backend: video into a sink, compressed audio through the fake output at four times real time.
 void testFfmpegPlayer(const QTemporaryDir &dir) {
@@ -1113,7 +1130,10 @@ QString playWithDecoder(const QString &clip, const char *mode, QList<QVideoFrame
     CHECK(sized);
     CHECK(std::is_sorted(starts.begin(), starts.end()));
     CHECK(!starts.isEmpty() && starts.last() >= 1800000);
-    qunsetenv("NT_MEDIA_HWDECODE");
+    if (g_defaultHwDecode)
+        qputenv("NT_MEDIA_HWDECODE", g_defaultHwDecode);
+    else
+        qunsetenv("NT_MEDIA_HWDECODE");
     g_world->takePlayed();
     const std::lock_guard<std::mutex> lock(g_logMutex);
     for (const QString &line : g_mediaLog)
@@ -1142,7 +1162,9 @@ void testFfmpegDecoders(const QTemporaryDir &dir) {
     CHECK(software.endsWith(QStringLiteral(", software")));
     CHECK(!formats.isEmpty() && !formats.contains(QVideoFrameFormat::Format_NV12));
 
-    if (QDir(QStringLiteral("/dev/dri")).entryList({QStringLiteral("renderD*")}, QDir::System).isEmpty()) {
+    if (g_defaultHwDecode) {
+        std::printf("SKIP VA-API decoding: the VA-API driver is not clean under AddressSanitizer\n");
+    } else if (QDir(QStringLiteral("/dev/dri")).entryList({QStringLiteral("renderD*")}, QDir::System).isEmpty()) {
         std::printf("SKIP VA-API decoding: no DRM render node\n");
     } else {
         formats.clear();
@@ -1423,6 +1445,8 @@ void testAlsa() {
 } // namespace
 
 int main(int argc, char **argv) {
+    if (g_defaultHwDecode)
+        qputenv("NT_MEDIA_HWDECODE", g_defaultHwDecode);
     QCoreApplication app(argc, argv);
     QTemporaryDir dir;
     FakeWorld world;

@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 
 namespace QtPrivate {
@@ -36,6 +37,9 @@ QString numberToString(double value) {
         if (std::strtod(buf, nullptr) == value)
             break;
     }
+    // Shortest digits, but a whole number is written out (80, not 8e+01), as Qt does below 1e6.
+    if (std::strchr(buf, 'e') && std::fabs(value) < 1e6 && std::floor(value) == value)
+        std::snprintf(buf, sizeof buf, "%.0f", value);
     return QString::fromLatin1(buf);
 }
 
@@ -50,6 +54,8 @@ QString numberToString(float value) {
         if (std::strtof(buf, nullptr) == value)
             break;
     }
+    if (std::strchr(buf, 'e') && std::fabs(value) < 1e6f && std::floor(value) == value)
+        std::snprintf(buf, sizeof buf, "%.0f", static_cast<double>(value));
     return QString::fromLatin1(buf);
 }
 

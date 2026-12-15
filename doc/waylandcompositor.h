@@ -6,6 +6,7 @@
 /*!
     \page nt-waylandcompositor.html
     \title Nt Wayland Compositor
+    \ingroup guides
     \brief Hosting Wayland clients from an Nt application, with the API of Qt Wayland Compositor.
 
     Nt Wayland Compositor makes an application a Wayland display server: other programs, written with any

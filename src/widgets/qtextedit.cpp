@@ -56,16 +56,10 @@ QTextEdit::QTextEdit(QWidget *parent) : QPlainTextEdit(parent), m_document(std::
             [this](bool changed) { setModifiedFlag(changed); });
     connect(this, &QPlainTextEdit::modificationChanged, this,
             [this](bool changed) { m_document->setModified(changed); });
-    // A change of the text that is not one of the document leaves the plain text to show.
-    connect(this, &QPlainTextEdit::textChanged, this, [this] {
-        if (m_adopting)
-            return;
-        m_stale = true;
-        if (m_rich) {
-            m_rich = false;
-            viewport()->unsetCursor();
-            viewport()->update();
-        }
+    // A highlighter on the document: its formats are drawn over the plain text.
+    connect(m_document.get(), &QTextDocument::contentsChange, this, [this](int, int, int) {
+        if (!m_rich)
+            formatsChanged();
     });
     // New contents of the document, set by the program, are shown.
     connect(m_document.get(), &QTextDocument::contentsChanged, this, [this] {
@@ -164,6 +158,18 @@ void QTextEdit::insertHtml(const QString &text) {
     setTextCursor(cursor);
 }
 
+// A change of the text that is not one of the document leaves the plain text to show.
+void QTextEdit::plainTextChanged() {
+    if (m_adopting)
+        return;
+    m_stale = true;
+    if (m_rich) {
+        m_rich = false;
+        viewport()->unsetCursor();
+        viewport()->update();
+    }
+}
+
 // Shows the document as it is now.
 void QTextEdit::adoptDocument() {
     m_adopting = true;
@@ -191,10 +197,11 @@ QTextDocument *QTextEdit::document() const {
     if (m_stale) {
         // The text was edited: the document gets it, without telling the editor to show it.
         auto *self = const_cast<QTextEdit *>(this); // NOLINT(cppcoreguidelines-pro-type-const-cast): a cache
+        // Not stale from here on: a highlighter of the document draws the editor again while it is set.
+        m_stale = false;
         self->m_adopting = true;
         m_document->setPlainText(toPlainText());
         self->m_adopting = false;
-        m_stale = false;
     }
     return m_document.get();
 }

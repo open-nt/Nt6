@@ -269,14 +269,28 @@ void QTextBrowser::showSource(const QUrl &url) {
     const QString contents = text.isValid() ? text.toString() : QString();
     const QString path = file.path().toLower();
     m_pressedLink.clear();
-    if (path.endsWith(QStringLiteral(".md")) || path.endsWith(QStringLiteral(".markdown")))
+    if (path.endsWith(QStringLiteral(".md")) || path.endsWith(QStringLiteral(".markdown"))) {
+        m_sourceType = QTextDocument::MarkdownResource;
         setMarkdown(contents);
-    else if (path.endsWith(QStringLiteral(".html")) || path.endsWith(QStringLiteral(".htm")) ||
-             Qt::mightBeRichText(contents))
+    } else if (path.endsWith(QStringLiteral(".html")) || path.endsWith(QStringLiteral(".htm")) ||
+               Qt::mightBeRichText(contents)) {
+        m_sourceType = QTextDocument::HtmlResource;
         setHtml(contents);
-    else
+    } else {
+        m_sourceType = QTextDocument::UnknownResource;
         setPlainText(contents);
+    }
 }
+
+/*!
+    \fn QTextDocument::ResourceType QTextBrowser::sourceType() const
+    \since 6.3
+
+    Returns what the source was shown as: \c QTextDocument::HtmlResource, \c QTextDocument::MarkdownResource, or
+    \c QTextDocument::UnknownResource for plain text and before a source is set.
+
+    \sa source()
+*/
 
 void QTextBrowser::notifyHistory(bool back, bool fwd) {
     emit historyChanged();

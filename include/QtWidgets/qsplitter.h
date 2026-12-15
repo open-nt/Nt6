@@ -13,8 +13,9 @@ class QSplitterHandle;
 class QSplitter : public QFrame {
     Q_OBJECT
     Q_PROPERTY(Qt::Orientation orientation READ orientation WRITE setOrientation)
-    Q_PROPERTY(bool childrenCollapsible READ childrenCollapsible WRITE setChildrenCollapsible)
+    Q_PROPERTY(bool opaqueResize READ opaqueResize WRITE setOpaqueResize)
     Q_PROPERTY(int handleWidth READ handleWidth WRITE setHandleWidth)
+    Q_PROPERTY(bool childrenCollapsible READ childrenCollapsible WRITE setChildrenCollapsible)
 public:
     explicit QSplitter(QWidget *parent = nullptr);
     explicit QSplitter(Qt::Orientation orientation, QWidget *parent = nullptr);

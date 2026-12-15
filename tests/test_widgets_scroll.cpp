@@ -11,6 +11,7 @@
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qframe.h>
+#include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qlistwidget.h>
 #include <QtWidgets/qheaderview.h>
 #include <QtWidgets/qlabel.h>
@@ -662,6 +663,46 @@ static void testScrollAreaWidget() {
     CHECK(small->pos() == QPoint(0, area.viewport()->height() - 40));
 }
 
+// A widget that grows deep inside nested layouts grows the widgets around it, up to the contents of a resizable scroll
+// area, as in Qt, where invalidating a layout invalidates those up to the window; deleting it all is safe.
+static void testNestedLayoutGrowth() {
+    auto *area = new QScrollArea;
+    area->setWidgetResizable(true);
+    area->resize(200, 150);
+    auto *contents = new QWidget;
+    auto *outer = new QVBoxLayout(contents);
+    auto *box = new QWidget;
+    outer->addWidget(box);
+    outer->addStretch(1);
+    auto *inner = new QVBoxLayout(box);
+    auto *field = new QWidget;
+    field->setFixedHeight(20);
+    inner->addWidget(field);
+    area->setWidget(contents);
+    area->show();
+    QCoreApplication::sendPostedEvents(); // the layouts of the widgets inside too
+    CHECK(field->height() == 20 && area->verticalScrollBar()->maximum() == 0);
+    field->setFixedHeight(400);
+    QCoreApplication::sendPostedEvents(); // the layouts of the widgets inside too
+    CHECK(field->height() == 400);
+    CHECK(box->height() >= 400 && contents->height() > 400);
+    CHECK(area->verticalScrollBar()->maximum() > 0);
+    delete area;
+}
+
+// A typed character outside the BMP (two UTF-16 units, the first a surrogate, which QChar::isPrint() refuses) is
+// printable text: the editors take it.
+static void testTypedEmoji() {
+    const QString emoji = QString::fromUcs4(U"\U0001F600");
+    QPlainTextEdit plain;
+    QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, emoji);
+    QCoreApplication::sendEvent(&plain, &press);
+    CHECK(plain.toPlainText() == emoji);
+    QLineEdit line;
+    QKeyEvent again(QEvent::KeyPress, 0, Qt::NoModifier, emoji);
+    QCoreApplication::sendEvent(&line, &again);
+    CHECK(line.text() == emoji);
+}
 
 static void testHeaderView() {
     QWidget top;
@@ -1898,7 +1939,8 @@ static void testPlainTextEdit() {
     // Wrapping and scrolling
     edit.clear();
     const QString words =
-        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma";
+        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon "
+        "phi chi psi omega";
     edit.setPlainText(words);
     settle(&top);
     CHECK(edit.blockCount() == 1 && edit.horizontalScrollBar()->isHidden());
@@ -1972,15 +2014,26 @@ static void testPlainTextEdit() {
     const QPoint origin = inWindow(view);
     const QPalette pal = edit.palette();
     CHECK(image.pixel(origin + QPoint(view->width() - 3, view->height() - 3)) == pal.color(QPalette::Base).rgb());
-    CHECK(image.pixel(origin + QPoint(4 + 1, 4 + 1)) == pal.color(QPalette::Highlight).rgb());
+    // The glyphs depend on the fonts installed, so look at areas rather than at single pixels.
+    const QRect firstLine(origin + QPoint(4, 4), QSize(24, edit.fontMetrics().height() - 2));
+    const auto countIn = [&image](const QRect &area, QRgb color) {
+        int n = 0;
+        for (int y = area.top(); y <= area.bottom(); ++y) {
+            for (int x = area.left(); x <= area.right(); ++x)
+                n += image.pixel(x, y) == color ? 1 : 0;
+        }
+        return n;
+    };
+    CHECK(countIn(firstLine, pal.color(QPalette::Highlight).rgb()) > firstLine.width() * firstLine.height() / 4);
     edit.moveCursor(QTextCursor::Start);
     image = grab(&top);
-    CHECK(image.pixel(origin + QPoint(4 + 1, 4 + 1)) == pal.color(QPalette::Base).rgb());
+    CHECK(countIn(firstLine, pal.color(QPalette::Highlight).rgb()) == 0);
     const QRect caret = edit.cursorRect();
-    CHECK(image.pixel(origin + QPoint(caret.x(), caret.y() + 3)) == pal.color(QPalette::Text).rgb());
+    const QRect caretLine(origin + QPoint(caret.x(), caret.y() + 1), QSize(1, caret.height() - 2));
+    CHECK(countIn(caretLine, pal.color(QPalette::Text).rgb()) == caretLine.height());
     edit.clearFocus();
     image = grab(&top);
-    CHECK(image.pixel(origin + QPoint(caret.x(), caret.y() + 3)) == pal.color(QPalette::Base).rgb());
+    CHECK(countIn(caretLine, pal.color(QPalette::Text).rgb()) < caretLine.height());
     edit.setEnabled(false);
     image = grab(&top);
     CHECK(image.pixel(origin + QPoint(view->width() - 3, view->height() - 3)) ==
@@ -2014,6 +2067,8 @@ int main(int argc, char **argv) {
     testScrollBar();
     testScrollArea();
     testScrollAreaWidget();
+    testNestedLayoutGrowth();
+    testTypedEmoji();
     testHeaderView();
     testTableWidget();
     testTableToolTips();

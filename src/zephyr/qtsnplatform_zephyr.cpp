@@ -593,7 +593,10 @@ int setLaunchTimeOption(int fd, const QTsnClockData &clock, bool deadlineMode, b
     return zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_TXTIME, &on, sizeof on) == 0 ? 0 : errno;
 }
 
-int setTimestampingOption(int fd, bool software, bool hardware) {
+int setTimestampingOption(int fd, bool software, bool hardware, bool transmitSoftware, bool transmitHardware) {
+    // Zephyr's sockets have no error queue to return transmit timestamps on.
+    if (transmitSoftware || transmitHardware)
+        return ENOTSUP;
     // The driver's timestamps are the only ones; ask for them when either kind is wanted.
     const uint8_t flags = (software || hardware) ? static_cast<uint8_t>(ZSOCK_SOF_TIMESTAMPING_RX_HARDWARE) : 0;
     return zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_TIMESTAMPING, &flags, sizeof flags) == 0 ? 0 : errno;
@@ -610,10 +613,11 @@ qint64 receiveTimestamp(const void *controlMessage) {
     return static_cast<qint64>(t.second) * NanosecondsPerSecond + static_cast<qint64>(t.nanosecond);
 }
 
-int takeLaunchTimeErrors(int fd) {
-    // Zephyr does not report frames dropped for their launch time.
+bool readErrorQueue(int fd, ErrorQueueEntry *entry) {
+    // Zephyr reports neither frames dropped for their launch time nor transmit timestamps.
     ARG_UNUSED(fd);
-    return 0;
+    ARG_UNUSED(entry);
+    return false;
 }
 
 } // namespace QtTsnPrivate

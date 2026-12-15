@@ -110,10 +110,19 @@ QStringList trafficControlCommands(const QTsnConfiguration &configuration);
 int setPriorityOption(int fd, int priority);
 int bindToInterfaceOption(int fd, const QString &name);
 int setLaunchTimeOption(int fd, const QTsnClockData &clock, bool deadlineMode, bool reportErrors);
-int setTimestampingOption(int fd, bool software, bool hardware);
+int setTimestampingOption(int fd, bool software, bool hardware, bool transmitSoftware, bool transmitHardware);
 // The receive timestamp in a control message (a cmsghdr), in nanoseconds, or -1 if it holds none.
 qint64 receiveTimestamp(const void *controlMessage);
-// Counts the frames dropped for their launch time that the socket reported, and clears them.
-int takeLaunchTimeErrors(int fd);
+
+// One message from a socket's error queue.
+struct ErrorQueueEntry {
+    enum Kind { Other, LaunchTimeError, TransmitTimestamp };
+    Kind kind = Other;
+    quint32 id = 0;        // the datagram's number since transmit timestamps were turned on
+    qint64 time = -1;      // when it left, in nanoseconds since the TAI epoch
+    bool hardware = false; // the time is the NIC's
+};
+// Reads the next message from the socket's error queue into `entry`; false when the queue is empty.
+bool readErrorQueue(int fd, ErrorQueueEntry *entry);
 
 } // namespace QtTsnPrivate

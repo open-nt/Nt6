@@ -1057,6 +1057,49 @@ void testUdpSocket() {
     CHECK(sender.takeLaunchTimeErrors() == 0);
     CHECK(!receiver.waitForReadyRead(10));
 
+    // Software transmit timestamps come back on the error queue, numbered from 0, and survive takeLaunchTimeErrors().
+    QTsnUdpSocket stamped;
+    CHECK(stamped.bind(QHostAddress(QHostAddress::LocalHost), 0));
+    CHECK(stamped.setTimestamping(QTsnUdpSocket::SoftwareTransmitTimestamps));
+    CHECK(stamped.timestamping() == QTsnUdpSocket::SoftwareTransmitTimestamps);
+    QTsnUdpSocket::TransmitTimestamp stamps[4];
+    CHECK(stamped.takeTransmitTimestamps(stamps, 4) == 0);
+    const qint64 firstSent = QTsnClock().now();
+    for (int i = 0; i < 3; ++i)
+        CHECK(stamped.writeDatagram(payload.constData(), payload.size(), QHostAddress(QHostAddress::LocalHost),
+                                    receiver.localPort()) == payload.size());
+    CHECK(stamped.lastTransmitId() == 2);
+    CHECK(stamped.takeLaunchTimeErrors() == 0);
+    qsizetype got = 0;
+    for (int attempt = 0; attempt < 200 && got < 3; ++attempt) {
+        got += stamped.takeTransmitTimestamps(stamps + got, 4 - got);
+        if (got < 3)
+            QThread::msleep(5);
+    }
+    CHECK(got == 3);
+    for (qsizetype i = 0; i < got; ++i) {
+        CHECK(stamps[i].id == static_cast<quint32>(i));
+        CHECK(!stamps[i].hardware);
+        CHECK(stamps[i].time >= firstSent - 1000000 && stamps[i].time < QTsnClock().now() + 1000000);
+    }
+    CHECK(stamped.lostTransmitTimestamps() == 0);
+    // Turning them on again numbers the datagrams from 0.
+    CHECK(
+        stamped.setTimestamping(QTsnUdpSocket::SoftwareTransmitTimestamps | QTsnUdpSocket::SoftwareReceiveTimestamps));
+    CHECK(stamped.writeDatagram(payload.constData(), payload.size(), QHostAddress(QHostAddress::LocalHost),
+                                receiver.localPort()) == payload.size());
+    CHECK(stamped.lastTransmitId() == 0);
+    got = 0;
+    for (int attempt = 0; attempt < 200 && got < 1; ++attempt) {
+        got = stamped.takeTransmitTimestamps(stamps, 4);
+        if (!got)
+            QThread::msleep(5);
+    }
+    CHECK(got == 1 && stamps[0].id == 0);
+    while (receiver.readDatagram(buffer, sizeof buffer) >= 0) {
+    }
+    CHECK(QTsnUdpSocket().takeTransmitTimestamps(stamps, 4) == 0);
+
     QTsnUdpSocket clash;
     CHECK(!clash.bind(QHostAddress(QHostAddress::LocalHost), receiver.localPort()));
     CHECK(clash.error() == QTsnUdpSocket::AddressInUseError);

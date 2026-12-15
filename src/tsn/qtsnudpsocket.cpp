@@ -52,12 +52,33 @@ using namespace QtTsnPrivate;
 
     \differences
     This class is part of Nt only; Qt has no TSN support, and QUdpSocket has no launch time.
-    Transmit timestamps are not read. On Linux, software timestamps are converted from the system's
-    real-time clock to TAI. On Zephyr (\c CONFIG_NT_TSN), launch times need a driver with
-    \c ETHERNET_TXTIME, timestamps come from the Ethernet driver's PTP clock (software and hardware
-    receive timestamps are the same there), and takeLaunchTimeErrors() always returns 0, as Zephyr
-    does not report dropped frames.
+    On Linux, software timestamps are converted from the system's real-time clock to TAI. On Zephyr
+    (\c CONFIG_NT_TSN), launch times need a driver with \c ETHERNET_TXTIME, timestamps come from
+    the Ethernet driver's PTP clock (software and hardware receive timestamps are the same there),
+    transmit timestamps are refused with \c UnsupportedError, and takeLaunchTimeErrors() always
+    returns 0, as Zephyr does not report dropped frames.
     \enddifferences
+
+    \section1 Transmit timestamps
+
+    With \c SoftwareTransmitTimestamps or \c HardwareTransmitTimestamps, the kernel reports when
+    each datagram left: the time the driver handed it to the NIC, or the time the NIC put it on the
+    wire by its PTP clock. Use them to check that frames left inside their gate, or to measure how
+    late a launch time was met. The datagrams are numbered from 0 when the option is set;
+    lastTransmitId() gives the number of the last one sent, and takeTransmitTimestamps() returns the
+    times that have arrived, without allocating.
+
+    \code
+    socket.setTimestamping(QTsnUdpSocket::HardwareTransmitTimestamps);
+    socket.writeDatagram(frame, sizeof frame, group, 7000, launch);
+    const quint32 id = socket.lastTransmitId();
+    // Later in the loop:
+    QTsnUdpSocket::TransmitTimestamp stamps[8];
+    const qsizetype n = socket.takeTransmitTimestamps(stamps, 8);
+    for (qsizetype i = 0; i < n; ++i)
+        if (stamps[i].id == id)
+            lateness = stamps[i].time - launch;
+    \endcode
 
     \sa QTsnClock, QTsnConfiguration, QTsnStatistics
 */
@@ -98,6 +119,38 @@ using namespace QtTsnPrivate;
     \value SoftwareReceiveTimestamps The kernel's time of arrival.
     \value HardwareReceiveTimestamps The NIC's time of arrival, by its PTP clock; the interface must have
            hardware timestamping turned on with QTsnInterface::setHardwareTimestamping().
+    \value SoftwareTransmitTimestamps The time the driver handed each datagram to the NIC, for
+           takeTransmitTimestamps(). Not on Zephyr.
+    \value HardwareTransmitTimestamps The time the NIC sent each datagram, by its PTP clock, for
+           takeTransmitTimestamps(); the interface must have hardware timestamping turned on. Not on
+           Zephyr.
+*/
+
+/*!
+    \class QTsnUdpSocket::TransmitTimestamp
+    \inmodule NtTsn
+    \brief The time a datagram left, as takeTransmitTimestamps() returns it.
+*/
+
+/*!
+    \variable QTsnUdpSocket::TransmitTimestamp::id
+    The datagram's number, counted from 0 when transmit timestamps were turned on; see lastTransmitId().
+*/
+
+/*!
+    \variable QTsnUdpSocket::TransmitTimestamp::time
+    When the datagram left, in nanoseconds since the TAI epoch, or -1 if the kernel gave no time.
+*/
+
+/*!
+    \variable QTsnUdpSocket::TransmitTimestamp::hardware
+    \c true if the time is the NIC's, by its PTP clock.
+*/
+
+/*!
+    \variable QTsnUdpSocket::MaximumPendingTimestamps
+    How many transmit timestamps the socket keeps until takeTransmitTimestamps() takes them;
+    later ones are counted by lostTransmitTimestamps().
 */
 
 /*!
@@ -153,6 +206,10 @@ void QTsnUdpSocket::close() {
     m_fd = -1;
     m_clockId = -1;
     m_timestamping = NoTimestamps;
+    m_transmitCount = 0;
+    m_pendingLaunchTimeErrors = 0;
+    m_pendingCount = 0;
+    m_lostTimestamps = 0;
 }
 
 /*!
@@ -243,21 +300,33 @@ bool QTsnUdpSocket::setLaunchTime(const QTsnClock &clock, LaunchTimeOptions opti
 bool QTsnUdpSocket::isLaunchTimeEnabled() const { return m_clockId != -1; }
 
 /*!
-    Asks for the receive timestamps of \a options with each datagram, as readDatagram() returns them.
+    Asks for the timestamps of \a options: receive timestamps come with each datagram, as
+    readDatagram() returns them, and transmit timestamps from takeTransmitTimestamps(). Setting
+    transmit timestamps numbers the datagrams sent from 0 again, and drops the timestamps not yet
+    taken.
 */
 bool QTsnUdpSocket::setTimestamping(TimestampOptions options) {
     if (m_fd < 0)
         return fail(NotBoundError, ENOTCONN, "setTimestamping");
-    const int code = QtTsnPrivate::setTimestampingOption(m_fd, options.testFlag(SoftwareReceiveTimestamps),
-                                                         options.testFlag(HardwareReceiveTimestamps));
+    // The kernel numbers the datagrams from 0 only when it turns the numbering on, so turn it off first.
+    if (m_timestamping & (SoftwareTransmitTimestamps | HardwareTransmitTimestamps))
+        QtTsnPrivate::setTimestampingOption(m_fd, false, false, false, false);
+    m_timestamping = NoTimestamps;
+    const int code = QtTsnPrivate::setTimestampingOption(
+        m_fd, options.testFlag(SoftwareReceiveTimestamps), options.testFlag(HardwareReceiveTimestamps),
+        options.testFlag(SoftwareTransmitTimestamps), options.testFlag(HardwareTransmitTimestamps));
     if (code != 0)
         return fail(UnsupportedError, code, "SO_TIMESTAMPING");
+    drainErrorQueue();
     m_timestamping = options;
+    m_transmitCount = 0;
+    m_pendingCount = 0;
+    m_lostTimestamps = 0;
     return true;
 }
 
 /*!
-    Returns the receive timestamps the socket asks for.
+    Returns the timestamps the socket asks for.
 */
 QTsnUdpSocket::TimestampOptions QTsnUdpSocket::timestamping() const { return m_timestamping; }
 
@@ -302,6 +371,8 @@ qint64 QTsnUdpSocket::writeDatagram(const char *data, qint64 size, const QHostAd
              code, "sendmsg");
         return -1;
     }
+    if (m_timestamping & (SoftwareTransmitTimestamps | HardwareTransmitTimestamps))
+        ++m_transmitCount;
     return static_cast<qint64>(n);
 }
 
@@ -370,7 +441,67 @@ bool QTsnUdpSocket::waitForReadyRead(int msecs) {
     passed or was not valid, and clears them from the socket's error queue. The socket must have
     launch times with \c ReportErrors. Call it from the real-time loop, so the queue does not fill.
 */
-int QTsnUdpSocket::takeLaunchTimeErrors() { return m_fd < 0 ? 0 : QtTsnPrivate::takeLaunchTimeErrors(m_fd); }
+int QTsnUdpSocket::takeLaunchTimeErrors() {
+    drainErrorQueue();
+    const int errors = m_pendingLaunchTimeErrors;
+    m_pendingLaunchTimeErrors = 0;
+    return errors;
+}
+
+// Reads the socket's error queue, keeping the launch-time errors and transmit timestamps for the functions that take
+// them, as both arrive on the one queue.
+void QTsnUdpSocket::drainErrorQueue() {
+    if (m_fd < 0)
+        return;
+    QtTsnPrivate::ErrorQueueEntry entry;
+    while (QtTsnPrivate::readErrorQueue(m_fd, &entry)) {
+        if (entry.kind == QtTsnPrivate::ErrorQueueEntry::LaunchTimeError) {
+            ++m_pendingLaunchTimeErrors;
+        } else if (entry.kind == QtTsnPrivate::ErrorQueueEntry::TransmitTimestamp) {
+            if (m_pendingCount == MaximumPendingTimestamps) {
+                ++m_lostTimestamps;
+                continue;
+            }
+            m_pending[m_pendingCount++] = {entry.id, entry.time, entry.hardware};
+        }
+    }
+}
+
+/*!
+    Returns the number of the last datagram sent since transmit timestamps were turned on, as the
+    id of its TransmitTimestamp will be. The first datagram is 0; the numbers wrap after
+    4294967295. Without transmit timestamps, or before a datagram was sent, the
+    result is meaningless.
+
+    \sa takeTransmitTimestamps()
+*/
+quint32 QTsnUdpSocket::lastTransmitId() const { return m_transmitCount - 1; }
+
+/*!
+    Copies up to \a maxCount transmit timestamps that have arrived into \a timestamps, oldest
+    first, and forgets them. Returns how many were copied. Nothing is allocated, so it can be called
+    from the real-time loop; call it often enough that the socket's
+    store of MaximumPendingTimestamps does not fill. A datagram's timestamp can come after the
+    next datagram is sent, or, if the driver timestamps nothing, never.
+
+    \sa lastTransmitId(), lostTransmitTimestamps(), setTimestamping()
+*/
+qsizetype QTsnUdpSocket::takeTransmitTimestamps(TransmitTimestamp *timestamps, qsizetype maxCount) {
+    drainErrorQueue();
+    const int count = static_cast<int>(qBound<qsizetype>(0, maxCount, m_pendingCount));
+    for (int i = 0; i < count; ++i)
+        timestamps[i] = m_pending[i];
+    for (int i = count; i < m_pendingCount; ++i)
+        m_pending[i - count] = m_pending[i];
+    m_pendingCount -= count;
+    return count;
+}
+
+/*!
+    Returns how many transmit timestamps were dropped because the socket's store was full, since
+    transmit timestamps were turned on.
+*/
+quint64 QTsnUdpSocket::lostTransmitTimestamps() const { return m_lostTimestamps; }
 
 /*!
     Returns the last error.

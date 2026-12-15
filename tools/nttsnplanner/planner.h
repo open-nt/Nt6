@@ -15,9 +15,9 @@ namespace NtTsnPlannerApp {
 // The time a full-size frame of another class takes on the link (1522 bytes and the Ethernet overhead): a window
 // needs this much more, as a guard band, unless frame preemption cuts it short.
 qint64 guardBand(qint64 linkSpeed);
-// The time the longest piece of a preempted frame takes, with fragments of at least `minimumFragmentSize` bytes: the
+// The time the longest piece of a preempted frame takes, with fragments of at least `minFragmentSize` bytes: the
 // fragment itself, its check sequence, the 63 bytes that may be too few to split off, the preamble and the gap.
-qint64 preemptionGuardBand(qint64 linkSpeed, int minimumFragmentSize);
+qint64 preemptionGuardBand(qint64 linkSpeed, int minFragmentSize);
 // The guard band before a window of `trafficClass`: preemptionGuardBand() when frame preemption is on, the class is
 // express and every class that carries no streams (the ones that may be sending when the window opens) is
 // preemptible; otherwise guardBand().

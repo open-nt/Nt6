@@ -64,11 +64,10 @@ QTsnConfiguration richConfiguration() {
     shaper.setOffloaded(true);
     c.setCreditShaper(1, shaper);
     QTsnConfiguration::FramePreemption fp;
-    fp.enabled = true;
+    fp.preemptibleClasses = 0x4;
     fp.verify = false;
     fp.verifyTime = 20;
-    fp.minimumFragmentSize = 188;
-    fp.preemptibleClasses = {2};
+    fp.minFragmentSize = 188;
     c.setFramePreemption(fp);
     return c;
 }
@@ -178,8 +177,7 @@ void testPreemptionPlanning() {
     QTsnConfiguration c = MainWindow::exampleConfiguration();
     CHECK(guardBand(c, 0, 1000) == 12336); // preemption off
     QTsnConfiguration::FramePreemption fp;
-    fp.enabled = true;
-    fp.preemptibleClasses = {2}; // best effort, the class without streams
+    fp.preemptibleClasses = 0x4; // class 2, best effort, the class without streams
     c.setFramePreemption(fp);
     c.setOffload(QTsnConfiguration::FullOffload);
     CHECK(guardBand(c, 0, 1000) == 1176);
@@ -193,11 +191,11 @@ void testPreemptionPlanning() {
         CHECK(s.entries().at(1).interval == 94000); // 92.29 + 1.18 µs
     }
     // With best effort express, its full frames can still run into a window.
-    fp.preemptibleClasses = {1};
+    fp.preemptibleClasses = 0x2;
     c.setFramePreemption(fp);
     CHECK(guardBand(c, 0, 1000) == 12336);
     // A window long enough with preemption is too short without it.
-    fp.preemptibleClasses = {2};
+    fp.preemptibleClasses = 0x4;
     c.setFramePreemption(fp);
     c.setSchedule(s);
     CHECK(!plannerWarnings(c, 1000).join(QLatin1Char('\n')).contains(QStringLiteral("is open")));
@@ -215,8 +213,7 @@ void testPreemptionControls() {
     // Turning it on makes the class without streams preemptible; the example already uses full offload.
     window.preemptionCheck()->setChecked(true);
     QTsnConfiguration::FramePreemption fp = window.configuration().framePreemption();
-    CHECK(fp.enabled);
-    CHECK(fp.preemptibleClasses == QList<int>({2}));
+    CHECK(fp.preemptibleClasses == 0x4U);
     CHECK(window.preemptibleChecks().at(2)->isChecked() && window.preemptibleChecks().at(0)->isEnabled());
     CHECK(window.problems().isEmpty());
     // Preemption is the MAC's work: with software scheduling it is a problem.
@@ -229,11 +226,11 @@ void testPreemptionControls() {
     CHECK(window.problems().isEmpty());
     // The boxes, verification and the fragment size go into the configuration.
     window.preemptibleChecks().at(1)->setChecked(true);
-    CHECK(window.configuration().framePreemption().preemptibleClasses == QList<int>({1, 2}));
+    CHECK(window.configuration().framePreemption().preemptibleClasses == 0x6U);
     window.preemptionVerifyCheck()->setChecked(false);
     CHECK(!window.configuration().framePreemption().verify);
     window.fragmentSizeBox()->setCurrentIndex(2);
-    CHECK(window.configuration().framePreemption().minimumFragmentSize == 188);
+    CHECK(window.configuration().framePreemption().minFragmentSize == 188);
     const QString commands = window.trafficControlText();
     CHECK(commands.contains(QStringLiteral("ethtool --set-mm eth0 pmac-enabled on tx-enabled on verify-enabled off "
                                            "verify-time 10 tx-min-frag-size 188")));
@@ -247,9 +244,9 @@ void testPreemptionControls() {
     window.setConfiguration(four);
     CHECK(window.preemptibleChecks().size() == 4);
     CHECK(!window.preemptibleChecks().at(3)->isChecked());
-    // Off again: the boxes are kept but greyed, and no ethtool command is made.
+    // Off again: no class is preemptible, the boxes are greyed, and no ethtool command is made.
     window.preemptionCheck()->setChecked(false);
-    CHECK(!window.configuration().framePreemption().enabled);
+    CHECK(!window.configuration().framePreemption().preemptibleClasses);
     CHECK(!window.preemptibleChecks().at(1)->isEnabled());
     CHECK(!window.trafficControlText().contains(QStringLiteral("ethtool")));
 }

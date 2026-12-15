@@ -500,18 +500,20 @@ void MainWindow::refreshPreemption() {
         m_preemptibleRow->insertWidget(m_preemptibleRow->count() - 1, box);
         m_preemptibleChecks.append(box);
     }
-    m_preemption->setChecked(fp.enabled);
+    // Preemption is on while any class is preemptible.
+    const bool enabled = fp.preemptibleClasses != 0;
+    m_preemption->setChecked(enabled);
     for (int tc = 0; tc < classes; ++tc) {
-        m_preemptibleChecks.at(tc)->setChecked(fp.preemptibleClasses.contains(tc));
-        m_preemptibleChecks.at(tc)->setEnabled(fp.enabled);
+        m_preemptibleChecks.at(tc)->setChecked(m_config.isPreemptible(tc));
+        m_preemptibleChecks.at(tc)->setEnabled(enabled);
     }
     m_preemptVerify->setChecked(fp.verify);
-    m_preemptVerify->setEnabled(fp.enabled);
-    const int fragment = m_fragmentSize->findData(fp.minimumFragmentSize);
+    m_preemptVerify->setEnabled(enabled);
+    const int fragment = m_fragmentSize->findData(fp.minFragmentSize);
     m_fragmentSize->setCurrentIndex(fragment >= 0 ? fragment : 0);
-    m_fragmentSize->setEnabled(fp.enabled);
+    m_fragmentSize->setEnabled(enabled);
     const qint64 full = guardBand(m_linkSpeed);
-    const qint64 fragmentTime = preemptionGuardBand(m_linkSpeed, fp.minimumFragmentSize);
+    const qint64 fragmentTime = preemptionGuardBand(m_linkSpeed, fp.minFragmentSize);
     m_preemptionNote->setText(
         QStringLiteral("Express classes wait for at most a fragment of a preemptible frame: the guard band before "
                        "their windows drops from %1 to %2 when every class without streams is preemptible. Needs full "
@@ -909,21 +911,24 @@ void MainWindow::settingsChanged() {
     c.setOffload(static_cast<QTsnConfiguration::Offload>(m_offload->currentIndex()));
     c.setTxTimeDelay(static_cast<qint64>(m_txTimeDelay->value()) * 1000);
     QTsnConfiguration::FramePreemption fp = c.framePreemption();
-    fp.enabled = m_preemption->isChecked();
+    const bool enable = m_preemption->isChecked();
     fp.verify = m_preemptVerify->isChecked();
-    fp.minimumFragmentSize = m_fragmentSize->currentData().toInt();
-    fp.preemptibleClasses.clear();
-    for (int tc = 0; tc < m_preemptibleChecks.size() && tc < c.trafficClassCount(); ++tc) {
+    fp.minFragmentSize = m_fragmentSize->currentData().toInt();
+    fp.preemptibleClasses = 0;
+    for (int tc = 0; enable && tc < m_preemptibleChecks.size() && tc < c.trafficClassCount() && tc < 32; ++tc) {
         if (m_preemptibleChecks.at(tc)->isChecked())
-            fp.preemptibleClasses.append(tc);
+            fp.preemptibleClasses |= 1U << tc;
     }
-    // Turning preemption on with no class chosen makes the classes without streams preemptible, as is usual.
-    if (fp.enabled && !m_config.framePreemption().enabled && fp.preemptibleClasses.isEmpty()) {
+    // Preemption is on while a class is preemptible, so turning it on with no class chosen makes the classes without
+    // streams preemptible, as is usual, or else the last class.
+    if (enable && !m_config.framePreemption().preemptibleClasses && !fp.preemptibleClasses) {
         const QList<int> scheduled = scheduledClasses(c);
-        for (int tc = 0; tc < c.trafficClassCount(); ++tc) {
+        for (int tc = 0; tc < c.trafficClassCount() && tc < 32; ++tc) {
             if (!scheduled.contains(tc))
-                fp.preemptibleClasses.append(tc);
+                fp.preemptibleClasses |= 1U << tc;
         }
+        if (!fp.preemptibleClasses && c.trafficClassCount() > 1)
+            fp.preemptibleClasses = 1U << (c.trafficClassCount() - 1);
     }
     c.setFramePreemption(fp);
     QTsnSchedule schedule = c.schedule();

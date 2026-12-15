@@ -13,23 +13,23 @@ qint64 guardBand(qint64 linkSpeed) {
     return (bits * 1000 + linkSpeed - 1) / linkSpeed;
 }
 
-qint64 preemptionGuardBand(qint64 linkSpeed, int minimumFragmentSize) {
+qint64 preemptionGuardBand(qint64 linkSpeed, int minFragmentSize) {
     if (linkSpeed <= 0)
         return 0;
-    const qint64 bits = static_cast<qint64>(minimumFragmentSize + 4 + 63 + 8 + 12) * 8;
+    const qint64 bits = static_cast<qint64>(minFragmentSize + 4 + 63 + 8 + 12) * 8;
     return (bits * 1000 + linkSpeed - 1) / linkSpeed;
 }
 
 qint64 guardBand(const QTsnConfiguration &configuration, int trafficClass, qint64 linkSpeed) {
     const QTsnConfiguration::FramePreemption fp = configuration.framePreemption();
-    if (!fp.enabled || configuration.isPreemptible(trafficClass))
+    if (!fp.preemptibleClasses || configuration.isPreemptible(trafficClass))
         return guardBand(linkSpeed);
     const QList<int> scheduled = scheduledClasses(configuration);
     for (int tc = 0; tc < configuration.trafficClassCount(); ++tc) {
         if (tc != trafficClass && !scheduled.contains(tc) && !configuration.isPreemptible(tc))
             return guardBand(linkSpeed);
     }
-    return preemptionGuardBand(linkSpeed, fp.minimumFragmentSize);
+    return preemptionGuardBand(linkSpeed, fp.minFragmentSize);
 }
 
 qint64 classDemand(const QTsnConfiguration &configuration, int trafficClass, qint64 cycle, qint64 linkSpeed) {
@@ -285,16 +285,12 @@ QString cppHeader(const QTsnConfiguration &c, const QString &function, const QSt
         lines << QStringLiteral("        c.setCreditShaper(%1, shaper);").arg(it.key()) << QStringLiteral("    }");
     }
     const QTsnConfiguration::FramePreemption fp = c.framePreemption();
-    if (fp != QTsnConfiguration::FramePreemption()) {
-        QStringList classes;
-        for (int tc : fp.preemptibleClasses)
-            classes << QString::number(tc);
+    if (fp.preemptibleClasses) {
         lines << QStringLiteral("    QTsnConfiguration::FramePreemption preemption;")
-              << QStringLiteral("    preemption.enabled = %1;").arg(cppBool(fp.enabled))
+              << QStringLiteral("    preemption.preemptibleClasses = 0x%1;").arg(fp.preemptibleClasses, 0, 16)
               << QStringLiteral("    preemption.verify = %1;").arg(cppBool(fp.verify))
+              << QStringLiteral("    preemption.minFragmentSize = %1;").arg(fp.minFragmentSize)
               << QStringLiteral("    preemption.verifyTime = %1;").arg(fp.verifyTime)
-              << QStringLiteral("    preemption.minimumFragmentSize = %1;").arg(fp.minimumFragmentSize)
-              << QStringLiteral("    preemption.preemptibleClasses = {%1};").arg(classes.join(QStringLiteral(", ")))
               << QStringLiteral("    c.setFramePreemption(preemption);");
     }
     if (!c.streams().isEmpty()) {

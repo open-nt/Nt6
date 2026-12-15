@@ -31,11 +31,10 @@ inline QTsnConfiguration richTsnConfiguration() {
         c.setCreditShaper(1, shaper);
     }
     QTsnConfiguration::FramePreemption preemption;
-    preemption.enabled = true;
+    preemption.preemptibleClasses = 0x4;
     preemption.verify = false;
+    preemption.minFragmentSize = 188;
     preemption.verifyTime = 20;
-    preemption.minimumFragmentSize = 188;
-    preemption.preemptibleClasses = {2};
     c.setFramePreemption(preemption);
     QList<QTsnStream> streams;
     {

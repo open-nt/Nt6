@@ -324,6 +324,7 @@ if(TARGET ntbinarycreator AND TARGET ntinstallerbase)
     set(_nt_tool_ntarchivegen NtInstaller)
     set(_nt_tool_ntgltfview NtGltf)
     set(_nt_tool_ntsb NtGui)
+    set(_nt_tool_nttsnplanner NtTsn)
     # ntcast (a test card) and ntdisplayemu (an emulator for testing) stay out of the installer.
     set(_nt_ifw_components Base)
     set(_nt_icon_components MaterialSymbols BrandIcons FontAwesome IconPacks)

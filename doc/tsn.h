@@ -181,5 +181,5 @@
     (802.1Qcc), tools to plan schedules and streams and to watch them run, and a backend for the TSN
     ioctl of the Jetson AGX Orin's \c nvethernet driver.
 
-    \sa {Time-Sensitive Networking Explained}, {Nt Tsn C++ Classes}
+    \sa {Time-Sensitive Networking Explained}, {TSN Concepts}, {Nt Tsn C++ Classes}
 */

@@ -11,9 +11,12 @@
 
     \c nttsnplanner plans the time-sensitive networking of one network interface. It draws one cycle of the gate
     schedule, sizes the schedule from the streams it has to carry, checks the plan as it changes, and opens and saves
-    the JSON that QTsnConfiguration reads on the device. It is built with Nt Widgets and Nt Tsn, so on Linux, and is
-    installed with the other tools (\c nt6-tools). If TSN is new to you, read
-    \l{Time-Sensitive Networking Explained} first.
+    the JSON that QTsnConfiguration reads on the device. It is built with Nt Widgets and Nt Tsn, so on Linux, and has a
+    package of its own, \c nt6-tsnplanner (\c{sudo apt install nt6-tsnplanner} or \c{sudo dnf install
+    nt6-tsnplanner}; see \l{install.html}{Installing Nt}), which puts it in the desktop's menu as Nt TSN Planner; in
+    the installer it is an option under Tools. It needs none of the development files. If TSN is new to you, read
+    \l{Time-Sensitive Networking Explained} first, then \l{TSN Concepts}, which the planner also has built in as its
+    TSN guide.
 
     \image tsn/nttsnplanner.png The TSN Planner: a 1 ms cycle with a window for the control loop, one for the camera and the rest for best effort, the gate control list below it and no problems
 
@@ -28,7 +31,10 @@
         its colour; the darker part of each is what its streams' frames fill, and the share is printed by the class's
         name. The strip above names the entries with their lengths. Drag a line between two entries to move the
         boundary between them, in whole microseconds; the cycle keeps its length. Click an entry to select it in the
-        table, and hover over one to see its gates.
+        table, and hover over one to see its gates. The mouse wheel, \b + and \b - zoom in and out around the
+        pointer, and \b 0 shows the whole cycle again (View > Zoom In, Zoom Out, Whole Cycle, also with Ctrl).
+        Zoomed in, Shift and the wheel or the scroll bar under the rows move along the cycle; zoomed out, the
+        schedule repeats, up to four cycles, with a dashed line where each one starts.
     \li \b{Gate Control List} has a row for each entry: its command (\c set, \c hold or \c release, the last two for
         frame preemption), its interval in microseconds, and a box for each class whose gate it opens.
     \li \b{Streams} lists what the network has to carry: a name, the destination and port, the socket priority, the
@@ -36,7 +42,13 @@
         bandwidth follow from them.
     \li \b{Interface} holds the rest of QTsnConfiguration: the interface, the number of traffic classes, the priority
         map, the queues, who runs the schedule, the cycle time and the base time. The link speed is what the planner
-        works out frame times for; it is not saved.
+        works out frame times for; it is not saved. The priority map is a grid, a row for each class and a column for
+        each socket priority, with a dot in the class each priority goes to: click a cell to move that priority, and
+        the streams that use it, to that class. Priorities that streams use are marked; the text line under the grid
+        holds the same map as tc writes it. The queues are a grid too: a box for how many transmit queues each class
+        has, and a column for each of the card's queues, marked in the colour of the class that owns it; the classes'
+        queues follow on from each other. The card's own number of queues (\c{ethtool -l}) is only for checking, and
+        is not saved: queues past it are marked \b{!} and listed as a problem.
     \li \b{tc Commands} shows the tc(8) commands that install the plan on Linux, as QTsnInterface::apply() does;
         File > Export tc Commands saves them as a shell script.
     \li \b{Problems} lists what QTsnConfiguration::validate() finds, and what the planner finds besides: a stream whose
@@ -44,6 +56,18 @@
         a cycle and may wait between windows longer than its latency limit. Under it, each class's open time and the
         time its frames need.
     \endlist
+
+    \image tsn/nttsnplanner-zoom.png The schedule zoomed in 6.5 times on the first 150 µs of the cycle: the control loop's 14 µs window and the camera's 105 µs window, with the scroll bar under the rows
+
+    \image tsn/nttsnplanner-interface.png The Interface tab, with the priority map and queue grids
+
+    \section1 The TSN guide
+
+    Help > TSN Guide (\b F1) opens a guide to TSN beside the window, at the chapter about the tab that is showing: time
+    and synchronisation, priorities and classes, gates, frame times and guard bands, streams and latency, TSN on Linux,
+    a tutorial that plans a schedule step by step, and a glossary. It is the same course as \l{TSN Concepts}.
+
+    \image tsn/nttsnplanner-guide.png The TSN guide open at its chapter on gates and the gate control list, with the list of chapters beside it
 
     \section1 Sizing a schedule from the streams
 
@@ -78,5 +102,5 @@
     \row \li \c{--grab FILE} \li Save a picture of the window to \c FILE and exit.
     \endtable
 
-    \sa {Using Nt Tsn}, QTsnConfiguration, QTsnSchedule
+    \sa {TSN Concepts}, {Using Nt Tsn}, QTsnConfiguration, QTsnSchedule
 */

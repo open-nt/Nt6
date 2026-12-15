@@ -1,0 +1,66 @@
+<!-- MIT License - see LICENSE -->
+<html><head><title>Priorities, traffic classes and queues</title></head><body>
+<h1>2. Priorities, traffic classes and queues</h1>
+
+<p>Before a schedule can treat control frames differently from video, the network card has to tell them apart. That
+happens in three steps: a frame carries a <b>priority</b>, the priority picks a <b>traffic class</b>, and the class
+owns one or more <b>transmit queues</b>.</p>
+
+<h2>Priority</h2>
+
+<p>On Linux, every packet a program sends has a <b>socket priority</b>, a number from 0 to 15, set with the
+<tt>SO_PRIORITY</tt> socket option (see <a href="linux.html">TSN on Linux</a>). On the wire, a VLAN-tagged frame
+carries a 3-bit <b>PCP</b> (Priority Code Point, 0 to 7) in its tag, so that switches can sort it too. A VLAN
+interface's <i>egress QoS map</i> turns socket priorities into PCP values.</p>
+
+<p>In the planner, each stream has a <b>Priority</b> on the <b>Streams</b> tab: the socket priority its
+program uses.</p>
+
+<h2>Traffic classes</h2>
+
+<p>A <b>traffic class</b> is a group of frames that are scheduled the same way. IEEE 802.1Q allows up to eight per
+port. Each class has its own gate in the schedule (see <a href="gates.html">Gates</a>), its own row in the
+planner's schedule view, and its own colour. Use few classes: typically one for each kind of time-critical traffic,
+and one for everything else ("best effort").</p>
+
+<p>Set the number of classes with <b>Traffic classes</b> on the <b>Interface</b> tab.</p>
+
+<h2>The priority map</h2>
+
+<p>The <b>priority map</b> says which class each priority belongs to: sixteen numbers, the class of priority 0, of
+priority 1, and so on to 15. With three classes, a typical map is</p>
+
+<pre>2 2 2 0 1 2 2 2 2 2 2 2 2 2 2 2</pre>
+
+<p>which puts priority 3 in class 0, priority 4 in class 1 and everything else in class 2. A stream's class is not
+something you set on the stream: it follows from its priority and the map. To move a stream to another class, change
+its priority, or change where its priority goes in the map.</p>
+
+<p>On the <b>Interface</b> tab the map is a grid: a row for each class, a column for each priority, and a dot in
+the class each priority goes to. Click a cell to move that priority to that class. Columns marked • are
+priorities your streams use; hover over a cell to see which streams. The text line underneath holds the same map, in
+the form the tc command uses.</p>
+
+<p>Several priorities may share a class, but one priority cannot be in two classes. Keep the classes that carry
+critical streams for the priorities those streams use, and leave all the other priorities in the best-effort
+class, so that nothing else sneaks into a critical window.</p>
+
+<h2>Queues</h2>
+
+<p>A network card has several <b>transmit queues</b> (an Intel i225, for example, has four). Each class is given a
+range of them, written <tt>count@offset</tt>: <tt>1@0 1@1 2@2</tt> gives class 0 queue 0, class 1 queue 1, and class 2
+queues 2 and 3. A class needs at least one queue, and the ranges must not overlap. See how many queues a card has with
+<tt>ethtool -l eth0</tt>.</p>
+
+<p>On the <b>Interface</b> tab, <b>Queues</b> is a grid with a row for each class: set how many queues the class has
+in its box, and the columns show which of the card's queues it owns, in the class's colour. The classes' queues always
+follow on from each other, as Linux requires, so changing one class's count moves the ones after it. Set <b>The card
+has … transmit queues</b> to what <tt>ethtool -l</tt> reports; if the classes need more, the queues past the card's
+are marked <b>!</b> and the Problems list says so. That number is only for checking, and is not saved in the plan.
+The text line underneath holds the same queues in the <tt>count@offset</tt> form the tc command uses.</p>
+
+<p>Giving a class more than one queue helps when several programs or threads send its traffic, since each can have
+a queue of its own. One queue per class is enough to begin with.</p>
+
+<p><i>Next:</i> <a href="gates.html">Gates and the gate control list</a></p>
+</body></html>

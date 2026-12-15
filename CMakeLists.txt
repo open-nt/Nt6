@@ -2408,17 +2408,23 @@ endif()
 # Widgets and Nt Tsn, so Linux only). Its window is tested on the offscreen platform.
 if(TARGET NtWidgets AND TARGET NtTsn AND NOT NT_ZEPHYR)
     set(NT_TSNPLANNER_APP_SOURCES tools/nttsnplanner/mainwindow.cpp tools/nttsnplanner/planner.cpp
-        tools/nttsnplanner/scheduleview.cpp)
+        tools/nttsnplanner/scheduleview.cpp tools/nttsnplanner/guidewindow.cpp)
+    # The TSN guide (Help > TSN Guide), compiled in.
+    file(GLOB _nt_tsnplanner_guide CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/guide/*.html)
     add_executable(nttsnplanner tools/nttsnplanner/main.cpp ${NT_TSNPLANNER_APP_SOURCES})
     target_include_directories(nttsnplanner PRIVATE tools/nttsnplanner)
     target_compile_definitions(nttsnplanner PRIVATE NT_VERSION_STRING="${NT_VERSION}")
     target_link_libraries(nttsnplanner PRIVATE NtWidgets NtTsn)
+    nt_add_resources(nttsnplanner nttsnplannerguide PREFIX /nttsnplanner/guide
+        BASE ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/guide FILES ${_nt_tsnplanner_guide})
     nt_set_compile_options(nttsnplanner)
     nt_enable_automoc(nttsnplanner)
     if(NT_BUILD_TESTS)
         add_executable(nt_tsnplanner_app_tests tests/test_tsnplanner_app.cpp ${NT_TSNPLANNER_APP_SOURCES})
         target_include_directories(nt_tsnplanner_app_tests PRIVATE tools/nttsnplanner)
         target_link_libraries(nt_tsnplanner_app_tests PRIVATE NtWidgets NtTsn)
+        nt_add_resources(nt_tsnplanner_app_tests nttsnplannerguidetests PREFIX /nttsnplanner/guide
+            BASE ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/guide FILES ${_nt_tsnplanner_guide})
         add_test(NAME nt_tsnplanner_app_tests COMMAND nt_tsnplanner_app_tests)
         set_tests_properties(nt_tsnplanner_app_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
         nt_set_compile_options(nt_tsnplanner_app_tests)

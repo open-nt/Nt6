@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Nt TSN Planner
+GenericName=TSN Schedule Planner
+Comment=Plan the gate schedule, traffic classes and streams of a time-sensitive network interface
+Exec=nttsnplanner %F
+Icon=nttsnplanner
+Terminal=false
+Categories=Development;Qt;
+Keywords=tsn;time-sensitive networking;taprio;802.1Qbv;gate control list;ethernet;schedule;
+StartupWMClass=nttsnplanner

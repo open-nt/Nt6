@@ -20,6 +20,7 @@ class QTableWidgetItem;
 
 namespace NtTsnPlannerApp {
 
+class GuideWindow;
 class ScheduleView;
 
 class MainWindow : public QMainWindow {
@@ -48,7 +49,25 @@ public:
     ScheduleView *scheduleView() const { return m_view; }
     QTableWidget *entriesTable() const { return m_entries; }
     QTableWidget *streamsTable() const { return m_streams; }
+    // The priority map as a grid on the Interface tab: a row for each class, a column for each priority, a dot where
+    // the priority goes; a click in another row moves the priority to that class.
+    QTableWidget *priorityMapGrid() const { return m_mapGrid; }
+    // The queues as a grid on the Interface tab: a row for each class, with a box for how many transmit queues it has
+    // and a column for each queue of the card, marked in the colour of the class that owns it. The classes' queues
+    // follow on from each other, as taprio and mqprio need.
+    QTableWidget *queueGrid() const { return m_queueGrid; }
+    // Sets how many queues of class `trafficClass` has, and packs the classes' queues one after another.
+    void setQueueCount(int trafficClass, int count);
+    // How many transmit queues the card has (ethtool -l); more in the plan is a problem. Not saved, like the link speed.
+    int cardQueues() const { return m_cardQueueCount; }
+    void setCardQueues(int count);
     QTabWidget *tabs() const { return m_tabs; }
+
+    // Opens the TSN guide (Help > TSN Guide, F1) at `chapter` ("gates.html"), or, if empty, at the chapter about the
+    // tab that is showing. Returns the guide's window, which stays open beside the planner.
+    GuideWindow *showGuide(const QString &chapter = QString());
+    // The chapter about the tab that is showing.
+    QString chapterForCurrentTab() const;
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -65,6 +84,9 @@ private:
     void entryChanged(QTableWidgetItem *item);
     void streamChanged(QTableWidgetItem *item);
     void settingsChanged();
+    void refreshMapGrid();
+    void refreshQueueGrid();
+    void mapCellClicked(int row, int column);
     void addEntry();
     void removeEntry();
     void addStream();
@@ -90,13 +112,18 @@ private:
     QLineEdit *m_interface = nullptr;
     QSpinBox *m_classes = nullptr;
     QLineEdit *m_priorityMap = nullptr;
+    QTableWidget *m_mapGrid = nullptr;
     QLineEdit *m_queues = nullptr;
+    QTableWidget *m_queueGrid = nullptr;
+    QSpinBox *m_cardQueues = nullptr;
+    int m_cardQueueCount = 4;
     QComboBox *m_offload = nullptr;
     QSpinBox *m_txTimeDelay = nullptr;
     QSpinBox *m_cycleTime = nullptr;
     QLineEdit *m_baseTime = nullptr;
     QSpinBox *m_linkSpeedBox = nullptr;
     QLabel *m_summary = nullptr;
+    GuideWindow *m_guide = nullptr;
 };
 
 } // namespace NtTsnPlannerApp

@@ -805,6 +805,53 @@ void testImages() {
     CHECK(again.toPlainText() == written.toPlainText());
 }
 
+// Tables share out the width as in Qt: cells that fit stay on one line, and long cells wrap inside their column
+// rather than run past the text width.
+void testTableWrapping() {
+    const QString longText = QStringLiteral(
+        "Opens and closes a gate in front of each traffic class on a repeating timetable, so that critical frames find "
+        "the link free, and <a href=\"end.html\">the end</a>");
+    QTextDocument document;
+    document.setTextWidth(300);
+    // Short cells: one line a row, as tall as a paragraph.
+    document.setHtml(QStringLiteral("<table border=\"1\"><tr><td>a</td><td>b</td></tr></table>"));
+    const qreal oneLine = document.documentLayout()->blockBoundingRect(document.firstBlock()).height();
+    CHECK(oneLine > 0);
+    // A long cell wraps: the row grows taller, and nothing, border or text, is drawn past the text width.
+    document.setHtml(QStringLiteral("<table border=\"1\"><tr><td>IEEE 802.1Qbv</td><td>") + longText +
+                     QStringLiteral("</td></tr></table>"));
+    const QRectF row = document.documentLayout()->blockBoundingRect(document.firstBlock());
+    CHECK(row.height() > 2 * oneLine);
+    CHECK(document.size().width() <= 300);
+    const QImage image = render(document, 600, 400);
+    int beyond = 0;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 302; x < image.width(); ++x)
+            if ((image.pixel(x, y) & 0x00ffffffU) != 0x00ffffffU)
+                ++beyond;
+    CHECK(beyond == 0);
+    CHECK(inked(image) > 0); // the borders, at least
+    // The text is still the row's: tabs between the cells, and the link at the end of the long cell is found where it
+    // was wrapped to, inside the width.
+    CHECK(document.toPlainText().startsWith(QStringLiteral("IEEE 802.1Qbv\tOpens and closes")));
+    if (fontsDraw()) {
+        bool found = false;
+        for (qreal y = row.top(); y < row.bottom() && !found; y += 2)
+            for (qreal x = 0; x < 300 && !found; x += 3)
+                found = document.documentLayout()->anchorAt(QPointF(x, y)) == QStringLiteral("end.html");
+        CHECK(found);
+    }
+    // The short column keeps its longest word whole: its cell is one line, so the row's height is the long cell's.
+    document.setHtml(QStringLiteral("<table border=\"1\"><tr><td>IEEE 802.1Qbv</td></tr></table>"));
+    CHECK(document.documentLayout()->blockBoundingRect(document.firstBlock()).height() == oneLine);
+    // Without a text width nothing wraps: the document is as wide as the cells.
+    QTextDocument unwrapped;
+    unwrapped.setHtml(QStringLiteral("<table border=\"1\"><tr><td>IEEE 802.1Qbv</td><td>") + longText +
+                      QStringLiteral("</td></tr></table>"));
+    CHECK(unwrapped.documentLayout()->blockBoundingRect(unwrapped.firstBlock()).height() == oneLine);
+    CHECK(!fontsDraw() || unwrapped.size().width() > 300);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -814,6 +861,7 @@ int main(int argc, char **argv) {
     testPlainDocument();
     testHtml();
     testHtmlRoundTrip();
+    testTableWrapping();
     testHelpers();
     testImages();
     if (g_failures == 0)

@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include "mainwindow.h"
 
+#include "guidewindow.h"
+
 #include "planner.h"
 #include "scheduleview.h"
 
@@ -8,6 +10,7 @@
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qsavefile.h>
 #include <QtGui/qevent.h>
+#include <QtGui/qfontmetrics.h>
 #include <QtGui/qkeysequence.h>
 #include <QtTsn/qtsninterface.h>
 #include <QtWidgets/qboxlayout.h>
@@ -22,6 +25,7 @@
 #include <QtWidgets/qmenubar.h>
 #include <QtWidgets/qmessagebox.h>
 #include <QtWidgets/qplaintextedit.h>
+#include <QtWidgets/qscrollarea.h>
 #include <QtWidgets/qspinbox.h>
 #include <QtWidgets/qsplitter.h>
 #include <QtWidgets/qstatusbar.h>
@@ -34,6 +38,7 @@ namespace NtTsnPlannerApp {
 namespace {
 
 enum EntryColumn { CommandColumn, IntervalColumn, FirstClassColumn };
+constexpr int PriorityCount = 16; // socket priorities 0 to 15, the columns of the priority map grid
 enum StreamColumn {
     NameColumn,
     DestinationColumn,
@@ -129,7 +134,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_tabs = new QTabWidget;
     m_tabs->addTab(m_entries, QStringLiteral("Gate Control List"));
     m_tabs->addTab(m_streams, QStringLiteral("Streams"));
-    m_tabs->addTab(buildSettings(), QStringLiteral("Interface"));
+    // The settings scroll when the tab is shorter than they are, as with many traffic classes in the priority map grid,
+    // rather than being squeezed on top of each other.
+    auto *settings = new QScrollArea;
+    settings->setWidget(buildSettings());
+    settings->setWidgetResizable(true);
+    settings->setFrameShape(QFrame::NoFrame);
+    m_tabs->addTab(settings, QStringLiteral("Interface"));
     m_tabs->addTab(m_commands, QStringLiteral("tc Commands"));
 
     auto *side = new QWidget;
@@ -154,6 +165,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setCentralWidget(main);
 
     buildMenus();
+    m_view->setFocus(); // so that + and - zoom from the start
 
     connect(m_entries, &QTableWidget::itemChanged, this, &MainWindow::entryChanged);
     connect(m_streams, &QTableWidget::itemChanged, this, &MainWindow::streamChanged);
@@ -171,7 +183,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     });
 
     resize(1180, 760);
-    statusBar()->showMessage(QStringLiteral("Drag the lines between entries to move their boundaries."));
+    statusBar()->showMessage(QStringLiteral(
+        "Drag the lines between entries to move their boundaries; the wheel zooms. F1 opens the TSN guide."));
     setConfiguration(exampleConfiguration());
     m_modified = false;
     updateTitle();
@@ -208,8 +221,52 @@ QWidget *MainWindow::buildSettings() {
     m_priorityMap = new QLineEdit;
     m_priorityMap->setToolTip(
         QStringLiteral("The traffic class of each socket priority, 0 to 15, separated by spaces"));
+    m_mapGrid = new QTableWidget(0, PriorityCount);
+    m_mapGrid->setSelectionMode(QAbstractItemView::NoSelection);
+    m_mapGrid->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_mapGrid->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_mapGrid->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_mapGrid->setToolTip(QStringLiteral("Click a cell to move that priority to that class"));
+    connect(m_mapGrid, &QTableWidget::cellClicked, this, &MainWindow::mapCellClicked);
+    auto *mapBox = new QWidget;
+    auto *mapLayout = new QVBoxLayout(mapBox);
+    mapLayout->setContentsMargins(0, 0, 0, 0);
+    mapLayout->addWidget(m_mapGrid, 0, Qt::AlignLeft);
+    auto *mapNote = new QLabel(QStringLiteral("Columns are socket priorities; • marks one a stream uses. Click a "
+                                              "cell to move its priority to that class."));
+    mapNote->setWordWrap(true);
+    mapNote->setObjectName(QStringLiteral("priorityMapNote"));
+    mapLayout->addWidget(mapNote);
+    mapLayout->addWidget(m_priorityMap);
     m_queues = new QLineEdit;
     m_queues->setToolTip(QStringLiteral("The queues of each class as count@offset, such as 1@0 1@1 2@2"));
+    m_queueGrid = new QTableWidget;
+    m_queueGrid->setSelectionMode(QAbstractItemView::NoSelection);
+    m_queueGrid->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_queueGrid->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_queueGrid->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_cardQueues = new QSpinBox;
+    m_cardQueues->setRange(1, 64);
+    m_cardQueues->setValue(m_cardQueueCount);
+    m_cardQueues->setToolTip(
+        QStringLiteral("The card's transmit queues, as ethtool -l shows them (an Intel i210, i225 or "
+                       "i226 has 4); it is not saved"));
+    connect(m_cardQueues, &QSpinBox::valueChanged, this, [this](int count) { setCardQueues(count); });
+    auto *queueBox = new QWidget;
+    auto *queueLayout = new QVBoxLayout(queueBox);
+    queueLayout->setContentsMargins(0, 0, 0, 0);
+    queueLayout->addWidget(m_queueGrid, 0, Qt::AlignLeft);
+    auto *cardRow = new QHBoxLayout;
+    cardRow->addWidget(new QLabel(QStringLiteral("The card has")));
+    cardRow->addWidget(m_cardQueues);
+    cardRow->addWidget(new QLabel(QStringLiteral("transmit queues (ethtool -l).")));
+    cardRow->addStretch(1);
+    queueLayout->addLayout(cardRow);
+    auto *queueNote = new QLabel(QStringLiteral("Set how many queues each class has; they follow on from each other. "
+                                                "A class's frames go out through its queues."));
+    queueNote->setWordWrap(true);
+    queueLayout->addWidget(queueNote);
+    queueLayout->addWidget(m_queues);
     m_offload = new QComboBox;
     m_offload->addItems(
         {QStringLiteral("Software scheduling"), QStringLiteral("TxTime assist"), QStringLiteral("Full offload")});
@@ -228,8 +285,11 @@ QWidget *MainWindow::buildSettings() {
     m_linkSpeedBox->setToolTip(QStringLiteral("The speed the planner works out frame times for; it is not saved"));
     form->addRow(QStringLiteral("Interface:"), m_interface);
     form->addRow(QStringLiteral("Traffic classes:"), m_classes);
-    form->addRow(QStringLiteral("Priority map:"), m_priorityMap);
-    form->addRow(QStringLiteral("Queues:"), m_queues);
+    // The grid is sixteen columns wide: it takes the whole width of the tab, under its label.
+    form->addRow(new QLabel(QStringLiteral("Priority map:")));
+    form->addRow(mapBox);
+    form->addRow(new QLabel(QStringLiteral("Queues:")));
+    form->addRow(queueBox);
     form->addRow(QStringLiteral("Offload:"), m_offload);
     form->addRow(QStringLiteral("TxTime delay:"), m_txTimeDelay);
     form->addRow(QStringLiteral("Cycle time:"), m_cycleTime);
@@ -270,8 +330,44 @@ void MainWindow::buildMenus() {
     QMenu *streams = menuBar()->addMenu(QStringLiteral("S&treams"));
     streams->addAction(QStringLiteral("&Add Stream"), this, &MainWindow::addStream);
     streams->addAction(QStringLiteral("&Remove Stream"), this, &MainWindow::removeStream);
+    QMenu *view = menuBar()->addMenu(QStringLiteral("&View"));
+    QAction *zoomIn = view->addAction(QStringLiteral("Zoom &In"), m_view, &ScheduleView::zoomIn);
+    zoomIn->setShortcut(QKeySequence::ZoomIn);
+    QAction *zoomOut = view->addAction(QStringLiteral("Zoom &Out"), m_view, &ScheduleView::zoomOut);
+    zoomOut->setShortcut(QKeySequence::ZoomOut);
+    QAction *wholeCycle = view->addAction(QStringLiteral("&Whole Cycle"), m_view, &ScheduleView::resetZoom);
+    wholeCycle->setShortcut(QKeySequence(QStringLiteral("Ctrl+0")));
+    QMenu *help = menuBar()->addMenu(QStringLiteral("&Help"));
+    QAction *guide = help->addAction(QStringLiteral("&TSN Guide"), this, [this] { showGuide(); });
+    guide->setShortcut(QKeySequence::HelpContents);
+    help->addAction(QStringLiteral("&Tutorial: Planning a Schedule"), this,
+                    [this] { showGuide(QStringLiteral("tutorial.html")); });
+    help->addAction(QStringLiteral("&Glossary"), this, [this] { showGuide(QStringLiteral("glossary.html")); });
     bar->addSeparator();
     bar->addAction(size);
+    bar->addSeparator();
+    bar->addAction(guide);
+}
+
+QString MainWindow::chapterForCurrentTab() const {
+    QWidget *tab = m_tabs->currentWidget();
+    if (tab == m_entries)
+        return QStringLiteral("gates.html");
+    if (tab == m_streams)
+        return QStringLiteral("streams.html");
+    if (tab == m_commands)
+        return QStringLiteral("linux.html");
+    return QStringLiteral("classes.html"); // the Interface tab: classes, the priority map and queues
+}
+
+GuideWindow *MainWindow::showGuide(const QString &chapter) {
+    if (!m_guide)
+        m_guide = new GuideWindow(this);
+    m_guide->showChapter(chapter.isEmpty() ? chapterForCurrentTab() : chapter);
+    m_guide->show();
+    m_guide->raise();
+    m_guide->activateWindow();
+    return m_guide;
 }
 
 void MainWindow::setConfiguration(const QTsnConfiguration &configuration) {
@@ -331,10 +427,12 @@ void MainWindow::refresh() {
     for (int tc : m_config.priorityMap())
         map << QString::number(tc);
     m_priorityMap->setText(map.join(QLatin1Char(' ')));
+    refreshMapGrid();
     QStringList queues;
     for (const QTsnConfiguration::QueueRange &q : m_config.queues())
         queues << QStringLiteral("%1@%2").arg(q.count).arg(q.offset);
     m_queues->setText(queues.join(QLatin1Char(' ')));
+    refreshQueueGrid();
     m_offload->setCurrentIndex(static_cast<int>(m_config.offload()));
     m_txTimeDelay->setValue(static_cast<int>(m_config.txTimeDelay() / 1000));
     m_txTimeDelay->setEnabled(m_config.offload() == QTsnConfiguration::TxTimeAssist);
@@ -373,6 +471,11 @@ QStringList MainWindow::problems() const {
     QStringList all = m_config.validate();
     all << plannerWarnings(m_config, m_linkSpeed);
     all.removeAll(QStringLiteral("no interface"));
+    int used = 0;
+    for (const QTsnConfiguration::QueueRange &q : m_config.queues())
+        used = qMax(used, q.offset + q.count);
+    if (used > m_cardQueueCount)
+        all << QStringLiteral("the traffic classes use %1 queues; the card has %2").arg(used).arg(m_cardQueueCount);
     if (m_config.interfaceName().isEmpty())
         all.prepend(QStringLiteral("no interface name"));
     return all;
@@ -520,6 +623,175 @@ void MainWindow::streamChanged(QTableWidgetItem *item) {
         bw->setText(QString::number(static_cast<double>(s.bandwidth()) / 1e6, 'f', 1));
     m_updating = false;
     refreshDerived();
+}
+
+void MainWindow::refreshMapGrid() {
+    const int classes = m_config.trafficClassCount();
+    const QList<int> map = m_config.priorityMap();
+    const QList<QTsnStream> streams = m_config.streams();
+    const bool updating = m_updating;
+    m_updating = true;
+    m_mapGrid->setRowCount(classes);
+    QStringList rows;
+    for (int tc = 0; tc < classes; ++tc)
+        rows << QStringLiteral("Class %1").arg(tc);
+    m_mapGrid->setVerticalHeaderLabels(rows);
+    QStringList columns;
+    for (int prio = 0; prio < PriorityCount; ++prio) {
+        // The streams that send with this priority, for the header mark and the tooltips.
+        QStringList users;
+        for (const QTsnStream &s : streams)
+            if (s.priority() == prio)
+                users << s.name();
+        columns << (users.isEmpty() ? QString::number(prio) : QStringLiteral("%1•").arg(prio));
+        const int mapped = prio < map.size() ? map.at(prio) : -1;
+        for (int tc = 0; tc < classes; ++tc) {
+            auto *item = new QTableWidgetItem;
+            item->setTextAlignment(Qt::AlignCenter);
+            QString tip = QStringLiteral("Priority %1").arg(prio);
+            if (tc == mapped) {
+                item->setText(QStringLiteral("●"));
+                item->setForeground(ScheduleView::classColor(tc));
+                item->setBackground(tint(tc));
+                tip += QStringLiteral(" goes to class %1").arg(tc);
+            } else {
+                tip += QStringLiteral(": click to move it to class %1").arg(tc);
+            }
+            if (!users.isEmpty())
+                tip += QStringLiteral("\nUsed by %1").arg(users.join(QLatin1String(", ")));
+            item->setToolTip(tip);
+            m_mapGrid->setItem(tc, prio, item);
+        }
+    }
+    m_mapGrid->setHorizontalHeaderLabels(columns);
+    // Small square cells, and the grid exactly as big as its cells, so that every class shows without scrolling.
+    const QFontMetrics fm = m_mapGrid->fontMetrics();
+    const int CellWidth = qMax(24, fm.horizontalAdvance(QStringLiteral("15•")) + 10);
+    const int CellHeight = qMax(22, fm.height() + 8);
+    m_mapGrid->horizontalHeader()->setStretchLastSection(false);
+    for (int prio = 0; prio < PriorityCount; ++prio)
+        m_mapGrid->setColumnWidth(prio, CellWidth);
+    for (int tc = 0; tc < classes; ++tc)
+        m_mapGrid->setRowHeight(tc, CellHeight);
+    // As big as the sections really are, whatever the style made of the sizes asked for.
+    const int frame = 2 * m_mapGrid->frameWidth();
+    m_mapGrid->setFixedSize(
+        m_mapGrid->verticalHeader()->sizeHint().width() + m_mapGrid->horizontalHeader()->length() + frame,
+        m_mapGrid->horizontalHeader()->sizeHint().height() + m_mapGrid->verticalHeader()->length() + frame);
+    m_updating = updating;
+}
+
+void MainWindow::refreshQueueGrid() {
+    const int classes = m_config.trafficClassCount();
+    const QList<QTsnConfiguration::QueueRange> queues = m_config.queues();
+    int used = 0;
+    for (const QTsnConfiguration::QueueRange &q : queues)
+        used = qMax(used, q.offset + q.count);
+    const int columns = qMax(m_cardQueueCount, used);
+    const bool updating = m_updating;
+    m_updating = true;
+    m_queueGrid->setRowCount(classes);
+    m_queueGrid->setColumnCount(1 + columns);
+    QStringList rows;
+    for (int tc = 0; tc < classes; ++tc)
+        rows << QStringLiteral("Class %1").arg(tc);
+    m_queueGrid->setVerticalHeaderLabels(rows);
+    QStringList headers{QStringLiteral("Queues")};
+    for (int q = 0; q < columns; ++q)
+        headers << (q < m_cardQueueCount ? QString::number(q) : QStringLiteral("%1!").arg(q));
+    m_queueGrid->setHorizontalHeaderLabels(headers);
+    for (int tc = 0; tc < classes; ++tc) {
+        const QTsnConfiguration::QueueRange range = queues.value(tc, {0, -1});
+        // The spin boxes stay from one refresh to the next: one may be what is calling.
+        auto *count = qobject_cast<QSpinBox *>(m_queueGrid->cellWidget(tc, 0));
+        if (!count) {
+            count = new QSpinBox;
+            count->setRange(1, 16);
+            count->setToolTip(QStringLiteral("How many transmit queues class %1 has").arg(tc));
+            connect(count, &QSpinBox::valueChanged, this, [this, tc](int value) {
+                if (!m_updating)
+                    setQueueCount(tc, value);
+            });
+            m_queueGrid->setCellWidget(tc, 0, count);
+        }
+        count->setValue(qMax(1, range.count));
+        for (int q = 0; q < columns; ++q) {
+            auto *item = new QTableWidgetItem;
+            item->setTextAlignment(Qt::AlignCenter);
+            const bool owned = q >= range.offset && q < range.offset + range.count;
+            QString tip = QStringLiteral("Queue %1").arg(q);
+            if (owned) {
+                item->setText(QStringLiteral("●"));
+                item->setForeground(ScheduleView::classColor(tc));
+                item->setBackground(tint(tc));
+                tip += QStringLiteral(" carries class %1").arg(tc);
+            }
+            if (q >= m_cardQueueCount)
+                tip += QStringLiteral("; the card has only %1 queues").arg(m_cardQueueCount);
+            item->setToolTip(tip);
+            m_queueGrid->setItem(tc, 1 + q, item);
+        }
+    }
+    const QFontMetrics fm = m_queueGrid->fontMetrics();
+    const int cellWidth = qMax(24, fm.horizontalAdvance(QStringLiteral("15!")) + 10);
+    m_queueGrid->horizontalHeader()->setStretchLastSection(false);
+    m_queueGrid->setColumnWidth(0, qMax(80, fm.horizontalAdvance(QStringLiteral("Queues")) + 60));
+    for (int q = 0; q < columns; ++q)
+        m_queueGrid->setColumnWidth(1 + q, cellWidth);
+    for (int tc = 0; tc < classes; ++tc)
+        m_queueGrid->setRowHeight(tc, qMax(fm.height() + 10, m_queueGrid->cellWidget(tc, 0)->sizeHint().height()));
+    const int frame = 2 * m_queueGrid->frameWidth();
+    m_queueGrid->setFixedSize(
+        m_queueGrid->verticalHeader()->sizeHint().width() + m_queueGrid->horizontalHeader()->length() + frame,
+        m_queueGrid->horizontalHeader()->sizeHint().height() + m_queueGrid->verticalHeader()->length() + frame);
+    m_updating = updating;
+}
+
+void MainWindow::setQueueCount(int trafficClass, int count) {
+    QList<QTsnConfiguration::QueueRange> queues = m_config.queues();
+    if (trafficClass < 0 || trafficClass >= m_config.trafficClassCount() || count < 1)
+        return;
+    while (queues.size() < m_config.trafficClassCount())
+        queues.append({1, 0});
+    queues[trafficClass].count = count;
+    // One after another, as taprio and mqprio need.
+    int offset = 0;
+    for (QTsnConfiguration::QueueRange &q : queues) {
+        q.count = qMax(1, q.count);
+        q.offset = offset;
+        offset += q.count;
+    }
+    if (queues == m_config.queues())
+        return;
+    m_config.setQueues(queues);
+    m_modified = true;
+    updateTitle();
+    refresh();
+}
+
+void MainWindow::setCardQueues(int count) {
+    if (count == m_cardQueueCount || count < 1)
+        return;
+    m_cardQueueCount = count;
+    if (m_cardQueues->value() != count)
+        m_cardQueues->setValue(count);
+    refreshQueueGrid();
+    refreshDerived();
+}
+
+void MainWindow::mapCellClicked(int row, int column) {
+    if (m_updating || row < 0 || row >= m_config.trafficClassCount() || column < 0 || column >= PriorityCount)
+        return;
+    QList<int> map = m_config.priorityMap();
+    while (map.size() < PriorityCount)
+        map.append(0);
+    if (map.at(column) == row)
+        return;
+    map[column] = row;
+    m_config.setPriorityMap(map);
+    m_modified = true;
+    updateTitle();
+    refresh();
 }
 
 void MainWindow::settingsChanged() {

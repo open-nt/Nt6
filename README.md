@@ -36,12 +36,16 @@ Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linu
 
 ## Supported hardware
 
+The same list, with each platform's guide, is on the [Supported Devices](https://open-nt.github.io/Nt6/supported-devices.html) page of the documentation.
+
 | Hardware | Platform | Status |
 |---|---|---|
-| **NXP MIMXRT1170-EVKB** (i.MX RT1176, revision B; `mimxrt1170_evk/mimxrt1176/cm7`) | Zephyr 4.5 | Primary embedded target. Runs Nt GPIO (the user LEDs `led0`/`led1` and button `sw0`, any pin as `gpio9:3`) and Nt Multimedia audio: headphones and a headset microphone on its WM8962 codec through `QAudioHeadset` (bias, gain, impedance matching, microphone and button sensing). Nt Core and Nt Network build for it. See [Zephyr](#zephyr-embedded-headless). |
+| **NXP MIMXRT1170-EVKB** (i.MX RT1176, revision B; `mimxrt1170_evk/mimxrt1176/cm7`) | Zephyr 4.5 | Primary embedded target. Runs Nt GPIO (the user LEDs `led0`/`led1` and button `sw0`, any pin as `gpio9:3`) and Nt Multimedia audio: headphones and a headset microphone on its WM8962 codec through `QAudioHeadset` (bias, gain, impedance matching, microphone and button sensing). Nt Core and Nt Network build for it, and Nt Tsn builds with gPTP on its ENET controller (the schedule is kept by the real-time thread, as Zephyr's driver offloads none of 802.1Qbv, 802.1Qav or launch time); Nt Tsn has not yet run on the board. See [Zephyr](#zephyr-embedded-headless) and [Using Nt Tsn](https://open-nt.github.io/Nt6/nt-tsn.html). |
 | NXP MIMXRT1170-EVK (revision A; `mimxrt1170_evk@A/mimxrt1176/cm7`) | Zephyr 4.5 | Nt Multimedia audio builds for its WM8960, untested, without `QAudioHeadset`. |
 | Arm MPS2 AN385 in QEMU (`mps2/an385`) | Zephyr 4.5 | Runs the self-checking [`zephyr/qemu`](https://github.com/open-nt/nt6-examples/tree/main/zephyr/qemu) sample, without audio. |
-| x86-64 and arm64 PCs and boards | Linux | All modules; audio through ALSA (and PipeWire or PulseAudio), cameras through Video4Linux2. |
+| **Generic Linux**: x86-64 and arm64 PCs and boards | Linux | All modules; audio through ALSA (and PipeWire or PulseAudio), cameras through Video4Linux2. Nt Tsn runs a gate schedule in software on any multi-queue network card, and in hardware on cards that offload it: Intel i210 (launch time, `TxTimeAssist`) and Intel i225 and i226 (the whole schedule, `FullOffload`). |
+| **NXP i.MX 95** (Cortex-A55) | Linux | The arm64 packages. Nt Tsn uses gPTP and offloads `taprio` and `cbs` to the ENETC ports and the NETC switch (`FullOffload`). Its Cortex-M cores, under Zephyr, can run 802.1Qbv on the NETC switch's DSA ports (`CONFIG_NET_QBV`). See [Using Nt Tsn](https://open-nt.github.io/Nt6/nt-tsn.html). |
+| **NVIDIA Jetson AGX Orin** | Linux (Ubuntu, arm64) | The arm64 packages and the snap. Nt Tsn uses gPTP on the MGBE (10GbE) port with linuxptp; its driver sets scheduled traffic through a private ioctl rather than tc, so Nt Tsn runs the schedule in software. |
 | x86-64 Android emulator (Android 15) | Android (NDK r25 or r30, API 26 or newer) | Qt 6 Widgets, OpenGL ES, Vulkan (in software) and multi-touch apps run. See [Android](#android). |
 | Motorola moto g04s (`arm64-v8a`, Mali-G57) | Android 14 (NDK r30) | Qt 6 Widgets, OpenGL ES and Vulkan apps run and survive the background; touch, the on-screen keyboard, the clipboard and the `QJniObject` tests work. Multi-touch and rotation have not been tried on it. |
 | x86-64 Linux (MinGW-w64 cross build) | Windows 64-bit | The Core and platform tests, and Widgets programs with the Fluent style, run on Windows and under Wine 10. See [Windows](#windows). |
@@ -973,7 +977,7 @@ Install instructions for every system below are in the [Installing Nt](https://o
 | Arch Linux | `nt6-<version>-1-x86_64.pkg.tar.zst` | `arch.yml` |
 | Any Linux with snapd (amd64 and arm64) | `open-nt6_<version>_amd64.snap`, `open-nt6_<version>_arm64.snap` (`snap install open-nt6`, from the [Snap Store](https://snapcraft.io/open-nt6)) | `snap.yml` |
 
-`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc`, `ntuic`, `ndoc`, `ntpaths` and the other tools that were built (`ntprotobufgen`, `ntgltfview`, `ntcast`, `ntdisplayemu`, the installer tools `ntbinarycreator`, `ntarchivegen` and `ntinstallerbase`, ...); `nt6-linguist` holds `ntlinguist`, `ntlupdate`, `ntlrelease` and `ntlconvert`, and `nt6-designer` holds `ntdesigner` and the `Nt::Designer` library. Arch has one package with everything. In a project:
+`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc`, `ntuic`, `ndoc`, `ntpaths` and the other tools that were built (`ntprotobufgen`, `ntgltfview`, `ntcast`, `ntdisplayemu`, the installer tools `ntbinarycreator`, `ntarchivegen` and `ntinstallerbase`, ...); `nt6-linguist` holds `ntlinguist`, `ntlupdate`, `ntlrelease` and `ntlconvert`, `nt6-designer` holds `ntdesigner` and the `Nt::Designer` library, and `nt6-tsnplanner` holds `nttsnplanner`, the TSN Planner, with its desktop entry. Arch has one package with everything. In a project:
 
 ```cmake
 find_package(Nt6 6 REQUIRED)

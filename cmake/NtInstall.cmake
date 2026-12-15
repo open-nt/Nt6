@@ -412,6 +412,12 @@ if(TARGET ntdesigner AND NOT CMAKE_CROSSCOMPILING)
         RENAME copyright
         COMPONENT Tool_ntdesigner)
 endif()
+if(TARGET nttsnplanner AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nt6-tsnplanner
+        RENAME copyright
+        COMPONENT Tool_nttsnplanner)
+endif()
 # ntlinguist on the desktops of Linux and the BSDs: its desktop entry, which opens TS files, and its icon.
 if(TARGET ntlinguist AND UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/tools/ntlinguist/org.open_nt.ntlinguist.desktop
@@ -420,6 +426,15 @@ if(TARGET ntlinguist AND UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSC
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/linguist-icons/ntlinguist.svg
         DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
         COMPONENT Tool_ntlinguist)
+endif()
+# And nttsnplanner, which opens the JSON of a QTsnConfiguration.
+if(TARGET nttsnplanner AND UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/org.open_nt.nttsnplanner.desktop
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
+        COMPONENT Tool_nttsnplanner)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/tsnplanner-icons/nttsnplanner.svg
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
+        COMPONENT Tool_nttsnplanner)
 endif()
 
 # "make uninstall" removes the files listed in install_manifest*.txt.

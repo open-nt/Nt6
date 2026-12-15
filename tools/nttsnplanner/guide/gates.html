@@ -1,0 +1,66 @@
+<!-- MIT License - see LICENSE -->
+<html><head><title>Gates and the gate control list</title></head><body>
+<h1>3. Gates and the gate control list</h1>
+
+<p>IEEE 802.1Qbv, <i>scheduled traffic</i>, puts a <b>gate</b> in front of each traffic class's queues. When a
+class's gate is <b>open</b>, its frames may be sent; when it is <b>closed</b>, they wait. A timetable opens and closes
+the gates, and repeats every cycle. That timetable is the <b>gate control list</b> (GCL).</p>
+
+<h2>The cycle</h2>
+
+<p>The <b>cycle time</b> is how long the timetable takes before it repeats: 1&nbsp;ms in the planner's example.
+Choose it from your streams: usually the period of the most frequent critical stream, or a common divisor of their
+periods, so that each stream sends at the same point in every cycle. A shorter cycle gives shorter waits but
+spends more of the link on guard bands (see <a href="frames.html">Frame times and guard bands</a>).</p>
+
+<p>On the <b>Interface</b> tab, <b>Cycle time</b> fixes the cycle. Left at "sum of the entries", the cycle is as long
+as the entries together.</p>
+
+<h2>Entries</h2>
+
+<p>The gate control list is a list of <b>entries</b>, carried out in order, each for its <b>interval</b>. Each entry
+has a <b>gate mask</b>: one bit for each class, set if that class's gate is open during the entry. The planner's
+example has three entries:</p>
+
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th>Entry</th><th>Interval</th><th>Gates open</th><th>Mask</th></tr>
+<tr><td>1</td><td>14 µs</td><td>class 0</td><td>01</td></tr>
+<tr><td>2</td><td>105 µs</td><td>class 1</td><td>02</td></tr>
+<tr><td>3</td><td>881 µs</td><td>class 2</td><td>04</td></tr>
+</table>
+
+<p>Entry 1 lets only the control loop send, entry 2 only the camera, and entry 3 everything else.</p>
+
+<p>The mask is written in hexadecimal: class 0 is 01, class 1 is 02, class 2 is 04, and classes 0 and 2 together
+are 05. An entry may open several gates at once; frames of the open classes then compete by priority as usual.</p>
+
+<p>On the <b>Gate Control List</b> tab, each row is an entry: type its interval in microseconds, and tick the classes
+whose gates it opens. <b>Schedule ▸ Add Entry</b> and <b>Remove Entry</b> change the list.</p>
+
+<h2>Commands</h2>
+
+<p>Each entry also has a <b>command</b>. Usually it is <b>set</b> (<tt>S</tt>): set the gates to the mask. The other
+two belong to frame preemption (IEEE 802.1Qbu): <b>hold</b> (<tt>H</tt>) sets the gates and holds preemptable frames,
+so that express frames get the link, and <b>release</b> (<tt>R</tt>) sets the gates and lets preemptable frames go
+again. Use them only on cards that support preemption.</p>
+
+<h2>Reading the schedule view</h2>
+
+<p>The picture at the top of the planner is one cycle of the gate control list:</p>
+
+<ul>
+<li>The <b>strip at the top</b> shows the entries, with their numbers and lengths. Click one to select it in the
+  table.</li>
+<li>Each <b>row</b> is a traffic class. A pale block is a window, a time when the class's gate is open. The solid part
+  at its start is how much of the window the class's streams fill; the percentage on the left says the same.
+  Over 100% means the frames do not fit.</li>
+<li>The <b>lines</b> between entries can be dragged to move the boundary: one entry grows as its neighbour shrinks, in
+  whole microseconds.</li>
+<li><b>Zoom</b> with the mouse wheel, <b>+</b> and <b>−</b>, or the View menu; <b>0</b> shows the whole cycle again.
+  Zoomed in, Shift and the wheel or the scroll bar move along the cycle. Zoomed out past one cycle, the schedule
+  repeats, up to four cycles, with a dashed line where each one starts, which shows how the windows follow each
+  other from one cycle into the next.</li>
+</ul>
+
+<p><i>Next:</i> <a href="frames.html">Frame times and guard bands</a></p>
+</body></html>

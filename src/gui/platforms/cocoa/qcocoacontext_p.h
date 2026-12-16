@@ -4,6 +4,10 @@
 // What the sources of the cocoa platform share. Includes <AppKit/AppKit.h>, so only the Objective-C++ sources of this
 // directory include it. They are compiled with ARC: an Objective-C pointer held by a C++ object is a strong reference.
 
+// AssertMacros.h, which AppKit brings in, otherwise defines check(), verify() and require() as macros.
+#ifndef __ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES
+#define __ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES 0
+#endif
 #import <AppKit/AppKit.h>
 
 #include "qpa/qplatformbackingstore_p.h"

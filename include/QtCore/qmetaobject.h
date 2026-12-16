@@ -197,8 +197,8 @@ public:
         \sa QMetaObject::indexOfSignal()
     */
     template <typename PointerToMemberFunction> static QMetaMethod fromSignal(PointerToMemberFunction signal) {
-        using Class = typename QtPrivate::MemberClass<PointerToMemberFunction>::type;
-        return fromSignalImpl(&Class::staticMetaObject, QtPrivate::SignalId::of(signal));
+        using Sender = typename QtPrivate::MemberClass<PointerToMemberFunction>::type; // not Class, Objective-C's
+        return fromSignalImpl(&Sender::staticMetaObject, QtPrivate::SignalId::of(signal));
     }
 
     /*!

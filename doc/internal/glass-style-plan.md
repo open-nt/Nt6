@@ -1,6 +1,11 @@
 # A glass style for Nt Widgets (iPad, iPhone and Android)
 
-Status: plan (2026-11-27). Nothing built. Not part of 6.0.x. The Windows counterpart is `fluent-style-plan.md`,
+Status: first stage built for Nt Widgets (2026-12-16), as `QGlassStyle` in `src/widgets/qglassstyle.cpp` with the
+material in `src/gui/qglass.cpp`; see doc/glass.h. Changes from this plan: the style has two platforms, with Qt's keys
+`"iOS"` and `"macOS"` (`"Glass"` is kept as a second name for iOS), because the request was to follow Qt's names; it
+derives from `QFusionStyle` with the `QItemViewStyleHooks`, as NtAdwaita does, rather than from `QCommonStyle`; it is
+Liquid Glass only (no flat variant). Not built yet: the shared touch base with `QMaterialStyle`, merging shapes,
+bars and sheets of glass, a GPU path and the accessibility settings. Earlier status: plan (2026-11-27). The Windows counterpart is `fluent-style-plan.md`,
 which shares the private helpers and the role mapping described here.
 
 ## Goal

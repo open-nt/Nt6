@@ -3,6 +3,9 @@
 
 #include <QtGui/qevent.h>
 #include <QtGui/qpainter.h>
+#include <QtWidgets/qstyle.h>
+
+#include "qitemviewstyle_p.h"
 
 #include <algorithm>
 
@@ -51,6 +54,8 @@ QSize QSizeGrip::sizeHint() const { return QSize(13, 13); }
 void QSizeGrip::paintEvent(QPaintEvent *event) {
     (void)event;
     QPainter painter(this);
+    if (const auto *hooks = QtPrivate::itemViewStyle(style()); hooks && hooks->drawSizeGrip(&painter, this))
+        return;
     const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
     // Small dots that fill the bottom right corner like stairs.
     const QColor window = palette().color(group, QPalette::Window);

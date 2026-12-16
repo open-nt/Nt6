@@ -11,6 +11,9 @@ class QCalendarWidget;
 class QDialog;
 class QFrame;
 class QPainter;
+class QStyleOptionTab;
+class QTabBar;
+class QToolBar;
 class QWidget;
 
 // What the item views, their delegate and QFrame ask a style that draws their selections, frames and sidebars itself:
@@ -59,6 +62,45 @@ public:
         (void)usable;
         (void)foreground;
         return false;
+    }
+    // Draws the tool bar `bar` under its items, or, with `separator`, that separator of it. Returns whether it drew; if
+    // not, the tool bar draws as it does without a style of its own. QToolBar asks.
+    virtual bool drawToolBar(QPainter *painter, const QToolBar *bar, const QWidget *separator) const {
+        (void)painter;
+        (void)bar;
+        (void)separator;
+        return false;
+    }
+    // Draws the frame and the title bar (`title`) of the sub-window `window` of an MDI area, active or not. Returns
+    // whether it drew. QMdiSubWindow asks, and puts the buttons of the title bar at its start when
+    // subWindowButtonsLeading() says so, as macOS has them.
+    virtual bool drawSubWindow(QPainter *painter, const QWidget *window, const QRect &title, bool active) const {
+        (void)painter;
+        (void)window;
+        (void)title;
+        (void)active;
+        return false;
+    }
+    virtual bool subWindowButtonsLeading() const { return false; }
+    // Draws the size grip `grip`, or nothing for a style that has none. Returns whether it did either. QSizeGrip asks.
+    virtual bool drawSizeGrip(QPainter *painter, const QWidget *grip) const {
+        (void)painter;
+        (void)grip;
+        return false;
+    }
+    // Draws the icon and the text of the tab that `option` describes, in `option.rect`, over its shape. Returns
+    // whether it drew; if not, the tab bar draws them. QTabBar asks.
+    virtual bool drawTabLabel(QPainter *painter, const QTabBar *bar, const QStyleOptionTab &option) const {
+        (void)painter;
+        (void)bar;
+        (void)option;
+        return false;
+    }
+    // The color of the label of `button`, a QToolButton, and of its icon, which is then drawn in that color alone;
+    // invalid for the button's own. A transparent color draws no label: the style drew the button whole.
+    virtual QColor toolButtonInk(const QWidget *button) const {
+        (void)button;
+        return QColor();
     }
 };
 

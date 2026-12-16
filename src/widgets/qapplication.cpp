@@ -132,6 +132,15 @@ QStyle *createDefaultStyle() {
         if (QStyle *style = QStyleFactory::create(QStringLiteral("windows11")))
             return style;
     }
+    // On Apple's platforms (Nt has no platform plugin for them yet): the Liquid Glass styles.
+    if (QGuiApplication::platformName() == QLatin1String("cocoa")) {
+        if (QStyle *style = QStyleFactory::create(QStringLiteral("macOS")))
+            return style;
+    }
+    if (QGuiApplication::platformName() == QLatin1String("ios")) {
+        if (QStyle *style = QStyleFactory::create(QStringLiteral("iOS")))
+            return style;
+    }
     return QStyleFactory::create(QStringLiteral("Fusion"));
 }
 
@@ -214,7 +223,8 @@ bool WidgetAccess::blockedByModal(const QWidget *top) {
     The application quits when the last window is closed, as QGuiApplication does.
 
     The default style is Fusion, NtAdwaita on GNOME (the platform is \c xcb and \c XDG_CURRENT_DESKTOP lists
-    \c GNOME) and the Fluent style, \c windows11, on Windows. The user chooses another with the \c{-style} command line option (\c{-style Fusion} or
+    \c GNOME), the Fluent style, \c windows11, on Windows, and the \l{Liquid Glass styles}, \c macOS and \c iOS,
+    on the platforms \c cocoa and \c ios (which Nt has no plugins for yet). The user chooses another with the \c{-style} command line option (\c{-style Fusion} or
     \c{-style=Fusion}) or the \c QT_STYLE_OVERRIDE environment variable; the option wins. Either replaces the default
     style, and one that the program set before it made the application. A call of setStyle() after that wins over
     both. QStyleFactory::keys() has the names; for any other name there is a warning, and the default stays.

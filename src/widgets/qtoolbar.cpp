@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtoolbar.h>
 #include "qfusionstyle_p.h"
+#include "qitemviewstyle_p.h"
 #include "qmaterialstyle_p.h"
 #include <QtWidgets/qstyle.h>
 
@@ -36,6 +37,9 @@ protected:
     void paintEvent(QPaintEvent *event) override {
         (void)event;
         QPainter painter(this);
+        if (const auto *hooks = QtPrivate::itemViewStyle(m_bar->style());
+            hooks && hooks->drawToolBar(&painter, m_bar, this))
+            return;
         const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
         painter.setPen(palette().color(group, QPalette::Mid));
         if (m_bar->orientation() == Qt::Horizontal)
@@ -1056,6 +1060,11 @@ void QToolBar::paintEvent(QPaintEvent *event) {
         QPainter painter(this);
         static_cast<const QMaterialStyle *>(style())->drawFloatingToolBar(&painter, this);
         return;
+    }
+    if (const auto *hooks = QtPrivate::itemViewStyle(style())) {
+        QPainter painter(this);
+        if (hooks->drawToolBar(&painter, this, nullptr))
+            return;
     }
     if (QtPrivate::fusionStyle(style())) {
         // The style draws the bar and its grip, as Qt's Fusion does.

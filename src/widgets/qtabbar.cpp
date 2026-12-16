@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtabbar.h>
+#include "qitemviewstyle_p.h"
 #include "qmaterialstyle_p.h"
 #include "../gui/qpa/qplatformintegration_p.h"
 
@@ -888,6 +889,14 @@ QSize tabButtonSize(const QWidget *button) {
 QSize QTabBar::horizontalSize(int index, bool minimum) const {
     QStyleOptionTab option;
     option.initFrom(this);
+    // As in Qt, the style learns the tab's shape and icon, which can change its size. (Not initStyleOption(): it asks
+    // for the tab's rect, which asks for this.)
+    option.shape = m_shape;
+    option.documentMode = m_documentMode;
+    option.iconSize = iconSize();
+    option.tabIndex = index;
+    if (valid(index))
+        option.icon = m_tabs[static_cast<std::size_t>(index)].icon;
     option.text = tabText(index);
     if (minimum && option.text.size() > 3)
         option.text = option.text.left(3) + QChar(0x2026);
@@ -1168,32 +1177,36 @@ void QTabBar::paintEvent(QPaintEvent *event) {
             leftRoom += tab.left->width() + 4;
         if (tab.right)
             rightRoom += tab.right->width() + 4;
-        QRect textRect = option.rect.adjusted(leftRoom, 0, -rightRoom, 0);
         const QPalette::ColorGroup group =
             (option.state & QStyle::State_Enabled) ? QPalette::Active : QPalette::Disabled;
-        if (!tab.icon.isNull()) {
-            const QSize icon = iconSize();
-            const int textWidth = fontMetrics().horizontalAdvance(QtPrivate::withoutMnemonics(option.text));
-            const int total = icon.width() + 4 + textWidth;
-            const int x = textRect.left() + std::max(0, (textRect.width() - total) / 2);
-            const QPixmap pixmap = tab.icon.pixmap(icon, (option.state & QStyle::State_Enabled) ? QIcon::Normal
-                                                                                                 : QIcon::Disabled);
-            painter.drawPixmap(x, textRect.top() + (textRect.height() - icon.height()) / 2, pixmap);
-            textRect.setLeft(x + icon.width() + 4);
-            textRect.setWidth(std::min(textRect.width(), textWidth));
+        // A style may draw the icon and the text itself.
+        const auto *hooks = QtPrivate::itemViewStyle(style());
+        if (!hooks || !hooks->drawTabLabel(&painter, this, option)) {
+            QRect textRect = option.rect.adjusted(leftRoom, 0, -rightRoom, 0);
+            if (!tab.icon.isNull()) {
+                const QSize icon = iconSize();
+                const int textWidth = fontMetrics().horizontalAdvance(QtPrivate::withoutMnemonics(option.text));
+                const int total = icon.width() + 4 + textWidth;
+                const int x = textRect.left() + std::max(0, (textRect.width() - total) / 2);
+                const QPixmap pixmap =
+                    tab.icon.pixmap(icon, (option.state & QStyle::State_Enabled) ? QIcon::Normal : QIcon::Disabled);
+                painter.drawPixmap(x, textRect.top() + (textRect.height() - icon.height()) / 2, pixmap);
+                textRect.setLeft(x + icon.width() + 4);
+                textRect.setWidth(std::min(textRect.width(), textWidth));
+            }
+            QString text = QtPrivate::withoutMnemonics(option.text);
+            if (m_elideMode != Qt::ElideNone)
+                text = fontMetrics().elidedText(text, m_elideMode, textRect.width());
+            QColor ink = palette().color(group, QPalette::WindowText);
+            // Material gives the selected tab's label the accent color, which a palette has no role for.
+            if (const auto *material = QtPrivate::materialStyle(style()); material && group == QPalette::Active)
+                ink = material->color(i != m_current ? QMaterialStyle::Role::OnSurfaceVariant
+                                      : property("materialTabBar").toString() == QLatin1String("secondary")
+                                          ? QMaterialStyle::Role::OnSurface
+                                          : QMaterialStyle::Role::Primary);
+            painter.setPen(tab.textColor.isValid() ? tab.textColor : ink);
+            painter.drawText(textRect, static_cast<int>(Qt::AlignCenter) | Qt::TextSingleLine, text);
         }
-        QString text = QtPrivate::withoutMnemonics(option.text);
-        if (m_elideMode != Qt::ElideNone)
-            text = fontMetrics().elidedText(text, m_elideMode, textRect.width());
-        QColor ink = palette().color(group, QPalette::WindowText);
-        // Material gives the selected tab's label the accent color, which a palette has no role for.
-        if (const auto *material = QtPrivate::materialStyle(style()); material && group == QPalette::Active)
-            ink = material->color(i != m_current ? QMaterialStyle::Role::OnSurfaceVariant
-                                  : property("materialTabBar").toString() == QLatin1String("secondary")
-                                      ? QMaterialStyle::Role::OnSurface
-                                      : QMaterialStyle::Role::Primary);
-        painter.setPen(tab.textColor.isValid() ? tab.textColor : ink);
-        painter.drawText(textRect, static_cast<int>(Qt::AlignCenter) | Qt::TextSingleLine, text);
         if (m_closable) {
             const QRect close(option.rect.width() - kCloseSize - 4, (option.rect.height() - kCloseSize) / 2,
                               kCloseSize, kCloseSize);

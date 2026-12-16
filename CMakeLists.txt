@@ -1101,6 +1101,7 @@ add_library(NtGui
     src/gui/qpaintdevicewindow.cpp
     src/gui/qpaintengine.cpp
     src/gui/qpainter.cpp
+    src/gui/qglass.cpp
     src/gui/qpainterpath.cpp
     src/gui/qpathclipper.cpp
     src/gui/qpdfengine.cpp
@@ -1359,6 +1360,8 @@ add_library(NtWidgets
     src/widgets/qmaterialcolor.cpp
     src/widgets/qmaterialstyle.cpp
     src/widgets/qfluentstyle.cpp
+    src/widgets/qglassstyle.cpp
+    src/widgets/qglasstheme.cpp
     src/widgets/qfluenttheme.cpp
     src/widgets/qntadwaitastyle.cpp
     src/widgets/qntadwaitatheme.cpp
@@ -3305,6 +3308,13 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_ntadwaita_tests COMMAND nt_ntadwaita_tests)
     set_tests_properties(nt_ntadwaita_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_ntadwaita_tests)
+
+add_executable(nt_glassstyle_tests tests/test_glassstyle.cpp)
+target_include_directories(nt_glassstyle_tests PRIVATE src/widgets src/gui)
+target_link_libraries(nt_glassstyle_tests PRIVATE Nt::Widgets)
+add_test(NAME nt_glassstyle_tests COMMAND nt_glassstyle_tests)
+set_tests_properties(nt_glassstyle_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+nt_set_compile_options(nt_glassstyle_tests)
 
     # The Fluent style (windows11): its colors and their contrast, the palette, sizes, and the controls it draws.
     add_executable(nt_fluent_tests tests/test_fluent.cpp)

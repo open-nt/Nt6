@@ -106,6 +106,12 @@ constexpr int kGnomeOrder[] = {
     QDialogButtonBox::ActionRole, QDialogButtonBox::ApplyRole, QDialogButtonBox::DestructiveRole,
     QDialogButtonBox::RejectRole, QDialogButtonBox::NoRole,    QDialogButtonBox::YesRole,
     QDialogButtonBox::AcceptRole};
+// The macOS layout: what confirms is last, and a destructive button ("Don't Save") is at the start.
+constexpr int kMacOrder[] = {QDialogButtonBox::HelpRole,        QDialogButtonBox::ResetRole,
+                             QDialogButtonBox::DestructiveRole, -1,
+                             QDialogButtonBox::ActionRole,      QDialogButtonBox::ApplyRole,
+                             QDialogButtonBox::RejectRole,      QDialogButtonBox::NoRole,
+                             QDialogButtonBox::YesRole,         QDialogButtonBox::AcceptRole};
 constexpr int kVerticalOrder[] = {QDialogButtonBox::AcceptRole,      QDialogButtonBox::ApplyRole,
                                   QDialogButtonBox::ActionRole,      QDialogButtonBox::YesRole,
                                   QDialogButtonBox::NoRole,          -1,
@@ -141,8 +147,10 @@ constexpr int kVerticalOrder[] = {QDialogButtonBox::AcceptRole,      QDialogButt
     action, accept, apply, destructive and reject buttons) or, where the style asks for it with
     QStyle::SH_DialogButtonLayout, as QMaterialStyle does, in the Android order, which ends with the buttons that
     confirm. The GNOME order of Qt is used on a GNOME desktop, where the standard buttons also have the icons of the
-    icon theme (QStyle::SH_DialogButtonBox_ButtonsHaveIcons). The Windows and macOS layouts are not there, and a
-    column is always in the KDE order. The texts of the standard buttons have no mnemonics and are not translated.
+    icon theme (QStyle::SH_DialogButtonBox_ButtonsHaveIcons). The macOS order (help, reset and destructive buttons at
+    the start, then a stretch, then the action, apply, reject, no, yes and accept buttons) is used where the style asks
+    for it, as Nt's \c macOS and \c iOS styles do. The Windows layout is not there, and a column is always in the KDE
+    order. The texts of the standard buttons have no mnemonics and are not translated.
     \c AlternateRole is not used.
     \enddifferences
 
@@ -516,12 +524,13 @@ void QDialogButtonBox::relayout() {
             if (entry.role == role)
                 m_layout->addWidget(entry.button);
     };
-    // The style says how a row of buttons is ordered; of the layouts of Qt, Nt has the Android and the KDE one.
+    // The style says how a row of buttons is ordered; of the layouts of Qt, Nt has all but the Windows one.
     const int layoutHint = style()->styleHint(QStyle::SH_DialogButtonLayout, nullptr, this);
     const bool android = layoutHint == AndroidLayout;
     const bool gnome = layoutHint == GnomeLayout;
-    if (horizontal && (android || gnome)) {
-        for (const int role : android ? kAndroidOrder : kGnomeOrder) {
+    const bool mac = layoutHint == MacLayout;
+    if (horizontal && (android || gnome || mac)) {
+        for (const int role : android ? kAndroidOrder : mac ? kMacOrder : kGnomeOrder) {
             if (role < 0) {
                 if (!m_center)
                     m_layout->addStretch();

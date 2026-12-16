@@ -119,6 +119,38 @@
     \image glass/ios-form-light.png An iOS form
     \image glass/macos-form-dark.png A macOS form, dark
 
+    \section2 Toolbars and the Tab Bar
+
+    The buttons of a QToolBar that sit side by side share one capsule of glass, and a separator splits them into two;
+    a button is a light fill under the pointer and in the accent when it is on. A button's icon of one color is drawn
+    in the color that the glass asks for, as SF Symbols are, so that it stays legible over any content. On iOS, a
+    QTabBar with the RoundedSouth shape is the tab bar of an app: one capsule of glass along the bottom, each tab its
+    icon over a small label, and the selected tab in the accent.
+
+    \image glass/ios-tabbar-light.png The tab bar of an iOS app
+    \image glass/macos-bars-light.png A macOS toolbar: two groups of glass and a search field
+
+    \section2 Item Views
+
+    A row of a QTreeView is selected as one rounded shape across the row on macOS. The sections of a QHeaderView are
+    plain, with a small chevron for the column that the view is sorted by.
+
+    \image glass/macos-views-light.png A macOS tree and table
+    \image glass/ios-views-dark.png An iOS tree and table, dark
+
+    \section2 Other Widgets
+
+    A QDial is a ring with the value in the accent and a thumb of glass. A QCalendarWidget circles the selected day
+    and gives today's number in the accent. A QMdiSubWindow is a window of macOS 26: rounded, with the traffic
+    lights at the start of its title bar, gray while it is not the active window, and its title in the middle. The
+    buttons of a QDockWidget are symbols, and a QSizeGrip draws nothing, as windows on macOS and iOS are resized from
+    their edges.
+
+    \image glass/macos-more-light.png A dial, date and key sequence fields, a command link, document tabs and a tool box
+    \image glass/ios-calendar-light.png An iOS calendar
+    \image glass/macos-windows-light.png macOS windows in a QMdiArea, and a dock
+    \image glass/ios-windows-dark.png The same on iOS, dark
+
     \section1 Sizes
 
     The sizes are those of Apple's guidelines where the guidelines give them, and Nt's measurements where they do not.
@@ -130,8 +162,9 @@
     \list
     \li The glass is drawn on the CPU; there is no GPU path yet. Under a widget that updates often, such as a video,
         each frame of the glass costs a blur.
-    \li Toolbars, the tab bar of an iPhone at the bottom of the window, sheets and the sidebar of a window are not
-        made of glass yet; scroll bars are overlay scrollers, without glass.
+    \li Sheets and the sidebar of a window are not made of glass yet; scroll bars are overlay scrollers, without
+        glass. Each section of a tool bar's glass is drawn on its own, so two groups never merge.
+    \li A QTableView selects cell by cell, as Nt's table does in every style, and not a whole row.
     \li Glass shapes do not merge into one another when they come close, as Apple's do.
     \li The settings for less transparency and more contrast are not followed yet.
     \li The colors of the glass, its blur and its tint, and many sizes are Nt's estimates, to be checked against a

@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include <QtWidgets/qtoolbutton.h>
+#include "qitemviewstyle_p.h"
 #include "qmaterialstyle_p.h"
 #include "qstylesheet_p.h"
 #include <QtWidgets/qmaterialstyle.h>
@@ -255,6 +256,14 @@ void QToolButton::paintEvent(QPaintEvent *event) {
             ink = *sheet.color;
     } else {
         style()->drawPrimitive(QStyle::PE_PanelButtonCommand, &option, &painter, this);
+        if (const auto *hooks = QtPrivate::itemViewStyle(style())) {
+            if (const QColor own = hooks->toolButtonInk(this); own.isValid()) {
+                if (own.alpha() == 0)
+                    return; // the style drew the whole button
+                ink = own;
+                inked = true;
+            }
+        }
         if (material) {
             const QColor own = material->toolBarItemColor(&option, this);
             if (own.isValid()) {

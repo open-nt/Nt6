@@ -64,6 +64,14 @@ public:
     int sidebarPadding(const QWidget *view) const override;
     QColor sidebarBackground(const QWidget *view, const QPalette &palette) const override;
     bool focusFromStyle() const override { return true; }
+    bool drawCalendarDay(QPainter *painter, const QRect &rect, const QCalendarWidget *calendar, int day, bool selected,
+                         bool today, bool usable, const QColor &foreground) const override;
+    bool drawToolBar(QPainter *painter, const QToolBar *bar, const QWidget *separator) const override;
+    bool drawSubWindow(QPainter *painter, const QWidget *window, const QRect &title, bool active) const override;
+    bool subWindowButtonsLeading() const override { return true; }
+    bool drawSizeGrip(QPainter *painter, const QWidget *grip) const override;
+    bool drawTabLabel(QPainter *painter, const QTabBar *bar, const QStyleOptionTab &option) const override;
+    QColor toolButtonInk(const QWidget *button) const override;
 
     // Whether `widget` is drawn as a switch, and where its thumb is on its way from off (0) to on (1); for tests.
     bool isSwitch(const QWidget *widget) const;
@@ -102,6 +110,13 @@ private:
     void drawTab(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
     void drawGroupBox(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
     void drawHeader(const QStyleOption *option, QPainter *painter) const;
+    void drawDial(const QStyleOption *option, QPainter *painter, const QWidget *widget) const;
+    // A tool button of a title bar (the sub-windows of an MDI area, a dock widget), which the style draws whole: the
+    // three colored dots of macOS, or a mark on a light circle. Returns whether `widget` is one.
+    bool drawTitleBarButton(const QStyleOption *option, QPainter *painter, const QWidget *widget, bool label) const;
+    // Whether a tab bar of `shape` is the tab bar of iOS: a capsule of glass at the bottom of the screen, its tabs an
+    // icon over a small label.
+    bool isTabBarAtBottom(int shape) const;
 
     QtPrivate::GlassPlatform m_platform;
     QtPrivate::GlassMetrics m_metrics;

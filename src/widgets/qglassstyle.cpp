@@ -15,6 +15,7 @@
 #include <QtWidgets/qabstractslider.h>
 #include <QtWidgets/qabstractspinbox.h>
 #include <QtWidgets/qapplication.h>
+#include <QtWidgets/qcalendarwidget.h>
 #include <QtWidgets/qcheckbox.h>
 #include <QtWidgets/qcombobox.h>
 #include <QtWidgets/qdialogbuttonbox.h>
@@ -22,14 +23,19 @@
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qlistview.h>
 #include <QtWidgets/qlistwidget.h>
+#include <QtWidgets/qmdiarea.h>
+#include <QtWidgets/qmdisubwindow.h>
 #include <QtWidgets/qmenu.h>
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qstyleoption.h>
 #include <QtWidgets/qtabbar.h>
+#include <QtWidgets/qtoolbar.h>
 #include <QtWidgets/qtoolbutton.h>
+#include <QtWidgets/qtreeview.h>
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 using QtPrivate::GlassColors;
 using QtPrivate::GlassPlatform;
@@ -97,6 +103,24 @@ void drawCheckMark(QPainter *painter, const QRectF &box, const QColor &color, do
     const QPointF at = box.topLeft();
     strokeLines(painter, at + QPointF(3.4, 7.3) * u, at + QPointF(6.0, 9.9) * u, at + QPointF(10.8, 4.2) * u, color,
                 width);
+}
+
+// `pixmap` in one color, its shape kept: a template image, as SF Symbols are drawn.
+QPixmap tinted(const QPixmap &pixmap, const QColor &color) {
+    QPixmap out = pixmap;
+    QPainter p(&out);
+    p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    p.fillRect(out.rect(), color);
+    p.end();
+    return out;
+}
+
+void drawCross(QPainter *painter, const QPointF &center, double size, const QColor &color, double width) {
+    QPen pen(QBrush(color), width);
+    pen.setCapStyle(Qt::RoundCap);
+    painter->setPen(pen);
+    painter->drawLine(center + QPointF(-size, -size), center + QPointF(size, size));
+    painter->drawLine(center + QPointF(size, -size), center + QPointF(-size, size));
 }
 
 QString labelOf(const QString &text) {
@@ -403,6 +427,8 @@ void QGlassStyle::drawButtonPanel(const QStyleOption *option, QPainter *painter,
 }
 
 void QGlassStyle::drawToolPanel(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
+    if (drawTitleBarButton(option, painter, widget, false))
+        return;
     const bool enabled = option->state & State_Enabled;
     const bool raised = option->state & State_Raised;
     const bool hovered = enabled && (option->state & State_MouseOver);
@@ -412,6 +438,25 @@ void QGlassStyle::drawToolPanel(const QStyleOption *option, QPainter *painter, c
     const double hover = animated(widget, HoverChannel, hovered ? 1.0 : 0.0, false);
     const double press = animated(widget, PressChannel, enabled && (option->state & State_Sunken) ? 1.0 : 0.0, true);
     auto *own = const_cast<QWidget *>(widget); // NOLINT(cppcoreguidelines-pro-type-const-cast)
+    if (widget && qobject_cast<const QToolBar *>(widget->parentWidget())) {
+        // On a tool bar the glass is the bar's: a button there is a light fill under the pointer, and tinted when on.
+        const GlassColors c = colorsOf(option);
+        const QColor bar = widget->property("_nt_barContent").value<QColor>();
+        const QColor content = bar.isValid() ? bar : faded(c.label, enabled);
+        const bool darkContent = content.lightness() < 128;
+        const QRectF shape = QRectF(option->rect).adjusted(inset(), inset(), -inset(), -inset());
+        const double light = std::max(hover * 0.5, press);
+        if (light > 0.01)
+            fillRounded(painter, shape, shape.height() / 2,
+                        darkContent ? QColor(0, 0, 0, static_cast<int>(22 * light))
+                                    : QColor(255, 255, 255, static_cast<int>(40 * light)));
+        const bool on = option->state & State_On;
+        if (on)
+            fillRounded(painter, shape, shape.height() / 2, withAlpha(c.accent, 0.16));
+        if (own)
+            own->setProperty("_nt_glassContent", on ? faded(c.accent, enabled) : content);
+        return;
+    }
     if (autoRaise && !hovered && !down && hover < 0.01 && press < 0.01) {
         if (own)
             own->setProperty("_nt_glassContent", QVariant());
@@ -821,6 +866,8 @@ void QGlassStyle::drawMenuBarItem(const QStyleOption *option, QPainter *painter)
 // A tab bar is a segmented control: a capsule track with the selected segment of glass on it.
 void QGlassStyle::drawTab(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
     const auto *tab = static_cast<const QStyleOptionTab *>(option);
+    if (isTabBarAtBottom(tab->shape))
+        return; // the bar is one capsule of glass, drawn with the labels (drawTabLabel)
     const GlassColors c = colorsOf(option);
     const bool enabled = option->state & State_Enabled;
     const QRectF r(option->rect);
@@ -910,7 +957,13 @@ QColor QGlassStyle::drawSelectedRow(QPainter *painter, const QRect &rect, const 
     if (m_platform == GlassPlatform::MacOS) {
         // A rounded selection inside the row, in the accent while the view has the focus.
         const QColor fill = focused || !view ? c.selection : c.unfocusedSelection;
-        fillRounded(painter, QRectF(rect).adjusted(isSidebar(view) ? 8 : 4, 1, isSidebar(view) ? -8 : -4, -1), 5, fill);
+        QRect row = rect;
+        if (const auto *tree = qobject_cast<const QTreeView *>(view)) {
+            // A tree draws a row a cell at a time: each draws its part of one rounded selection across the row.
+            row = QRect(0, rect.top(), tree->viewport()->width(), rect.height());
+            painter->setClipRect(rect, Qt::IntersectClip);
+        }
+        fillRounded(painter, QRectF(row).adjusted(isSidebar(view) ? 8 : 4, 1, isSidebar(view) ? -8 : -4, -1), 5, fill);
         text = focused || !view ? c.onAccent : palette.color(QPalette::Active, QPalette::Text);
     } else {
         painter->fillRect(rect, c.selection);
@@ -952,9 +1005,23 @@ void QGlassStyle::drawHeader(const QStyleOption *option, QPainter *painter) cons
     font.setWeight(QFont::DemiBold);
     painter->setFont(font);
     const QColor text = option->palette.color(QPalette::Active, QPalette::Text);
+    const bool across = header->orientation == Qt::Horizontal;
+    QRect room = option->rect.adjusted(across ? 8 : 2, 0, across ? -8 : -2, 0);
+    if (header->sortIndicator != QStyleOptionHeader::None && across) {
+        // A small chevron at the end of the section: up for the ascending order, as on macOS.
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        const QPointF middle(room.right() - 4, room.center().y() + 0.5);
+        drawChevron(painter, middle, 3.5, withAlpha(text, 0.6), header->sortIndicator == QStyleOptionHeader::SortDown,
+                    1.5);
+        painter->restore();
+        room.setRight(room.right() - 14);
+    }
     painter->setPen(withAlpha(text, 0.6));
-    painter->drawText(option->rect.adjusted(8, 0, -8, 0),
-                      static_cast<int>(header->textAlignment) | Qt::AlignVCenter | Qt::TextSingleLine, header->text);
+    painter->drawText(room,
+                      static_cast<int>(across ? header->textAlignment : Qt::AlignCenter) | Qt::AlignVCenter |
+                          Qt::TextSingleLine,
+                      header->text);
 }
 
 // iOS: an inset grouped section, with its title above it. macOS: a box of a light fill with its title above it.
@@ -1026,7 +1093,14 @@ void QGlassStyle::drawPrimitive(PrimitiveElement element, const QStyleOption *op
     const GlassColors c = colorsOf(option);
     switch (element) {
     case PE_PanelButtonCommand:
-        drawButtonPanel(option, painter, widget);
+        // A button on a tool bar, and the buttons of a window's title, are tool buttons there; any other is a button.
+        if (widget && qobject_cast<const QToolButton *>(widget) &&
+            (qobject_cast<const QToolBar *>(widget->parentWidget()) ||
+             widget->objectName().startsWith(QLatin1String("qt_mdi_")) ||
+             widget->objectName().startsWith(QLatin1String("qt_dockwidget_"))))
+            drawToolPanel(option, painter, widget);
+        else
+            drawButtonPanel(option, painter, widget);
         break;
     case PE_PanelButtonTool:
         drawToolPanel(option, painter, widget);
@@ -1113,7 +1187,15 @@ void QGlassStyle::drawControl(ControlElement element, const QStyleOption *option
         QFusionStyle::drawControl(element, &label, painter, widget);
         return;
     }
+    case CE_Dial:
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        drawDial(option, painter, widget);
+        painter->restore();
+        return;
     case CE_ToolButtonLabel:
+        if (drawTitleBarButton(option, painter, widget, true))
+            return;
         if (const QColor text = widget ? widget->property("_nt_glassContent").value<QColor>() : QColor();
             text.isValid() && qobject_cast<const QToolButton *>(widget)) {
             QStyleOptionToolButton label = *static_cast<const QStyleOptionToolButton *>(option);
@@ -1389,6 +1471,14 @@ QSize QGlassStyle::sizeFromContents(ContentsType type, const QStyleOption *optio
     case CT_MenuBarItem:
         return QSize(contentsSize.width() + 20, contentsSize.height() + 8);
     case CT_TabBarTab:
+        if (const auto *tab = qstyleoption_cast<const QStyleOptionTab *>(option); tab && isTabBarAtBottom(tab->shape)) {
+            // A tab of an iOS tab bar: its symbol over a small label.
+            QFont small = widget ? widget->font() : QFont();
+            small.setPixelSize(10);
+            const int label = QFontMetrics(small).horizontalAdvance(QtPrivate::withoutMnemonics(tab->text));
+            const QSize icon = tab->iconSize.isValid() ? tab->iconSize : QSize(22, 22);
+            return QSize(std::max({label, icon.width(), 36}) + 28, std::max(56, icon.height() + 34));
+        }
         return QSize(contentsSize.width() + (m_platform == GlassPlatform::IOS ? 40 : 28),
                      std::max(m.segmentHeight, contentsSize.height()) + 8);
     case CT_ProgressBar:
@@ -1443,4 +1533,334 @@ QPalette QGlassStyle::standardPalette() const {
     const bool dark = hints && hints->colorScheme() == Qt::ColorScheme::Dark;
     return QtPrivate::glassPalette(m_platform,
                                    QtPrivate::glassColors(m_platform, dark, QtPrivate::platformAccentColor()));
+}
+
+bool QGlassStyle::isTabBarAtBottom(int shape) const {
+    return m_platform == GlassPlatform::IOS && (shape == QTabBar::RoundedSouth || shape == QTabBar::TriangularSouth);
+}
+
+bool QGlassStyle::drawCalendarDay(QPainter *painter, const QRect &rect, const QCalendarWidget *calendar, int day,
+                                  bool selected, bool today, bool usable, const QColor &foreground) const {
+    QStyleOption option;
+    option.initFrom(calendar);
+    const GlassColors c = colorsOf(&option);
+    const bool enabled = calendar->isEnabled();
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    const double diameter = std::max(8, std::min(rect.width(), rect.height()) - 4);
+    const QPointF middle = QRectF(rect).center();
+    const QRectF disc(middle.x() - diameter / 2, middle.y() - diameter / 2, diameter, diameter);
+    // As in the date pickers of iOS and macOS: a circle for the selected day, filled in the accent when it is today,
+    // and today's number in the accent.
+    QColor color = foreground.isValid() ? foreground : calendar->palette().color(QPalette::Active, QPalette::Text);
+    QFont font = painter->font();
+    if (selected && today) {
+        fillRounded(painter, disc, diameter / 2, faded(c.accent, enabled));
+        color = c.onAccent;
+        font.setWeight(QFont::DemiBold);
+    } else if (selected) {
+        fillRounded(painter, disc, diameter / 2, withAlpha(c.accent, 0.16));
+        color = c.accent;
+        font.setWeight(QFont::DemiBold);
+    } else if (today) {
+        color = c.accent;
+        font.setWeight(QFont::DemiBold);
+    } else if (!usable) {
+        color = c.secondaryLabel;
+    }
+    painter->setFont(font);
+    painter->setPen(faded(color, enabled));
+    painter->drawText(rect, Qt::AlignCenter, QString::number(day));
+    painter->restore();
+    return true;
+}
+
+bool QGlassStyle::drawToolBar(QPainter *painter, const QToolBar *bar, const QWidget *separator) const {
+    if (separator)
+        return true; // a gap between two groups of glass
+    QStyleOption option;
+    option.initFrom(bar);
+    const bool across = bar->orientation() == Qt::Horizontal;
+    // The buttons that sit side by side share one capsule of glass; anything else between them starts a new one.
+    std::vector<QWidget *> children;
+    for (QObject *object : bar->children()) {
+        auto *child = qobject_cast<QWidget *>(object);
+        if (child && !child->isWindow() && child->isVisible())
+            children.push_back(child);
+    }
+    std::sort(children.begin(), children.end(),
+              [across](const QWidget *a, const QWidget *b) { return across ? a->x() < b->x() : a->y() < b->y(); });
+    std::vector<std::vector<QWidget *>> groups;
+    bool open = false;
+    for (QWidget *child : children) {
+        const bool button = qobject_cast<QToolButton *>(child) != nullptr &&
+                            child->objectName() != QLatin1String("qt_toolbar_ext_button");
+        if (!button) {
+            open = false;
+            continue;
+        }
+        if (!open)
+            groups.emplace_back();
+        groups.back().push_back(child);
+        open = true;
+    }
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    for (const std::vector<QWidget *> &group : groups) {
+        QRect united;
+        for (const QWidget *button : group)
+            united = united.united(button->geometry());
+        const QRectF shape = QRectF(united).adjusted(across ? 0 : inset(), across ? inset() : 0, across ? 0 : -inset(),
+                                                     across ? -inset() : 0);
+        const QColor content = drawGlassShape(painter, shape, std::min(shape.width(), shape.height()) / 2,
+                                              Glass::Regular, &option, group.front());
+        for (QWidget *button : group)
+            button->setProperty("_nt_barContent", content);
+    }
+    painter->restore();
+    return true;
+}
+
+bool QGlassStyle::drawSubWindow(QPainter *painter, const QWidget *window, const QRect &title, bool active) const {
+    QStyleOption option;
+    option.initFrom(window);
+    const GlassColors c = colorsOf(&option);
+    const double radius = m_platform == GlassPlatform::MacOS ? 10 : 14;
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    // A window of its own color, with rounded corners and a hairline, as a window on macOS 26 has.
+    const QRectF frame = QRectF(window->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    fillRounded(painter, frame, radius, c.window);
+    strokeRounded(painter, frame, radius, c.dark ? QColor(255, 255, 255, 40) : QColor(0, 0, 0, 46), 1);
+    // The title, centered over the whole window and kept clear of the buttons at the start.
+    QFont font = painter->font();
+    font.setWeight(QFont::DemiBold);
+    painter->setFont(font);
+    int lead = 0; // past the buttons
+    for (const QObject *child : window->children())
+        if (const auto *button = qobject_cast<const QWidget *>(child);
+            button && button->isVisible() && button->objectName().startsWith(QLatin1String("qt_mdi_")))
+            lead = std::max(lead, button->geometry().right() + 6 - title.left());
+    const int room = std::max(0, title.width() - 2 * lead);
+    const QRect centered(title.center().x() - room / 2, title.top(), room, title.height());
+    painter->setPen(active ? c.label : c.secondaryLabel);
+    painter->drawText(centered, static_cast<int>(Qt::AlignCenter) | Qt::TextSingleLine,
+                      painter->fontMetrics().elidedText(window->windowTitle(), Qt::ElideRight, room));
+    painter->restore();
+    return true;
+}
+
+bool QGlassStyle::drawSizeGrip(QPainter *painter, const QWidget *grip) const {
+    // Windows on macOS and iOS are resized from their edges and corners; there is nothing to draw.
+    (void)painter;
+    (void)grip;
+    return true;
+}
+
+bool QGlassStyle::drawTitleBarButton(const QStyleOption *option, QPainter *painter, const QWidget *widget,
+                                     bool label) const {
+    if (!widget)
+        return false;
+    const QString name = widget->objectName();
+    const bool mdi = name.startsWith(QLatin1String("qt_mdi_"));
+    const bool dock = name.startsWith(QLatin1String("qt_dockwidget_"));
+    if (!mdi && !dock)
+        return false;
+    if (label)
+        return true; // the mark is drawn with the panel
+    const GlassColors c = colorsOf(option);
+    const bool enabled = option->state & State_Enabled;
+    const bool hovered = enabled && (option->state & State_MouseOver);
+    const bool down = option->state & State_Sunken;
+    const QPointF middle = QRectF(option->rect).center();
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    if (mdi) {
+        // The traffic lights: close, minimize and zoom, gray in a window that is not the active one.
+        const auto *sub = qobject_cast<const QMdiSubWindow *>(widget->parentWidget());
+        const bool active = sub && sub->mdiArea() && sub->mdiArea()->activeSubWindow() == sub;
+        QColor light = name == QLatin1String("qt_mdi_close")      ? QColor(0xFF, 0x5F, 0x57)
+                       : name == QLatin1String("qt_mdi_minimize") ? QColor(0xFE, 0xBC, 0x2E)
+                                                                  : QColor(0x28, 0xC8, 0x40);
+        if (!active && !hovered)
+            light = c.dark ? QColor(0x4D, 0x4D, 0x4F) : QColor(0xD1, 0xD1, 0xD6);
+        if (down)
+            light = light.darker(120);
+        const double size = 12;
+        const QRectF disc(middle.x() - size / 2, middle.y() - size / 2, size, size);
+        fillRounded(painter, disc, size / 2, light);
+        strokeRounded(painter, disc.adjusted(0.25, 0.25, -0.25, -0.25), size / 2, QColor(0, 0, 0, 30), 0.5);
+        if (hovered) {
+            const QColor mark(0, 0, 0, 150);
+            QPen pen(QBrush(mark), 1.2);
+            pen.setCapStyle(Qt::RoundCap);
+            painter->setPen(pen);
+            if (name == QLatin1String("qt_mdi_close")) {
+                drawCross(painter, middle, 2.5, mark, 1.2);
+            } else if (name == QLatin1String("qt_mdi_minimize")) {
+                painter->drawLine(middle + QPointF(-3, 0), middle + QPointF(3, 0));
+            } else {
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(mark);
+                painter->drawPolygon(
+                    QPolygonF({middle + QPointF(-3, -1), middle + QPointF(-3, 3), middle + QPointF(1, 3)}));
+                painter->drawPolygon(
+                    QPolygonF({middle + QPointF(3, 1), middle + QPointF(3, -3), middle + QPointF(-1, -3)}));
+            }
+        }
+    } else {
+        // A dock's buttons: a symbol, and a round fill under the pointer.
+        const double size = std::min(option->rect.width(), option->rect.height()) - 4;
+        const QRectF disc(middle.x() - size / 2, middle.y() - size / 2, size, size);
+        if (hovered || down)
+            fillRounded(painter, disc, size / 2, down ? c.fill : c.tertiaryFill);
+        const QColor mark = faded(c.secondaryLabel, enabled);
+        if (name == QLatin1String("qt_dockwidget_closebutton")) {
+            drawCross(painter, middle, 3.5, mark, 1.5);
+        } else {
+            // Two overlapping windows: the dock comes out into a window of its own.
+            strokeRounded(painter, QRectF(middle.x() - 4.5, middle.y() - 1.5, 6, 6), 1.5, mark, 1.3);
+            strokeRounded(painter, QRectF(middle.x() - 1.5, middle.y() - 4.5, 6, 6), 1.5, mark, 1.3);
+        }
+    }
+    painter->restore();
+    return true;
+}
+
+void QGlassStyle::drawDial(const QStyleOption *option, QPainter *painter, const QWidget *widget) const {
+    const auto *dial = static_cast<const QStyleOptionSlider *>(option);
+    const GlassColors c = colorsOf(option);
+    const bool enabled = option->state & State_Enabled;
+    const double pi = 3.14159265358979323846;
+    const QRectF box(option->rect);
+    const double size = std::min(box.width(), box.height());
+    const QPointF center = box.center();
+    const double track = 4;
+    const double thumb = std::min(size / 4, 22.0);
+    const double ring = size / 2 - thumb / 2 - inset() - (dial->tickMarks ? 5 : 0);
+    if (ring <= 2)
+        return;
+    const qint64 range = static_cast<qint64>(dial->maximum) - dial->minimum;
+    const double fraction =
+        range > 0
+            ? static_cast<double>(std::clamp(dial->sliderPosition, dial->minimum, dial->maximum) - dial->minimum) /
+                  static_cast<double>(range)
+            : 0;
+    // The angles of QDial: 270 degrees from the bottom left to the bottom right, or the whole circle when it wraps.
+    const double span = dial->dialWrapping ? 360.0 : 270.0;
+    const double start = dial->dialWrapping ? 270.0 : 225.0;
+    const auto point = [&](double degrees, double radius) {
+        const double rad = degrees * pi / 180.0;
+        return QPointF(center.x() + radius * std::cos(rad), center.y() - radius * std::sin(rad));
+    };
+    const QRectF circle(center.x() - ring, center.y() - ring, 2 * ring, 2 * ring);
+    QPen pen(QBrush(c.fill), track);
+    pen.setCapStyle(Qt::RoundCap);
+    painter->setPen(pen);
+    painter->setBrush(Qt::NoBrush);
+    painter->drawArc(circle, static_cast<int>(start * 16), static_cast<int>(-span * 16));
+    if (fraction > 0) {
+        pen.setColor(faded(c.accent, enabled));
+        painter->setPen(pen);
+        painter->drawArc(circle, static_cast<int>(start * 16), static_cast<int>(-span * fraction * 16));
+    }
+    if (dial->tickMarks) {
+        QPen notch(QBrush(c.secondaryLabel), 1);
+        notch.setCapStyle(Qt::RoundCap);
+        painter->setPen(notch);
+        const int notches = dial->dialWrapping ? 12 : 10;
+        for (int i = 0; i <= notches; ++i) {
+            if (dial->dialWrapping && i == notches)
+                break;
+            const double a = start - span * i / notches;
+            const double rim = size / 2 - inset();
+            painter->drawLine(point(a, rim), point(a, rim - (i % 5 == 0 ? 4 : 2)));
+        }
+    }
+    // The thumb: a disc of glass on the ring, at the value.
+    const bool held = option->state & State_Sunken;
+    const double press = animated(widget, PressChannel, enabled && held ? 1.0 : 0.0, true);
+    const double hover =
+        animated(widget, HoverChannel, enabled && (option->state & State_MouseOver) ? 1.0 : 0.0, false);
+    const QPointF at = point(start - span * fraction, ring);
+    const QRectF disc(at.x() - thumb / 2, at.y() - thumb / 2, thumb, thumb);
+    drawGlassShape(painter, disc, thumb / 2, press > 0.5 ? Glass::Lens : Glass::Regular, option, widget, hover, press);
+    if (showsFocus(option, widget))
+        drawFocusRing(painter, disc, thumb / 2, option);
+}
+
+bool QGlassStyle::drawTabLabel(QPainter *painter, const QTabBar *bar, const QStyleOptionTab &option) const {
+    if (!isTabBarAtBottom(option.shape))
+        return false;
+    const GlassColors c = colorsOf(&option);
+    const bool enabled = option.state & State_Enabled;
+    const bool selected = option.state & State_Selected;
+    const int index = option.tabIndex;
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    // The bar: one capsule of glass under all the tabs, drawn with the first tab that the bar draws (the current tab
+    // is drawn last).
+    const int current = bar->currentIndex();
+    int first = -1;
+    for (int i = 0; i < bar->count() && first < 0; ++i)
+        if (i != current && bar->isTabVisible(i))
+            first = i;
+    if (first < 0)
+        first = current;
+    const QPoint origin = bar->tabRect(index).topLeft();
+    QRect all;
+    for (int i = 0; i < bar->count(); ++i)
+        if (bar->isTabVisible(i))
+            all = all.united(bar->tabRect(i));
+    const QRectF capsule = QRectF(all.translated(-origin)).adjusted(inset() + 2, 4, -inset() - 2, -4);
+    QColor content = bar->property("_nt_glassContent").value<QColor>();
+    if (index == first || !content.isValid()) {
+        painter->save();
+        painter->setClipping(false);
+        content = drawGlassShape(painter, capsule, capsule.height() / 2, Glass::Regular, &option, bar);
+        painter->restore();
+        const_cast<QTabBar *>(bar)->setProperty("_nt_glassContent", // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                                                content);
+    }
+    const QRectF tab = QRectF(option.rect).intersected(capsule);
+    if (selected) {
+        // The selected tab: a lighter bubble inside the bar, and its symbol and label in the accent.
+        const QRectF bubble = tab.adjusted(index == 0 ? 3 : 0, 3, -3, -3);
+        fillRounded(painter, bubble, bubble.height() / 2, c.dark ? QColor(255, 255, 255, 36) : QColor(0, 0, 0, 16));
+    } else if (enabled && (option.state & State_MouseOver)) {
+        const QRectF bubble = tab.adjusted(3, 3, -3, -3);
+        fillRounded(painter, bubble, bubble.height() / 2, c.dark ? QColor(255, 255, 255, 18) : QColor(0, 0, 0, 8));
+    }
+    const QColor ink = faded(selected ? c.accent : content, enabled);
+    QFont small = bar->font();
+    small.setPixelSize(10);
+    small.setWeight(QFont::Medium);
+    const QSize icon = option.iconSize.isValid() ? option.iconSize : QSize(22, 22);
+    const QFontMetrics metrics(small);
+    const double total = icon.height() + 2 + metrics.height();
+    double y = tab.center().y() - total / 2;
+    if (!option.icon.isNull()) {
+        const QPixmap pixmap = option.icon.pixmap(icon, enabled ? QIcon::Normal : QIcon::Disabled);
+        const QPixmap mark = tinted(pixmap, ink);
+        painter->drawPixmap(QPointF(tab.center().x() - icon.width() / 2.0, y), mark);
+        y += icon.height() + 2;
+    } else {
+        y = tab.center().y() - metrics.height() / 2.0;
+    }
+    painter->setFont(small);
+    painter->setPen(ink);
+    const QString text =
+        metrics.elidedText(QtPrivate::withoutMnemonics(option.text), Qt::ElideRight, static_cast<int>(tab.width()) - 8);
+    painter->drawText(QRectF(tab.left(), y, tab.width(), metrics.height()),
+                      static_cast<int>(Qt::AlignCenter) | Qt::TextSingleLine, text);
+    painter->restore();
+    return true;
+}
+
+QColor QGlassStyle::toolButtonInk(const QWidget *button) const {
+    const QString name = button->objectName();
+    if (name.startsWith(QLatin1String("qt_mdi_")) || name.startsWith(QLatin1String("qt_dockwidget_")))
+        return QColor(Qt::transparent);
+    // A symbol, as SF Symbols are, and the text: in the color that the glass under them asks for.
+    return button->property("_nt_glassContent").value<QColor>();
 }

@@ -8,6 +8,8 @@
 #include <QtWidgets/qmenu.h>
 #include <QtWidgets/qtoolbutton.h>
 
+#include "qitemviewstyle_p.h"
+
 #include <algorithm>
 
 namespace {
@@ -71,6 +73,8 @@ QMdiSubWindow::QMdiSubWindow(QWidget *parent, Qt::WindowFlags flags) : QWidget(p
     setMouseTracking(true);
     const auto makeButton = [this](const char *text, const char *tip) {
         auto *button = new QToolButton(this);
+        // Named, so that a style that draws the buttons of a title bar knows them.
+        button->setObjectName(QStringLiteral("qt_mdi_") + QString::fromLatin1(tip).toLower());
         button->setText(QString::fromLatin1(text));
         button->setToolTip(QString::fromLatin1(tip));
         button->setAutoRaise(true);
@@ -377,10 +381,20 @@ void QMdiSubWindow::layoutParts() {
         return;
     const QRect title = titleRect();
     const int side = title.height();
-    int right = title.right() + 1;
-    for (QToolButton *button : {m_close, m_maximize, m_minimize}) {
-        right -= side;
-        button->setGeometry(right, title.top(), side, side);
+    if (const auto *hooks = QtPrivate::itemViewStyle(style()); hooks && hooks->subWindowButtonsLeading()) {
+        // At the start, as macOS has them: close, minimize, maximize, close together.
+        const int each = std::min(side, 20);
+        int left = title.left() + 6;
+        for (QToolButton *button : {m_close, m_minimize, m_maximize}) {
+            button->setGeometry(left, title.top(), each, side);
+            left += each;
+        }
+    } else {
+        int right = title.right() + 1;
+        for (QToolButton *button : {m_close, m_maximize, m_minimize}) {
+            right -= side;
+            button->setGeometry(right, title.top(), side, side);
+        }
     }
     if (m_widget && !isMinimized())
         m_widget->setGeometry(QRect(border(), title.bottom() + 1, std::max(0, width() - 2 * border()),
@@ -395,6 +409,9 @@ void QMdiSubWindow::paintEvent(QPaintEvent *event) {
     if (m_frameless)
         return;
     QPainter painter(this);
+    if (const auto *hooks = QtPrivate::itemViewStyle(style());
+        hooks && hooks->drawSubWindow(&painter, this, titleRect(), m_active))
+        return;
     const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
     painter.fillRect(rect(), palette().color(group, QPalette::Window));
     painter.setPen(palette().color(group, QPalette::Mid));

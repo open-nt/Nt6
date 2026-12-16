@@ -407,6 +407,191 @@ static QWidget *formPage() {
     return page;
 }
 
+// An icon drawn for the gallery: a plain shape in the text's color, as an SF Symbol would be.
+static QIcon galleryIcon(int kind, const QColor &color) {
+    QPixmap pixmap(32, 32);
+    pixmap.fill(Qt::transparent);
+    QPainter p(&pixmap);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(color, 2.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    switch (kind % 5) {
+    case 0: // a house
+        p.drawPolyline(QPolygonF{QPointF(6, 15), QPointF(16, 6), QPointF(26, 15)});
+        p.drawRect(QRectF(9, 14, 14, 12));
+        break;
+    case 1: // a magnifier
+        p.drawEllipse(QPointF(14, 14), 7, 7);
+        p.drawLine(QPointF(19, 19), QPointF(26, 26));
+        break;
+    case 2: // a star
+        p.drawPolygon(QPolygonF{QPointF(16, 5), QPointF(19, 13), QPointF(27, 13), QPointF(21, 18), QPointF(23, 26),
+                                QPointF(16, 21), QPointF(9, 26), QPointF(11, 18), QPointF(5, 13), QPointF(13, 13)});
+        break;
+    case 3: // a gear, as a circle and its spokes
+        p.drawEllipse(QPointF(16, 16), 5, 5);
+        for (int i = 0; i < 8; ++i) {
+            const double a = i * 3.14159265 / 4;
+            p.drawLine(QPointF(16 + 8 * std::cos(a), 16 + 8 * std::sin(a)),
+                       QPointF(16 + 11 * std::cos(a), 16 + 11 * std::sin(a)));
+        }
+        break;
+    default: // a plus
+        p.drawLine(QPointF(16, 7), QPointF(16, 25));
+        p.drawLine(QPointF(7, 16), QPointF(25, 16));
+        break;
+    }
+    p.end();
+    return QIcon(pixmap);
+}
+
+// A window with a tool bar over its content and a status bar under it.
+static QWidget *barsPage(bool dark) {
+    auto *window = new QMainWindow;
+    const QColor ink = window->palette().color(QPalette::WindowText);
+    auto *bar = window->addToolBar(QStringLiteral("Main"));
+    bar->setMovable(false);
+    bar->addAction(galleryIcon(0, ink), QStringLiteral("Home"));
+    bar->addAction(galleryIcon(2, ink), QStringLiteral("Favourite"))->setCheckable(true);
+    bar->addSeparator();
+    bar->addAction(galleryIcon(4, ink), QStringLiteral("Add"));
+    bar->addAction(galleryIcon(3, ink), QStringLiteral("Settings"));
+    auto *search = new QLineEdit;
+    search->setProperty("materialTextField", QStringLiteral("search"));
+    search->setPlaceholderText(QStringLiteral("Search"));
+    search->setMaximumWidth(160);
+    bar->addWidget(search);
+    window->setCentralWidget(new Backdrop(dark));
+    window->statusBar()->showMessage(QStringLiteral("12 items"));
+    window->resize(480, 260);
+    return window;
+}
+
+// An iPhone-like screen: content, and a tab bar at the bottom.
+static QWidget *tabBarPage(bool dark) {
+    auto *page = new Backdrop(dark);
+    auto *column = new QVBoxLayout(page);
+    column->setContentsMargins(16, 16, 16, 12);
+    column->addStretch();
+    auto *tabs = new QTabBar;
+    tabs->setShape(QTabBar::RoundedSouth);
+    const QColor ink = page->palette().color(QPalette::WindowText);
+    tabs->addTab(galleryIcon(0, ink), QStringLiteral("Home"));
+    tabs->addTab(galleryIcon(1, ink), QStringLiteral("Search"));
+    tabs->addTab(galleryIcon(2, ink), QStringLiteral("Saved"));
+    tabs->addTab(galleryIcon(3, ink), QStringLiteral("Settings"));
+    tabs->setIconSize(QSize(22, 22));
+    tabs->setExpanding(true);
+    column->addWidget(tabs);
+    page->resize(400, 300);
+    return page;
+}
+
+// Trees, tables and a split between them.
+static QWidget *viewsPage() {
+    auto *page = new QWidget;
+    auto *column = new QVBoxLayout(page);
+    column->setContentsMargins(12, 12, 12, 12);
+    auto *split = new QSplitter(Qt::Horizontal);
+    auto *tree = new QTreeWidget;
+    tree->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size")});
+    auto *docs = new QTreeWidgetItem(tree, {QStringLiteral("Documents"), QString()});
+    new QTreeWidgetItem(docs, {QStringLiteral("Report.pdf"), QStringLiteral("2 MB")});
+    new QTreeWidgetItem(docs, {QStringLiteral("Notes.txt"), QStringLiteral("4 KB")});
+    new QTreeWidgetItem(tree, {QStringLiteral("Pictures"), QString()});
+    new QTreeWidgetItem(tree, {QStringLiteral("Music"), QString()});
+    docs->setExpanded(true);
+    tree->setCurrentItem(docs->child(0));
+    tree->setSortingEnabled(true);
+    tree->sortByColumn(0, Qt::AscendingOrder);
+    split->addWidget(tree);
+    auto *table = new QTableWidget(4, 2);
+    table->setHorizontalHeaderLabels({QStringLiteral("City"), QStringLiteral("Temp")});
+    const char *cities[] = {"Brisbane", "Sydney", "Perth", "Hobart"};
+    for (int i = 0; i < 4; ++i) {
+        table->setItem(i, 0, new QTableWidgetItem(QString::fromLatin1(cities[i])));
+        table->setItem(i, 1, new QTableWidgetItem(QString::number(18 + i * 3)));
+    }
+    table->setAlternatingRowColors(true);
+    table->selectRow(1);
+    split->addWidget(table);
+    column->addWidget(split);
+    page->resize(520, 260);
+    return page;
+}
+
+// The rest of the controls.
+static QWidget *morePage() {
+    auto *page = new QWidget;
+    auto *grid = new QGridLayout(page);
+    grid->setContentsMargins(16, 12, 16, 12);
+    auto *dial = new QDial;
+    dial->setRange(0, 100);
+    dial->setValue(30);
+    dial->setNotchesVisible(true);
+    dial->setFixedSize(90, 90);
+    grid->addWidget(dial, 0, 0, 2, 1);
+    auto *date = new QDateTimeEdit(QDateTime(QDate(2026, 12, 16), QTime(17, 45)));
+    grid->addWidget(date, 0, 1);
+    auto *keys = new QKeySequenceEdit(QKeySequence(QStringLiteral("Ctrl+Shift+K")));
+    grid->addWidget(keys, 1, 1);
+    auto *link = new QCommandLinkButton(QStringLiteral("Open Recent"), QStringLiteral("Pick up where you left off"));
+    grid->addWidget(link, 2, 0, 1, 2);
+    auto *tabs = new QTabBar;
+    tabs->setTabsClosable(true);
+    tabs->setDocumentMode(true);
+    tabs->addTab(QStringLiteral("main.cpp"));
+    tabs->addTab(QStringLiteral("window.h"));
+    grid->addWidget(tabs, 3, 0, 1, 2);
+    auto *text = new QTextEdit(QStringLiteral("A text view, in its frame."));
+    text->setMaximumHeight(60);
+    grid->addWidget(text, 4, 0, 1, 2);
+    auto *lcd = new QLCDNumber(5);
+    lcd->display(QStringLiteral("17:45"));
+    grid->addWidget(lcd, 0, 2);
+    auto *busy = new QProgressBar;
+    busy->setRange(0, 0);
+    busy->setTextVisible(false);
+    grid->addWidget(busy, 1, 2);
+    auto *box = new QToolBox;
+    box->addItem(new QLabel(QStringLiteral("General settings")), QStringLiteral("General"));
+    box->addItem(new QLabel(QStringLiteral("Privacy settings")), QStringLiteral("Privacy"));
+    grid->addWidget(box, 2, 2, 3, 1);
+    page->resize(560, 340);
+    return page;
+}
+
+// A calendar.
+static QWidget *calendarPage() {
+    auto *calendar = new QCalendarWidget;
+    calendar->setSelectedDate(QDate(2026, 12, 16));
+    calendar->setGridVisible(false);
+    calendar->resize(360, 260);
+    return calendar;
+}
+
+// Document windows, a dock and a window's size grip.
+static QWidget *windowsPage(bool dark) {
+    auto *window = new QMainWindow;
+    auto *area = new QMdiArea;
+    area->setBackground(dark ? QColor(0x2A, 0x2A, 0x2E) : QColor(0xD8, 0xD8, 0xDE));
+    for (int i = 0; i < 2; ++i) {
+        auto *inside = new QLabel(QStringLiteral("Document %1").arg(i + 1));
+        inside->setAlignment(Qt::AlignCenter);
+        QMdiSubWindow *sub = area->addSubWindow(inside);
+        sub->setWindowTitle(QStringLiteral("Untitled %1").arg(i + 1));
+        sub->setGeometry(16 + i * 110, 14 + i * 60, 220, 130);
+        sub->show();
+    }
+    window->setCentralWidget(area);
+    auto *dock = new QDockWidget(QStringLiteral("Inspector"));
+    dock->setWidget(new QLabel(QStringLiteral("  Nothing selected")));
+    window->addDockWidget(Qt::RightDockWidgetArea, dock);
+    window->statusBar()->setSizeGripEnabled(true);
+    window->resize(560, 300);
+    return window;
+}
+
 static QImage shot(QWidget *page) {
     page->show();
     settle();
@@ -455,9 +640,11 @@ static void testGallery(const QString &folder) {
                 const char *name;
                 QWidget *widget;
             };
-            const Page pages[] = {{"buttons", buttonsPage(dark)}, {"toggles", togglesPage(dark)},
-                                  {"fields", fieldsPage(dark)},   {"ranges", rangesPage(dark)},
-                                  {"tabs", tabsPage(dark)},       {"form", formPage()}};
+            const Page pages[] = {
+                {"buttons", buttonsPage(dark)}, {"toggles", togglesPage(dark)}, {"fields", fieldsPage(dark)},
+                {"ranges", rangesPage(dark)},   {"tabs", tabsPage(dark)},       {"form", formPage()},
+                {"bars", barsPage(dark)},       {"tabbar", tabBarPage(dark)},   {"views", viewsPage()},
+                {"more", morePage()},           {"calendar", calendarPage()},   {"windows", windowsPage(dark)}};
             for (const Page &page : pages) {
                 const QImage picture = shot(page.widget);
                 CHECK(!picture.isNull());

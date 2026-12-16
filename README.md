@@ -965,6 +965,16 @@ cmake --build build-windows
 
 `tests/windows` has the test programs to run on Windows or under Wine.
 
+### macOS
+
+Nt Core, Network, GUI, Widgets, Concurrent, Xml, Svg, Svg Widgets and Test build natively on macOS with Apple clang, and Nt GUI has a `cocoa` platform (AppKit windows, Retina scale, mouse, scrolling, keyboard, clipboard, dark mode and the accent color). `ntmacdeployqt` copies Nt's libraries into an application bundle and makes a `.dmg` installer, signed and notarized if you have an Apple Developer ID. The port is at its first stage: widgets use Fusion on macOS, and there is no native menu bar for `QMenuBar`, no OpenGL or Metal windows and no input methods yet. CI (`macos.yml`) builds Nt on a GitHub macOS runner, runs the tests, opens a window, and builds and checks a `.dmg`. The pages [Nt on macOS](https://open-nt.github.io/Nt6/nt-macos.html) and [ntmacdeployqt](https://open-nt.github.io/Nt6/ntmacdeployqt.html) have the details.
+
+```sh
+xcode-select --install   # and CMake and Ninja
+cmake -S Nt -B build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-macos
+```
+
 ### Zephyr (embedded, headless)
 
 Nt Core and Nt Network cross build as a [Zephyr](https://zephyrproject.org) module for boards in the class of the NXP i.MX RT1170. Set `CONFIG_NT=y` (and `CONFIG_NT_NETWORK=y`) in `prj.conf`, link the application with `Nt::Core` and `Nt::Network`, and build with west; [`zephyr/hello`](https://github.com/open-nt/nt6-examples/tree/main/zephyr/hello) in nt6-examples is a complete application; the examples repository is not a west workspace, so name a checkout of Nt as a module:

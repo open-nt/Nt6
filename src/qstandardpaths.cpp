@@ -212,6 +212,10 @@ bool existsAsSpecified(const QString &path, QStandardPaths::LocateOptions option
     \c CONFIG_NT_HOME_PATH, where \c CONFIG_NT_STORAGE mounts LittleFS, and the
     application sub-directory is QCoreApplication::applicationName(). The
     system-wide locations do not exist. See \l{Nt on Zephyr}.
+
+    On macOS the user's locations are those of macOS below \c ~/Library, such as
+    \c{~/Library/Application Support}, unless the XDG variables name others.
+    See \l{Nt on macOS}.
     \enddifferences
 */
 

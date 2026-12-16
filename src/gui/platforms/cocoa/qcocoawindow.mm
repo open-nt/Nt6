@@ -202,7 +202,7 @@ NSCursor *cursorFor(Qt::CursorShape shape) {
 void keepUntilLater(id object) {
     if (object)
         dispatch_async(dispatch_get_main_queue(), ^{
-          (void)object;
+            (void)object;
         });
 }
 
@@ -258,12 +258,11 @@ void keepUntilLater(id object) {
     [super updateTrackingAreas];
     if (_tracking)
         [self removeTrackingArea:_tracking];
-    _tracking = [[NSTrackingArea alloc]
-        initWithRect:NSZeroRect
-             options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways |
-                     NSTrackingInVisibleRect
-               owner:self
-            userInfo:nil];
+    _tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                             options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved |
+                                                     NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                               owner:self
+                                            userInfo:nil];
     [self addTrackingArea:_tracking];
 }
 
@@ -419,10 +418,9 @@ void keepUntilLater(id object) {
     }
     if (!text.isEmpty() && (text.at(0).unicode() >= 0xF700 && text.at(0).unicode() <= 0xF8FF))
         text.clear();
-    QWindowSystemInterface::handleExtendedKeyEvent(owner->window(), press ? QEvent::KeyPress : QEvent::KeyRelease, key,
-                                                   modifiers, event.keyCode, event.keyCode,
-                                                   static_cast<quint32>(event.modifierFlags), text,
-                                                   press && event.isARepeat);
+    QWindowSystemInterface::handleExtendedKeyEvent(
+        owner->window(), press ? QEvent::KeyPress : QEvent::KeyRelease, key, modifiers, event.keyCode, event.keyCode,
+        static_cast<quint32>(event.modifierFlags), text, press && event.isARepeat);
 }
 
 - (void)keyDown:(NSEvent *)event {
@@ -898,9 +896,8 @@ void QCocoaBackingStore::flush(QWindow *target, const QRegion &region, const QPo
     }
     // A child window that shares the backing store of its top-level window shows its part of it.
     const QSize size = target->geometry().size();
-    const QRect part(static_cast<int>(std::lround(offset.x() * ratio)),
-                     static_cast<int>(std::lround(offset.y() * ratio)),
-                     static_cast<int>(std::lround(size.width() * ratio)),
-                     static_cast<int>(std::lround(size.height() * ratio)));
+    const QRect part(
+        static_cast<int>(std::lround(offset.x() * ratio)), static_cast<int>(std::lround(offset.y() * ratio)),
+        static_cast<int>(std::lround(size.width() * ratio)), static_cast<int>(std::lround(size.height() * ratio)));
     platformWindow->setContents(m_image.copy(part.intersected(m_image.rect())), ratio);
 }

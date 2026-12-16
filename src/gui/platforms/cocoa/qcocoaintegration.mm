@@ -156,8 +156,8 @@ QCocoaScreen *makeScreen(NSScreen *screen) {
     if (millimetres.width > 0 && millimetres.height > 0)
         result->m_physicalSize = QSizeF(millimetres.width, millimetres.height);
     else
-        result->m_physicalSize = QSizeF(result->m_geometry.width() * 25.4 / 72.0,
-                                        result->m_geometry.height() * 25.4 / 72.0);
+        result->m_physicalSize =
+            QSizeF(result->m_geometry.width() * 25.4 / 72.0, result->m_geometry.height() * 25.4 / 72.0);
     return result;
 }
 
@@ -497,9 +497,7 @@ bool QCocoaIntegration::transparencyEnabled() const {
     return !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
 }
 
-QPoint QCocoaIntegration::cursorPosition() const {
-    return QCocoaContext::toNt(NSEvent.mouseLocation).toPoint();
-}
+QPoint QCocoaIntegration::cursorPosition() const { return QCocoaContext::toNt(NSEvent.mouseLocation).toPoint(); }
 
 void QCocoaIntegration::setCursorPosition(const QPoint &pos) {
     // The coordinates of Core Graphics have their origin at the top left of the primary display, as Nt's do.

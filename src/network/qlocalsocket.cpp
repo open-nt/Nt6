@@ -5,6 +5,8 @@
 #include <QtCore/qsocketnotifier.h>
 #include <QtNetwork/qlocalsocket.h>
 
+#include "sockaddr_p.h"
+
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -241,7 +243,7 @@ void QLocalSocket::connectToServer(OpenMode openMode) {
     std::memcpy(addr.sun_path, path.constData(), static_cast<std::size_t>(path.size()));
 
     setState(ConnectingState);
-    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    const int fd = QtPrivate::nonBlockingSocket(AF_UNIX, SOCK_STREAM);
     if (fd < 0) {
         setError(SocketResourceError, QString::fromUtf8(std::strerror(errno)));
         setState(UnconnectedState);

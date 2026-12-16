@@ -31,6 +31,11 @@ inline int prepareSocket(int fd) {
 #ifdef FD_CLOEXEC
     (void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
 #endif
+#ifdef SO_NOSIGPIPE
+    // macOS has no MSG_NOSIGNAL; the socket itself is told not to raise SIGPIPE.
+    const int on = 1;
+    (void)::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+#endif
     return fd;
 }
 

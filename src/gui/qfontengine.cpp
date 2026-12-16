@@ -3,7 +3,7 @@
 #include "qopentypekerning_p.h"
 
 #ifdef NT_HAVE_FREETYPE
-#if !defined(__ANDROID__) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#if !defined(__ANDROID__) && !defined(_WIN32) && !defined(__EMSCRIPTEN__) && !defined(__APPLE__)
 #define NT_HAVE_FONTCONFIG 1
 #include <fontconfig/fontconfig.h>
 #endif
@@ -131,7 +131,7 @@ const AppFont *findAppFont(const QStringList &families, const QFont &font) {
 }
 
 #ifndef NT_HAVE_FONTCONFIG
-// Without fontconfig (Android, Windows and the web), the fonts of the system are the files in its font directories. On
+// Without fontconfig (Android, macOS, Windows and the web), the fonts of the system are the files in its font directories. On
 // the web these are the fonts that Nt GUI embeds into the program, at /fonts (see third_party/noto-sans).
 struct SystemFont {
     QString family;
@@ -170,6 +170,12 @@ const std::vector<SystemFont> &systemFonts() {
             dirs.push_back(std::string(local) + "/Microsoft/Windows/Fonts");
 #elif defined(__EMSCRIPTEN__)
         const std::vector<std::string> dirs = {"/fonts"};
+#elif defined(__APPLE__)
+        // The fonts of macOS, those installed for every user, and the user's own.
+        std::vector<std::string> dirs = {"/System/Library/Fonts", "/System/Library/Fonts/Supplemental",
+                                         "/Library/Fonts"};
+        if (const char *home = std::getenv("HOME"); home && *home)
+            dirs.push_back(std::string(home) + "/Library/Fonts");
 #else
         const std::vector<std::string> dirs = {"/system/fonts", "/system/product/fonts", "/product/fonts",
                                                "/data/fonts/files"};
@@ -197,8 +203,9 @@ const std::vector<SystemFont> &systemFonts() {
                     FT_Face f = face;
                     if (i > 0 && FT_New_Face(lib, path.c_str(), i, &f) != 0)
                         continue;
-#ifdef _WIN32
-                    // The files of Windows have short names ("segoeuib.ttf"): the style inside says the weight.
+#if defined(_WIN32) || defined(__APPLE__)
+                    // The files of Windows have short names ("segoeuib.ttf"), and those of macOS hold every weight of
+                    // a family ("HelveticaNeue.ttc"): the style inside says the weight.
                     const std::string weightName = f->style_name ? f->style_name : "";
 #else
                     const std::string &weightName = file;
@@ -224,6 +231,10 @@ const std::vector<SystemFont> &systemFonts() {
 constexpr const char *kSansFamilies[] = {"segoe ui", "arial", "tahoma"};
 constexpr const char *kSerifFamilies[] = {"times new roman", "cambria", "georgia"};
 constexpr const char *kMonoFamilies[] = {"consolas", "cascadia mono", "courier new"};
+#elif defined(__APPLE__)
+constexpr const char *kSansFamilies[] = {"helvetica neue", "helvetica", "arial"};
+constexpr const char *kSerifFamilies[] = {"times", "new york", "georgia"};
+constexpr const char *kMonoFamilies[] = {"menlo", "monaco", "courier new"};
 #elif defined(__EMSCRIPTEN__)
 constexpr const char *kSansFamilies[] = {"noto sans"};
 constexpr const char *kSerifFamilies[] = {"noto serif", "noto sans"};
@@ -422,6 +433,11 @@ FaceFile searchFallback(char32_t codePoint, int weight, bool italic, QFont::Styl
                           : family.startsWith(QString::fromLatin1("segoe ui"))  ? 1
                           : family.startsWith(QString::fromLatin1("microsoft")) ? 2
                                                                                 : 3;
+#elif defined(__APPLE__)
+        const int first = family == QString::fromLatin1("helvetica neue")           ? 0
+                          : family.startsWith(QString::fromLatin1("apple symbols")) ? 1
+                          : family.startsWith(QString::fromLatin1("arial unicode")) ? 2
+                                                                                    : 3;
 #else
         const int first = family == QString::fromLatin1("roboto")                       ? 0
                           : family.startsWith(QString::fromLatin1("noto sans symbols")) ? 1

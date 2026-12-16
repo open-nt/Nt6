@@ -25,6 +25,9 @@
 #include "windows/qwindowspaths_p.h"
 #include "windows/ntposix_windows_p.h"
 #endif
+#ifdef __APPLE__
+#include "macos/qmacospaths_p.h"
+#endif
 
 /*!
     \module NtCore
@@ -394,8 +397,10 @@ QHash<QString, QString> QtPrivate::takeApplicationOptions(int &argc, char **argv
 /*!
     \since 4.0
     Returns the absolute path of the executable file of the application, with
-    symbolic links resolved. On Linux it is read from \c{/proc/self/exe};
-    elsewhere it is derived from the first command-line argument.
+    symbolic links resolved. On Linux it is read from \c{/proc/self/exe}, on
+    macOS the system tells it (inside an application bundle it is the file in
+    \c{Contents/MacOS}); elsewhere it is derived from the first command-line
+    argument.
 
     \sa applicationDirPath(), arguments()
 */
@@ -404,6 +409,10 @@ QString QCoreApplication::applicationFilePath() {
     const QString module = QtPrivate::executablePath();
     if (!module.isEmpty())
         return module;
+#elif defined(__APPLE__)
+    const QString path = QtPrivate::macExecutablePath();
+    if (!path.isEmpty())
+        return path;
 #elif defined(__linux__)
     std::vector<char> buf(PATH_MAX);
     const ssize_t n = ::readlink("/proc/self/exe", buf.data(), buf.size() - 1);

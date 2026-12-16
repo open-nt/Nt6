@@ -24,6 +24,9 @@
 #include "windows/qwindowspaths_p.h"
 #include "windows/ntposix_windows_p.h"
 #endif
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
 
 namespace {
 
@@ -48,6 +51,13 @@ QByteArray localHostName() {
 
 #ifdef _WIN32
 QByteArray processPath(pid_t pid) { return QtPrivate::processPath(static_cast<qint64>(pid)).toUtf8(); }
+#elif defined(__APPLE__)
+// macOS has no /proc: the kernel tells the path of a process's executable.
+QByteArray processPath(pid_t pid) {
+    char buf[PROC_PIDPATHINFO_MAXSIZE];
+    const int n = ::proc_pidpath(pid, buf, sizeof buf);
+    return n > 0 ? QByteArray(buf, static_cast<qsizetype>(n)) : QByteArray();
+}
 #else
 QByteArray processPath(pid_t pid) {
     const QByteArray link = "/proc/" + QByteArray::number(static_cast<qint64>(pid)) + "/exe";

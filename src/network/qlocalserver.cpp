@@ -4,6 +4,8 @@
 #include <QtCore/qsocketnotifier.h>
 #include <QtNetwork/qlocalserver.h>
 
+#include "sockaddr_p.h"
+
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -106,7 +108,7 @@ bool QLocalServer::listen(const QString &name) {
     }
     std::memcpy(addr.sun_path, path.constData(), static_cast<std::size_t>(path.size()));
 
-    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    const int fd = QtPrivate::nonBlockingSocket(AF_UNIX, SOCK_STREAM);
     if (fd < 0) {
         fail(QLocalSocket::SocketResourceError, QString::fromUtf8(std::strerror(errno)));
         return false;
@@ -314,7 +316,7 @@ void QLocalServer::incomingConnection(quintptr socketDescriptor) {
 void QLocalServer::acceptPending() {
     QPointer<QLocalServer> guard(this);
     while (guard && m_fd >= 0 && m_pending.size() < m_maxPending) {
-        const int fd = ::accept4(m_fd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        const int fd = QtPrivate::nonBlockingAccept(m_fd);
         if (fd < 0) {
             if (errno != EINTR)
                 break;

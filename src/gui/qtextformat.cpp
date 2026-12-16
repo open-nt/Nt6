@@ -37,10 +37,11 @@
     \endcode
 
     \differences
-    There are no outlines, tool tips, vertical alignments (subscript and
-    superscript), letter and word spacing, capitalization, underline styles
-    and colors, and no anchor names. The font is made of the properties
-    that Nt's QFont has.
+    There are no outlines, tool tips, letter and word spacing, capitalization,
+    underline styles and colors, and no anchor names. The font is made of the
+    properties that Nt's QFont has. The vertical alignment is kept, and moves
+    inline images; text is drawn on the baseline whatever it says (there is no
+    subscript or superscript text).
     \enddifferences
 
     \sa QTextFormat, QTextLayout, QTextDocument
@@ -55,8 +56,8 @@
     a heading.
 
     \differences
-    There are no line heights, tab positions, page breaks or markers, and
-    no setting to keep a block on one line.
+    There are no line heights, tab positions or page breaks, and no setting
+    to keep a block on one line.
     \enddifferences
 
     \sa QTextFormat, QTextDocument
@@ -510,6 +511,38 @@ QFont QTextCharFormat::font() const {
 */
 
 /*!
+    \fn void QTextCharFormat::setVerticalAlignment(QTextCharFormat::VerticalAlignment alignment)
+    \since 6.3
+
+    Sets how the characters sit on their line to \a alignment. An inline image with AlignMiddle is centred on the
+    middle of the x-height of the text, as a formula in a line of text is; with AlignTop or AlignBottom it hangs
+    from the top of the line or stands on its bottom. HTML gives it as \c{<img style="vertical-align: middle">} or
+    \c{<img align="middle">}.
+
+    \code
+    QTextImageFormat image;
+    image.setName("qrc:/icons/info.png");
+    image.setVerticalAlignment(QTextCharFormat::AlignMiddle);
+    cursor.insertImage(image);
+    \endcode
+
+    \differences
+    Only inline images move: text is drawn on the baseline with any alignment.
+    \enddifferences
+
+    \sa verticalAlignment()
+*/
+
+/*!
+    \fn QTextCharFormat::VerticalAlignment QTextCharFormat::verticalAlignment() const
+    \since 6.3
+
+    Returns how the characters sit on their line; AlignNormal, on the baseline, if it was not set.
+
+    \sa setVerticalAlignment()
+*/
+
+/*!
     \fn void QTextCharFormat::setAnchor(bool anchor)
 
     Sets whether the text is a link to \a anchor.
@@ -640,6 +673,27 @@ Qt::Alignment QTextBlockFormat::alignment() const {
     \fn int QTextBlockFormat::headingLevel() const
 
     Returns the level of the heading that the block is, or 0.
+*/
+
+/*!
+    \fn void QTextBlockFormat::setMarker(QTextBlockFormat::MarkerType marker)
+    \since 6.3
+
+    Sets what the block, an item of a list, shows in place of its bullet to \a marker: a checkbox for an item of a
+    task list. The Markdown of QTextDocument::setMarkdown() sets it for \c{- [ ]} and \c{- [x]}, and the HTML of
+    setHtml() for \c{<li class="unchecked">} and \c{<li class="checked">}.
+
+    \sa marker()
+*/
+
+/*!
+    \fn QTextBlockFormat::MarkerType QTextBlockFormat::marker() const
+    \since 6.3
+
+    Returns what the block shows in place of its bullet; QTextBlockFormat::MarkerType::NoMarker for a bullet or a
+    number.
+
+    \sa setMarker()
 */
 
 /*!
@@ -888,7 +942,7 @@ QTextTableFormat::QTextTableFormat() {
     \endcode
 
     \differences
-    quality() is kept but nothing uses it. There is no \c verticalAlignment of an image: it sits on the baseline.
+    quality() is kept but nothing uses it.
     \enddifferences
 
     \sa QTextCharFormat, QTextDocument::resource()

@@ -4,6 +4,8 @@
 #include <QtGui/qfontmetrics.h>
 #include <QtGui/qpainter.h>
 
+#include "qtextlayout_p.h"
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -137,6 +139,22 @@ QFont fontFor(const QFont &base, const QTextCharFormat &format) {
 }
 
 } // namespace
+
+qreal QtPrivate::imageAscent(const QFont &font, const QTextCharFormat &format, qreal lineAscent, qreal lineDescent) {
+    const qreal height = format.doubleProperty(QTextFormat::ImageHeight);
+    switch (format.verticalAlignment()) {
+    case QTextCharFormat::AlignMiddle: {
+        const qreal halfX = QFontMetricsF(fontFor(font, format)).xHeight() / 2;
+        return (height + halfX) / 2;
+    }
+    case QTextCharFormat::AlignTop:
+        return std::min(height, lineAscent);
+    case QTextCharFormat::AlignBottom:
+        return std::max<qreal>(0, height - lineDescent);
+    default:
+        return height;
+    }
+}
 
 struct QTextLayout::Data {
     QString text;
@@ -306,12 +324,27 @@ void QTextLayout::Data::fill(LineData &line, qreal width) const {
         const QFontMetrics metrics(span.font);
         line.ascent = std::max(line.ascent, metrics.ascent());
         line.descent = std::max(line.descent, metrics.descent());
-        // An image stands on the baseline: the line is as tall above it as the image.
+        // An image stands on the baseline: the line is as tall above it as the image. One in the middle of the
+        // text reaches below it too; one at the top or the bottom of the line fits in the line's text, or below
+        // or above it.
         if (onLine && span.format.isImageFormat()) {
-            for (int i = std::max(span.start, line.start); i < std::min(span.end, end); ++i)
-                if (isObject(text.at(i), span.format))
-                    line.ascent = std::max(
-                        line.ascent, static_cast<int>(std::ceil(span.format.doubleProperty(QTextFormat::ImageHeight))));
+            const qreal height = span.format.doubleProperty(QTextFormat::ImageHeight);
+            for (int i = std::max(span.start, line.start); i < std::min(span.end, end); ++i) {
+                if (!isObject(text.at(i), span.format))
+                    continue;
+                const QTextCharFormat::VerticalAlignment alignment = span.format.verticalAlignment();
+                if (alignment == QTextCharFormat::AlignTop) {
+                    line.descent = std::max(line.descent, static_cast<int>(std::ceil(height)) -
+                                                              std::max(line.ascent, metrics.ascent()));
+                } else if (alignment == QTextCharFormat::AlignBottom) {
+                    line.ascent = std::max(line.ascent, static_cast<int>(std::ceil(height)) -
+                                                            std::max(line.descent, metrics.descent()));
+                } else {
+                    const qreal above = QtPrivate::imageAscent(font, span.format);
+                    line.ascent = std::max(line.ascent, static_cast<int>(std::ceil(above)));
+                    line.descent = std::max(line.descent, static_cast<int>(std::ceil(height - above)));
+                }
+            }
         }
     }
     if (line.ascent == 0 && line.descent == 0) {

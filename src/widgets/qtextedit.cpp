@@ -165,6 +165,8 @@ void QTextEdit::plainTextChanged() {
     m_stale = true;
     if (m_rich) {
         m_rich = false;
+        m_richScrollBars = false;
+        layoutText(); // the scroll bars of the plain text
         viewport()->unsetCursor();
         viewport()->update();
     }
@@ -173,6 +175,7 @@ void QTextEdit::plainTextChanged() {
 // Shows the document as it is now.
 void QTextEdit::adoptDocument() {
     m_adopting = true;
+    m_richScrollBars = true;
     setPlainText(m_document->toPlainText());
     m_adopting = false;
     m_rich = true;

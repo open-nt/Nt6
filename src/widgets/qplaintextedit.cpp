@@ -710,13 +710,17 @@ void QPlainTextEdit::layoutText() {
         const int contentHeight = static_cast<int>(m_lines.size()) * lh + 2 * margin();
         const int contentWidth =
             noWrap || m_wrap == FixedPixelWidth || m_wrap == FixedColumnWidth ? widest + 2 * margin() + 1 : 0;
-        QScrollBar *vbar = verticalScrollBar(), *hbar = horizontalScrollBar();
-        vbar->setSingleStep(lh);
-        vbar->setPageStep(std::max(1, viewport()->height()));
-        vbar->setRange(0, std::max(0, contentHeight - viewport()->height()));
-        hbar->setSingleStep(20);
-        hbar->setPageStep(std::max(1, viewport()->width()));
-        hbar->setRange(0, std::max(0, contentWidth - viewport()->width()));
+        // Not while a QTextEdit shows rich text: the lines of its plain text would set other ranges than its
+        // document, and each would show or hide a scroll bar, resize the viewport and lay out the other again.
+        if (!m_richScrollBars) {
+            QScrollBar *vbar = verticalScrollBar(), *hbar = horizontalScrollBar();
+            vbar->setSingleStep(lh);
+            vbar->setPageStep(std::max(1, viewport()->height()));
+            vbar->setRange(0, std::max(0, contentHeight - viewport()->height()));
+            hbar->setSingleStep(20);
+            hbar->setPageStep(std::max(1, viewport()->width()));
+            hbar->setRange(0, std::max(0, contentWidth - viewport()->width()));
+        }
         if (!m_layAgain)
             break;
     }

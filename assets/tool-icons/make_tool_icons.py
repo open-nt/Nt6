@@ -6,6 +6,7 @@
     ntdesigner.svg  a form window: its title bar, two rows of a label and a field, and a button
     ntlinguist.svg  two speech bubbles, one behind the other, the front one with lines of text
     nttsnplanner.svg  three gate lanes whose open windows step across the cycle, and a clock in front
+    ntmarkdown.svg  ".md" in the letters of the logo's "Nt" (Titillium Web SemiBold, as outlines), smaller to fit
 
 The symbols keep to the area the logo's letters fill (x 57 to 199, y 76 to 181) and use strokes of 12 units or more,
 so that they still read at 16 pixels. Run it from anywhere; the SVGs are written next to this script and installed in
@@ -81,14 +82,36 @@ def tsnplanner():
     return "\n".join(rails + windows + clock)
 
 
+# ".md" in Titillium Web SemiBold, the face of the logo's "Nt" (assets/brand/OFL-TitilliumWeb.txt), as outlines: the
+# glyphs at 0.0955 units per font unit (the logo's letters are at 0.15; ".md" is wider, so it is scaled to the same
+# x 57 to 199) and centred on the hexagon's middle line, y 94 to 162.
+MARKDOWN_PATH = ("M56.85 161.3V147.55H68.03V161.3ZM90.56 161.3H80.15V113.55H90.47V116.51Q97.25 112.5 102.88 112.5"
+                 "Q111.19 112.5 115.01 117.18Q123.7 112.5 132.3 112.5Q140.89 112.5 144.43 117.8"
+                 "Q147.96 123.1 147.96 135.71V161.3H137.65V135.99Q137.65 128.26 136.07 125.01"
+                 "Q134.49 121.76 129.53 121.76Q125.23 121.76 120.26 123.67L118.64 124.34Q119.4 126.25 119.4 136.57"
+                 "V161.3H109.09V136.76Q109.09 128.26 107.56 125.01Q106.03 121.76 100.88 121.76Q96.1 121.76 92 123.67"
+                 "L90.56 124.25ZM199.15 93.69V161.3H188.83V158.82Q181.86 162.35 176.04 162.35"
+                 "Q166.68 162.35 162.33 156.72Q157.99 151.08 157.99 137.81Q157.99 124.53 162.81 118.52"
+                 "Q167.63 112.5 177.85 112.5Q181.29 112.5 188.74 113.74V93.69ZM187.11 151.37 188.74 150.7V122.43"
+                 "Q183.01 121.48 178.14 121.48Q168.49 121.48 168.49 137.52Q168.49 146.31 170.74 149.7"
+                 "Q172.98 153.09 177.85 153.09Q182.72 153.09 187.11 151.37Z")
+
+
+def markdown():
+    """The name ending of a Markdown file, ".md", lettered like the "Nt" of the logo."""
+    return f'<path fill="{WHITE}" d="{MARKDOWN_PATH}"/>'
+
+
 def main():
     for name, title, body in (("ntdesigner", "Nt Designer", designer()), ("ntlinguist", "Nt Linguist", linguist()),
-                              ("nttsnplanner", "Nt TSN Planner", tsnplanner())):
+                              ("nttsnplanner", "Nt TSN Planner", tsnplanner()),
+                              ("ntmarkdown", "Nt Markdown Viewer", markdown())):
         with open(os.path.join(HERE, name + ".svg"), "w", encoding="utf-8") as f:
             f.write(icon(title, body))
     # The documentation's copies: the same drawings, shown at 96 pixels.
     os.makedirs(DOC_IMAGES, exist_ok=True)
-    sources = {name: os.path.join(HERE, name + ".svg") for name in ("ntdesigner", "ntlinguist", "nttsnplanner")}
+    sources = {name: os.path.join(HERE, name + ".svg") for name in ("ntdesigner", "ntlinguist", "nttsnplanner",
+                                                                  "ntmarkdown")}
     sources["ntgltfview"] = os.path.join(ROOT, "assets", "nt-logo.svg")
     for name, source in sources.items():
         with open(source, encoding="utf-8") as f:

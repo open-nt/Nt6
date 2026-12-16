@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Nt Markdown Viewer
+GenericName=Markdown Viewer
+Comment=Read Markdown documents in tabs, with tables, task lists and Mermaid diagrams
+Exec=open-nt6.ntmarkdown %F
+Icon=${SNAP}/usr/share/icons/hicolor/scalable/apps/org.open_nt.ntmarkdown.svg
+Terminal=false
+MimeType=text/markdown;text/x-markdown;
+Categories=Office;Viewer;Development;Qt;
+Keywords=markdown;md;mermaid;readme;documentation;viewer;
+StartupWMClass=ntmarkdown

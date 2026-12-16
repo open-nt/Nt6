@@ -113,7 +113,7 @@ endif()
 set(NT_TOOL_COMPONENTS)
 set(NT_TOOL_EXPORTS)
 if(NOT CMAKE_CROSSCOMPILING)
-    foreach(_nt_tool ntmoc ntrcc ndoc ntpaths ntprotobufgen ntuic ntlupdate ntlrelease ntlconvert ntlinguist ntdesigner ntdisplayemu ntcast ntinstallerbase ntbinarycreator ntarchivegen ntgltfview ntsb nttsnplanner)
+    foreach(_nt_tool ntmoc ntrcc ndoc ntpaths ntprotobufgen ntuic ntlupdate ntlrelease ntlconvert ntlinguist ntdesigner ntdisplayemu ntcast ntinstallerbase ntbinarycreator ntarchivegen ntgltfview ntsb nttsnplanner ntmarkdown)
         if(NOT TARGET ${_nt_tool})
             continue()
         endif()
@@ -418,11 +418,17 @@ if(TARGET nttsnplanner AND NOT CMAKE_CROSSCOMPILING)
         RENAME copyright
         COMPONENT Tool_nttsnplanner)
 endif()
+if(TARGET ntmarkdown AND NOT CMAKE_CROSSCOMPILING)
+    install(FILES LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nt6-markdown
+        RENAME copyright
+        COMPONENT Tool_ntmarkdown)
+endif()
 # The desktop tools on the desktops of Linux and the BSDs: their desktop entries, which open their files, and their
 # icons under the name of each entry (so that each package holds its own file): the tool's own icon from
 # assets/tool-icons, drawn like the Nt logo, or the Nt logo itself.
 if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
-    foreach(_nt_tool ntlinguist ntdesigner ntgltfview nttsnplanner)
+    foreach(_nt_tool ntlinguist ntdesigner ntgltfview nttsnplanner ntmarkdown)
         if(NOT TARGET ${_nt_tool})
             continue()
         endif()

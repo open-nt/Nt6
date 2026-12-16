@@ -8,7 +8,16 @@
 
 #include <vector>
 
+class QFont;
+class QTextCharFormat;
+
 namespace QtPrivate {
+
+// How far an inline image, as tall as the ImageHeight of its `format`, reaches above the baseline, in a layout whose
+// font is `font`: all of its height, or with QTextCharFormat::AlignMiddle half of it and a quarter of the x-height
+// of its font (so that its middle is at the middle of the x-height), as in Qt. With AlignTop it is `lineAscent`, and
+// with AlignBottom the height less `lineDescent`.
+qreal imageAscent(const QFont &font, const QTextCharFormat &format, qreal lineAscent = 0, qreal lineDescent = 0);
 
 // Calls f(codePoint) for each Unicode code point of `text`.
 template <typename F> void forEachCodePoint(const QString &text, F f) {

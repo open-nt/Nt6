@@ -91,6 +91,10 @@ jobs:
           open-nt6.ntmoc --version
           open-nt6.ntrcc --version
           open-nt6.ndoc --version
+          # The Markdown Viewer, confined: it draws a document with a diagram off screen and saves a picture of it.
+          printf '# Snap\n\n```mermaid\nflowchart LR\n  A --> B\n```\n' > "$HOME/snap-test.md"
+          QT_QPA_PLATFORM=offscreen open-nt6.ntmarkdown --no-session --grab "$HOME/snap-test.png" "$HOME/snap-test.md"
+          test -s "$HOME/snap-test.png"
           find /snap/open-nt6/current/usr/lib -name Nt6Config.cmake | grep -q .
           test "$(snap list open-nt6 | awk 'NR == 2 { print $2 }')" = "$(head -n 1 VERSION)"
 

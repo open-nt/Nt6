@@ -841,7 +841,7 @@ Q_ENUM_NS(TextElideMode)
     \value PlainText The text is shown as it is.
     \value RichText The text is HTML, as QTextDocument::setHtml() reads it.
     \value AutoText The text is rich text if Qt::mightBeRichText() says so, and plain text otherwise.
-    \value MarkdownText The text is Markdown. Nt shows it as plain text.
+    \value MarkdownText The text is Markdown, as QTextDocument::setMarkdown() reads it.
 */
 enum TextFormat { PlainText, RichText, AutoText, MarkdownText };
 Q_ENUM_NS(TextFormat)

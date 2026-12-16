@@ -1296,7 +1296,10 @@ static void testMarkdownAndTables() {
     doc.setMarkdown("- [ ] todo\n- [x] done\n\nVisit https://example.org or <me@example.org>.\n\n"
                     "<b>bold</b> \\*not emphasis\\*\n\n~~gone~~ and _under_\n\nTitle\n=====\n");
     const QString text = doc.toPlainText();
-    CHECK(text.contains(QChar(0x2610)) && text.contains(QChar(0x2611)));
+    // The tasks have checkboxes as Qt gives them: markers of their blocks, not characters of the text.
+    CHECK(!text.contains(QChar(0x2610)) && !text.contains(QChar(0x2611)));
+    CHECK(doc.firstBlock().blockFormat().marker() == QTextBlockFormat::MarkerType::Unchecked);
+    CHECK(doc.firstBlock().next().blockFormat().marker() == QTextBlockFormat::MarkerType::Checked);
     CHECK(text.contains("https://example.org") && text.contains("me@example.org"));
     CHECK(text.contains("bold *not emphasis*") && text.contains("gone and under") && text.contains("Title"));
     CHECK(doc.lastBlock().blockFormat().headingLevel() == 1);

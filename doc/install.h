@@ -20,11 +20,11 @@
     \row
         \li Ubuntu 22.04, 24.04 and 26.04
         \li \c .deb
-        \li \c libnt6-dev, \c nt6-tools, \c nt6-linguist, \c nt6-designer and \c nt6-tsnplanner
+        \li \c libnt6-dev, \c nt6-tools, \c nt6-linguist, \c nt6-designer, \c nt6-tsnplanner and \c nt6-markdown
     \row
         \li Enterprise Linux 9 and 10 (RHEL, Rocky Linux, AlmaLinux)
         \li \c .rpm
-        \li \c nt6-devel, \c nt6-tools, \c nt6-linguist, \c nt6-designer and \c nt6-tsnplanner
+        \li \c nt6-devel, \c nt6-tools, \c nt6-linguist, \c nt6-designer, \c nt6-tsnplanner and \c nt6-markdown
     \row
         \li Arch Linux
         \li \c .pkg.tar.zst (pacman)
@@ -40,7 +40,16 @@
     and \c nt6-designer holds the form editor \c ntdesigner and its library
     (see \l{nt-designer.html}{Using Nt Designer}). \c nt6-tsnplanner holds \c nttsnplanner, the window that plans
     the gate schedule and streams of a time-sensitive network interface (see \l{nttsnplanner.html}{The TSN Planner});
-    it needs no other Nt package.
+    it needs no other Nt package. \c nt6-markdown holds \c ntmarkdown, the Markdown Viewer, which shows and edits
+    Markdown documents in tabs with their Mermaid diagrams (see \l{ntmarkdown.html}{Using Nt Markdown Viewer}), with
+    its desktop entry and icon; it needs no other Nt package either:
+
+    \code
+    sudo apt install nt6-markdown      # Ubuntu
+    sudo dnf install nt6-markdown      # Enterprise Linux
+    \endcode
+
+    The installer (see below) has it as \b{Nt Markdown Viewer}, under Tools.
 
     The packages need a C++17 compiler and CMake 3.18 or newer to be useful, which
     the sections below install too. Nt is statically linked, so a program built with
@@ -143,7 +152,7 @@
     Use the file names for your release. To remove them again:
 
     \code
-    sudo apt remove libnt6-dev nt6-tools nt6-linguist nt6-designer nt6-tsnplanner
+    sudo apt remove libnt6-dev nt6-tools nt6-linguist nt6-designer nt6-tsnplanner nt6-markdown
     \endcode
 
     On Ubuntu 22.04 the packaged CMake is 3.22, which is new enough. The libraries
@@ -182,7 +191,7 @@
     On Enterprise Linux 10 use the \c el10 files. To remove them again:
 
     \code
-    sudo dnf remove nt6-devel nt6-tools nt6-linguist nt6-designer nt6-tsnplanner
+    sudo dnf remove nt6-devel nt6-tools nt6-linguist nt6-designer nt6-tsnplanner nt6-markdown
     \endcode
 
     The libraries are installed in \c{/usr/lib64}.
@@ -230,7 +239,7 @@
 
     \section1 Snap
 
-    The snap carries the tools and the development files in one package. It is
+    The snap carries the tools, the Markdown Viewer and the development files in one package. It is
     built for \c amd64 and \c arm64 (including NVIDIA Jetson) on \c core24 and is
     published to the Snap Store as \l{https://snapcraft.io/open-nt6}{open-nt6}.
     snapd picks the build for your architecture:
@@ -252,6 +261,11 @@
     \c ntmoc, \c ntrcc and \c ndoc once the Snap Store has granted the aliases, or after
     \c{sudo snap alias open-nt6.ntmoc ntmoc}, \c{sudo snap alias open-nt6.ntrcc ntrcc} and
     \c{sudo snap alias open-nt6.ndoc ndoc}.
+
+    The snap also holds the Markdown Viewer: it is in the menu of the desktop as \b{Nt Markdown Viewer}, and its
+    command is \c open-nt6.ntmarkdown (\c{sudo snap alias open-nt6.ntmarkdown ntmarkdown} makes it \c ntmarkdown).
+    It opens documents in your home directory and on removable media, shows its window through X11 (XWayland on a
+    Wayland desktop) and uses the fonts of the system.
 
     The snap is strictly confined: the tools read and write files in your home
     directory, not elsewhere. The headers, static libraries and CMake package are

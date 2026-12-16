@@ -55,6 +55,7 @@ public:
         \value TextIndent The indentation of the first line of a paragraph.
         \value BlockIndent The number of steps that a paragraph is indented by.
         \value HeadingLevel The level of a heading, 1 to 6; 0 for a paragraph that is none.
+        \value BlockMarker The checkbox of an item of a task list; see QTextBlockFormat::MarkerType.
         \value FontFamilies The families of the font, in order of preference.
         \value FontPointSize The size of the font in points.
         \value FontWeight The weight of the font.
@@ -62,6 +63,8 @@ public:
         \value FontUnderline Whether the text is underlined.
         \value FontStrikeOut Whether the text is struck out.
         \value FontFixedPitch Whether the font has a fixed pitch.
+        \value TextVerticalAlignment How the text or the inline image sits on the line; see
+               QTextCharFormat::VerticalAlignment. (Since 6.3.)
         \value IsAnchor Whether the text is a link.
         \value AnchorHref The target of the link.
         \value ListStyle The style of a list; see QTextListFormat::Style.
@@ -100,6 +103,7 @@ public:
         TextIndent = 0x1034,
         BlockIndent = 0x1040,
         HeadingLevel = 0x1070,
+        BlockMarker = 0x10A0,
         FontFamilies = 0x1FE0,
         FontPointSize = 0x2001,
         FontWeight = 0x2003,
@@ -107,6 +111,7 @@ public:
         FontUnderline = 0x2005,
         FontStrikeOut = 0x2007,
         FontFixedPitch = 0x2008,
+        TextVerticalAlignment = 0x2021,
         IsAnchor = 0x2030,
         AnchorHref = 0x2031,
         ListStyle = 0x3000,
@@ -204,6 +209,31 @@ private:
 
 class QTextCharFormat : public QTextFormat {
 public:
+    /*!
+        \enum QTextCharFormat::VerticalAlignment
+        \since 6.3
+
+        How characters, or an inline image, sit on the line.
+
+        \value AlignNormal On the baseline: an image stands on it.
+        \value AlignSuperScript Raised, as a superscript.
+        \value AlignSubScript Lowered, as a subscript.
+        \value AlignMiddle An image centred on the middle of the text's x-height: half of it above that line and
+               half below.
+        \value AlignTop The top of an image at the top of the line.
+        \value AlignBottom The bottom of an image at the bottom of the line.
+        \value AlignBaseline On the baseline, as AlignNormal.
+    */
+    enum VerticalAlignment {
+        AlignNormal = 0,
+        AlignSuperScript,
+        AlignSubScript,
+        AlignMiddle,
+        AlignTop,
+        AlignBottom,
+        AlignBaseline
+    };
+
     QTextCharFormat();
 
     void setFont(const QFont &font);
@@ -223,6 +253,11 @@ public:
     bool fontStrikeOut() const { return boolProperty(FontStrikeOut); }
     void setFontFixedPitch(bool fixedPitch) { setProperty(FontFixedPitch, fixedPitch); }
     bool fontFixedPitch() const { return boolProperty(FontFixedPitch); }
+
+    void setVerticalAlignment(VerticalAlignment alignment) { setProperty(TextVerticalAlignment, int(alignment)); }
+    VerticalAlignment verticalAlignment() const {
+        return static_cast<VerticalAlignment>(intProperty(TextVerticalAlignment));
+    }
 
     void setAnchor(bool anchor) { setProperty(IsAnchor, anchor); }
     bool isAnchor() const { return boolProperty(IsAnchor); }
@@ -253,6 +288,18 @@ private:
 
 class QTextBlockFormat : public QTextFormat {
 public:
+    /*!
+        \enum QTextBlockFormat::MarkerType
+        \since 6.3
+
+        What is drawn in place of the bullet of a list item: the checkbox of a task list.
+
+        \value NoMarker The item's bullet or number.
+        \value Unchecked An empty checkbox: a task to do.
+        \value Checked A checked checkbox: a task done.
+    */
+    enum class MarkerType { NoMarker = 0, Unchecked = 1, Checked = 2 };
+
     QTextBlockFormat();
 
     void setAlignment(Qt::Alignment alignment) { setProperty(BlockAlignment, static_cast<int>(alignment)); }
@@ -271,6 +318,8 @@ public:
     int indent() const { return intProperty(BlockIndent); }
     void setHeadingLevel(int level) { setProperty(HeadingLevel, level); }
     int headingLevel() const { return intProperty(HeadingLevel); }
+    void setMarker(MarkerType marker) { setProperty(BlockMarker, static_cast<int>(marker)); }
+    MarkerType marker() const { return static_cast<MarkerType>(intProperty(BlockMarker)); }
 };
 
 class QTextListFormat : public QTextFormat {

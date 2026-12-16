@@ -353,7 +353,8 @@ GlassResult drawGlass(QPainter *painter, const QRectF &rect, double radius, cons
                 for (float &v : c)
                     v += (1.0F - v) * std::clamp(light, 0.0F, 1.0F);
             }
-            lumSum += luminanceOf(c[0], c[1], c[2]) * coverage;
+            lumSum +=
+                luminanceOf(static_cast<double>(c[0]), static_cast<double>(c[1]), static_cast<double>(c[2])) * coverage;
             weightSum += coverage;
             const auto byte = [coverage](float v) {
                 return static_cast<int>(std::lround(std::clamp(static_cast<double>(v), 0.0, 1.0) * coverage * 255.0));

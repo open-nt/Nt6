@@ -12,6 +12,8 @@
 #include <QtCore/qfile.h>
 #include <QtCore/qtemporarydir.h>
 #include <QtGui/qcolor.h>
+#include <QtGui/qfont.h>
+#include <QtGui/qfontmetrics.h>
 #include <QtGui/qimage.h>
 #include <QtGui/qpainter.h>
 #include <QtGui/qpdfwriter.h>
@@ -124,6 +126,9 @@ static bool near(QRgb pixel, int r, int g, int b, int tolerance = 12) {
         std::printf("  pixel is %d,%d,%d, expected %d,%d,%d\n", qRed(pixel), qGreen(pixel), qBlue(pixel), r, g, b);
     return ok;
 }
+
+// Whether fontconfig finds any font: CI's containers have none, and then a page's standard fonts draw nothing.
+static bool haveSystemFonts() { return QFontMetrics(QFont(QStringLiteral("sans-serif"), 10)).inFont(QChar(u'A')); }
 
 static int darkPixels(const QImage &image, const QRect &area) {
     int count = 0;
@@ -327,7 +332,10 @@ static void testDocument() {
     CHECK(near(image.pixel(80, 120), 255, 0, 0));
     CHECK(near(image.pixel(130, 120), 255, 255, 255));
     // The text is drawn with a system font.
-    CHECK(darkPixels(image, QRect(160, 60, 120, 30)) > 20);
+    if (haveSystemFonts())
+        CHECK(darkPixels(image, QRect(160, 60, 120, 30)) > 20);
+    else
+        std::printf("SKIP standard font text: no system fonts\n");
     // Rotation: the square moves to the top right corner region.
     QPdfDocumentRenderOptions options;
     options.setRotation(QPdfDocumentRenderOptions::Rotation::Clockwise90);

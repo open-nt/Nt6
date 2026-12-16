@@ -1473,7 +1473,7 @@ Paint Interpreter::shadingPaint(const Object &shadingRef, const Mat &shadingToUs
         return paint;
     const bool gray = m_options.grayscale;
     const int n = cs->n;
-    const auto colorAt = [cs, functions, n, alpha, gray](const double *in, int nin) {
+    const auto colorAt = [cs, functions, n, gray](const double *in, int nin) {
         double comps[32] = {};
         if (!functions.isEmpty())
             functions.eval(in, nin, comps, std::min(n, 32));

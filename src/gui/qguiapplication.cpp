@@ -70,6 +70,8 @@ QString chooseDefaultPlatform() {
         return QString::fromLatin1("android");
     if (names.contains(QString::fromLatin1("windows")))
         return QString::fromLatin1("windows");
+    if (names.contains(QString::fromLatin1("cocoa")))
+        return QString::fromLatin1("cocoa");
     if (names.contains(QString::fromLatin1("wasm")))
         return QString::fromLatin1("wasm");
     const bool haveDisplay = envSet("DISPLAY");

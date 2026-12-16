@@ -1181,6 +1181,18 @@ if(WIN32)
     target_compile_definitions(NtGui PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
     target_link_libraries(NtGui PRIVATE user32 gdi32 dwmapi shcore advapi32)
 endif()
+if(NT_MACOS)
+    # The platform of macOS: AppKit windows, software rendering into the layers of their views, and the event loop
+    # waiting in AppKit. Objective-C++ with ARC. See doc/macos.h.
+    enable_language(OBJCXX)
+    target_sources(NtGui PRIVATE
+        src/gui/platforms/cocoa/qcocoaintegration.mm
+        src/gui/platforms/cocoa/qcocoawindow.mm)
+    target_compile_options(NtGui PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    target_compile_definitions(NtGui PRIVATE NT_HAVE_COCOA)
+    target_link_libraries(NtGui PRIVATE "-framework AppKit" "-framework QuartzCore" "-framework CoreGraphics"
+                                        "-framework CoreFoundation")
+endif()
 add_library(Nt::Gui ALIAS NtGui)
 add_library(Qt6::Gui ALIAS NtGui)
 target_include_directories(NtGui

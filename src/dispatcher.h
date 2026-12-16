@@ -13,8 +13,18 @@
 
 class QSocketNotifier;
 class QAbstractEventDispatcher;
+struct pollfd;
 
 namespace QtPrivate {
+
+#ifndef _WIN32
+// A wait that takes the place of poll() in the event loop of every thread, as a platform of Nt GUI sets it: the
+// cocoa platform waits in AppKit on the main thread, so that the events of macOS are delivered while the loop waits
+// for the descriptors of Nt. It has poll()'s arguments and result, and must fill in `revents`; it sets `*dispatched`
+// when it delivered an event of the platform, so that the loop returns to its caller. Null for poll().
+using NativeWait = int (*)(pollfd *fds, unsigned long count, int timeoutMs, bool *dispatched);
+void setNativeWait(NativeWait wait);
+#endif
 
 // Posted-event queue, timer table, fd notifiers and loop registry of one thread (POSIX). Any
 // thread may post events and wake it up; the owning thread runs process().

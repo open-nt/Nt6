@@ -5,6 +5,7 @@
 // prints PASS and writes what the window showed to window.png.
 #include <QtWidgets>
 #include <QClipboard>
+#include <QProcess>
 #include <QScreen>
 #include <QtTest>
 #include <cstdio>
@@ -69,6 +70,15 @@ int main(int argc, char **argv) {
                 other += shot.pixel(x, y) != bg;
         CHECK(other > 100);
         shot.save("window.png");
+    }
+    // What macOS itself shows of the window, to look at in the artifacts of CI (the runner may show only the
+    // desktop if the terminal may not record the screen).
+    if (QGuiApplication::platformName() == QLatin1String("cocoa")) {
+        const QRect frame = w.frameGeometry();
+        QProcess::execute("/usr/sbin/screencapture",
+                          {"-x", "-R",
+                           QString("%1,%2,%3,%4").arg(frame.x()).arg(frame.y()).arg(frame.width()).arg(frame.height()),
+                           "screen.png"});
     }
     w.close();
     pump(100);

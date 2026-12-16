@@ -2379,7 +2379,11 @@ nt_moc_library(NtPdfWidgets include/QtPdfWidgets)
 nt_moc_library(NtUiTools include/QtUiTools)
 nt_moc_library(NtDesigner include/QtDesigner)
 nt_enable_automoc(NtDesigner)
-nt_enable_automoc(ntdesigner)
+# On the case-insensitive file system of macOS the automoc targets of NtDesigner and ntdesigner would have the same
+# name; ntdesigner is not built there (see the end of this file).
+if(NOT NT_MACOS)
+    nt_enable_automoc(ntdesigner)
+endif()
 
 # The widgets of Nt's other modules go into the widget box when this build has the module
 foreach(_nt_dw SVG:NtSvgWidgets CHARTS:NtCharts MULTIMEDIA:NtMultimediaWidgets LOCATION:NtLocationWidgets

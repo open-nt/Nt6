@@ -92,6 +92,45 @@
     \c r, \c g, \c b and \c a, and fonts their fields. Every engine also has the enumerations of the
     \c Qt namespace, such as \c Qt.AlignHCenter and \c Qt.Key_Return.
 
+    \section1 Layouts
+
+    \c{import QtQuick.Layouts} gives \c RowLayout, \c ColumnLayout, \c GridLayout and \c StackLayout. A
+    layout sizes and places its visible children from their implicit sizes and the \c Layout attached
+    properties, and takes the sum of their sizes as its own implicit size:
+
+    \code
+    import QtQuick
+    import QtQuick.Layouts
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 8
+        Text { text: "Name" }
+        TextInput { Layout.fillWidth: true }
+        Rectangle { Layout.preferredWidth: 24; Layout.preferredHeight: 24; Layout.alignment: Qt.AlignTop }
+    }
+    \endcode
+
+    \table
+    \header \li Attached property \li Meaning
+    \row \li \c Layout.minimumWidth, \c minimumHeight, \c preferredWidth, \c preferredHeight,
+             \c maximumWidth, \c maximumHeight
+         \li the sizes the layout keeps the item within; a preferred size of -1 uses the implicit size
+    \row \li \c Layout.fillWidth, \c Layout.fillHeight
+         \li the item grows to share the room that is left, by its stretch factor
+    \row \li \c Layout.alignment
+         \li where an item that does not fill its cell sits in it
+    \row \li \c Layout.margins, \c leftMargin, \c topMargin, \c rightMargin, \c bottomMargin
+         \li room kept around the item inside its cell
+    \row \li \c Layout.row, \c column, \c rowSpan, \c columnSpan
+         \li the cells of an item in a \c GridLayout
+    \row \li \c Layout.horizontalStretchFactor, \c verticalStretchFactor
+         \li how filling items share the room that is left
+    \endtable
+
+    A \c StackLayout shows only the child at \c currentIndex, sized to the layout. Layouts lay out at once
+    while they are outside a window, and before the next frame inside one.
+
     \section1 Items in C++
 
     Subclass QQuickPaintedItem to draw an item with QPainter, or QQuickItem to give the scene graph nodes
@@ -109,8 +148,8 @@
 
     \section1 Not Yet Supported
 
-    Flickable, ListView, GridView, PathView and the models of QtQml.Models; Qt Quick Layouts and Qt Quick
-    Controls (to follow); TextEdit and rich text; shader effects, layers, particles, shapes and
+    Flickable, ListView, GridView, PathView and the models of QtQml.Models; Qt Quick Controls (to
+    follow); \c LayoutMirroring; TextEdit and rich text; shader effects, layers, particles, shapes and
     \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded
     render loop and Vulkan, Metal or Direct3D; \c Image loading from the network; transitions animating
     the positioners' \c add, \c move and \c populate. The renderer does not batch geometry: it draws

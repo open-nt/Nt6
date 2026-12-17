@@ -2052,6 +2052,8 @@ add_library(NtQuick
     src/quick/qquickimage.cpp
     src/quick/qquickitem.cpp
     src/quick/qquickkeys.cpp
+    src/quick/qquicklayouts.cpp
+    src/quick/qquicklayoutsmodule.cpp
     src/quick/qquickmousearea.cpp
     src/quick/qquickpainteditem.cpp
     src/quick/qquickpositioners.cpp
@@ -2068,6 +2070,7 @@ add_library(NtQuick
 )
 add_library(Nt::Quick ALIAS NtQuick)
 add_library(Qt6::Quick ALIAS NtQuick)
+add_library(Qt6::QuickLayouts ALIAS NtQuick)
 target_include_directories(NtQuick
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>
@@ -2083,7 +2086,8 @@ nt_set_compile_options(NtQuick)
 # The QtQuick module registers itself with every QML engine: keep the file that does it in a static link, where
 # nothing else refers to it.
 if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
-    target_link_options(NtQuick INTERFACE "LINKER:--undefined=nt_quick_qml_types")
+    target_link_options(NtQuick INTERFACE "LINKER:--undefined=nt_quick_qml_types"
+                                          "LINKER:--undefined=nt_quick_layouts_qml_types")
 endif()
 
 # Nt FM: an FM synthesiser for game sound effects. The default sound output on Linux loads ALSA at run time,
@@ -4028,6 +4032,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_tests COMMAND nt_quick_tests)
     nt_set_compile_options(nt_quick_tests)
+
+    # Qt Quick Layouts.
+    add_executable(nt_quick_layouts_tests tests/test_quick_layouts.cpp)
+    target_link_libraries(nt_quick_layouts_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_layouts_tests COMMAND nt_quick_layouts_tests)
+    nt_set_compile_options(nt_quick_layouts_tests)
 
     add_executable(nt_fmqml_tests tests/test_fmqml.cpp)
     target_link_libraries(nt_fmqml_tests PRIVATE Nt::FMQml)

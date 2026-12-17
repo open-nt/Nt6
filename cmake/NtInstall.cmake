@@ -25,7 +25,7 @@ include(CMakePackageConfigHelpers)
 set(NT_INSTALL_INCLUDEDIR ${CMAKE_INSTALL_INCLUDEDIR}/nt6)
 set(NT_INSTALL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/Nt6)
 
-set(NT_MODULES Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes SerialBus Mqtt Cast Installer Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml UiTools Designer InstallerGui Test WaylandCompositor QuickUltralite QuickUltraliteHeadless)
+set(NT_MODULES Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes SerialBus Mqtt Cast Installer Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml UiTools Designer InstallerGui Test WaylandCompositor QuickUltralite)
 set(NT_INSTALL_MODULES)
 foreach(module IN LISTS NT_MODULES)
     # A cross build for Android leaves out some modules (see doc/android.h), and macOS keeps the modules that are not
@@ -85,6 +85,11 @@ foreach(module IN LISTS NT_INSTALL_MODULES)
         # Qt6::UiPlugin is exported with Nt UI Tools, whose component ships the headers.
         set_target_properties(NtUiPlugin PROPERTIES EXPORT_NAME UiPlugin)
         list(APPEND _nt_targets NtUiPlugin)
+    endif()
+    if(module STREQUAL "QuickUltralite" AND TARGET NtQuickUltraliteHeadless)
+        # Nt Quick Ultralite and its platform link each other, so they are exported together.
+        set_target_properties(NtQuickUltraliteHeadless PROPERTIES EXPORT_NAME QuickUltraliteHeadless)
+        list(APPEND _nt_targets NtQuickUltraliteHeadless)
     endif()
     if(module STREQUAL "Gui" AND TARGET freetype)
         # Nt GUI for Android is built with a FreeType of its own, which the static library needs when it is linked.
@@ -389,6 +394,7 @@ install(FILES
     cmake/NtMoc.cmake
     cmake/NtRcc.cmake
     cmake/NtUic.cmake
+    cmake/NtQul.cmake
     cmake/NtProtobuf.cmake
     cmake/NtLinguist.cmake
     cmake/NtLinguistProject.cmake

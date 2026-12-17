@@ -2029,6 +2029,7 @@ add_library(NtQml
     src/qml/qqmlcomponent.cpp
     src/qml/qqmlcreator.cpp
     src/qml/qqmlengine.cpp
+    src/qml/qqmlproperty.cpp
     src/qml/qqmltypes.cpp
 )
 add_library(Nt::Qml ALIAS NtQml)
@@ -2042,6 +2043,48 @@ target_include_directories(NtQml
 )
 target_link_libraries(NtQml PUBLIC NtCore)
 nt_set_compile_options(NtQml)
+
+# Nt Quick: QQuickItem, QQuickWindow and QQuickView, a scene graph drawn with OpenGL or in software, and the
+# QtQuick QML module (Item, Rectangle, Text, Image, MouseArea, positioners, states and animations).
+add_library(NtQuick
+    src/quick/qquickanchors.cpp
+    src/quick/qquickanimation.cpp
+    src/quick/qquickimage.cpp
+    src/quick/qquickitem.cpp
+    src/quick/qquickkeys.cpp
+    src/quick/qquickmousearea.cpp
+    src/quick/qquickpainteditem.cpp
+    src/quick/qquickpositioners.cpp
+    src/quick/qquickrectangle.cpp
+    src/quick/qquickrepeater.cpp
+    src/quick/qquickstate.cpp
+    src/quick/qquicktext.cpp
+    src/quick/qquicktypes.cpp
+    src/quick/qquickview.cpp
+    src/quick/qquickwindow.cpp
+    src/quick/qquickwindowmodule.cpp
+    src/quick/qsgnode.cpp
+    src/quick/qsgrenderer.cpp
+)
+add_library(Nt::Quick ALIAS NtQuick)
+add_library(Qt6::Quick ALIAS NtQuick)
+target_include_directories(NtQuick
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>
+        $<INSTALL_INTERFACE:include/nt6/QtQuick>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/gui
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/opengl
+)
+target_link_libraries(NtQuick PUBLIC NtGui NtQml PRIVATE NtOpenGL)
+nt_set_compile_options(NtQuick)
+# The QtQuick module registers itself with every QML engine: keep the file that does it in a static link, where
+# nothing else refers to it.
+if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+    target_link_options(NtQuick INTERFACE "LINKER:--undefined=nt_quick_qml_types")
+endif()
 
 # Nt FM: an FM synthesiser for game sound effects. The default sound output on Linux loads ALSA at run time,
 # so the module needs no audio headers to build.
@@ -2564,6 +2607,7 @@ if(TARGET NtPrintSupport)
 endif()
 nt_moc_library(NtCharts include/QtCharts)
 nt_moc_library(NtQml include/QtQml src/qml)
+nt_moc_library(NtQuick include/QtQuick src/quick)
 nt_moc_library(NtFMQml include/QtFMQml)
 if(NOT NT_ANDROID)
 nt_moc_library(NtGamepad include/QtGamepad)
@@ -3980,6 +4024,11 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_fm_tests COMMAND nt_fm_tests)
 
     # The QML types of Nt FM, through documents run offline.
+    add_executable(nt_quick_tests tests/test_quick.cpp)
+    target_link_libraries(nt_quick_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_tests COMMAND nt_quick_tests)
+    nt_set_compile_options(nt_quick_tests)
+
     add_executable(nt_fmqml_tests tests/test_fmqml.cpp)
     target_link_libraries(nt_fmqml_tests PRIVATE Nt::FMQml)
     add_test(NAME nt_fmqml_tests COMMAND nt_fmqml_tests)

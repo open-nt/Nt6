@@ -64,6 +64,9 @@ public:
         \value IconTextChange The icon text of a window changed.
         \value WindowStateChange The state of a window changed: minimized, maximized or full screen.
         \value ZOrderChange A widget was raised or lowered among its siblings.
+        \value HoverEnter The mouse entered an item; delivered as a QHoverEvent.
+        \value HoverLeave The mouse left an item; delivered as a QHoverEvent.
+        \value HoverMove The mouse moved over an item; delivered as a QHoverEvent.
         \value ApplicationLayoutDirectionChange The layout direction of the application changed.
         \value ApplicationStateChange The state of the application changed; see QGuiApplication::applicationState().
         \value FocusIn A window gained the keyboard focus; delivered as a QFocusEvent.
@@ -153,6 +156,9 @@ public:
         IconTextChange = 101,
         WindowStateChange = 105,
         ZOrderChange = 126,
+        HoverEnter = 127,
+        HoverLeave = 128,
+        HoverMove = 129,
         ApplicationLayoutDirectionChange = 37,
         ApplicationStateChange = 214,
         ContextMenu = 82,

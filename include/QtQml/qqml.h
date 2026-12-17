@@ -8,6 +8,7 @@
 #include <QtQml/qqmlparserstatus.h>
 
 #include <functional>
+#include <type_traits>
 
 class QJSEngine;
 class QQmlContext;
@@ -34,9 +35,25 @@ int registerType(const char *uri, int versionMajor, int versionMinor, const char
                  std::function<QObject *()> create, const QString &noCreationReason);
 int registerSingleton(const char *uri, int versionMajor, int versionMinor, const char *qmlName, const QMetaObject *mo,
                       std::function<QObject *(QQmlEngine *, QJSEngine *)> create, QObject *instance);
+// Attached properties: the type `mo` attaches the objects that `create` makes, as "Type.property" in documents.
+void registerAttached(const QMetaObject *mo, std::function<QObject *(QObject *)> create);
+QObject *attachedPropertiesObject(const QObject *object, const QMetaObject *mo, bool create);
+
+// A type with attached properties declares "static Attached *qmlAttachedProperties(QObject *object)".
+template <typename T, typename = void> struct HasAttached : std::false_type {};
+template <typename T>
+struct HasAttached<T, std::void_t<decltype(T::qmlAttachedProperties(static_cast<QObject *>(nullptr)))>>
+    : std::true_type {};
+
+template <typename T> void registerAttachedOf() {
+    if constexpr (HasAttached<T>::value)
+        registerAttached(&T::staticMetaObject,
+                         [](QObject *object) -> QObject * { return T::qmlAttachedProperties(object); });
+}
 } // namespace QtQmlPrivate
 
 template <typename T> int qmlRegisterType(const char *uri, int versionMajor, int versionMinor, const char *qmlName) {
+    QtQmlPrivate::registerAttachedOf<T>();
     return QtQmlPrivate::registerType(
         uri, versionMajor, versionMinor, qmlName, &T::staticMetaObject, [] { return static_cast<QObject *>(new T); },
         QString());
@@ -50,6 +67,7 @@ template <typename T> int qmlRegisterAnonymousType(const char *uri, int versionM
 template <typename T>
 int qmlRegisterUncreatableType(const char *uri, int versionMajor, int versionMinor, const char *qmlName,
                                const QString &reason) {
+    QtQmlPrivate::registerAttachedOf<T>();
     return QtQmlPrivate::registerType(uri, versionMajor, versionMinor, qmlName, &T::staticMetaObject, nullptr,
                                       reason.isEmpty() ? QStringLiteral("cannot be created") : reason);
 }
@@ -68,4 +86,9 @@ int qmlRegisterSingletonType(const QUrl &url, const char *uri, int versionMajor,
 void qmlRegisterModule(const char *uri, int versionMajor, int versionMinor);
 
 QQmlEngine *qmlEngine(const QObject *object);
+
+template <typename T> QObject *qmlAttachedPropertiesObject(const QObject *object, bool create = true) {
+    QtQmlPrivate::registerAttachedOf<T>();
+    return QtQmlPrivate::attachedPropertiesObject(object, &T::staticMetaObject, create);
+}
 QQmlContext *qmlContext(const QObject *object);

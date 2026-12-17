@@ -1,0 +1,118 @@
+// MIT License - see LICENSE
+#pragma once
+
+// The private side of Nt Quick's scene graph: nodes that paint with QPainter, textures that hold a QImage, and
+// the renderer that walks a tree of nodes with a QPainter. The software and OpenGL backends both render
+// through it: the first onto the backing store of the window, the second onto a QOpenGLPaintDevice.
+
+#include <QtGui/qimage.h>
+#include <QtGui/qpainter.h>
+#include <QtQuick/qsgimagenode.h>
+#include <QtQuick/qsgnode.h>
+#include <QtQuick/qsgrectanglenode.h>
+#include <QtQuick/qsgtexture.h>
+
+#include <functional>
+
+namespace QtQuickPrivate {
+
+// A node that paints itself with QPainter, in the coordinates of the item that made it.
+class PainterNode : public QSGNode {
+public:
+    PainterNode();
+    ~PainterNode() override;
+    virtual void paint(QPainter *painter) = 0;
+};
+
+// A node that calls a function to paint.
+class FunctionNode : public PainterNode {
+public:
+    explicit FunctionNode(std::function<void(QPainter *)> paint) : m_paint(std::move(paint)) {}
+    void setFunction(std::function<void(QPainter *)> paint) { m_paint = std::move(paint); }
+    void paint(QPainter *painter) override {
+        if (m_paint)
+            m_paint(painter);
+    }
+
+private:
+    std::function<void(QPainter *)> m_paint;
+};
+
+// A texture that is a QImage.
+class PlainTexture : public QSGTexture {
+public:
+    explicit PlainTexture(const QImage &image, bool hasAlpha = true);
+    ~PlainTexture() override;
+    qint64 comparisonKey() const override;
+    QSize textureSize() const override;
+    bool hasAlphaChannel() const override;
+    bool hasMipmaps() const override;
+    const QImage &image() const { return m_image; }
+    void setImage(const QImage &image) { m_image = image; }
+
+private:
+    QImage m_image;
+    bool m_hasAlpha;
+};
+
+// The image of any texture, or a null image for one that does not hold an image.
+QImage textureImage(const QSGTexture *texture);
+
+class RectangleNode : public QSGRectangleNode {
+public:
+    RectangleNode();
+    ~RectangleNode() override;
+    void setRect(const QRectF &rect) override { m_rect = rect; }
+    QRectF rect() const override { return m_rect; }
+    void setColor(const QColor &color) override { m_color = color; }
+    QColor color() const override { return m_color; }
+
+private:
+    QRectF m_rect;
+    QColor m_color = Qt::white;
+};
+
+class ImageNode : public QSGImageNode {
+public:
+    ImageNode();
+    ~ImageNode() override;
+    void setRect(const QRectF &rect) override { m_rect = rect; }
+    QRectF rect() const override { return m_rect; }
+    void setSourceRect(const QRectF &rect) override { m_sourceRect = rect; }
+    QRectF sourceRect() const override { return m_sourceRect; }
+    void setTexture(QSGTexture *texture) override;
+    QSGTexture *texture() const override { return m_texture; }
+    void setFiltering(QSGTexture::Filtering filtering) override { m_filtering = filtering; }
+    QSGTexture::Filtering filtering() const override { return m_filtering; }
+    void setMipmapFiltering(QSGTexture::Filtering filtering) override { m_mipmap = filtering; }
+    QSGTexture::Filtering mipmapFiltering() const override { return m_mipmap; }
+    void setAnisotropyLevel(QSGTexture::AnisotropyLevel level) override { m_anisotropy = level; }
+    QSGTexture::AnisotropyLevel anisotropyLevel() const override { return m_anisotropy; }
+    void setTextureCoordinatesTransform(TextureCoordinatesTransformMode mode) override { m_transform = mode; }
+    TextureCoordinatesTransformMode textureCoordinatesTransform() const override { return m_transform; }
+    void setOwnsTexture(bool owns) override { m_owns = owns; }
+    bool ownsTexture() const override { return m_owns; }
+
+private:
+    QRectF m_rect;
+    QRectF m_sourceRect;
+    QSGTexture *m_texture = nullptr;
+    QSGTexture::Filtering m_filtering = QSGTexture::Nearest;
+    QSGTexture::Filtering m_mipmap = QSGTexture::None;
+    QSGTexture::AnisotropyLevel m_anisotropy = QSGTexture::AnisotropyNone;
+    TextureCoordinatesTransformMode m_transform = NoTransform;
+    bool m_owns = false;
+};
+
+// Paints the tree under root with painter, whose transformation maps the scene into the device.
+void renderTree(QPainter *painter, QSGNode *root);
+
+// Draws a texture into target, from the part source of the texture in its pixels (the whole for a null rect).
+void drawTexture(QPainter *painter, const QRectF &target, const QSGTexture *texture, const QRectF &source, bool mirrorH,
+                 bool mirrorV, bool smooth);
+
+struct NodeAccess {
+    static void setType(QSGNode *node, QSGNode::NodeType type) { node->m_type = type; }
+};
+
+} // namespace QtQuickPrivate

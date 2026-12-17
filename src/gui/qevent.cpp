@@ -69,6 +69,45 @@ QMouseEvent::QMouseEvent(Type type, const QPointF &localPos, const QPointF &glob
 QMouseEvent::~QMouseEvent() = default;
 
 /*!
+    \class QHoverEvent
+    \inmodule NtGui
+    \since Nt 6.4
+    \brief The QHoverEvent class carries the position of the mouse when it enters,
+    leaves or moves over an item.
+
+    Qt Quick sends hover events to items that accept hover events. The event type is
+    QEvent::HoverEnter, QEvent::HoverLeave or QEvent::HoverMove.
+
+    \differences
+    Nt has no QPointingDevice, so the event does not report the device that produced it.
+    \enddifferences
+*/
+
+/*!
+    Constructs a hover event of the given \a type. \a pos and \a globalPos are the
+    current positions in the receiver and on the screen, \a oldPos the previous
+    position in the receiver, and \a modifiers the modifier keys.
+*/
+
+QHoverEvent::QHoverEvent(Type type, const QPointF &pos, const QPointF &globalPos, const QPointF &oldPos,
+                         Qt::KeyboardModifiers modifiers)
+    : QInputEvent(type, modifiers), m_pos(pos), m_global(globalPos), m_oldPos(oldPos) {}
+
+/*!
+    Constructs a hover event of the given \a type at \a pos with the previous position
+    \a oldPos and the modifier keys \a modifiers. The global position is \a pos.
+*/
+
+QHoverEvent::QHoverEvent(Type type, const QPointF &pos, const QPointF &oldPos, Qt::KeyboardModifiers modifiers)
+    : QHoverEvent(type, pos, pos, oldPos, modifiers) {}
+
+/*!
+    Destroys the event.
+*/
+
+QHoverEvent::~QHoverEvent() = default;
+
+/*!
     \fn Qt::MouseButton QMouseEvent::button() const
 
     Returns the button that caused the event, or Qt::NoButton for a move.
@@ -430,9 +469,9 @@ bool QKeyEvent::matches(QKeySequence::StandardKey key) const {
 */
 
 /*!
-    \fn QFocusEvent::QFocusEvent(Type type)
+    \fn QFocusEvent::QFocusEvent(Type type, Qt::FocusReason reason)
 
-    Constructs a focus event of the given \a type, \c FocusIn or \c FocusOut.
+    Constructs a focus event of the given \a type, \c FocusIn or \c FocusOut, for the given \a reason.
 */
 
 QFocusEvent::~QFocusEvent() = default;
@@ -447,6 +486,12 @@ QFocusEvent::~QFocusEvent() = default;
     \fn bool QFocusEvent::lostFocus() const
 
     Returns \c true for a \c FocusOut event.
+*/
+
+/*!
+    \fn Qt::FocusReason QFocusEvent::reason() const
+
+    Returns why the focus changed.
 */
 
 /*!

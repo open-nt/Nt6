@@ -10,6 +10,7 @@
 #pragma once
 
 #include <QtCore/qhash.h>
+#include <QtCore/qpair.h>
 #include <QtCore/qlist.h>
 #include <QtCore/qpointer.h>
 #include <QtCore/qset.h>
@@ -20,10 +21,12 @@
 #include <QtQml/qqmlcontext.h>
 #include <QtQml/qqmlengine.h>
 #include <QtQml/qqmlerror.h>
+#include <QtQml/qqmlproperty.h>
 
 #include "qjsparser_p.h"
 #include "qjsruntime_p.h"
 
+#include <deque>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -104,6 +107,40 @@ struct Handler {
     Env *scope = nullptr;
 };
 
+class EngineData;
+
+// Called with every engine as it is made, so that a module written in C++, such as Nt Quick, can add its hooks.
+void addEngineInitializer(std::function<void(EngineData *)> initializer);
+
+// Writes the field `field` of a C++ value of the meta-type `typeId`: "pixelSize" of a QFont, for
+// "font.pixelSize: 12". Nt Qml knows the points, sizes and rectangles; other modules add their types.
+using ValueTypeWriter = std::function<bool(Runtime *rt, QVariant *value, const QString &field, const Value &v)>;
+void registerValueTypeWriter(int typeId, ValueTypeWriter writer);
+
+// True if the type `mo` attaches objects (registered with qmlRegisterType() of a class that declares
+// qmlAttachedProperties()).
+bool hasAttached(const QMetaObject *mo);
+
+// A type that takes properties it does not declare, as PropertyChanges takes those of its target. The creator
+// hands it each binding whose name is not a property, signal or handler of its own: a constant value, or a
+// function that it evaluates as a binding.
+class CustomBindings {
+public:
+    virtual ~CustomBindings();
+    virtual void setCustomBinding(const QString &name, const Value &constant, Function *function,
+                                  const QString &location) = 0;
+};
+
+// Receives the writes that QML makes to a property ("Behavior on x"): bindings and assignments from scripts,
+// in place of the property. A C++ write of the property is not intercepted.
+// Behavior: told the property it is on, then given every value written to it in place of the write.
+class PropertyInterceptor {
+public:
+    virtual ~PropertyInterceptor();
+    virtual void setTarget(const QQmlProperty &property) = 0;
+    virtual void intercept(const QVariant &value) = 0;
+};
+
 struct ObjectData {
     QPointer<QQmlContext> context;
     Env *scope = nullptr; // where its bindings and functions look names up
@@ -117,6 +154,7 @@ struct ObjectData {
     std::vector<Function *> onCompleted;
     std::vector<Function *> onDestruction;
     std::vector<QMetaObject::Connection> connections; // handlers of C++ signals
+    std::vector<Value> retained;                      // values the object keeps alive, such as custom bindings
     ~ObjectData();
     DeclaredProperty *property(const QString &name);
 };
@@ -187,6 +225,21 @@ public:
     // Bindings.
     void setBinding(QObject *object, const QString &name, Binding *binding);
     void removeBinding(QObject *object, const QString &name);
+    // Takes the binding of a property away without deleting it, for a state that replaces it for a while;
+    // restoreBinding() sets it again, deleteBinding() deletes one that was taken. The function stays alive
+    // meanwhile.
+    Binding *takeBinding(QObject *object, const QString &name);
+    void restoreBinding(QObject *object, const QString &name, Binding *binding);
+    void deleteBinding(Binding *binding);
+    // Makes a binding of `function` for the property `name` of `object` (not yet set).
+    Binding *newBinding(QObject *object, const QString &name, Function *function, const Value &thisObject,
+                        const QString &location);
+    Binding *bindingOf(QObject *object, const QString &name) const;
+
+    // Interceptors of the writes that QML makes ("Behavior on x").
+    void addInterceptor(QObject *object, const QString &name, PropertyInterceptor *interceptor);
+    void removeInterceptor(PropertyInterceptor *interceptor);
+    PropertyInterceptor *interceptor(QObject *object, const QString &name) const;
     void evaluate(Binding *binding);
     void changed(const QString &key);
     static QString key(const void *owner, const QString &name);
@@ -218,6 +271,8 @@ private:
     QHash<QQmlContext *, Env *> m_contextEnvs;
     std::vector<Function *> m_callLater;
     bool m_callLaterQueued = false;
+    QSet<Binding *> m_parked; // bindings taken away by takeBinding()
+    QHash<QPair<QObject *, QString>, PropertyInterceptor *> m_interceptors;
 };
 
 struct Imports;
@@ -260,6 +315,17 @@ private:
                       QObject *root);
     void resolveAlias(QObject *owner, const QString &name, QObject *target, const QString &property);
     void addToDefault(QObject *parent, QObject *child, int line);
+    // The name of the default property of `object`, or an empty string.
+    QString defaultPropertyName(QObject *object) const;
+    // True if the property `name` of `object` holds a Component: an object declared for it is then wrapped in
+    // one, as the delegate of a Repeater is.
+    bool takesComponent(QObject *object, const QString &name) const;
+    // Makes `node` the body of a new component made in `context`.
+    QQmlComponent *implicitComponent(const QmlObjectNode *node, QQmlContext *context);
+    bool applyAttached(QObject *object, const QtJSPrivate::QmlBinding *b, QQmlContext *context, Env *scope,
+                       QObject *root);
+    void applyOnAssignment(QObject *object, const QtJSPrivate::QmlBinding *b, QQmlContext *context, QObject *root);
+    bool applyCustom(QObject *object, const QtJSPrivate::QmlBinding *b, Env *scope);
     void completeObjects();
     void collectCreated(std::vector<QPointer<QObject>> *out) const;
     void fail(int line, const QString &message);
@@ -278,6 +344,7 @@ private:
     std::vector<Pending> m_initial;
     std::vector<QPointer<QObject>> m_created;
     std::vector<std::unique_ptr<Creator>> m_owned;
+    std::deque<QtJSPrivate::QmlBinding> m_attachedBindings; // the bindings of attached objects, renamed
     bool m_completed = false;
     bool m_completeObjects = true;
 };

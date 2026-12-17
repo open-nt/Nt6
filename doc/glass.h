@@ -33,8 +33,9 @@
     QApplication::setStyle(QStringLiteral("macOS"));
     \endcode
 
-    They are the default styles on the platforms \c cocoa and \c ios; Nt has no plugins for those platforms yet, so
-    today a program asks for them by name.
+    They are the default styles on the platforms \c cocoa and \c ios. Nt has the \c cocoa platform on macOS
+    (\l{Nt on macOS}), so a program there is drawn in \c macOS without asking; it has no \c ios platform yet, so
+    elsewhere a program asks for a style by name.
 
     The styles follow the color scheme (QStyleHints::colorScheme()) and the accent color of the desktop, which takes
     the place of the system blue. They set the application's font to the system font at the size of body text, 17

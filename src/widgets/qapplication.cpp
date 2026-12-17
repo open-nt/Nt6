@@ -132,7 +132,7 @@ QStyle *createDefaultStyle() {
         if (QStyle *style = QStyleFactory::create(QStringLiteral("windows11")))
             return style;
     }
-    // On Apple's platforms (Nt has no platform plugin for them yet): the Liquid Glass styles.
+    // On Apple's platforms (Nt has cocoa on macOS, no ios platform yet): the Liquid Glass styles.
     if (QGuiApplication::platformName() == QLatin1String("cocoa")) {
         if (QStyle *style = QStyleFactory::create(QStringLiteral("macOS")))
             return style;

@@ -174,10 +174,10 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
   <div class="wrap">
     <div class="section-head">
       <p class="eyebrow">Styles and platforms</p>
-      <h2>Looks right on Linux, Windows and Android</h2>
-      <p class="lede">The same Nt Widgets code is drawn in the style of each desktop. An application can follow the system, or ask for a style by name. Nt Core and Nt GUI also run in the browser, built with Emscripten for WebAssembly (<a href="@DOCS@nt-wasm.html">Nt on the web</a>).</p>
+      <h2>Looks right on Linux, macOS, Windows and Android</h2>
+      <p class="lede">The same Nt Widgets code is drawn in the style of each desktop. An application can follow the system, or ask for a style by name.</p>
     </div>
-    <div class="reasons four">
+    <div class="reasons">
       <div class="reason">
         <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="7" y="9" width="30" height="26" rx="4" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M7 17h30" stroke="#13977F" stroke-width="2.5"/></svg>
         <h3>Fusion</h3>
@@ -202,8 +202,20 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <p>Google's design, drawn from one seed colour: rounded shapes, large touch targets and motion, light and dark. It is the look of Android, and <code>-style Material3</code> asks for it on any platform.</p>
         <a href="@DOCS@nt-material3.html">Material 3 Expressive style &rarr;</a>
       </div>
+      <div class="reason">
+        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="6" y="9" width="32" height="26" rx="6" fill="none" stroke="#13977F" stroke-width="2.5"/><circle cx="12" cy="15" r="1.6" fill="#13977F"/><circle cx="17" cy="15" r="1.6" fill="#13977F"/><circle cx="22" cy="15" r="1.6" fill="#13977F"/><rect x="12" y="21" width="20" height="8" rx="4" fill="#13977F" fill-opacity=".25" stroke="#13977F" stroke-width="1.5"/></svg>
+        <h3>macOS</h3>
+        <p>The Liquid Glass look of macOS 26: controls of glass that blur and tint what lies under them, light and dark. It is the default on the Mac, and <code>-style macOS</code> asks for it anywhere.</p>
+        <a href="@DOCS@nt-glass.html">Liquid Glass styles &rarr;</a>
+      </div>
+      <div class="reason">
+        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="13" y="5" width="18" height="34" rx="5" fill="none" stroke="#13977F" stroke-width="2.5"/><rect x="16.5" y="28" width="11" height="6" rx="3" fill="#13977F" fill-opacity=".25" stroke="#13977F" stroke-width="1.5"/></svg>
+        <h3>iOS</h3>
+        <p>Liquid Glass for the iPhone and the iPad: large touch targets, a floating tab bar and glass that follows the content. <code>-style iOS</code> asks for it on any platform.</p>
+        <a href="@DOCS@nt-glass.html">Liquid Glass styles &rarr;</a>
+      </div>
     </div>
-    <div class="reasons four" style="margin-top:24px">
+    <div class="reasons" style="margin-top:24px">
       <div class="reason">
         <img class="ico" src="logos/Tux.svg" alt="Tux, the Linux mascot" width="44" height="44" loading="lazy">
         <h3>Linux</h3>
@@ -217,10 +229,22 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <a href="@DOCS@nt-windows.html">Windows port &rarr;</a>
       </div>
       <div class="reason">
+        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><rect x="8" y="9" width="28" height="19" rx="2.5" fill="none" stroke="#13977F" stroke-width="2.5"/><path d="M4 33h36" stroke="#13977F" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <h3>macOS</h3>
+        <p>A native Cocoa platform on Apple silicon: AppKit windows, Retina displays, trackpad and clipboard, with the macOS style by default. <code>ntmacdeployqt</code> makes the app bundle into a <code>.dmg</code>.</p>
+        <a href="@DOCS@nt-macos.html">macOS port &rarr;</a>
+      </div>
+      <div class="reason">
         <img class="ico" src="logos/Android_robot.svg" alt="Android robot" width="44" height="44" loading="lazy">
         <h3>Android</h3>
         <p>Built with the NDK into a Qt 6 style APK. Applications get the Material 3 Expressive style, and there is a native camera, location and speech engine.</p>
         <a href="@DOCS@nt-android.html">Android port &rarr;</a>
+      </div>
+      <div class="reason">
+        <svg class="ico" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="15" fill="none" stroke="#13977F" stroke-width="2.5"/><ellipse cx="22" cy="22" rx="6.5" ry="15" fill="none" stroke="#13977F" stroke-width="2"/><path d="M7 22h30" stroke="#13977F" stroke-width="2"/></svg>
+        <h3>The web</h3>
+        <p>Nt Core and Nt GUI built with Emscripten for WebAssembly: the same program runs in a browser tab, drawn into a canvas with embedded fonts.</p>
+        <a href="@DOCS@nt-wasm.html">Nt on the web &rarr;</a>
       </div>
       <div class="reason">
         <img class="ico" src="logos/Zephyr_logo.svg" alt="Zephyr logo" width="86" height="44" loading="lazy">
@@ -506,6 +530,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <button role="tab" id="t-dnf" aria-selected="false" aria-controls="p-dnf" tabindex="-1">RHEL</button>
         <button role="tab" id="t-pacman" aria-selected="false" aria-controls="p-pacman" tabindex="-1">Arch</button>
         <button role="tab" id="t-src" aria-selected="false" aria-controls="p-src" tabindex="-1">Source</button>
+        <button role="tab" id="t-macos" aria-selected="false" aria-controls="p-macos" tabindex="-1">macOS</button>
         <button role="tab" id="t-zephyr" aria-selected="false" aria-controls="p-zephyr" tabindex="-1">Zephyr</button>
       </div>
       <div role="tabpanel" id="p-snap" aria-labelledby="t-snap">
@@ -563,6 +588,18 @@ sudo cmake --install build
 <span class="c"># or vendor it: add_subdirectory(Nt6)</span></pre>
         <p class="panel-note">A build without <code>CMAKE_BUILD_TYPE</code> is a Release build with hardening flags on.</p>
       </div>
+      <div role="tabpanel" id="p-macos" aria-labelledby="t-macos" hidden>
+<pre><span class="c"># Command Line Tools, CMake and Ninja</span>
+xcode-select --install
+brew install cmake ninja
+git clone https://github.com/open-nt/Nt6.git
+cmake -S Nt6 -B build-macos -G Ninja
+cmake --build build-macos
+
+<span class="c"># app bundle to disk image</span>
+build-macos/nt/ntmacdeployqt Hello.app -dmg</pre>
+        <p class="panel-note">Apple silicon, built and tested in CI. <a href="@DOCS@nt-macos.html">macOS guide</a></p>
+      </div>
       <div role="tabpanel" id="p-zephyr" aria-labelledby="t-zephyr" hidden>
 <pre><span class="c"># prj.conf</span>
 CONFIG_CPP=y
@@ -610,6 +647,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <ul>
         <li><a href="@DOCS@">Documentation</a></li>
         <li><a href="@DOCS@install.html">Install guide</a></li>
+        <li><a href="@DOCS@nt-macos.html">Nt on macOS</a></li>
         <li><a href="@DOCS@nt-zephyr.html">Nt on Zephyr</a></li>
         <li><a href="@DOCS@nt-vulkan.html">Vulkan and ray tracing</a></li>
         <li><a href="https://open-nt.github.io/nt6-examples/">Examples</a></li>
@@ -638,7 +676,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
     <div class="legal">
       <span>&copy; 2026 The Nt project. Released under the MIT License.</span>
       <span>Nt is not affiliated with The Qt Company. Qt is a trademark of The Qt Company Ltd.</span>
-      <span>Logos belong to their owners and name platforms only; Nt is not endorsed by them. Linux is the registered trademark of Linus Torvalds. Tux by Larry Ewing, Simon Budig and Garrett LeSage (<a href="logos/README.md">notices</a>). Windows is a trademark of the Microsoft group of companies. Android is a trademark of Google LLC; the Android robot is reproduced from work created and shared by Google under the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>. The Zephyr logo is a trademark of the Zephyr Project, a Series of LF Projects, LLC, and is used under the Apache License 2.0.</span>
+      <span>Logos belong to their owners and name platforms only; Nt is not endorsed by them. Linux is the registered trademark of Linus Torvalds. Tux by Larry Ewing, Simon Budig and Garrett LeSage (<a href="logos/README.md">notices</a>). Windows is a trademark of the Microsoft group of companies. macOS, iPhone and iPad are trademarks of Apple Inc., registered in the U.S. and other countries. Android is a trademark of Google LLC; the Android robot is reproduced from work created and shared by Google under the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>. The Zephyr logo is a trademark of the Zephyr Project, a Series of LF Projects, LLC, and is used under the Apache License 2.0.</span>
     </div>
   </div>
 </footer>

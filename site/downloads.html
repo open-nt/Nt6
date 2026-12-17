@@ -153,7 +153,23 @@ cmake -S . -B build -DCMAKE_PREFIX_PATH=~/Nt/@INSTALLER_VERSION@
   </div>
 </section>
 
-<section class="band alt" id="verify">
+<section class="band alt" id="macos">
+  <div class="wrap split">
+    <div class="copy">
+      <p class="eyebrow">Build from source</p>
+      <h2>macOS</h2>
+      <p class="lede">Nt Core, Network, GUI and Widgets build on macOS with the Command Line Tools, CMake and Ninja, with a native Cocoa platform and the macOS style. <code>ntmacdeployqt</code> makes an app bundle ready to give away and puts it in a <code>.dmg</code>.</p>
+      <p><a href="@DOCS@nt-macos.html">Nt on macOS &rarr;</a></p>
+    </div>
+    <div class="board">
+      <div class="layer app">Hello.app &rarr; Hello.dmg <span>ntmacdeployqt</span></div>
+      <div class="layer nt">Nt Core, Network, GUI, Widgets, Svg, Xml, Concurrent, Test <span>arm64</span></div>
+      <div class="layer hw">Cocoa platform &middot; Retina &middot; Liquid Glass style <span>Apple silicon</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="verify">
   <div class="wrap">
     <div class="section-head">
       <p class="eyebrow">Verify</p>
@@ -208,7 +224,7 @@ slsa-verifier verify-artifact nt6-@VERSION@-Linux.run \
     </div>
     <div class="legal">
       <span>&copy; 2026 The Nt project. Released under the MIT License.</span>
-      <span>Nt is not affiliated with The Qt Company. Qt is a trademark of The Qt Company Ltd. Linux is the registered trademark of Linus Torvalds. Windows is a trademark of the Microsoft group of companies.</span>
+      <span>Nt is not affiliated with The Qt Company. Qt is a trademark of The Qt Company Ltd. Linux is the registered trademark of Linus Torvalds. Windows is a trademark of the Microsoft group of companies. macOS is a trademark of Apple Inc., registered in the U.S. and other countries.</span>
     </div>
   </div>
 </footer>

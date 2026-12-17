@@ -19,6 +19,7 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <sys/ioctl.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #ifndef SO_TXTIME
 #define SO_TXTIME 61
@@ -113,6 +114,13 @@ qint64 readClockId(int clockId) {
 }
 
 bool sleepOn(int clockId, qint64 time) {
+    // A thread that is not real-time sleeps up to its timer slack, 50 us by default, past the time it asked for;
+    // a cycle timer wants none. Set once for each thread that sleeps here; it needs no privilege.
+    static thread_local bool slackSet = false;
+    if (!slackSet) {
+        (void)::prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL);
+        slackSet = true;
+    }
     timespec ts{};
     ts.tv_sec = static_cast<time_t>(time / NanosecondsPerSecond);
     ts.tv_nsec = static_cast<long>(time % NanosecondsPerSecond);

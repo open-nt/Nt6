@@ -16,6 +16,7 @@
 #include <cerrno>
 #include <cstring>
 #include <deque>
+#include <vector>
 
 /*!
     \module NtNetwork
@@ -171,6 +172,9 @@ struct QAbstractSocket::Private {
     std::deque<QHostAddress> pending;
     quint16 connectPort = 0;
     int lastErr = 0;
+    // What readActivated() reads a stream into: on the heap, as a 64 KiB frame would overrun the stacks of small
+    // systems (Zephyr's main thread has 16 KiB) without touching their guard.
+    std::vector<char> readChunk;
 };
 
 using SocketError = QAbstractSocket::SocketError;
@@ -691,13 +695,15 @@ void QAbstractSocket::readActivated() {
         updateNotifiers();
         return;
     }
-    char buf[65536];
+    std::vector<char> &buf = d->readChunk;
+    if (buf.empty())
+        buf.resize(65536);
     ssize_t n;
     do {
-        n = ::recv(m_fd, buf, sizeof buf, 0);
+        n = ::recv(m_fd, buf.data(), buf.size(), 0);
     } while (n < 0 && errno == EINTR);
     if (n > 0) {
-        receivedRaw(buf, n);
+        receivedRaw(buf.data(), n);
     } else if (n == 0) {
         remoteClosed();
     } else if (errno != EAGAIN && errno != EWOULDBLOCK) {

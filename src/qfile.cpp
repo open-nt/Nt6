@@ -1077,14 +1077,14 @@ bool QFile::copy(const QString &fileName, const QString &newName) {
     QFile in(fileName), out(newName);
     if (!in.open(ReadOnly) || !out.open(WriteOnly))
         return false;
-    char buf[65536];
+    std::vector<char> buf(65536); // on the heap: small systems have small stacks
     for (;;) {
-        const qint64 n = in.read(buf, sizeof buf);
+        const qint64 n = in.read(buf.data(), static_cast<qint64>(buf.size()));
         if (n < 0)
             return false;
         if (n == 0)
             break;
-        if (out.write(buf, n) != n)
+        if (out.write(buf.data(), n) != n)
             return false;
     }
     out.close();

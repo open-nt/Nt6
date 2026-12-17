@@ -6,6 +6,7 @@
 // settings, the priority map and queue grids, frame preemption and its shorter guard band, the problems list and the tc
 // commands, the C++ header for devices that do not read JSON (compiled into this test from tests/data), the TSN guide,
 // and saving and opening the JSON.
+#include "diagnosticspanel.h"
 #include "guidewindow.h"
 #include "mainwindow.h"
 #include "planner.h"
@@ -13,6 +14,7 @@
 
 #include <QtCore/QtCore>
 #include <QtGui/QtGui>
+#include <QtTsn/QtTsn>
 #include <QtWidgets/QtWidgets>
 
 #include <cstdio>
@@ -614,15 +616,197 @@ void testMapGridLayout(const QString &style) {
     }
 }
 
+// Waits for the panel's action to finish, at most `msecs`.
+bool waitForPanel(DiagnosticsPanel *panel, int msecs) {
+    QElapsedTimer timer;
+    timer.start();
+    while (panel->isRunning() && timer.elapsed() < msecs)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    return !panel->isRunning();
+}
+
+bool listHas(const QListWidget *list, const char *text) {
+    for (int i = 0; i < list->count(); ++i) {
+        if (list->item(i)->text().contains(QLatin1String(text)))
+            return true;
+    }
+    return false;
+}
+
+void testDiagnostics() {
+    MainWindow window;
+    DiagnosticsPanel *panel = window.diagnosticsPanel();
+    CHECK(panel != nullptr);
+    if (!panel)
+        return;
+    window.tabs()->setCurrentWidget(panel);
+    CHECK(window.chapterForCurrentTab() == QStringLiteral("diagnostics.html"));
+    CHECK(panel->findings().isEmpty());
+    CHECK(panel->findingsList()->count() == 1); // the hint to inspect
+
+    // A board without the offloads the plan asks for: the findings follow the plan as it is edited.
+    QTsnConfiguration plan = window.configuration();
+    plan.setOffload(QTsnConfiguration::FullOffload);
+    window.setConfiguration(plan);
+    DiagnosticsPanel::Results board;
+    board.haveInterface = true;
+    board.interfaceReport.platform = QStringLiteral("zephyr");
+    board.interfaceReport.interfaceName = plan.interfaceName();
+    board.interfaceReport.exists = true;
+    board.interfaceReport.capabilities = QTsnInterface::HardwareClock;
+    board.interfaceReport.transmitQueues = 8;
+    board.interfaceReport.clockDevice = QStringLiteral("ptp_clock");
+    board.interfaceReport.hardwareClock = true;
+    board.haveCycle = true;
+    board.cycle.cycleTime = 1000000;
+    board.cycle.cycles = 5000;
+    board.cycle.medianLatency = 3000;
+    board.cycle.latency999 = 5000;
+    board.cycle.maxLatency = 9000;
+    board.cycle.lateThreshold = 50000;
+    board.cycle.histogram = QList<int>(QTsnDiagnostics::histogramLimits().size() + 1, 0);
+    board.cycle.histogram[2] = 4990;
+    board.cycle.histogram[3] = 10;
+    panel->setResults(board);
+    CHECK(listHas(panel->findingsList(), "802.1Qbv"));
+    CHECK(panel->findingsList()->item(0)->text().startsWith(QStringLiteral("✖"))); // problems first
+    CHECK(panel->detailsText().contains(QStringLiteral("ptp_clock (PTP hardware clock)")));
+    CHECK(panel->detailsText().contains(QStringLiteral("99.9% 5 µs")));
+    plan.setOffload(QTsnConfiguration::SoftwareScheduling);
+    window.setConfiguration(plan);
+    CHECK(!listHas(panel->findingsList(), "802.1Qbv"));
+    QWidget *histogram = panel->findChild<QWidget *>(QStringLiteral("latencyHistogram"));
+    CHECK(histogram != nullptr);
+    if (histogram) {
+        histogram->resize(400, 160);
+        CHECK(!histogram->grab().isNull());
+    }
+
+    // The report, as JSON with the plan and the findings.
+    QTemporaryDir dir;
+    const QString report = dir.filePath(QStringLiteral("report.json"));
+    CHECK(panel->saveReport(report));
+    QFile in(report);
+    CHECK(in.open(QIODevice::ReadOnly));
+    const QJsonObject saved = QJsonDocument::fromJson(in.readAll()).object();
+    CHECK(saved.value(QStringLiteral("interface")).toObject().value(QStringLiteral("platform")).toString() ==
+          QLatin1String("zephyr"));
+    CHECK(saved.value(QStringLiteral("findings")).toArray().size() == panel->findings().size());
+    CHECK(saved.contains(QStringLiteral("plan")) && saved.contains(QStringLiteral("cycle")));
+    QString error;
+    CHECK(!panel->saveReport(dir.filePath(QStringLiteral("no/such/dir/report.json")), &error) && !error.isEmpty());
+
+    // This computer: the loopback interface. A talker test needs a device.
+    panel->setResults(DiagnosticsPanel::Results());
+    panel->setTarget(DiagnosticsPanel::ThisComputer);
+    panel->setInterfaceName(QStringLiteral("lo"));
+    CHECK(panel->interfaceBox()->isEditable());
+    CHECK(panel->interfaceBox()->findText(QStringLiteral("lo")) >= 0); // this computer's interfaces
+    CHECK(panel->interfaceBox()->currentText() == QLatin1String("lo"));
+    CHECK(!panel->start(DiagnosticsPanel::TalkerTest));
+    CHECK(panel->start(DiagnosticsPanel::Inspect));
+    CHECK(!panel->start(DiagnosticsPanel::Inspect)); // one at a time
+    CHECK(waitForPanel(panel, 10000));
+    CHECK(panel->results().haveInterface && panel->results().interfaceReport.exists);
+    CHECK(panel->results().interfaceReport.interfaceName == QLatin1String("lo"));
+    CHECK(panel->results().haveTimeSync);
+    CHECK(listHas(panel->findingsList(), "lo"));
+
+    // A device: a QTsnDiagnosticsServer on its own thread.
+    std::atomic<quint16> serverPort{0};
+    std::atomic<bool> stop{false};
+    QThread *thread = QThread::create([&] {
+        QTsnDiagnosticsServer server;
+        server.setInterfaceName(QStringLiteral("lo"));
+        server.setMaximumCycles(1000);
+        serverPort = server.listen(QHostAddress(QHostAddress::LocalHost), 0) ? server.serverPort() : quint16(1);
+        while (!stop)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    });
+    thread->start();
+    for (int i = 0; i < 200 && serverPort == 0; ++i)
+        QThread::msleep(5);
+    CHECK(serverPort > 1);
+    if (serverPort > 1) {
+        panel->setResults(DiagnosticsPanel::Results());
+        panel->setTarget(DiagnosticsPanel::Device);
+        CHECK(panel->interfaceBox()->currentText().isEmpty()); // "lo" was this computer's; the device has not said
+        panel->setDevice(QStringLiteral("127.0.0.1"), serverPort);
+        panel->setCycles(50);
+        CHECK(panel->start(DiagnosticsPanel::Inspect));
+        CHECK(waitForPanel(panel, 10000));
+        CHECK(panel->results().error.isEmpty());
+        CHECK(panel->results().deviceInfo.startsWith(QStringLiteral("linux")));
+        CHECK(panel->results().haveInterface && panel->results().interfaceReport.interfaceName == QLatin1String("lo"));
+        CHECK(panel->results().deviceInterfaces.contains(QStringLiteral("lo"))); // the device's, from its hello
+        CHECK(panel->interfaceBox()->count() == panel->results().deviceInterfaces.size());
+        CHECK(panel->interfaceBox()->currentText().isEmpty());
+        CHECK(panel->start(DiagnosticsPanel::CycleTest));
+        CHECK(waitForPanel(panel, 10000));
+        CHECK(panel->results().haveCycle && panel->results().cycle.cycles == 50);
+        QUdpSocket probe;
+        probe.bind(QHostAddress(QHostAddress::LocalHost), 0);
+        const quint16 listenPort = probe.localPort();
+        probe.close();
+        panel->setListenPort(listenPort);
+        CHECK(panel->start(DiagnosticsPanel::TalkerTest));
+        CHECK(waitForPanel(panel, 10000));
+        CHECK(panel->results().haveArrivals && panel->results().arrivals.received == 50);
+        CHECK(panel->detailsText().contains(QStringLiteral("Arrivals here: 50 received, 0 lost")));
+        panel->setCycles(5000); // over the server's maximum
+        CHECK(panel->start(DiagnosticsPanel::CycleTest));
+        CHECK(waitForPanel(panel, 10000));
+        CHECK(panel->results().error.contains(QStringLiteral("cycles")));
+        CHECK(panel->results().cycle.cycles == 50); // the last good test stays
+    }
+    stop = true;
+    thread->wait();
+    delete thread;
+    panel->setDevice(QStringLiteral("not an address"), 1);
+    CHECK(!panel->start(DiagnosticsPanel::Inspect));
+}
+
+// The Diagnostics panel remembers its target, device, interface and test sizes after a restart.
+void testDiagnosticsSettings() {
+    {
+        DiagnosticsPanel panel;
+        panel.setTarget(DiagnosticsPanel::Device);
+        panel.setDevice(QStringLiteral("169.254.82.221"), 47490);
+        panel.setInterfaceName(QStringLiteral("eth0"));
+        panel.setCycles(1234);
+        panel.setListenPort(47500);
+    }
+    // What an Inspect of the device stores: its interfaces, so that eth0 stays chosen.
+    QSettings(QStringLiteral("open-nt"), QStringLiteral("nttsnplanner"))
+        .setValue(QStringLiteral("diagnostics/deviceInterfaces"), QStringList{QStringLiteral("eth0")});
+    DiagnosticsPanel panel;
+    CHECK(panel.target() == DiagnosticsPanel::Device);
+    CHECK(panel.interfaceBox()->currentText() == QStringLiteral("eth0"));
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("diagnostics"));
+    CHECK(settings.value(QStringLiteral("address")).toString() == QStringLiteral("169.254.82.221"));
+    CHECK(settings.value(QStringLiteral("port")).toInt() == 47490);
+    CHECK(settings.value(QStringLiteral("cycles")).toInt() == 1234);
+    CHECK(settings.value(QStringLiteral("listenPort")).toInt() == 47500);
+    CHECK(settings.value(QStringLiteral("target")).toString() == QStringLiteral("device"));
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
+    // The Diagnostics panel keeps its settings; keep the tests' away from the user's.
+    QTemporaryDir configHome;
+    qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
     QApplication app(argc, argv);
+    QApplication::setOrganizationName(QStringLiteral("open-nt"));
+    QApplication::setApplicationName(QStringLiteral("nttsnplanner"));
     testPlanner();
     testPreemptionPlanning();
     testWindow();
     testPreemptionControls();
     testCppHeader();
+    testDiagnostics();
+    testDiagnosticsSettings();
     testMapGridLayout(QStringLiteral("Fusion"));
     testMapGridLayout(QStringLiteral("NtAdwaita"));
     if (g_failures) {

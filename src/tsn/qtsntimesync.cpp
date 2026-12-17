@@ -28,15 +28,23 @@
 
     On Linux status() sends IEEE 1588 management requests (GET of CURRENT_DATA_SET, PORT_DATA_SET,
     PARENT_DATA_SET and linuxptp's TIME_STATUS_NP) to ptp4l's UNIX domain socket, as \c pmc does.
-    The socket belongs to root unless ptp4l's \c uds_address or \c uds_ro_address says otherwise;
-    the read-only socket of linuxptp 4 (\c /var/run/ptp4l-ro) answers these requests for anyone
-    who can open it. The domain number must be ptp4l's.
+    The socket belongs to root unless ptp4l's \c uds_address says otherwise. The read-only socket
+    of linuxptp 4 (\c uds_ro_address, \c /var/run/ptp4lro) answers these requests for anyone; if
+    the default socket refuses the program, status() asks that one instead. The domain number must
+    be ptp4l's. ptp4l ignores requests whose \c transportSpecific differs from its configuration's
+    (1 in linuxptp's \c gPTP.cfg for 802.1AS, otherwise 0); status() tries the other value when the
+    first goes unanswered and keeps to the one that was answered.
+
+    On Ubuntu, AppArmor's profile for ptp4l keeps it from answering programs whose socket is not
+    under \c /run, so only programs run as root can ask it there.
 
     \differences
     This class is part of Nt only; Qt has no TSN support. With several ports, ptp4l answers for
-    each and the first answer is used. On Zephyr (\c CONFIG_NET_GPTP) only whether a grandmaster is
-    present and the port's state, Slave or not, are known; the offsets and identities are those
-    gPTP keeps to itself, and serverPath() and domainNumber() are not used.
+    each and the first answer is used. On Zephyr (\c CONFIG_NET_GPTP) the status is read from the
+    gPTP stack's data sets, for its first port: the grandmaster, the parent, the steps removed, the
+    port's role, its peer delay and rate ratio. Zephyr does not keep the offset from the master, so
+    offsetFromMaster is 0 there and Status::isSynchronized() follows the port's role alone.
+    serverPath() and domainNumber() are not used.
     \enddifferences
 
     \sa QTsnMonitor, QTsnClock
@@ -150,7 +158,8 @@ bool QTsnTimeSync::Status::isSynchronized(qint64 threshold) const {
 }
 
 /*!
-    Constructs an object that asks ptp4l at \c /var/run/ptp4l, in domain 0.
+    Constructs an object that asks ptp4l at \c /var/run/ptp4l, or at its read-only socket
+    \c /var/run/ptp4lro if the first refuses the program, in domain 0.
 */
 QTsnTimeSync::QTsnTimeSync() : m_serverPath(QStringLiteral("/var/run/ptp4l")) {}
 
@@ -180,13 +189,15 @@ void QTsnTimeSync::setDomainNumber(int domain) { m_domain = qBound(0, domain, 25
 int QTsnTimeSync::timeout() const { return m_timeout; }
 
 /*!
-    Makes each request wait \a msecs milliseconds for its answer. status() makes up to four requests.
+    Makes each request wait \a msecs milliseconds for its answer. status() makes up to five requests, one of
+    them again with the other \c transportSpecific.
 */
 void QTsnTimeSync::setTimeout(int msecs) { m_timeout = qMax(0, msecs); }
 
 /*!
     Asks the daemon for its status. If it does not answer, the status is not valid and
-    errorString() says why. It blocks for up to four times timeout().
+    errorString() says why. It blocks for up to five times timeout(), ten if it asks the read-only
+    socket too.
 */
 QTsnTimeSync::Status QTsnTimeSync::status() {
     m_errorString.clear();

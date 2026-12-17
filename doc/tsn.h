@@ -59,6 +59,10 @@
     \li QTsnMonitor samples what the real-time thread reports, the offset between the card's
         clock and the system's and, with a QTsnTimeSync, the gPTP status, and emits signals when
         deadlines are missed, the clocks drift, synchronisation is lost or the grandmaster changes.
+    \li QTsnDiagnostics inspects an interface, measures how late a cycle timer wakes and checks a
+        configuration against what it found. QTsnDiagnosticsServer answers its requests over UDP
+        on a device, and QTsnDiagnosticsClient sends them; the Diagnostics tab of
+        \l{Using Nt TSN Planner}{Nt TSN Planner} is such a client.
     \endlist
 
     \section2 The data plane

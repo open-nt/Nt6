@@ -52,8 +52,9 @@ struct Line {
 
 bool isSpace(QChar c) { return c == QChar(' ') || c == QChar('\t'); }
 
-// Splits one paragraph so that no line is wider than maxWidth, if it can be helped.
-void wrapParagraph(QFontEngine &engine, const QString &paragraph, int maxWidth, bool wrapAnywhere,
+// Splits one paragraph so that no line is wider than maxWidth, if it can be helped. The lines break where they are too
+// wide for `measure` (the engine the text is placed with, or the one of `breaking`); their widths are `engine`'s.
+void wrapParagraph(QFontEngine &engine, QFontEngine &measure, const QString &paragraph, int maxWidth, bool wrapAnywhere,
                    std::vector<Line> &out) {
     QString line;
     qsizetype i = 0;
@@ -76,12 +77,12 @@ void wrapParagraph(QFontEngine &engine, const QString &paragraph, int maxWidth, 
         const QString word = paragraph.mid(i, wordEnd - i);
         const QString trailing = paragraph.mid(wordEnd, end - wordEnd);
         i = end;
-        if (!line.isEmpty() && textWidth(engine, line + word) > maxWidth)
+        if (!line.isEmpty() && textWidth(measure, line + word) > maxWidth)
             flush();
-        if (textWidth(engine, word) > maxWidth && wrapAnywhere) {
+        if (textWidth(measure, word) > maxWidth && wrapAnywhere) {
             // Put as much of the word on each line as fits.
             for (qsizetype k = 0; k < word.size(); ++k) {
-                if (!line.isEmpty() && textWidth(engine, line + word.at(k)) > maxWidth)
+                if (!line.isEmpty() && textWidth(measure, line + word.at(k)) > maxWidth)
                     flush();
                 line += word.at(k);
             }
@@ -96,7 +97,8 @@ void wrapParagraph(QFontEngine &engine, const QString &paragraph, int maxWidth, 
 
 } // namespace
 
-TextBlock layoutText(QFontEngine &engine, const QRect &rect, int flags, const QString &textIn) {
+TextBlock layoutText(QFontEngine &engine, const QRect &rect, int flags, const QString &textIn,
+                     const LineBreaking *breaking) {
     QString text = textIn;
     if (flags & Qt::TextSingleLine)
         text.replace(QChar('\n'), QChar(' '));
@@ -107,7 +109,8 @@ TextBlock layoutText(QFontEngine &engine, const QRect &rect, int flags, const QS
         const qsizetype nl = text.indexOf(QChar('\n'), start);
         const QString paragraph = text.mid(start, nl < 0 ? -1 : nl - start);
         if (wrap)
-            wrapParagraph(engine, paragraph, rect.width(), flags & Qt::TextWrapAnywhere, lines);
+            wrapParagraph(engine, breaking ? *breaking->engine : engine, paragraph,
+                          breaking ? breaking->maxWidth : rect.width(), flags & Qt::TextWrapAnywhere, lines);
         else
             lines.push_back({paragraph, textWidth(engine, paragraph)});
         if (nl < 0)

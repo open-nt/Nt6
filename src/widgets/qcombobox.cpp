@@ -1031,6 +1031,10 @@ void QComboBox::hidePopup() {
 // The user chose the item at `index`.
 void QComboBox::choose(int index) {
     setCurrentIndex(index);
+    // As in Qt, an editable combo box shows the chosen item's text even if that item was already the current one
+    // and the text had been edited since.
+    if (m_edit && index >= 0 && index < count() && m_edit->text() != itemText(index))
+        setEditText(itemText(index));
     emit activated(index);
     emit textActivated(itemText(index));
 }

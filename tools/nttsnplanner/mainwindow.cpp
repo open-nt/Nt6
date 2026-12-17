@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include "mainwindow.h"
 
+#include "diagnosticspanel.h"
 #include "guidewindow.h"
 
 #include "planner.h"
@@ -147,6 +148,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_tabs->addTab(settings, QStringLiteral("Interface"));
     m_tabs->addTab(m_commands, QStringLiteral("tc Commands"));
     m_tabs->addTab(m_cpp, QStringLiteral("C++"));
+    m_diagnostics = new DiagnosticsPanel;
+    m_tabs->addTab(m_diagnostics, QStringLiteral("Diagnostics"));
 
     auto *side = new QWidget;
     auto *sideLayout = new QVBoxLayout(side);
@@ -398,6 +401,8 @@ QString MainWindow::chapterForCurrentTab() const {
         return QStringLiteral("streams.html");
     if (tab == m_commands || tab == m_cpp)
         return QStringLiteral("linux.html");
+    if (tab == m_diagnostics)
+        return QStringLiteral("diagnostics.html");
     return QStringLiteral("classes.html"); // the Interface tab: classes, the priority map and queues
 }
 
@@ -544,6 +549,7 @@ void MainWindow::refreshDerived() {
     m_summary->setText(lines.join(QLatin1Char('\n')));
     m_commands->setPlainText(trafficControlText());
     m_cpp->setPlainText(cppText());
+    m_diagnostics->setPlan(m_config);
 }
 
 QStringList MainWindow::problems() const {

@@ -15,6 +15,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <vector>
 
 /*!
     \class QLocalSocket
@@ -131,6 +132,8 @@ void QLocalSocket::receive() {
     if (m_fd < 0)
         return;
     bool got = false, peerClosed = false;
+    // On the heap: a 64 KiB frame would overrun the stacks of small systems without touching their guard.
+    std::vector<char> chunk(65536);
     for (;;) {
         qint64 room = 65536;
         if (m_readLimit > 0) {
@@ -138,10 +141,9 @@ void QLocalSocket::receive() {
             if (room <= 0)
                 break;
         }
-        char chunk[65536];
-        const ssize_t n = ::recv(m_fd, chunk, static_cast<std::size_t>(room), 0);
+        const ssize_t n = ::recv(m_fd, chunk.data(), static_cast<std::size_t>(room), 0);
         if (n > 0) {
-            m_rbuf.append(chunk, n);
+            m_rbuf.append(chunk.data(), n);
             m_received += n;
             got = true;
         } else if (n == 0) {

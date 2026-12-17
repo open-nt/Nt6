@@ -854,6 +854,22 @@ static void testComboBox() {
     click(&combo, QPoint(20, 10));
     CHECK(!combo.isPopupVisible());
 
+    // Choosing the current item of an editable combo box whose text was cleared puts the item's text back, as in Qt
+    {
+        QComboBox editable(&top);
+        editable.setEditable(true);
+        editable.setGeometry(10, 200, 150, 30);
+        editable.addItem(QStringLiteral("eth0"));
+        editable.show();
+        editable.setEditText(QString());
+        CHECK(editable.currentIndex() == 0 && editable.currentText().isEmpty());
+        editable.setFocus();
+        editable.showPopup();
+        CHECK(editable.isPopupVisible());
+        key(&editable, Qt::Key_Return);
+        CHECK(!editable.isPopupVisible() && editable.currentText() == QStringLiteral("eth0"));
+    }
+
     // A list longer than maxVisibleItems scrolls
     for (int i = 0; i < 20; ++i)
         combo.addItem(QString("Item %1").arg(i));

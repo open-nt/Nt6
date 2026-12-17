@@ -57,9 +57,18 @@ struct TextBlock {
     QRect bounds; // of all lines
 };
 
+// What decides where wrapped lines break when it is not the engine the text is placed with: a painter on a device with
+// a device pixel ratio places text in device pixels, but breaks it where QFontMetrics does, with the unscaled engine
+// in a rectangle `maxWidth` wide.
+struct LineBreaking {
+    QFontEngine *engine;
+    int maxWidth;
+};
+
 // Breaks `text` into lines and places them in `rect` as the Qt::AlignmentFlag and Qt::TextFlag
 // values in `flags` say.
-TextBlock layoutText(QFontEngine &engine, const QRect &rect, int flags, const QString &text);
+TextBlock layoutText(QFontEngine &engine, const QRect &rect, int flags, const QString &text,
+                     const LineBreaking *breaking = nullptr);
 // The lines of `text` when drawn from a single point: one per new line.
 TextBlock layoutAtPoint(QFontEngine &engine, const QPoint &baselineStart, const QString &text);
 

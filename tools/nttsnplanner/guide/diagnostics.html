@@ -1,0 +1,62 @@
+<!-- MIT License - see LICENSE -->
+<html><head><title>Diagnostics</title></head><body>
+<h1>8. Diagnostics: checking a plan on the hardware</h1>
+
+<p>A plan that is valid on paper can still fail on a board: the card may lack the offload it asks for, the clock may
+not be the PTP clock, gPTP may not have found a grandmaster, or the processor may wake too late for the shortest
+window. The <b>Diagnostics</b> tab measures these and lists what they mean for the plan that is open.</p>
+
+<h2>Where to look</h2>
+
+<ul>
+<li><b>This computer</b>: the planner inspects an interface here and runs the cycle test itself.</li>
+<li><b>Device</b>: a board or computer that runs <tt>QTsnDiagnosticsServer</tt>, which answers on UDP port 47480.
+  The planner sends it requests and shows its answers. A Zephyr board needs only a few lines in its firmware:
+<pre>QTsnDiagnosticsServer server;
+server.setInterfaceName(QStringLiteral("eth0"));
+server.listen(QHostAddress::AnyIPv4);</pre></li>
+</ul>
+
+<p>The <b>Interface</b> field names the interface to inspect. Left empty, it is the plan's on this computer and the
+one the server was given on a device; if that differs from the plan's, the findings say so.</p>
+
+<h2>The tests</h2>
+
+<ul>
+<li><b>Inspect</b> reads the interface: whether it exists, which offloads it has (802.1Qbv gates, 802.1Qav credit
+  shapers, launch times, frame preemption, hardware timestamps), how many transmit queues, which clock it uses, and
+  how fast that clock runs against the system clock. It also asks gPTP for its port state, grandmaster and peer
+  delay.</li>
+<li><b>Cycle Test</b> runs a thread that wakes once a cycle of the plan, on the interface's clock, for as many
+  cycles as you ask, and measures how late each wake-up was. The bars show how many wake-ups fell in each band, from
+  1 µs to over 1 ms; red bars are late (over 50 µs). Late cycles that come in <i>bursts</i> point at something else
+  on the board taking the processor, such as a network thread busy with traffic from a LAN.</li>
+<li><b>Talker Test</b> (devices only) has the device send a small datagram each cycle, with the plan's first stream's
+  priority, to this computer, which notes when each arrives. The report counts lost and reordered datagrams and how
+  evenly they arrived. Without gPTP between the two clocks only the spacing can be judged, not the delay.</li>
+</ul>
+
+<h2>Findings</h2>
+
+<p>The list on the left checks the plan against what was measured, most serious first:</p>
+
+<ul>
+<li>✖ <b>Problems</b> stop the plan working as drawn: an offload the plan needs and the card lacks, more traffic
+  classes than queues, missed cycles, or wake-ups later than the shortest window.</li>
+<li>⚠ <b>Warnings</b> are worth a look: no grandmaster yet, a clock running fast or slow, late bursts.</li>
+<li>• <b>Information</b>: what was found, such as the clock in use.</li>
+</ul>
+
+<p>The findings follow the plan: change the offload or a stream and they are checked again against the same
+measurements. <b>Save Report…</b> writes the plan, the measurements and the findings as one JSON file, to attach to a
+bug report or compare with another board.</p>
+
+<h2>What the numbers mean</h2>
+
+<p>As a guide, measured on an i.MX RT1170 board running Zephyr with a 1 ms cycle: on a direct link 99.9% of wake-ups
+came within 5 µs; with gPTP running, within about 25 µs; on a busy office LAN about one cycle in ten was late by up to
+1.5 ms, from the network thread handling broadcast traffic. A Linux computer with a <tt>PREEMPT_RT</tt> kernel and an
+isolated core usually stays under 50 µs; a desktop kernel may not.</p>
+
+<p><i>Next:</i> <a href="glossary.html">Glossary</a></p>
+</body></html>

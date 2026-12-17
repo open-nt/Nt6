@@ -22,6 +22,11 @@
 #endif
 #if defined(CONFIG_NET_GPTP)
 #include <zephyr/net/gptp.h>
+// The data sets of the gPTP domain, as Zephyr's gPTP sample and net shell read them (subsys/net/l2 is on the include
+// path whenever gPTP is built).
+// gptp_data_set.h uses the message types without including their header.
+#include "ethernet/gptp/gptp_messages.h"
+#include "ethernet/gptp/gptp_data_set.h"
 #endif
 
 #include <cerrno>
@@ -538,26 +543,83 @@ bool preemptionState(const QString &name, PreemptionState *state, QString *error
 
 // --- Time synchronisation -----------------------------------------------------------------------
 
+#if defined(CONFIG_NET_GPTP)
+namespace {
+
+quint64 clockIdentity(const uint8_t *id) {
+    quint64 value = 0;
+    for (int i = 0; i < GPTP_CLOCK_ID_LEN; ++i)
+        value = (value << 8) | id[i];
+    return value;
+}
+
+QTsnTimeSync::PortState portStateOf(enum gptp_port_state state) {
+    switch (state) {
+    case GPTP_PORT_INITIALIZING:
+        return QTsnTimeSync::Initializing;
+    case GPTP_PORT_FAULTY:
+        return QTsnTimeSync::Faulty;
+    case GPTP_PORT_DISABLED:
+        return QTsnTimeSync::Disabled;
+    case GPTP_PORT_LISTENING:
+        return QTsnTimeSync::Listening;
+    case GPTP_PORT_PRE_MASTER:
+        return QTsnTimeSync::PreMaster;
+    case GPTP_PORT_MASTER:
+        return QTsnTimeSync::Master;
+    case GPTP_PORT_PASSIVE:
+        return QTsnTimeSync::Passive;
+    case GPTP_PORT_UNCALIBRATED:
+        return QTsnTimeSync::Uncalibrated;
+    case GPTP_PORT_SLAVE:
+        return QTsnTimeSync::Slave;
+    }
+    return QTsnTimeSync::UnknownState;
+}
+
+} // namespace
+#endif
+
 bool queryTimeSync(const QString &serverPath, int domain, int timeoutMs, QTsnTimeSync::Status *status, QString *error) {
-    // Zephyr's gPTP runs in the network stack; there is no daemon to ask.
+    // Zephyr's gPTP runs in the network stack; there is no daemon to ask. Its data sets are read directly: the
+    // parent data set names the grandmaster, the first port's role and peer delay are the port's.
     ARG_UNUSED(serverPath);
     ARG_UNUSED(domain);
     ARG_UNUSED(timeoutMs);
     *status = QTsnTimeSync::Status();
 #if defined(CONFIG_NET_GPTP)
-    net_ptp_time slaveTime{};
-    bool present = false;
-    if (gptp_event_capture(&slaveTime, &present) != 0) {
-        *error = QStringLiteral("gPTP has not synchronised the clock");
-        status->valid = true;
-        status->portState = QTsnTimeSync::Listening;
-        return true;
+    struct gptp_domain *gptp = gptp_get_domain();
+    if (!gptp) {
+        *error = QStringLiteral("gPTP is not running");
+        return false;
     }
+    net_ptp_time ingress{};
+    bool present = false;
+    const bool captured = gptp_event_capture(&ingress, &present) == 0;
     status->valid = true;
     status->grandmasterPresent = present;
-    status->portState = present ? QTsnTimeSync::Slave : QTsnTimeSync::Master;
-    status->ingressTime =
-        static_cast<qint64>(slaveTime.second) * NanosecondsPerSecond + static_cast<qint64>(slaveTime.nanosecond);
+    const struct gptp_parent_ds &parent = gptp->parent_ds;
+    status->grandmasterIdentity = clockIdentity(parent.gm_id);
+    status->parentIdentity = clockIdentity(parent.port_id.clk_id);
+    status->grandmasterPriority1 = parent.gm_priority1;
+    status->grandmasterPriority2 = parent.gm_priority2;
+    status->grandmasterClockClass = parent.gm_clk_quality.clock_class;
+    status->stepsRemoved = gptp->current_ds.steps_removed;
+    // Ports are numbered from 1; the first is the one Nt Tsn's interfaces use.
+    struct gptp_port_ds *port = nullptr;
+    struct gptp_port_param_ds *params = nullptr;
+    struct gptp_port_states *states = nullptr;
+    struct gptp_port_bmca_data *bmca = nullptr;
+    struct net_if *iface = nullptr;
+    if (gptp_get_port_data(gptp, 1, &port, &params, &states, &bmca, &iface) == 0 && port) {
+        status->portState = portStateOf(gptp->global_ds.selected_role[1]);
+        status->peerMeanPathDelay = static_cast<qint64>(port->neighbor_prop_delay);
+        status->meanPathDelay = status->peerMeanPathDelay;
+        status->rateRatio = port->neighbor_rate_ratio;
+    }
+    if (captured)
+        status->ingressTime =
+            static_cast<qint64>(ingress.second) * NanosecondsPerSecond + static_cast<qint64>(ingress.nanosecond);
     return true;
 #else
     *error = QStringLiteral("Zephyr was built without gPTP (CONFIG_NET_GPTP)");

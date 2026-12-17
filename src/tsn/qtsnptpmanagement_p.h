@@ -30,8 +30,10 @@ struct Reply {
     QByteArray data;
 };
 
+// transportSpecific is 1 for 802.1AS (gPTP): ptp4l drops management messages whose value differs from its
+// configuration's.
 QByteArray managementMessage(quint16 managementId, quint8 action, quint16 sequenceId, quint8 domain,
-                             const QByteArray &data = QByteArray());
+                             const QByteArray &data = QByteArray(), quint8 transportSpecific = 0);
 bool parseManagement(const QByteArray &message, Reply *reply);
 // Fill in the part of `status` that a data set holds; false if the data is too short.
 bool readDataSet(quint16 managementId, const QByteArray &data, QTsnTimeSync::Status *status);

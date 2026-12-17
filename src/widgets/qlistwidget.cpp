@@ -963,7 +963,20 @@ void QListWidget::layoutItems() const {
         const bool leading = picture.isValid() && !m_items[r]->m_icon.isNull();
         if (material && (leading || QMaterialStyle::isMultiPartRow(m_items[r]->m_text)))
             h = std::max(h, QMaterialStyle::listRowHeight(m_items[r]->m_text, leading ? picture.height() : 0));
-        m_rects[r] = QRect(m_spacing, top, std::max(1, width - 2 * m_spacing), h);
+        const int rowWidth = std::max(1, width - 2 * m_spacing);
+        if (m_wordWrap && !material && !m_items[r]->m_sizeHint.isValid() && !m_items[r]->m_text.isEmpty()) {
+            // A wrapped text makes its row as high as its lines, as wide as paintEvent() draws it.
+            const QFontMetrics fm(m_items[r]->font());
+            const auto *adwaita = QtPrivate::itemViewStyle(style());
+            const int margin = std::max(textMargin, adwaita ? adwaita->sidebarPadding(this) : 0);
+            const int icon =
+                m_items[r]->m_icon.isNull() ? 0 : (iconSize().isValid() ? iconSize().width() : 16) + textMargin;
+            const int textWidth = std::max(1, rowWidth - 2 * margin - icon);
+            const int lines =
+                fm.boundingRect(QRect(0, 0, textWidth, 1 << 20), Qt::TextWordWrap, m_items[r]->m_text).height();
+            h = std::max(h, lines + (base - fm.height()));
+        }
+        m_rects[r] = QRect(m_spacing, top, rowWidth, h);
         top += h + m_spacing;
     }
     m_contentHeight = top;
@@ -1750,8 +1763,8 @@ void QListWidget::setGridSize(const QSize &size) {
 /*!
     \since 6.0
 
-    Sets whether the texts of the items wrap to \a on. A wrapped text needs a size hint, or a grid size in icon mode,
-    high enough for its lines.
+    Sets whether the texts of the items wrap to \a on. In list mode a row without a size hint grows to the lines of
+    its text; in icon mode the grid size must be high enough for them.
 */
 void QListWidget::setWordWrap(bool on) {
     m_wordWrap = on;

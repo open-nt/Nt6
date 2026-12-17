@@ -27,6 +27,7 @@ QList<GuideWindow::Chapter> GuideWindow::chapters() {
         {QStringLiteral("streams.html"), QStringLiteral("5. Streams, latency and sizing")},
         {QStringLiteral("linux.html"), QStringLiteral("6. TSN on Linux")},
         {QStringLiteral("tutorial.html"), QStringLiteral("7. Tutorial: planning a schedule")},
+        {QStringLiteral("diagnostics.html"), QStringLiteral("8. Diagnostics")},
         {QStringLiteral("glossary.html"), QStringLiteral("Glossary")},
     };
 }

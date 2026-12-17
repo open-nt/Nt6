@@ -267,6 +267,37 @@ void testText() {
     CHECK(QRect(0, 0, 60, 30).contains(bound2));
 }
 
+// Text as wide as QFontMetrics measures it stays on one line when it is wrapped and painted at a device pixel ratio
+// of 2, although the hinted widths at twice the size are not exactly twice the others: a word-wrapped label sized by
+// its metrics (the question of a QMessageBox) would otherwise break its text onto a line it has no room for.
+void testWrappedText() {
+    if (!QFontMetrics(QFont("sans-serif", 10)).inFont(QChar('A'))) {
+        std::puts("SKIP: no fonts for the text tests");
+        return;
+    }
+    const QString texts[] = {
+        QStringLiteral("Do you want to cancel the installer application?"),
+        QStringLiteral("The quick brown fox jumps over the lazy dog."),
+        QStringLiteral("Please read the following license agreement."),
+        QStringLiteral("Select the components to install."),
+        QStringLiteral("Installing components, please wait."),
+    };
+    QImage two = scaledImage(600, 100);
+    for (int size = 8; size <= 14; ++size) {
+        const QFont font("sans-serif", size);
+        const QFontMetrics metrics(font);
+        QPainter p(&two);
+        p.setFont(font);
+        for (const QString &text : texts) {
+            const int width = metrics.horizontalAdvance(text);
+            const QRect one = metrics.boundingRect(QRect(0, 0, width, 100), Qt::TextWordWrap, text);
+            const QRect painted = p.boundingRect(QRect(0, 0, width, 100), Qt::TextWordWrap, text);
+            CHECK(one.height() == metrics.height());
+            CHECK(painted.height() < 2 * metrics.height());
+        }
+    }
+}
+
 void testWindow() {
     RedWindow w;
     w.resize(40, 30);
@@ -405,6 +436,7 @@ int main(int argc, char **argv) {
     testAliasedPens();
     testImages();
     testText();
+    testWrappedText();
     testWindow();
     testWidgets();
     if (g_failures == 0)

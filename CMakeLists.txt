@@ -801,6 +801,9 @@ add_library(NtTsn
     src/tsn/qtsnconfiguration_yang.cpp
     src/tsn/qtsncreditshaper.cpp
     src/tsn/qtsncycletimer.cpp
+    src/tsn/qtsndiagnostics.cpp
+    src/tsn/qtsndiagnosticsclient.cpp
+    src/tsn/qtsndiagnosticsserver.cpp
     src/tsn/qtsninterface.cpp
     src/tsn/qtsnmonitor.cpp
     src/tsn/qtsnptpmanagement.cpp
@@ -1299,6 +1302,7 @@ endif()
 
 # JPEG files are read and written with libjpeg. PNG and BMP need nothing but zlib, which is optional too.
 option(NT_USE_JPEG "Read and write JPEG images in Nt GUI with libjpeg" ON)
+option(NT_JPEG_STATIC "Link libjpeg.a into Nt GUI's programs instead of libjpeg.so" OFF)
 set(NT_HAVE_JPEG OFF)
 if(NT_USE_JPEG AND NOT CMAKE_CROSSCOMPILING)
     find_package(PkgConfig QUIET)
@@ -1316,6 +1320,14 @@ if(NT_HAVE_JPEG)
     target_include_directories(NtGui SYSTEM PRIVATE ${NT_JPEG_INCLUDE_DIRS})
     if(NT_MACOS) # as for libzstd: the full path of Homebrew's library
         target_link_libraries(NtGui PRIVATE ${NT_JPEG_LINK_LIBRARIES})
+    elseif(NT_JPEG_STATIC)
+        # The archive, by its full path: programs then need no libjpeg.so, whose name differs between
+        # distributions (libjpeg.so.8 on Debian, Ubuntu and Arch, libjpeg.so.62 on Fedora and RHEL).
+        find_library(NT_JPEG_STATIC_LIBRARY NAMES libjpeg.a HINTS ${NT_JPEG_LIBRARY_DIRS})
+        if(NOT NT_JPEG_STATIC_LIBRARY)
+            message(FATAL_ERROR "NT_JPEG_STATIC is on, but there is no libjpeg.a (install the libjpeg development package)")
+        endif()
+        target_link_libraries(NtGui PRIVATE ${NT_JPEG_STATIC_LIBRARY})
     else()
         target_link_directories(NtGui PRIVATE ${NT_JPEG_LIBRARY_DIRS})
         target_link_libraries(NtGui PRIVATE ${NT_JPEG_LIBRARIES})
@@ -2545,7 +2557,7 @@ endif()
 # Widgets and Nt Tsn, so Linux only). Its window is tested on the offscreen platform.
 if(TARGET NtWidgets AND TARGET NtTsn AND NOT NT_ZEPHYR)
     set(NT_TSNPLANNER_APP_SOURCES tools/nttsnplanner/mainwindow.cpp tools/nttsnplanner/planner.cpp
-        tools/nttsnplanner/scheduleview.cpp tools/nttsnplanner/guidewindow.cpp)
+        tools/nttsnplanner/scheduleview.cpp tools/nttsnplanner/guidewindow.cpp tools/nttsnplanner/diagnosticspanel.cpp)
     # The TSN guide (Help > TSN Guide), compiled in.
     file(GLOB _nt_tsnplanner_guide CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/nttsnplanner/guide/*.html)
     add_executable(nttsnplanner tools/nttsnplanner/main.cpp ${NT_TSNPLANNER_APP_SOURCES})

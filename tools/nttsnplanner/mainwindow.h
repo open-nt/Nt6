@@ -22,6 +22,7 @@ class QTableWidgetItem;
 
 namespace NtTsnPlannerApp {
 
+class DiagnosticsPanel;
 class GuideWindow;
 class ScheduleView;
 
@@ -68,6 +69,8 @@ public:
     int cardQueues() const { return m_cardQueueCount; }
     void setCardQueues(int count);
     QTabWidget *tabs() const { return m_tabs; }
+    // The Diagnostics tab: checks the plan against this computer or a device running QTsnDiagnosticsServer.
+    DiagnosticsPanel *diagnosticsPanel() const { return m_diagnostics; }
     // Frame preemption on the Interface tab: the switch, a box for each class that makes it preemptible, verification
     // and the smallest fragment.
     QCheckBox *preemptionCheck() const { return m_preemption; }
@@ -124,6 +127,7 @@ private:
     QListWidget *m_problems = nullptr;
     QPlainTextEdit *m_commands = nullptr;
     QPlainTextEdit *m_cpp = nullptr;
+    DiagnosticsPanel *m_diagnostics = nullptr;
     QLineEdit *m_interface = nullptr;
     QSpinBox *m_classes = nullptr;
     QLineEdit *m_priorityMap = nullptr;

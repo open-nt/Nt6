@@ -1188,6 +1188,30 @@ static void testTableToolTips() {
     QToolTip::hideText();
 }
 
+// With word wrap, a row in list mode is as high as the lines of its text, as in Qt; one with a size hint keeps it.
+static void testListWidgetWordWrap() {
+    QListWidget list;
+    list.resize(160, 300);
+    list.addItem(QStringLiteral("short"));
+    list.addItem(QStringLiteral("a long text that cannot fit on one line of a list this narrow, so it wraps"));
+    auto *hinted = new QListWidgetItem(QStringLiteral("another long text that would wrap onto several lines here"));
+    hinted->setSizeHint(QSize(100, 20));
+    list.addItem(hinted);
+    list.show();
+    settle(&list);
+    const int one = list.visualItemRect(list.item(0)).height();
+    CHECK(list.visualItemRect(list.item(1)).height() == one);
+    list.setWordWrap(true);
+    const QRect wrapped = list.visualItemRect(list.item(1));
+    CHECK(list.visualItemRect(list.item(0)).height() == one);
+    CHECK(wrapped.height() >= 3 * list.fontMetrics().height());
+    CHECK(list.visualItemRect(list.item(2)).top() >= wrapped.bottom());
+    CHECK(list.visualItemRect(list.item(2)).height() == std::max(one, 20));
+    list.resize(1200, 300);
+    settle(&list);
+    CHECK(list.visualItemRect(list.item(1)).height() == one); // wide enough for one line again
+}
+
 static void testListWidget() {
     std::vector<int> rowsSeen;
     int selections = 0, clicks = 0, doubles = 0, activations = 0, currentItems = 0;
@@ -2073,6 +2097,7 @@ int main(int argc, char **argv) {
     testTableWidget();
     testTableToolTips();
     testListWidget();
+    testListWidgetWordWrap();
     testPlainTextEdit();
     if (g_failures == 0)
         std::puts("all scroll tests passed");

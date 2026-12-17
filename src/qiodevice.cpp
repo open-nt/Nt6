@@ -308,13 +308,16 @@ QByteArray QIODevice::read(qint64 maxSize) {
     \sa read(), readLine()
 */
 QByteArray QIODevice::readAll() {
+    // Read straight into the result, in chunks of 8 KiB, rather than through a buffer on the stack.
     QByteArray r(static_cast<const char *>(""), 0);
-    char buf[8192];
+    constexpr qint64 Chunk = 8192;
     for (;;) {
-        const qint64 n = read(buf, sizeof buf);
+        const qsizetype old = r.size();
+        r.resize(old + Chunk);
+        const qint64 n = read(r.data() + old, Chunk);
+        r.resize(old + (n > 0 ? static_cast<qsizetype>(n) : 0));
         if (n <= 0)
             break;
-        r.append(buf, n);
     }
     return r;
 }

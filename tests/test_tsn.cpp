@@ -810,6 +810,8 @@ public:
         const std::lock_guard<std::mutex> lock(m_mutex);
         m_dataSets.remove(id);
     }
+    // Answers only requests with this transportSpecific, as ptp4l does (1 with gPTP.cfg).
+    void setTransportSpecific(quint8 value) { m_transportSpecific = value; }
     bool ok() const { return m_ok; }
 
 private:
@@ -825,6 +827,8 @@ private:
             if (n < 0)
                 continue;
             const QByteArray request(buffer, static_cast<qsizetype>(n));
+            if ((static_cast<quint8>(request.at(0)) >> 4) != m_transportSpecific)
+                continue;
             const auto id =
                 static_cast<quint16>((static_cast<quint8>(request.at(52)) << 8) | static_cast<quint8>(request.at(53)));
             const auto sequence =
@@ -837,8 +841,9 @@ private:
                 known = m_dataSets.contains(id);
                 data = m_dataSets.value(id);
             }
-            QByteArray reply = QtTsnPrivate::Ptp::managementMessage(id, QtTsnPrivate::Ptp::ActionResponse, sequence,
-                                                                    static_cast<quint8>(request.at(4)), data);
+            QByteArray reply =
+                QtTsnPrivate::Ptp::managementMessage(id, QtTsnPrivate::Ptp::ActionResponse, sequence,
+                                                     static_cast<quint8>(request.at(4)), data, m_transportSpecific);
             if (!known) {
                 reply[48] = 0;
                 reply[49] = 0x02; // MANAGEMENT_ERROR_STATUS
@@ -855,6 +860,7 @@ private:
     QMap<quint16, QByteArray> m_dataSets;
     std::thread m_thread;
     std::atomic<bool> m_stop{false};
+    std::atomic<quint8> m_transportSpecific{0};
     int m_fd = -1;
     bool m_ok = false;
 };
@@ -924,6 +930,14 @@ void testTimeSync() {
         CHECK(monitor.isSynchronized() && changes == 1);
         CHECK(grandmaster == Q_UINT64_C(0x001b21fffe0a1b2c));
         CHECK(monitor.timeSyncStatus().stepsRemoved == 2);
+
+        // A ptp4l configured for 802.1AS answers only transportSpecific 1; status() finds that out, and back.
+        ptp4l.setTransportSpecific(1);
+        CHECK(sync.status().valid && sync.status().stepsRemoved == 2);
+        ptp4l.setTransportSpecific(0);
+        CHECK(sync.status().valid);
+        CHECK(static_cast<quint8>(
+                  Ptp::managementMessage(Ptp::PortDataSet, Ptp::ActionGet, 1, 0, QByteArray(), 1).at(0)) == 0x1d);
 
         // linuxptp before TIME_STATUS_NP was answered: an error, reported.
         ptp4l.removeDataSet(Ptp::TimeStatusNp);
@@ -1115,6 +1129,169 @@ void testMonitor() {
     CHECK(!monitor.isActive());
 }
 
+bool hasFinding(const QList<QTsnDiagnostics::Finding> &findings, QTsnDiagnostics::Severity severity, const char *text) {
+    for (const QTsnDiagnostics::Finding &f : findings) {
+        if (f.severity == severity && f.text.contains(QLatin1String(text)))
+            return true;
+    }
+    return false;
+}
+
+void testDiagnostics() {
+    // Reports of this computer: the loopback interface exists, has no PTP clock, and round-trips through JSON.
+    CHECK(QTsnDiagnostics::histogramLimits().size() == 10);
+    CHECK(QTsnDiagnostics::severityName(QTsnDiagnostics::Problem) == QLatin1String("problem"));
+    const QTsnDiagnostics::InterfaceReport lo = QTsnDiagnostics::inspectInterface(QStringLiteral("lo"), 0);
+    CHECK(lo.exists);
+    CHECK(lo.platform == QLatin1String("linux"));
+    CHECK(!lo.hardwareClock);
+    const QTsnDiagnostics::InterfaceReport loBack =
+        QTsnDiagnostics::interfaceReportFromJson(QTsnDiagnostics::toJson(lo));
+    CHECK(loBack.exists && loBack.interfaceName == lo.interfaceName && loBack.capabilities == lo.capabilities);
+    CHECK(!QTsnDiagnostics::inspectInterface(QStringLiteral("ntnosuch0"), 0).exists);
+
+    // A cycle test on the system clock: every cycle counted, and with a negative threshold every cycle is late, in
+    // one burst.
+    const QTsnDiagnostics::CycleReport cycle = QTsnDiagnostics::runCycleTest(QTsnClock::systemClock(), 1000000, 50, -1);
+    CHECK(cycle.cycles == 50);
+    int counted = 0;
+    for (int n : cycle.histogram)
+        counted += n;
+    CHECK(counted == 50);
+    CHECK(cycle.histogram.size() == QTsnDiagnostics::histogramLimits().size() + 1);
+    CHECK(cycle.lateCycles == 50 && cycle.lateBursts == 1 && cycle.lateBurstSpacing == 0);
+    CHECK(cycle.medianLatency <= cycle.latency99 && cycle.latency99 <= cycle.maxLatency);
+    const QTsnDiagnostics::CycleReport cycleBack = QTsnDiagnostics::cycleReportFromJson(QTsnDiagnostics::toJson(cycle));
+    CHECK(cycleBack.cycles == 50 && cycleBack.histogram == cycle.histogram && cycleBack.maxLatency == cycle.maxLatency);
+
+    // A plan that asks for more than a small Zephyr board offers.
+    QTsnConfiguration plan;
+    plan.setInterfaceName(QStringLiteral("eth0"));
+    plan.setTrafficClassCount(4);
+    plan.setPriorityMap({0, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+    QTsnSchedule schedule;
+    schedule.appendEntry(0x2, 100000);
+    schedule.appendEntry(0xd, 900000);
+    plan.setSchedule(schedule);
+    plan.setOffload(QTsnConfiguration::FullOffload);
+    QTsnConfiguration::LaunchTime launch;
+    launch.trafficClass = 1;
+    plan.setLaunchTimes({launch});
+    plan.setStreams(
+        {QTsnStream(QStringLiteral("control"), QHostAddress(QStringLiteral("10.0.0.2")), 5000, 1, 1000000, 128)});
+    QTsnDiagnostics::InterfaceReport board;
+    board.platform = QStringLiteral("zephyr");
+    board.interfaceName = QStringLiteral("eth0");
+    board.exists = true;
+    board.capabilities = QTsnInterface::HardwareClock | QTsnInterface::HardwareTransmitTimestamps;
+    board.transmitQueues = 2;
+    board.clockDevice = QStringLiteral("ptp_clock");
+    board.hardwareClock = true;
+    QTsnDiagnostics::TimeSyncReport sync;
+    sync.available = true;
+    sync.status.valid = true;
+    sync.status.portState = QTsnTimeSync::Master;
+    QTsnDiagnostics::CycleReport slow;
+    slow.cycles = 5000;
+    slow.missedCycles = 3;
+    slow.latency999 = 400000; // longer than the 100 µs window of the control stream's class
+    slow.lateCycles = 400;
+    slow.lateBursts = 40;
+    slow.lateBurstSpacing = 120;
+    const QList<QTsnDiagnostics::Finding> findings = QTsnDiagnostics::checkPlan(plan, board, sync, slow);
+    CHECK(hasFinding(findings, QTsnDiagnostics::Problem, "802.1Qbv"));
+    CHECK(hasFinding(findings, QTsnDiagnostics::Problem, "launch-time offload"));
+    CHECK(hasFinding(findings, QTsnDiagnostics::Problem, "4 traffic classes"));
+    CHECK(hasFinding(findings, QTsnDiagnostics::Problem, "cycles were missed"));
+    CHECK(hasFinding(findings, QTsnDiagnostics::Problem, "shortest window"));
+    CHECK(hasFinding(findings, QTsnDiagnostics::Warning, "bursts"));
+    CHECK(hasFinding(findings, QTsnDiagnostics::Warning, "master"));
+    slow.cycleTime = 1000000;
+    slow.lateBurstSpacing = 125;
+    CHECK(hasFinding(QTsnDiagnostics::checkPlan(plan, board, sync, slow), QTsnDiagnostics::Warning,
+                     "gPTP's Sync interval"));
+    slow.lateBurstSpacing = 120;
+    sync.status.portState = QTsnTimeSync::Uncalibrated;
+    sync.status.grandmasterIdentity = Q_UINT64_C(0xa22740fffef9aec2);
+    CHECK(hasFinding(QTsnDiagnostics::checkPlan(plan, board, sync, slow), QTsnDiagnostics::Warning,
+                     "a22740.fffe.f9aec2 but is not yet in step"));
+    sync.status.portState = QTsnTimeSync::Master;
+    CHECK(hasFinding(findings, QTsnDiagnostics::Information, "ptp_clock"));
+    const QTsnDiagnostics::Finding back = QTsnDiagnostics::findingFromJson(QTsnDiagnostics::toJson(findings.first()));
+    CHECK(back.severity == findings.first().severity && back.text == findings.first().text);
+    board.exists = false;
+    const QList<QTsnDiagnostics::Finding> missing =
+        QTsnDiagnostics::checkPlan(plan, board, QTsnDiagnostics::TimeSyncReport(), QTsnDiagnostics::CycleReport());
+    CHECK(missing.size() == 1 && missing.first().severity == QTsnDiagnostics::Problem);
+
+    // A server on its own thread, and a client that inspects, runs a cycle test and a talker test through it.
+    std::atomic<quint16> serverPort{0};
+    std::atomic<bool> stop{false};
+    std::atomic<int> handled{0};
+    QThread *thread = QThread::create([&] {
+        QTsnDiagnosticsServer server;
+        server.setInterfaceName(QStringLiteral("lo"));
+        server.setMaximumCycles(1000);
+        QObject::connect(&server, &QTsnDiagnosticsServer::requestHandled, [&](const QString &, bool) { ++handled; });
+        if (server.listen(QHostAddress(QHostAddress::LocalHost), 0))
+            serverPort = server.serverPort();
+        else
+            serverPort = 1; // tells the test that listen() failed
+        while (!stop)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    });
+    thread->start();
+    for (int i = 0; i < 200 && serverPort == 0; ++i)
+        QThread::msleep(5);
+    CHECK(serverPort > 1);
+    if (serverPort > 1) {
+        QTsnDiagnosticsClient client;
+        client.setServer(QHostAddress(QHostAddress::LocalHost), serverPort);
+        QJsonObject info;
+        CHECK(client.hello(&info));
+        CHECK(info.value(QStringLiteral("platform")).toString() == QLatin1String("linux"));
+        CHECK(info.value(QStringLiteral("defaultInterface")).toString() == QLatin1String("lo"));
+        QTsnDiagnostics::InterfaceReport remote;
+        CHECK(client.inspectInterface(QString(), &remote, 0));
+        CHECK(remote.exists && remote.interfaceName == QLatin1String("lo"));
+        QTsnDiagnostics::TimeSyncReport remoteSync;
+        CHECK(client.inspectTimeSync(&remoteSync));
+        QTsnDiagnostics::CycleReport remoteCycle;
+        CHECK(client.runCycleTest(1000000, 20, &remoteCycle));
+        CHECK(remoteCycle.cycles == 20);
+        CHECK(!client.runCycleTest(1000000, 5000, &remoteCycle)); // over maximumCycles()
+        CHECK(client.errorString().contains(QLatin1String("cycles")));
+        QJsonObject unknown;
+        unknown[QStringLiteral("request")] = QStringLiteral("dance");
+        CHECK(!client.request(unknown).value(QStringLiteral("ok")).toBool());
+
+        // The talker sends to the port the client listens on; on loopback every datagram arrives, in order.
+        QUdpSocket probe;
+        probe.bind(QHostAddress(QHostAddress::LocalHost), 0);
+        const quint16 listenPort = probe.localPort();
+        probe.close();
+        QTsnDiagnostics::CycleReport talked;
+        QTsnDiagnostics::ArrivalReport arrived;
+        CHECK(client.runTalkerTest(1000000, 100, listenPort, &talked, &arrived));
+        CHECK(talked.cycles == 100 && talked.datagramsSent == 100 && talked.sendErrors == 0);
+        CHECK(arrived.received == 100 && arrived.lost == 0 && arrived.outOfOrder == 0);
+        CHECK(arrived.expectedSpacing == 1000000);
+        CHECK(arrived.meanSpacing > 500000 && arrived.meanSpacing < 2000000);
+        const QTsnDiagnostics::ArrivalReport arrivedBack =
+            QTsnDiagnostics::arrivalReportFromJson(QTsnDiagnostics::toJson(arrived));
+        CHECK(arrivedBack.received == 100 && arrivedBack.meanSpacing == arrived.meanSpacing);
+
+        client.setServer(QHostAddress(QHostAddress::LocalHost), static_cast<quint16>(serverPort + 1));
+        client.setTimeout(100);
+        CHECK(!client.hello(nullptr));
+        CHECK(client.errorString().contains(QLatin1String("no reply")));
+    }
+    stop = true;
+    thread->wait();
+    delete thread;
+    CHECK(handled >= 7);
+}
+
 void testUdpSocket() {
     QTsnUdpSocket receiver;
     CHECK(receiver.bind(QHostAddress(QHostAddress::LocalHost), 0));
@@ -1234,6 +1411,7 @@ int main(int argc, char **argv) {
     testStatisticsAndRingBuffer();
     testMonitor();
     testUdpSocket();
+    testDiagnostics();
     if (g_failures) {
         std::printf("%d check(s) failed\n", g_failures);
         return 1;

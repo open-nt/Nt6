@@ -21,6 +21,8 @@ namespace QtTsnPrivate {
 namespace {
 
 std::atomic<unsigned> g_clientCount{0};
+// The transportSpecific ptp4l last answered.
+std::atomic<quint8> g_transportSpecific{0};
 
 QString errnoText(int code) { return QString::fromLocal8Bit(std::strerror(code)); }
 
@@ -70,12 +72,22 @@ public:
         return true;
     }
 
+    // The errno of the last request that could not be sent, or 0.
+    int sendError = 0;
+    // Whether the last request went unanswered.
+    bool timedOut = false;
+    // The transportSpecific of the requests: 0, or 1 for a ptp4l configured for 802.1AS (gPTP.cfg).
+    quint8 transportSpecific = 0;
+
     bool get(quint16 id, quint8 domain, int timeoutMs, QByteArray *data, QString *error) {
         const quint16 sequence = ++lastSequence;
-        const QByteArray request = Ptp::managementMessage(id, Ptp::ActionGet, sequence, domain);
+        timedOut = false;
+        const QByteArray request =
+            Ptp::managementMessage(id, Ptp::ActionGet, sequence, domain, QByteArray(), transportSpecific);
         if (::sendto(fd, request.constData(), static_cast<std::size_t>(request.size()), 0,
                      reinterpret_cast<const sockaddr *>(&remote), sizeof remote) < 0) {
             const int code = errno;
+            sendError = code;
             *error = code == ENOENT || code == ECONNREFUSED ? QStringLiteral("ptp4l is not running (no socket at %1)")
                                                                   .arg(QString::fromLocal8Bit(remote.sun_path))
                                                             : QStringLiteral("ptp4l: %1").arg(errnoText(code));
@@ -89,6 +101,7 @@ public:
                 rc = ::poll(&p, 1, timeoutMs);
             } while (rc < 0 && errno == EINTR);
             if (rc <= 0) {
+                timedOut = rc == 0;
                 *error = QStringLiteral("ptp4l did not answer (domain %1)").arg(domain);
                 return false;
             }
@@ -122,16 +135,30 @@ public:
 
 } // namespace
 
-bool queryTimeSync(const QString &serverPath, int domain, int timeoutMs, QTsnTimeSync::Status *status, QString *error) {
+namespace {
+
+bool query(const QString &serverPath, int domain, int timeoutMs, QTsnTimeSync::Status *status, QString *error,
+           int *sendError) {
     *status = QTsnTimeSync::Status();
     ManagementClient client;
     if (!client.open(serverPath, error))
         return false;
     const auto d = static_cast<quint8>(domain);
+    client.transportSpecific = g_transportSpecific.load();
     for (quint16 id : {Ptp::CurrentDataSet, Ptp::PortDataSet, Ptp::ParentDataSet, Ptp::TimeStatusNp}) {
         QByteArray data;
-        if (!client.get(id, d, timeoutMs, &data, error))
+        bool answered = client.get(id, d, timeoutMs, &data, error);
+        if (!answered && client.timedOut && id == Ptp::CurrentDataSet) {
+            // ptp4l ignores requests whose transportSpecific is not its own: 1 with 802.1AS (gPTP), 0 otherwise.
+            client.transportSpecific = client.transportSpecific ? 0 : 1;
+            answered = client.get(id, d, timeoutMs, &data, error);
+            if (answered)
+                g_transportSpecific = client.transportSpecific;
+        }
+        if (!answered) {
+            *sendError = client.sendError;
             return false;
+        }
         // TIME_STATUS_NP comes last: its offset is in whole nanoseconds, where CURRENT_DATA_SET's is rounded.
         if (!Ptp::readDataSet(id, data, status)) {
             *error = QStringLiteral("ptp4l sent a short data set 0x%1").arg(id, 4, 16, QLatin1Char('0'));
@@ -140,6 +167,31 @@ bool queryTimeSync(const QString &serverPath, int domain, int timeoutMs, QTsnTim
     }
     status->valid = true;
     return true;
+}
+
+} // namespace
+
+bool queryTimeSync(const QString &serverPath, int domain, int timeoutMs, QTsnTimeSync::Status *status, QString *error) {
+    int sendError = 0;
+    if (query(serverPath, domain, timeoutMs, status, error, &sendError))
+        return true;
+    // ptp4l's own socket belongs to root; its read-only one (linuxptp 4) answers the same requests for anyone.
+    const QString readOnly = QStringLiteral("/var/run/ptp4lro");
+    if ((sendError == EACCES || sendError == EPERM) && serverPath == QLatin1String("/var/run/ptp4l")) {
+        QString roError;
+        int roSendError = 0;
+        if (query(readOnly, domain, timeoutMs, status, &roError, &roSendError)) {
+            error->clear();
+            return true;
+        }
+        if (roSendError == EACCES || roSendError == EPERM)
+            *error = QStringLiteral("ptp4l refused this program on %1 and %2; Ubuntu's AppArmor profile for ptp4l "
+                                    "answers only programs whose socket is under /run, such as those run as root")
+                         .arg(serverPath, readOnly);
+        else if (roSendError != ENOENT && roSendError != ECONNREFUSED)
+            *error = roError;
+    }
+    return false;
 }
 
 } // namespace QtTsnPrivate

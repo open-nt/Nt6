@@ -58,6 +58,8 @@
         File > Export tc Commands saves them as a shell script.
     \li \b{C++} shows the plan as a C++ header that builds it with QTsnConfiguration's setters, for a device that
         does not read JSON; File > Export C++ Header saves it (see \l{On a device without JSON}).
+    \li \b{Diagnostics} checks the plan against this computer, or against a device that runs
+        QTsnDiagnosticsServer (see \l{Checking a plan on the hardware}).
     \li \b{Problems} lists what QTsnConfiguration::validate() finds, and what the planner finds besides: a stream whose
         class has no window, a window too short for its frames and a guard band, and a stream that sends more than once
         a cycle and may wait between windows longer than its latency limit. Under it, each class's open time and the
@@ -72,7 +74,7 @@
 
     Help > TSN Guide (\b F1) opens a guide to TSN beside the window, at the chapter about the tab that is showing: time
     and synchronisation, priorities and classes, gates, frame times and guard bands, streams and latency, TSN on Linux,
-    a tutorial that plans a schedule step by step, and a glossary. It is the same course as \l{TSN Concepts}.
+    a tutorial that plans a schedule step by step, checking a plan on the hardware, and a glossary. It is the same course as \l{TSN Concepts}.
 
     \image tsn/nttsnplanner-guide.png The TSN guide open at its chapter on gates and the gate control list, with the list of chapters beside it
 
@@ -119,6 +121,34 @@
     The header holds the whole plan: the classes, the priority map and queues, the schedule, launch times, shapers,
     frame preemption and the streams, whose priorities and periods the device's sockets and cycle timer use. It is
     made from the plan, so export it again after changing the plan, rather than editing it.
+
+    \section1 Checking a plan on the hardware
+
+    The Diagnostics tab measures what a plan depends on, on this computer or on a device, and lists what the
+    measurements mean for the plan that is open, with QTsnDiagnostics::checkPlan():
+
+    \list
+    \li \b Inspect reads the interface (the offloads it has, its transmit queues, its clock and how fast that clock
+        runs against the system clock) and the gPTP status.
+    \li \b{Cycle Test} wakes a thread once a cycle of the plan, on the interface's clock, and shows how late each
+        wake-up was as bars from 1 µs to over 1 ms, with the late ones in red, and how the late cycles bunch.
+    \li \b{Talker Test} has a device send a datagram each cycle, with the priority of the plan's first stream, to
+        this computer, which counts those lost or out of order and measures how evenly they arrived.
+    \endlist
+
+    The findings are sorted by severity: a problem (an offload the plan needs and the card lacks, more classes than
+    queues, missed cycles, wake-ups later than the shortest window), a warning, or information. They are checked again
+    when the plan changes. Save Report writes the plan, the measurements and the findings as one JSON file.
+
+    A device takes part by running a QTsnDiagnosticsServer, which answers on UDP port 47480:
+
+    \code
+    QTsnDiagnosticsServer server;
+    server.setInterfaceName(QStringLiteral("eth0"));
+    server.listen(QHostAddress::AnyIPv4);
+    \endcode
+
+    The \c zephyr/tsn-probe example of the examples repository is such a firmware for Zephyr boards.
 
     \section1 Command line
 

@@ -58,6 +58,16 @@ struct QPainter::Data {
         return QRect(left, top, std::max(r.width() > 0 ? 1 : 0, dev(r.x() + r.width()) - left),
                      std::max(r.height() > 0 ? 1 : 0, dev(r.y() + r.height()) - top));
     }
+    // Lays out `text` in `r` (in the painter's coordinates) in device pixels, with `font` (made at fontScale). Wrapped
+    // text breaks where it does unscaled, where QFontMetrics measured it: the hinted widths at twice the size are not
+    // exactly twice the others, and a word-wrapped label sized by its metrics would get a line it has no room for.
+    QtPrivate::TextBlock layoutText(QFontEngine &font, const QRect &r, int flags, const QString &text) const {
+        if (scale == 1.0 || !(flags & (Qt::TextWordWrap | Qt::TextWrapAnywhere)))
+            return QtPrivate::layoutText(font, devRect(r), flags, text);
+        const std::shared_ptr<QFontEngine> unscaled = QFontEngine::create(state.font, fontScale / scale);
+        const QtPrivate::LineBreaking breaking{unscaled.get(), r.width()};
+        return QtPrivate::layoutText(font, devRect(r), flags, text, &breaking);
+    }
     // The smallest rectangle in the painter's coordinates that covers `r`, given in device pixels.
     QRect logicalRect(const QRect &r) const {
         if (scale == 1.0 || r.isNull())
@@ -1321,7 +1331,7 @@ void QPainter::drawText(const QRect &rectangle, int flags, const QString &text, 
     }
     const std::shared_ptr<QFontEngine> font = QFontEngine::create(d->state.font, d->fontScale);
     const QRect target = rectangle.translated(d->state.translation);
-    const QtPrivate::TextBlock block = QtPrivate::layoutText(*font, d->devRect(target), flags, text);
+    const QtPrivate::TextBlock block = d->layoutText(*font, target, flags, text);
     if (boundingRect)
         *boundingRect = d->logicalRect(block.bounds).translated(-d->state.translation);
     if (text.isEmpty())
@@ -1351,7 +1361,7 @@ void QPainter::drawText(const QRect &rectangle, int flags, const QString &text, 
 */
 QRect QPainter::boundingRect(const QRect &rectangle, int flags, const QString &text) {
     const std::shared_ptr<QFontEngine> font = QFontEngine::create(d->state.font, d->fontScale);
-    return d->logicalRect(QtPrivate::layoutText(*font, d->devRect(rectangle), flags, text).bounds);
+    return d->logicalRect(d->layoutText(*font, rectangle, flags, text).bounds);
 }
 
 /*!

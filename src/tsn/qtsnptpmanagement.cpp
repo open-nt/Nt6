@@ -28,10 +28,10 @@ qint64 timeInterval(const QByteArray &b, qsizetype at) { return getSigned64(b, a
 } // namespace
 
 QByteArray managementMessage(quint16 managementId, quint8 action, quint16 sequenceId, quint8 domain,
-                             const QByteArray &data) {
+                             const QByteArray &data, quint8 transportSpecific) {
     const qsizetype length = ManagementSize + TlvHeaderSize + data.size();
     QByteArray m(length, '\0');
-    m[0] = 0x0d; // messageType MANAGEMENT
+    m[0] = static_cast<char>((transportSpecific & 0x0f) << 4 | 0x0d); // transportSpecific, messageType MANAGEMENT
     m[1] = 0x02; // versionPTP 2
     put16(m, 2, static_cast<quint16>(length));
     m[4] = static_cast<char>(domain);

@@ -47,7 +47,9 @@ using namespace QtTsnPrivate;
     \differences
     This class is part of Nt only; Qt has no TSN support. On Linux a hardware clock cannot be slept
     on directly, so the timer sleeps on the system's TAI clock for the matching time; phc2sys must
-    keep the two in step. On Zephyr the timer sleeps in kernel ticks until shortly before the cycle
+    keep the two in step, and the first sleep on a thread lowers that thread's timer slack
+    (\c PR_SET_TIMERSLACK) to 1 ns, as one that is not real-time would otherwise wake up to 50 us
+    late. On Zephyr the timer sleeps in kernel ticks until shortly before the cycle
     (\c CONFIG_NT_TSN_SPIN_US) and then polls the PTP clock, so a finer \c
     CONFIG_SYS_CLOCK_TICKS_PER_SEC costs less CPU.
     \enddifferences

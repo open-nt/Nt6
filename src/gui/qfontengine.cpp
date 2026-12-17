@@ -3,7 +3,7 @@
 #include "qopentypekerning_p.h"
 
 #ifdef NT_HAVE_FREETYPE
-#if !defined(__ANDROID__) && !defined(_WIN32) && !defined(__EMSCRIPTEN__) && !defined(__APPLE__)
+#if !defined(__ANDROID__) && !defined(_WIN32) && !defined(__EMSCRIPTEN__) && !defined(__APPLE__) && !defined(__ZEPHYR__)
 #define NT_HAVE_FONTCONFIG 1
 #include <fontconfig/fontconfig.h>
 #endif
@@ -19,12 +19,16 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <tuple>
 #include <vector>
 #ifndef NT_HAVE_FONTCONFIG
 #include <dirent.h>
+#endif
+#if defined(__ZEPHYR__) && defined(NT_HAVE_FREETYPE)
+#include "platforms/zephyr/qzephyrfonts_p.h"
 #endif
 
 namespace {
@@ -130,9 +134,30 @@ const AppFont *findAppFont(const QStringList &families, const QFont &font) {
     return nullptr;
 }
 
+#ifdef __ZEPHYR__
+// The fonts that the build embeds (CONFIG_NT_GUI_FONTS) have the paths ":embedded/<number>/<file name>", and are read
+// from the program's memory.
+constexpr char kEmbeddedPrefix[] = ":embedded/";
+#endif
+
+// FT_New_Face(), which also opens the fonts embedded on Zephyr.
+FT_Error newFace(FT_Library lib, const std::string &path, FT_Long index, FT_Face *face) {
+#ifdef __ZEPHYR__
+    if (path.rfind(kEmbeddedPrefix, 0) == 0) {
+        const int number = std::atoi(path.c_str() + sizeof(kEmbeddedPrefix) - 1);
+        if (number < 0 || number >= QtZephyrPrivate::embeddedFontCount)
+            return FT_Err_Cannot_Open_Resource;
+        const QtZephyrPrivate::EmbeddedFont &font = QtZephyrPrivate::embeddedFonts[number];
+        return FT_New_Memory_Face(lib, font.data, static_cast<FT_Long>(font.size), index, face);
+    }
+#endif
+    return FT_New_Face(lib, path.c_str(), index, face);
+}
+
 #ifndef NT_HAVE_FONTCONFIG
-// Without fontconfig (Android, macOS, Windows and the web), the fonts of the system are the files in its font directories. On
-// the web these are the fonts that Nt GUI embeds into the program, at /fonts (see third_party/noto-sans).
+// Without fontconfig (Android, macOS, Windows, Zephyr and the web), the fonts of the system are the files in its font
+// directories. On the web these are the fonts that Nt GUI embeds into the program, at /fonts (see third_party/noto-sans);
+// on Zephyr the fonts that the build embeds, and those in the fonts directory of the home path (CONFIG_NT_HOME_PATH).
 struct SystemFont {
     QString family;
     std::string path;
@@ -170,6 +195,10 @@ const std::vector<SystemFont> &systemFonts() {
             dirs.push_back(std::string(local) + "/Microsoft/Windows/Fonts");
 #elif defined(__EMSCRIPTEN__)
         const std::vector<std::string> dirs = {"/fonts"};
+#elif defined(__ZEPHYR__)
+        std::vector<std::string> dirs = {std::string(CONFIG_NT_HOME_PATH) + "/fonts"};
+        for (int n = 0; n < QtZephyrPrivate::embeddedFontCount; ++n)
+            dirs.push_back(kEmbeddedPrefix + std::to_string(n));
 #elif defined(__APPLE__)
         // The fonts of macOS, those installed for every user, and the user's own.
         std::vector<std::string> dirs = {"/System/Library/Fonts", "/System/Library/Fonts/Supplemental",
@@ -180,7 +209,40 @@ const std::vector<SystemFont> &systemFonts() {
         const std::vector<std::string> dirs = {"/system/fonts", "/system/product/fonts", "/product/fonts",
                                                "/data/fonts/files"};
 #endif
+        // The faces of one font file, with the weight that its name, or that of a style, tells.
+        const auto addFile = [&](const std::string &path, const std::string &file) {
+            FT_Face face = nullptr;
+            if (newFace(lib, path, 0, &face) != 0 || !face)
+                return;
+            const long faces = face->num_faces;
+            for (long i = 0; i < faces; ++i) {
+                FT_Face f = face;
+                if (i > 0 && newFace(lib, path, i, &f) != 0)
+                    continue;
+#if defined(_WIN32) || defined(__APPLE__)
+                // The files of Windows have short names ("segoeuib.ttf"), and those of macOS hold every weight of a
+                // family ("HelveticaNeue.ttc"): the style inside says the weight.
+                const std::string weightName = f->style_name ? f->style_name : "";
+#else
+                const std::string &weightName = file;
+#endif
+                if (f->family_name)
+                    list.push_back({QString::fromUtf8(f->family_name), path, static_cast<int>(i),
+                                    weightFromFileName(weightName), (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0});
+                if (f != face)
+                    FT_Done_Face(f);
+            }
+            FT_Done_Face(face);
+        };
         for (const std::string &dir : dirs) {
+#ifdef __ZEPHYR__
+            if (dir.rfind(kEmbeddedPrefix, 0) == 0) {
+                const int number = std::atoi(dir.c_str() + sizeof(kEmbeddedPrefix) - 1);
+                const char *name = QtZephyrPrivate::embeddedFonts[number].name;
+                addFile(dir + "/" + name, name);
+                continue;
+            }
+#endif
             DIR *d = ::opendir(dir.c_str());
             if (!d)
                 continue;
@@ -194,29 +256,7 @@ const std::vector<SystemFont> &systemFonts() {
                     c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
                 if (ext != ".ttf" && ext != ".otf" && ext != ".ttc")
                     continue;
-                const std::string path = dir + "/" + file;
-                FT_Face face = nullptr;
-                if (FT_New_Face(lib, path.c_str(), 0, &face) != 0 || !face)
-                    continue;
-                const long faces = face->num_faces;
-                for (long i = 0; i < faces; ++i) {
-                    FT_Face f = face;
-                    if (i > 0 && FT_New_Face(lib, path.c_str(), i, &f) != 0)
-                        continue;
-#if defined(_WIN32) || defined(__APPLE__)
-                    // The files of Windows have short names ("segoeuib.ttf"), and those of macOS hold every weight of
-                    // a family ("HelveticaNeue.ttc"): the style inside says the weight.
-                    const std::string weightName = f->style_name ? f->style_name : "";
-#else
-                    const std::string &weightName = file;
-#endif
-                    if (f->family_name)
-                        list.push_back({QString::fromUtf8(f->family_name), path, static_cast<int>(i),
-                                        weightFromFileName(weightName), (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0});
-                    if (f != face)
-                        FT_Done_Face(f);
-                }
-                FT_Done_Face(face);
+                addFile(dir + "/" + file, file);
             }
             ::closedir(d);
         }
@@ -235,6 +275,10 @@ constexpr const char *kMonoFamilies[] = {"consolas", "cascadia mono", "courier n
 constexpr const char *kSansFamilies[] = {"helvetica neue", "helvetica", "arial"};
 constexpr const char *kSerifFamilies[] = {"times", "new york", "georgia"};
 constexpr const char *kMonoFamilies[] = {"menlo", "monaco", "courier new"};
+#elif defined(__ZEPHYR__)
+constexpr const char *kSansFamilies[] = {"noto sans", "dejavu sans", "roboto", "liberation sans"};
+constexpr const char *kSerifFamilies[] = {"noto serif", "dejavu serif", "liberation serif"};
+constexpr const char *kMonoFamilies[] = {"noto sans mono", "dejavu sans mono", "liberation mono"};
 #elif defined(__EMSCRIPTEN__)
 constexpr const char *kSansFamilies[] = {"noto sans"};
 constexpr const char *kSerifFamilies[] = {"noto serif", "noto sans"};
@@ -284,7 +328,7 @@ FT_Face openSystemFace(FT_Library lib, const QStringList &families, const QFont 
             }
         }
         FT_Face face = nullptr;
-        if (best && FT_New_Face(lib, best->path.c_str(), best->index, &face) == 0)
+        if (best && newFace(lib, best->path, best->index, &face) == 0)
             return face;
     }
     // None of those is installed: any font, a plain sans serif one for preference, rather than text that does not
@@ -304,7 +348,7 @@ FT_Face openSystemFace(FT_Library lib, const QStringList &families, const QFont 
         }
     }
     FT_Face face = nullptr;
-    if (best && FT_New_Face(lib, best->path.c_str(), best->index, &face) == 0)
+    if (best && newFace(lib, best->path, best->index, &face) == 0)
         return face;
     return nullptr;
 }
@@ -453,7 +497,7 @@ FaceFile searchFallback(char32_t codePoint, int weight, bool italic, QFont::Styl
                      [&](const SystemFont *a, const SystemFont *b) { return rank(*a) < rank(*b); });
     for (const SystemFont *f : order) {
         FT_Face face = nullptr;
-        if (FT_New_Face(library(), f->path.c_str(), f->index, &face) != 0)
+        if (newFace(library(), f->path, f->index, &face) != 0)
             continue;
         const bool has = FT_IS_SCALABLE(face) && FT_Get_Char_Index(face, codePoint) != 0;
         FT_Done_Face(face);
@@ -752,7 +796,7 @@ QFontEngine *QFontEngine::fallbackFor(char32_t codePoint) {
             if (!use && !opened) {
                 const FaceFile file =
                     fallbackFile(codePoint, m_weight, m_italic, static_cast<QFont::StyleHint>(m_styleHint));
-                if (!file.path.empty() && FT_New_Face(library(), file.path.c_str(), file.index, &opened) == 0 &&
+                if (!file.path.empty() && newFace(library(), file.path, file.index, &opened) == 0 &&
                     (FT_Get_Char_Index(opened, codePoint) == 0 ||
                      FT_Set_Char_Size(opened, 0, static_cast<FT_F26Dot6>(std::lround(m_pixelSize * 64.0)), 72, 72) !=
                          0)) {

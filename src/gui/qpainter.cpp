@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <mutex>
 #include <vector>
 
 struct QPainter::Data {
@@ -820,7 +821,10 @@ void QPainter::setClipPath(const QPainterPath &path, Qt::ClipOperation operation
         setClipping(false);
         return;
     }
-    static std::atomic<quint64> lastId{0};
+    // A lock rather than an eight-byte atomic, which a 32-bit Cortex-M has no instructions for (and its toolchains no
+    // libatomic).
+    static std::mutex lastIdMutex;
+    static quint64 lastId = 0;
     // The region holds the path's bounding rectangle, through the transformation, as clipRegion() reports it.
     const QTransform toBase = d->user() * QTransform::fromTranslate(d->baseOffset.x(), d->baseOffset.y());
     const QPainterPath inBase = toBase.map(path);
@@ -835,7 +839,10 @@ void QPainter::setClipPath(const QPainterPath &path, Qt::ClipOperation operation
     d->state.clip = intersect ? d->state.clip.intersected(bounds) : bounds;
     d->state.clipping = true;
     d->state.clipPaths = paths;
-    d->state.clipPathsId = ++lastId;
+    {
+        const std::lock_guard<std::mutex> lock(lastIdMutex);
+        d->state.clipPathsId = ++lastId;
+    }
     if (d->active)
         d->sync();
 }

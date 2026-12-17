@@ -638,7 +638,8 @@ void QPainterPath::addRoundedRect(const QRectF &rect, qreal xRadius, qreal yRadi
 void QPainterPath::addText(const QPointF &point, const QFont &font, const QString &text) {
     const std::shared_ptr<QFontEngine> engine = QFontEngine::create(font);
     if (QtPrivate::needsShaping(text)) {
-        for (const QtPrivate::LineGlyph &g : QtPrivate::shapeLine(*engine, text).glyphs) {
+        const QtPrivate::ShapedLine shaped = QtPrivate::shapeLine(*engine, text);
+        for (const QtPrivate::LineGlyph &g : shaped.glyphs) {
             const double x = point.x() + static_cast<double>(g.x64) / 64.0;
             const double y = point.y() - g.y64 / 64.0;
             if (g.index >= 0)

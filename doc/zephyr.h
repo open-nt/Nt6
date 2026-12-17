@@ -323,6 +323,12 @@
     with \c INPUT_BTN_LEFT, \c INPUT_BTN_RIGHT and \c INPUT_BTN_MIDDLE a mouse, without a pointer
     drawn on the screen.
 
+    \c CONFIG_NT_VIRTUALKEYBOARD builds \l{Using Nt Virtual Keyboard}{Nt Virtual Keyboard}, linked as
+    \c Nt::VirtualKeyboard, and makes it the input method: a field that takes text shows keys at the
+    bottom of the display, and the window is made shorter above them. Noto Sans has the Latin, Greek
+    and Cyrillic letters; the Korean, Arabic and Hebrew keys need a font with those letters in
+    \c CONFIG_NT_GUI_FONTS.
+
     \c tests/zephyr/gui in this repository runs in QEMU on the emulated \c mps3/corstone300/an547
     board, with a display held in RAM: it shows widgets, taps, types and clicks on them through the
     input subsystem, opens a dialog and checks what the display got, and prints

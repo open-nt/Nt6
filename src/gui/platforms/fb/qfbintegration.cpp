@@ -269,12 +269,19 @@ void QFbIntegration::removeWindow(QFbWindow *window) {
         scheduleCompose(area);
 }
 
+// The windows that stay on top (Qt::WindowStaysOnTopHint), as an on-screen keyboard does, are kept above the others.
+static void keepOnTop(std::vector<QFbWindow *> &windows) {
+    std::stable_partition(windows.begin(), windows.end(),
+                          [](const QFbWindow *w) { return !w->window()->flags().testFlag(Qt::WindowStaysOnTopHint); });
+}
+
 void QFbIntegration::raise(QFbWindow *window) {
     auto it = std::find(m_windows.begin(), m_windows.end(), window);
     if (it == m_windows.end() || it + 1 == m_windows.end())
         return;
     m_windows.erase(it);
     m_windows.push_back(window);
+    keepOnTop(m_windows);
     if (window->isShown())
         scheduleCompose(window->screenGeometry());
 }
@@ -285,6 +292,7 @@ void QFbIntegration::lower(QFbWindow *window) {
         return;
     m_windows.erase(it);
     m_windows.insert(m_windows.begin(), window);
+    keepOnTop(m_windows);
     if (window->isShown())
         scheduleCompose(window->screenGeometry());
 }

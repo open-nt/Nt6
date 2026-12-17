@@ -1,7 +1,8 @@
 # Builds Nt's GUI and widgets for Zephyr with the Zephyr SDK: runs the GUI test (tests/zephyr/gui) on an emulated
 # Cortex-M55 board in QEMU, where it draws on a display held in RAM and is touched, typed on and clicked through
-# Zephyr's input subsystem, and builds the widgets demo (tests/zephyr/gui_demo) for the i.MX RT1170 evaluation kit with
-# NXP's MIPI panel, which no runner can show.
+# Zephyr's input subsystem, runs its keyboard test (keyboard.conf), which taps the keys of Nt Virtual Keyboard there,
+# and builds the widgets demo (tests/zephyr/gui_demo) for the i.MX RT1170 evaluation kit with NXP's MIPI panel, which
+# no runner can show.
 name: Zephyr
 
 on:
@@ -30,6 +31,11 @@ jobs:
             board: mps3/corstone300/an547
             app: tests/zephyr/gui
             args: ""
+            run: true
+          - name: QEMU mps3/corstone300/an547, virtual keyboard
+            board: mps3/corstone300/an547
+            app: tests/zephyr/gui
+            args: --extra-conf keyboard.conf
             run: true
           - name: i.MX RT1170 EVK with RK055HDMIPI4MA0
             board: mimxrt1170_evk/mimxrt1176/cm7

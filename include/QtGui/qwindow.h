@@ -116,6 +116,8 @@ public:
     void setWindowState(Qt::WindowState state);
     void setWindowStates(Qt::WindowStates states);
 
+    virtual QObject *focusObject() const;
+
 public slots:
     void setVisible(bool visible);
     void show();

@@ -600,3 +600,22 @@ private:
     int m_replaceFrom = 0;
     int m_replaceLength = 0;
 };
+
+class QInputMethodQueryEvent : public QEvent {
+public:
+    explicit QInputMethodQueryEvent(Qt::InputMethodQueries queries);
+    ~QInputMethodQueryEvent() override;
+
+    /*! Returns the properties that the input method asks for. */
+    Qt::InputMethodQueries queries() const { return m_queries; }
+    void setValue(Qt::InputMethodQuery query, const QVariant &value);
+    QVariant value(Qt::InputMethodQuery query) const;
+
+private:
+    struct Answer {
+        Qt::InputMethodQuery query;
+        QVariant value;
+    };
+    Qt::InputMethodQueries m_queries;
+    QList<Answer> m_values;
+};

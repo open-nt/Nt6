@@ -1179,6 +1179,7 @@ add_library(NtGui
     src/gui/qpixmap.cpp
     src/gui/qquaternion.cpp
     src/gui/qplatform.cpp
+    src/gui/qplatforminputcontext.cpp
     src/gui/qrasterizer.cpp
     src/gui/qrasterpaintengine.cpp
     src/gui/qrasterwindow.cpp
@@ -1653,6 +1654,48 @@ target_compile_definitions(NtWidgets PUBLIC QT_WIDGETS_LIB)
 nt_set_compile_options(NtWidgets)
 
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_WIDGETS
+
+# Nt Virtual Keyboard: Qt Virtual Keyboard's C++ classes and an on-screen keyboard, with input methods for Korean and
+# the keys of Arabic, Hebrew, Greek and Russian, for touch screens on embedded Linux and on Zephyr. QT_IM_MODULE=
+# qtvirtualkeyboard picks it; linking it is enough. See doc/virtualkeyboard.h.
+if(NOT NT_ZEPHYR OR CONFIG_NT_VIRTUALKEYBOARD)
+add_library(NtVirtualKeyboard
+    src/virtualkeyboard/qvirtualkeyboardabstractinputmethod.cpp
+    src/virtualkeyboard/qvirtualkeyboardinputcontext.cpp
+    src/virtualkeyboard/qvirtualkeyboardinputengine.cpp
+    src/virtualkeyboard/qvirtualkeyboardinputmethods.cpp
+    src/virtualkeyboard/qvirtualkeyboardlayouts.cpp
+    src/virtualkeyboard/qvirtualkeyboardpanel.cpp
+    src/virtualkeyboard/qvirtualkeyboardplatforminputcontext.cpp
+    src/virtualkeyboard/qvirtualkeyboardselectionlistmodel.cpp
+)
+add_library(Nt::VirtualKeyboard ALIAS NtVirtualKeyboard)
+add_library(Qt6::VirtualKeyboard ALIAS NtVirtualKeyboard)
+target_include_directories(NtVirtualKeyboard
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtVirtualKeyboard>
+        $<INSTALL_INTERFACE:include/nt6/QtVirtualKeyboard>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/virtualkeyboard
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/gui
+)
+target_link_libraries(NtVirtualKeyboard PUBLIC NtGui)
+if(NT_ZEPHYR)
+    target_compile_options(NtVirtualKeyboard PRIVATE ${NT_ZEPHYR_PRIVATE_OPTIONS})
+endif()
+target_compile_definitions(NtVirtualKeyboard PUBLIC QT_VIRTUALKEYBOARD_LIB)
+# The input method registers itself from a file that nothing else refers to: keep it in a static link.
+if(NOT BUILD_SHARED_LIBS)
+    if(MSVC)
+        target_link_options(NtVirtualKeyboard INTERFACE "LINKER:/INCLUDE:nt_virtualkeyboard_register")
+    elseif(APPLE)
+        target_link_options(NtVirtualKeyboard INTERFACE "LINKER:-u,_nt_virtualkeyboard_register")
+    else()
+        target_link_options(NtVirtualKeyboard INTERFACE "LINKER:--undefined=nt_virtualkeyboard_register")
+    endif()
+endif()
+nt_set_compile_options(NtVirtualKeyboard)
+endif() # NOT NT_ZEPHYR OR CONFIG_NT_VIRTUALKEYBOARD
 
 if(NOT NT_ZEPHYR)
 
@@ -2525,6 +2568,9 @@ endif()
 endif()
 if(NOT NT_ZEPHYR OR CONFIG_NT_WIDGETS)
 nt_moc_library(NtWidgets include/QtWidgets)
+endif()
+if(NOT NT_ZEPHYR OR CONFIG_NT_VIRTUALKEYBOARD)
+nt_moc_library(NtVirtualKeyboard include/QtVirtualKeyboard)
 endif()
 if(NOT NT_ZEPHYR)
 nt_moc_library(NtSvg include/QtSvg)
@@ -3823,6 +3869,17 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_widgets_input_tests COMMAND nt_widgets_input_tests)
     set_tests_properties(nt_widgets_input_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_widgets_input_tests)
+
+    # Nt Virtual Keyboard: its input context, its Korean composer and its keys, pressed by touch, on the offscreen
+    # platform.
+    if(TARGET NtVirtualKeyboard)
+        add_executable(nt_virtualkeyboard_tests tests/test_virtualkeyboard.cpp)
+        target_include_directories(nt_virtualkeyboard_tests PRIVATE src/gui src/widgets src/virtualkeyboard)
+        target_link_libraries(nt_virtualkeyboard_tests PRIVATE Nt::Widgets Nt::VirtualKeyboard)
+        add_test(NAME nt_virtualkeyboard_tests COMMAND nt_virtualkeyboard_tests)
+        set_tests_properties(nt_virtualkeyboard_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_virtualkeyboard_tests)
+    endif()
 
     # Frames, scroll bars, scroll areas and tables on the offscreen platform.
     add_executable(nt_widgets_scroll_tests tests/test_widgets_scroll.cpp)

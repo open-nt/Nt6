@@ -778,6 +778,16 @@ void QWindow::setWindowStates(Qt::WindowStates states) {
 }
 
 /*!
+    \since 5.0
+
+    Returns the object in the window that takes the keyboard input, which an input method sends its events to. The
+    window itself by default; the window of a widget returns the widget with the focus.
+
+    \sa QGuiApplication::focusObject()
+*/
+QObject *QWindow::focusObject() const { return const_cast<QWindow *>(this); }
+
+/*!
     Returns \c true if the window was asked to cover the whole screen, and has not been shown normally since.
 
     \since 6.0

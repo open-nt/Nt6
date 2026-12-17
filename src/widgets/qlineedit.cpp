@@ -9,6 +9,7 @@
 #include <QtGui/qclipboard.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qguiapplication.h>
+#include <QtGui/qinputmethod.h>
 #include <QtGui/qpainter.h>
 #include <QtWidgets/qmenu.h>
 #include <QtWidgets/qstyle.h>
@@ -52,7 +53,8 @@
     actions at the ends are drawn by the line edit, not shown as tool buttons, and have no tooltips or hover. The cursor
     does not blink, there is no \c PasswordEchoOnEdit, and cursorMoveStyle() is only kept, as text is not laid
     out right to left. Text is edited one code unit at a time, so characters outside the Basic Multilingual Plane
-    count twice. There is no \c inputMethodEvent().
+    count twice. The text that an input method composes is drawn underlined at the cursor; the field does not scroll
+    to show all of it.
     \enddifferences
 
     \sa QLabel
@@ -366,6 +368,7 @@ void QLineEdit::setSelection(int start, int length) {
         emit selectionChanged();
     scrollToCursor();
     update();
+    updateMicroFocus();
 }
 
 /*!
@@ -729,6 +732,7 @@ void QLineEdit::moveCursor(int position, bool mark) {
         emit selectionChanged();
     scrollToCursor();
     update();
+    updateMicroFocus();
 }
 
 void QLineEdit::changeText(const QString &newText, int cursor, bool userEdit) {
@@ -771,6 +775,13 @@ void QLineEdit::applyText(const QString &newText, int cursor, int flags) {
         emit cursorPositionChanged(oldCursor, m_cursor);
     if (hadSelection)
         emit selectionChanged();
+    // Text that changes otherwise than through the input method ends what it was composing.
+    if (!m_inInputMethodEvent && !m_preedit.isEmpty()) {
+        m_preedit.clear();
+        if (hasFocus())
+            QGuiApplication::inputMethod()->reset();
+    }
+    updateMicroFocus();
 }
 
 bool QLineEdit::finishEditing() {
@@ -883,9 +894,17 @@ void QLineEdit::paintEvent(QPaintEvent *event) {
     const QRect contents = contentsRect();
     const QFontMetrics fm = fontMetrics();
     const int top = contents.center().y() - fm.height() / 2;
-    const QString shown = displayText();
+    QString shown = displayText();
+    // The text that an input method composes stands at the cursor, as if typed; positions after it move along.
+    const bool composing = !m_preedit.isEmpty() && m_echoMode == Normal;
+    if (composing)
+        shown.insert(m_cursor, m_preedit);
+    const auto shift = [&](int position) {
+        return composing && position > m_cursor ? position + static_cast<int>(m_preedit.size()) : position;
+    };
+    const auto xAt = [&](int position) { return fm.horizontalAdvance(shown.left(position)); };
     const int origin = textOrigin();
-    const QRect textRect(origin, top, xOf(static_cast<int>(m_text.size())) + 4, fm.height());
+    const QRect textRect(origin, top, xAt(static_cast<int>(shown.size())) + 4, fm.height());
     painter.setClipRect(contents);
     // In the Material style, a label that rests stands where the placeholder would.
     const auto *material = QtPrivate::materialStyle(style());
@@ -897,9 +916,14 @@ void QLineEdit::paintEvent(QPaintEvent *event) {
     }
     painter.setPen(palette().color(group, QPalette::Text));
     painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine | Qt::TextDontClip, shown);
+    if (composing) {
+        const int from = origin + xAt(m_cursor);
+        const int to = origin + xAt(m_cursor + static_cast<int>(m_preedit.size()));
+        painter.fillRect(QRect(from, top + fm.ascent() + 1, to - from, 1), palette().color(group, QPalette::Text));
+    }
     if (hasSelectedText() && m_echoMode != NoEcho) {
-        const QRect selection(origin + xOf(selectionStart()), top,
-                              xOf(selectionEnd()) - xOf(selectionStart()), fm.height());
+        const QRect selection(origin + xAt(shift(selectionStart())), top,
+                              xAt(shift(selectionEnd())) - xAt(shift(selectionStart())), fm.height());
         painter.fillRect(selection, palette().color(group, QPalette::Highlight));
         painter.setClipRect(selection.intersected(contents));
         painter.setPen(palette().color(group, QPalette::HighlightedText));
@@ -908,7 +932,7 @@ void QLineEdit::paintEvent(QPaintEvent *event) {
     }
     if (hasFocus() && !m_readOnly) {
         // As wide as the style says, and in the Material style in its accent color.
-        painter.fillRect(origin + xOf(m_cursor), top,
+        painter.fillRect(origin + xAt(m_cursor + (composing ? m_preeditCursor : 0)), top,
                          std::max(1, style()->pixelMetric(QStyle::PM_TextCursorWidth, nullptr, this)), fm.height(),
                          material ? material->caretColor(this) : palette().color(group, QPalette::Text));
     }
@@ -960,6 +984,9 @@ void QLineEdit::mousePressEvent(QMouseEvent *event) {
         event->ignore();
         return;
     }
+    // A click ends what the input method composes: it goes into the text before the cursor moves.
+    if (!m_preedit.isEmpty())
+        QGuiApplication::inputMethod()->commit();
     auto *material = QtPrivate::materialStyle(style());
     if (clearButtonShown() && clearButtonRect().contains(event->pos())) {
         m_clearPressed = true;
@@ -1657,6 +1684,12 @@ QVariant QLineEdit::inputMethodQuery(Qt::InputMethodQuery property) const {
         return QVariant(m_maxLength);
     case Qt::ImAnchorPosition:
         return QVariant(m_anchor);
+    case Qt::ImTextBeforeCursor:
+        return QVariant(m_text.left(m_cursor));
+    case Qt::ImTextAfterCursor:
+        return QVariant(m_text.mid(m_cursor));
+    case Qt::ImReadOnly:
+        return QVariant(m_readOnly);
     default:
         return QWidget::inputMethodQuery(property);
     }
@@ -1705,19 +1738,31 @@ void QLineEdit::resizeEvent(QResizeEvent *event) {
     \reimp
 
     Inserts the commit string of \a event at the cursor, in the place of the selection or of the characters the
-    event replaces. The preedit string is not shown.
+    event replaces, and shows its preedit string underlined at the cursor.
 */
 void QLineEdit::inputMethodEvent(QInputMethodEvent *event) {
     if (m_readOnly) {
         event->ignore();
         return;
     }
+    m_inInputMethodEvent = true;
     if (event->replacementLength() > 0 && !hasSelectedText()) {
         const int from = std::clamp(m_cursor + event->replacementStart(), 0, static_cast<int>(m_text.size()));
         setSelection(from, event->replacementLength());
     }
-    if (!event->commitString().isEmpty() || hasSelectedText())
+    if (!event->commitString().isEmpty() || (hasSelectedText() && event->replacementLength() > 0))
         insert(event->commitString());
+    else if (hasSelectedText() && !event->preeditString().isEmpty())
+        insert(QString()); // composing replaces the selection, as typing does
+    m_inInputMethodEvent = false;
+    m_preedit = event->preeditString();
+    m_preeditCursor = static_cast<int>(m_preedit.size());
+    for (const QInputMethodEvent::Attribute &attribute : event->attributes()) {
+        if (attribute.type == QInputMethodEvent::Cursor)
+            m_preeditCursor = std::clamp(attribute.start, 0, static_cast<int>(m_preedit.size()));
+    }
+    update();
+    updateMicroFocus();
     event->accept();
 }
 

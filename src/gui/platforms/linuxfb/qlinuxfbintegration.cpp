@@ -110,7 +110,7 @@ bool QLinuxFbIntegration::openFramebuffer(const QString &options, QString *error
     int width = 0, height = 0;
     QSizeF physical;
     std::size_t start = 0;
-    struct stat info {};
+    struct stat info = {};
     fstat(m_fd, &info);
     const bool file = S_ISREG(info.st_mode);
     if (file) {

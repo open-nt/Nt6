@@ -241,7 +241,7 @@ void InputManager::open(const QString &path, int kinds, bool named) {
     std::array<unsigned long, longsFor(INPUT_PROP_CNT)> props{};
     if (ioctl(fd, EVIOCGBIT(0, sizeof(types)), types.data()) < 0) {
         // Not an evdev device: only one that a variable names, taken for a device of its kind.
-        struct stat info {};
+        struct stat info = {};
         if (!named || fstat(fd, &info) != 0 || S_ISCHR(info.st_mode)) {
             ::close(fd);
             return;

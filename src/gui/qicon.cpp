@@ -211,7 +211,10 @@ struct QIcon::Data {
     qint64 serial = nextSerial();
 
     static qint64 nextSerial() {
-        static std::atomic<qint64> counter{0};
+        // A lock rather than an eight-byte atomic, which a 32-bit Cortex-M has no instructions for.
+        static std::mutex mutex;
+        static qint64 counter = 0;
+        const std::lock_guard<std::mutex> lock(mutex);
         return ++counter;
     }
 

@@ -60,14 +60,18 @@ config NT_STORAGE
 
 config ZVFS_EVENTFD_ADD_SIZE_NT
 	int "Number of eventfds needed by Nt"
+	default 17 if NT_GPIO && NT_SERIALPORT && NT_GUI
 	default 16 if NT_GPIO && NT_SERIALPORT
+	default 13 if NT_GPIO && NT_GUI
 	default 12 if NT_GPIO
+	default 9 if NT_SERIALPORT && NT_GUI
 	default 8 if NT_SERIALPORT
+	default 5 if NT_GUI
 	default 4
 	help
 	  The event loop of each thread that runs one (the main thread and each QThread) wakes up
 	  through an eventfd, and so does each QGpioLine input whose pin has an interrupt; an open
-	  QSerialPort takes two. Zephyr's
+	  QSerialPort takes two, and Nt GUI one for the input. Zephyr's
 	  default of one eventfd in all leaves no more after the main thread, and an input line is
 	  then polled instead of woken by its interrupt. Each eventfd also takes a file descriptor.
 
@@ -271,6 +275,75 @@ config NT_TLS
 	  with the options of Mbed TLS, such as CONFIG_MBEDTLS_SSL_PROTO_TLS1_3. Mbed TLS takes its
 	  random numbers from PSA, which needs an entropy source on the board, and it checks the
 	  dates of certificates only with CONFIG_MBEDTLS_HAVE_TIME_DATE and a clock that is set.
+
+config NT_GUI
+	bool "Nt GUI on the display of the board"
+	# Painting and text work in floating point.
+	imply FPU
+	imply INPUT
+	help
+	  Builds Nt GUI with the zephyr platform, which shows the windows of the application on the
+	  display that the devicetree chooses (zephyr,display), such as the RK055HDMIPI4MA0 panel
+	  of the MIMXRT1170-EVKB. Touch screens, keys and pointers come from the input subsystem
+	  (CONFIG_INPUT). As on a phone, the window shown last fills the display and a dialog is
+	  drawn over it. Without a chosen display the platform is offscreen. Link the application
+	  with Nt::Gui. See doc/zephyr.h.
+
+	  Each window keeps a 32-bit image of itself (four bytes a pixel), so a full-screen window
+	  of the 720 x 1280 RK055 panel takes 3.5 MB of the heap: put the heap of the C library
+	  (CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE) in SDRAM on such a board.
+
+if NT_GUI
+
+config NT_WIDGETS
+	bool "Nt Widgets"
+	default y
+	help
+	  Builds Nt Widgets: QWidget, the layouts, the buttons, the item views and the other
+	  widgets. Link the application with Nt::Widgets.
+
+config NT_GUI_SCALE_PERCENT
+	int "Scale of the display, in percent"
+	default 100
+	range 100 400
+	help
+	  The device pixel ratio of the screen, as a percentage: at 200 a widget of 100 x 40
+	  logical pixels covers 200 x 80 pixels of the display. Panels of high density, such as
+	  the 5.5-inch 720 x 1280 RK055 at 267 pixels an inch, read best at 200.
+
+config NT_GUI_NOTO_SANS
+	bool "Embed the Noto Sans font"
+	default y
+	help
+	  Embeds the regular Noto Sans of third_party/noto-sans (about 620 KB of flash), which
+	  draws Latin, Greek and Cyrillic text. Without a font, text does not show.
+
+config NT_GUI_FONTS
+	string "Other fonts to embed"
+	default ""
+	help
+	  TrueType or OpenType files to embed into the program, separated by spaces, relative to
+	  the source directory of the application. The name of a file tells its weight
+	  ("MyFont-Bold.ttf"). Fonts in the fonts directory of CONFIG_NT_HOME_PATH are found too.
+
+config NT_GUI_FLUSH_BUFFER_SIZE
+	int "Size of the buffer that pixels go to the display through, in bytes"
+	default 32768
+	range 1024 4194304
+	help
+	  The platform converts what changed on screen into the pixel format of the display a band
+	  of rows at a time, in this buffer, which is allocated once. A larger buffer makes fewer,
+	  larger writes to the display; one of a whole frame lets a display that only takes full
+	  frames, as the eLCDIF of the i.MX RT does best, get one write a frame.
+
+config NT_GUI_INPUT_QUEUE_SIZE
+	int "Number of input events held for the event loop"
+	default 64
+	help
+	  Events of the input subsystem wait in this queue until the event loop of the GUI thread
+	  takes them. Events that arrive when it is full are dropped.
+
+endif # NT_GUI
 
 endif # NT
 

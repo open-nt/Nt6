@@ -21,7 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ZEPHYR__)
 #include <fcntl.h>
 #include <linux/kd.h>
 #include <sys/ioctl.h>
@@ -71,7 +71,7 @@ bool envSet(const char *name) {
     return v && *v;
 }
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ZEPHYR__)
 // True when the foreground virtual console shows text, so that no display server is drawing on the screen and the
 // framebuffer is free to take; false also when the console cannot be read.
 bool consoleIsFree() {
@@ -83,7 +83,7 @@ bool consoleIsFree() {
     ::close(fd);
     return text;
 }
-#else
+#elif !defined(__ZEPHYR__)
 bool consoleIsFree() { return false; }
 #endif
 
@@ -91,6 +91,9 @@ QString chooseDefaultPlatform() {
     const QStringList names = QtPrivate::availablePlatforms();
     if (names.contains(QString::fromLatin1("android")))
         return QString::fromLatin1("android");
+    // Zephyr: the display of the devicetree, if it chooses one.
+    if (names.contains(QString::fromLatin1("zephyr")))
+        return QString::fromLatin1("zephyr");
     if (names.contains(QString::fromLatin1("windows")))
         return QString::fromLatin1("windows");
     if (names.contains(QString::fromLatin1("cocoa")))
@@ -100,6 +103,10 @@ QString chooseDefaultPlatform() {
     const bool haveDisplay = envSet("DISPLAY");
     if (haveDisplay && names.contains(QString::fromLatin1("xcb")))
         return QString::fromLatin1("xcb");
+#ifdef __ZEPHYR__
+    std::fputs("Nt GUI: the devicetree chooses no display (zephyr,display); using the offscreen platform\n", stderr);
+    return QString::fromLatin1("offscreen");
+#else
     // A Wayland session without XWayland: wayland, or offscreen if the compositor cannot be reached.
     if (envSet("WAYLAND_DISPLAY") && names.contains(QString::fromLatin1("wayland")))
         return QString::fromLatin1("wayland;offscreen");
@@ -116,6 +123,7 @@ QString chooseDefaultPlatform() {
         consoleIsFree())
         platforms += QStringLiteral("linuxfb;");
     return platforms + QStringLiteral("offscreen");
+#endif
 }
 
 } // namespace
@@ -143,7 +151,8 @@ QString chooseDefaultPlatform() {
     \c wasm in a browser (see \l{Nt on the Web}), \c xcb if \c DISPLAY is set, \c wayland (then \c offscreen) if only
     \c WAYLAND_DISPLAY is set. With neither, on Linux it is \c eglfs when there is a DRM device, then \c linuxfb when
     there is a framebuffer whose console no display server holds, and \c offscreen when neither starts (see
-    \l{Nt GUI on Embedded Linux}). A value may list platforms separated by semicolons,
+    \l{Nt GUI on Embedded Linux}). On Zephyr it is \c zephyr when the devicetree chooses a display (see \l{Nt on Zephyr}).
+    A value may list platforms separated by semicolons,
     tried in turn, as in Qt. An unknown or unavailable platform aborts the program, as in Qt.
 
     The options that QGuiApplication reads are taken out of \c argc and \c argv, and so out of arguments(), as in
@@ -219,10 +228,13 @@ QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc
                      QtPrivate::availablePlatforms().join(QString::fromLatin1(", ")).toUtf8().constData());
         std::abort();
     }
+#ifndef __ZEPHYR__
+    // On Zephyr, chooseDefaultPlatform() has already said why.
     if (chosenByDefault && g_state->platformName == QLatin1String("offscreen"))
         std::fputs("Nt GUI: no display found (no DISPLAY or WAYLAND_DISPLAY, and no display device to take); using the "
                    "offscreen platform\n",
                    stderr);
+#endif
     g_state->integration->initialize();
     QtPrivate::GuiAccess::setPlatformColorScheme(g_state->integration->colorScheme());
     QtPrivate::GuiAccess::applyDesktopSettings();

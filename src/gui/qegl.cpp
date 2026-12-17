@@ -16,7 +16,7 @@ namespace QtPrivate::Egl {
 
 namespace {
 
-template <typename F> void resolve(QLibrary *lib, const char *name, F *out) {
+template <typename L, typename F> void resolve(L *lib, const char *name, F *out) {
     *out = reinterpret_cast<F>(lib->resolve(name)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
 }
 
@@ -24,6 +24,16 @@ template <typename F> void resolveProc(const Api &api, const char *name, F *out)
     if (!*out && api.GetProcAddress)
         *out = reinterpret_cast<F>(api.GetProcAddress(name)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
 }
+
+#ifdef QT_NO_LIBRARY
+// A system without shared libraries (Zephyr) has no EGL or OpenGL to load: no library opens.
+struct Library {
+    QFunctionPointer resolve(const char *) { return nullptr; }
+};
+
+Library *openLibrary(std::initializer_list<std::pair<const char *, int>>) { return nullptr; }
+#else
+using Library = QLibrary;
 
 QLibrary *openLibrary(std::initializer_list<std::pair<const char *, int>> names) {
     for (const auto &[name, version] : names) {
@@ -35,13 +45,14 @@ QLibrary *openLibrary(std::initializer_list<std::pair<const char *, int>> names)
     }
     return nullptr;
 }
+#endif
 
 const Api *loadApi() {
     static Api api{};
     static bool loaded = false;
     static std::once_flag once;
     std::call_once(once, [] {
-        static QLibrary *lib = openLibrary({{"EGL", 1}, {"EGL", -1}, {"libEGL", -1}}); // kept for the process
+        static Library *lib = openLibrary({{"EGL", 1}, {"EGL", -1}, {"libEGL", -1}}); // kept for the process
         if (!lib)
             return;
         resolve(lib, "eglGetError", &api.GetError);
@@ -122,7 +133,7 @@ void *firstDevice(const Api &egl) {
 
 // An Xlib display for the X11 platform of EGL, when the EGL library has no XCB platform.
 void *openXlibDisplay() {
-    static QLibrary *x11 = openLibrary({{"X11", 6}, {"X11", -1}});
+    static Library *x11 = openLibrary({{"X11", 6}, {"X11", -1}});
     if (!x11)
         return nullptr;
     using OpenDisplay = void *(*)(const char *);
@@ -198,9 +209,9 @@ QFunctionPointer Display::procAddress(const char *name, bool desktop) const {
     if (!egl)
         return nullptr;
     // Without EGL_KHR_get_all_proc_addresses, eglGetProcAddress() only knows extensions: look in the library.
-    static QLibrary *gl = openLibrary({{"OpenGL", 0}, {"GL", 1}, {"GL", -1}, {"opengl32", -1}});
-    static QLibrary *gles = openLibrary({{"GLESv2", 2}, {"GLESv2", -1}, {"libGLESv2", -1}});
-    QLibrary *lib = desktop ? gl : gles;
+    static Library *gl = openLibrary({{"OpenGL", 0}, {"GL", 1}, {"GL", -1}, {"opengl32", -1}});
+    static Library *gles = openLibrary({{"GLESv2", 2}, {"GLESv2", -1}, {"libGLESv2", -1}});
+    Library *lib = desktop ? gl : gles;
     if (lib)
         if (QFunctionPointer f = lib->resolve(name))
             return f;

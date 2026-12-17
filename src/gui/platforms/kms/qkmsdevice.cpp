@@ -136,10 +136,9 @@ std::uint32_t crtcFor(int fd, const Connector &connector, const Resources &resou
 
 QString connectorName(std::uint32_t type, std::uint32_t typeId) {
     // The names Qt's eglfs_kms gives, so that a configuration written for Qt names the same outputs.
-    static const char *const names[] = {"None",   "VGA",       "DVI",  "DVI",  "DVI",   "Composite",
-                                        "TV",     "LVDS",      "CTV",  "DIN",  "DP",    "HDMI",
-                                        "HDMI",   "TV",        "eDP",  "Virtual", "DSI", "DPI",
-                                        "Writeback", "SPI",    "USB"};
+    static const char *const names[] = {"None", "VGA",     "DVI", "DVI", "DVI",       "Composite", "TV",
+                                        "LVDS", "CTV",     "DIN", "DP",  "HDMI",      "HDMI",      "TV",
+                                        "eDP",  "Virtual", "DSI", "DPI", "Writeback", "SPI",       "USB"};
     const char *kind = type < sizeof(names) / sizeof(names[0]) ? names[type] : "Unknown";
     return QString::fromLatin1(kind) + QString::number(typeId);
 }
@@ -216,7 +215,8 @@ std::unique_ptr<Device> Device::open(QString *error) {
         const int fd = ::open(native.constData(), O_RDWR | O_CLOEXEC);
         if (fd < 0) {
             if (errno != ENOENT)
-                lastError = QStringLiteral("cannot open %1: %2").arg(path, QString::fromLocal8Bit(std::strerror(errno)));
+                lastError =
+                    QStringLiteral("cannot open %1: %2").arg(path, QString::fromLocal8Bit(std::strerror(errno)));
             continue;
         }
         std::unique_ptr<Device> device(new Device);
@@ -274,8 +274,8 @@ bool Device::pickOutput(const Config &config, QString *error) {
                     (wanted.refresh == 0 || static_cast<int>(m.vrefresh) == wanted.refresh) && !chosen)
                     chosen = &m;
             if (!chosen)
-                qWarning("kms: %s has no mode %dx%d; using its preferred one", qPrintable(name),
-                         wanted.size.width(), wanted.size.height());
+                qWarning("kms: %s has no mode %dx%d; using its preferred one", qPrintable(name), wanted.size.width(),
+                         wanted.size.height());
         }
         if (!chosen)
             for (const drm_mode_modeinfo &m : connector.modes)

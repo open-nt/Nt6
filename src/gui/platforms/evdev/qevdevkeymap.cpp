@@ -15,19 +15,24 @@ KeyInfo noText(int key) { return KeyInfo{key, 0, 0}; }
 
 // The keys of the keypad with Num Lock on: their digit or sign, and their key with it off.
 struct KeypadKey {
-    std::uint16_t code;
     int digit; // Qt key with Num Lock on
+    int off;   // Qt key with Num Lock off
+    std::uint16_t code;
     char typed;
-    int off; // Qt key with Num Lock off
 };
 
 constexpr KeypadKey keypad[] = {
-    {KEY_KP0, Qt::Key_0, '0', Qt::Key_Insert},    {KEY_KP1, Qt::Key_1, '1', Qt::Key_End},
-    {KEY_KP2, Qt::Key_2, '2', Qt::Key_Down},      {KEY_KP3, Qt::Key_3, '3', Qt::Key_PageDown},
-    {KEY_KP4, Qt::Key_4, '4', Qt::Key_Left},      {KEY_KP5, Qt::Key_5, '5', Qt::Key_Clear},
-    {KEY_KP6, Qt::Key_6, '6', Qt::Key_Right},     {KEY_KP7, Qt::Key_7, '7', Qt::Key_Home},
-    {KEY_KP8, Qt::Key_8, '8', Qt::Key_Up},        {KEY_KP9, Qt::Key_9, '9', Qt::Key_PageUp},
-    {KEY_KPDOT, Qt::Key_Period, '.', Qt::Key_Delete},
+    {Qt::Key_0, Qt::Key_Insert, KEY_KP0, '0'},
+    {Qt::Key_1, Qt::Key_End, KEY_KP1, '1'},
+    {Qt::Key_2, Qt::Key_Down, KEY_KP2, '2'},
+    {Qt::Key_3, Qt::Key_PageDown, KEY_KP3, '3'},
+    {Qt::Key_4, Qt::Key_Left, KEY_KP4, '4'},
+    {Qt::Key_5, Qt::Key_Clear, KEY_KP5, '5'},
+    {Qt::Key_6, Qt::Key_Right, KEY_KP6, '6'},
+    {Qt::Key_7, Qt::Key_Home, KEY_KP7, '7'},
+    {Qt::Key_8, Qt::Key_Up, KEY_KP8, '8'},
+    {Qt::Key_9, Qt::Key_PageUp, KEY_KP9, '9'},
+    {Qt::Key_Period, Qt::Key_Delete, KEY_KPDOT, '.'},
 };
 
 } // namespace

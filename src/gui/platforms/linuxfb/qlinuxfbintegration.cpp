@@ -71,11 +71,10 @@ void qFbConvert(const QImage &frame, const QRect &rect, unsigned char *pixels, i
         }
         for (int x = r.left(); x <= r.right(); ++x) {
             const QRgb p = source[x];
-            std::uint32_t value = (scale(static_cast<std::uint32_t>(qRed(p)), layout.red.length) << layout.red.offset) |
-                                  (scale(static_cast<std::uint32_t>(qGreen(p)), layout.green.length)
-                                   << layout.green.offset) |
-                                  (scale(static_cast<std::uint32_t>(qBlue(p)), layout.blue.length)
-                                   << layout.blue.offset);
+            std::uint32_t value =
+                (scale(static_cast<std::uint32_t>(qRed(p)), layout.red.length) << layout.red.offset) |
+                (scale(static_cast<std::uint32_t>(qGreen(p)), layout.green.length) << layout.green.offset) |
+                (scale(static_cast<std::uint32_t>(qBlue(p)), layout.blue.length) << layout.blue.offset);
             if (layout.alpha.length > 0)
                 value |= ((1U << layout.alpha.length) - 1U) << layout.alpha.offset;
             unsigned char *out = line + static_cast<std::ptrdiff_t>(x) * bytes;
@@ -111,7 +110,7 @@ bool QLinuxFbIntegration::openFramebuffer(const QString &options, QString *error
     int width = 0, height = 0;
     QSizeF physical;
     std::size_t start = 0;
-    struct stat info{};
+    struct stat info {};
     fstat(m_fd, &info);
     const bool file = S_ISREG(info.st_mode);
     if (file) {
@@ -145,7 +144,8 @@ bool QLinuxFbIntegration::openFramebuffer(const QString &options, QString *error
             return false;
         }
         if (var.bits_per_pixel != 16 && var.bits_per_pixel != 24 && var.bits_per_pixel != 32) {
-            *error = QStringLiteral("%1 has %2 bits a pixel; Nt draws with 16, 24 or 32").arg(path).arg(var.bits_per_pixel);
+            *error =
+                QStringLiteral("%1 has %2 bits a pixel; Nt draws with 16, 24 or 32").arg(path).arg(var.bits_per_pixel);
             return false;
         }
         width = static_cast<int>(var.xres);
@@ -177,8 +177,7 @@ bool QLinuxFbIntegration::openFramebuffer(const QString &options, QString *error
         physical = QSizeF(mmW, mmH);
     // The screen has to fit in the memory of the device.
     const std::size_t needed = start + static_cast<std::size_t>(m_stride) * static_cast<std::size_t>(height);
-    if (width <= 0 || height <= 0 || needed > m_mapSize ||
-        width * m_layout.bitsPerPixel / 8 > m_stride) {
+    if (width <= 0 || height <= 0 || needed > m_mapSize || width * m_layout.bitsPerPixel / 8 > m_stride) {
         *error = QStringLiteral("a screen of %1x%2 does not fit in %3").arg(width).arg(height).arg(path);
         return false;
     }

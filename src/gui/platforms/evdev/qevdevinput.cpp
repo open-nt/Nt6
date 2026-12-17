@@ -35,14 +35,22 @@ constexpr std::size_t longsFor(int bits) { return static_cast<std::size_t>((bits
 
 Qt::MouseButton buttonFor(std::uint16_t code) {
     switch (code) {
-    case BTN_LEFT: return Qt::LeftButton;
-    case BTN_RIGHT: return Qt::RightButton;
-    case BTN_MIDDLE: return Qt::MiddleButton;
-    case BTN_SIDE: return Qt::BackButton;
-    case BTN_EXTRA: return Qt::ForwardButton;
-    case BTN_BACK: return Qt::BackButton;
-    case BTN_FORWARD: return Qt::ForwardButton;
-    default: return Qt::NoButton;
+    case BTN_LEFT:
+        return Qt::LeftButton;
+    case BTN_RIGHT:
+        return Qt::RightButton;
+    case BTN_MIDDLE:
+        return Qt::MiddleButton;
+    case BTN_SIDE:
+        return Qt::BackButton;
+    case BTN_EXTRA:
+        return Qt::ForwardButton;
+    case BTN_BACK:
+        return Qt::BackButton;
+    case BTN_FORWARD:
+        return Qt::ForwardButton;
+    default:
+        return Qt::NoButton;
     }
 }
 
@@ -52,9 +60,7 @@ struct Axis {
     int maximum = -1; // unknown while below minimum
 
     bool known() const { return maximum > minimum; }
-    qreal normalize(int value) const {
-        return known() ? qreal(value - minimum) / qreal(maximum - minimum + 1) : 0.0;
-    }
+    qreal normalize(int value) const { return known() ? qreal(value - minimum) / qreal(maximum - minimum + 1) : 0.0; }
 };
 
 Axis readAxis(int fd, unsigned int code) {
@@ -100,10 +106,14 @@ QPointF transformTouch(const QPointF &normalized, const DeviceOptions &options) 
     qreal x = options.invertX ? 1.0 - normalized.x() : normalized.x();
     qreal y = options.invertY ? 1.0 - normalized.y() : normalized.y();
     switch (options.rotate) {
-    case 90: return QPointF(1.0 - y, x);
-    case 180: return QPointF(1.0 - x, 1.0 - y);
-    case 270: return QPointF(y, 1.0 - x);
-    default: return QPointF(x, y);
+    case 90:
+        return QPointF(1.0 - y, x);
+    case 180:
+        return QPointF(1.0 - x, 1.0 - y);
+    case 270:
+        return QPointF(y, 1.0 - x);
+    default:
+        return QPointF(x, y);
     }
 }
 
@@ -120,8 +130,8 @@ struct InputManager::Device {
     QString path;
     int fd = -1;
     int kinds = 0;
-    bool named = false;  // named by a variable, so it is not found again when it goes away
-    bool pipe = false;   // not an evdev device: a pipe that a test writes
+    bool named = false;   // named by a variable, so it is not found again when it goes away
+    bool pipe = false;    // not an evdev device: a pipe that a test writes
     bool dropped = false; // events were lost (SYN_DROPPED) until the next report
     std::unique_ptr<QSocketNotifier> notifier;
     std::array<char, sizeof(input_event) * 64> buffer{};
@@ -143,9 +153,9 @@ struct InputManager::Device {
     bool multiTouch = false;
     bool protocolA = false;
     std::vector<Contact> protocolAContacts; // the contacts of the report being read, protocol A
-    Contact pending;                          // the contact being read, protocol A
-    std::map<int, QPointF> reported;          // the fingers down in the last report, by id, on the screen
-    bool touchDown = false;                   // BTN_TOUCH, single touch
+    Contact pending;                        // the contact being read, protocol A
+    std::map<int, QPointF> reported;        // the fingers down in the last report, by id, on the screen
+    bool touchDown = false;                 // BTN_TOUCH, single touch
 };
 
 InputManager::InputManager(QFbIntegration *integration)
@@ -159,8 +169,7 @@ InputManager::InputManager(QFbIntegration *integration)
         open(path, Mouse, true);
     for (const QString &path : m_touchOptions.devices)
         open(path, Touch, true);
-    if (m_keyboardOptions.devices.isEmpty() || m_mouseOptions.devices.isEmpty() ||
-        m_touchOptions.devices.isEmpty()) {
+    if (m_keyboardOptions.devices.isEmpty() || m_mouseOptions.devices.isEmpty() || m_touchOptions.devices.isEmpty()) {
         scan();
         if (QDir(QStringLiteral("/dev/input")).exists()) {
             m_watcher = std::make_unique<QFileSystemWatcher>();
@@ -232,7 +241,7 @@ void InputManager::open(const QString &path, int kinds, bool named) {
     std::array<unsigned long, longsFor(INPUT_PROP_CNT)> props{};
     if (ioctl(fd, EVIOCGBIT(0, sizeof(types)), types.data()) < 0) {
         // Not an evdev device: only one that a variable names, taken for a device of its kind.
-        struct stat info{};
+        struct stat info {};
         if (!named || fstat(fd, &info) != 0 || S_ISCHR(info.st_mode)) {
             ::close(fd);
             return;
@@ -249,8 +258,8 @@ void InputManager::open(const QString &path, int kinds, bool named) {
         const bool hasKeys = testBit(types, EV_KEY);
         const bool hasRel = testBit(types, EV_REL) && testBit(rels, REL_X) && testBit(rels, REL_Y);
         const bool hasAbs = testBit(types, EV_ABS) && testBit(abss, ABS_X) && testBit(abss, ABS_Y);
-        const bool hasMt = testBit(types, EV_ABS) && testBit(abss, ABS_MT_POSITION_X) &&
-                           testBit(abss, ABS_MT_POSITION_Y);
+        const bool hasMt =
+            testBit(types, EV_ABS) && testBit(abss, ABS_MT_POSITION_X) && testBit(abss, ABS_MT_POSITION_Y);
         const bool leftButton = hasKeys && testBit(keys, BTN_LEFT);
         const bool touchButton = hasKeys && testBit(keys, BTN_TOUCH);
         const bool direct = testBit(props, INPUT_PROP_DIRECT);
@@ -315,17 +324,17 @@ void InputManager::close(Device *device) {
     device->notifier.reset();
     if (device->fd >= 0)
         ::close(device->fd);
-    m_devices.erase(std::remove_if(m_devices.begin(), m_devices.end(),
-                                   [device](const auto &d) { return d.get() == device; }),
-                    m_devices.end());
+    m_devices.erase(
+        std::remove_if(m_devices.begin(), m_devices.end(), [device](const auto &d) { return d.get() == device; }),
+        m_devices.end());
 }
 
 void InputManager::updateMousePresence() { m_integration->setMousePresent(mouseCount() > 0); }
 
 void InputManager::read(Device *device) {
     for (;;) {
-        const ssize_t n = ::read(device->fd, device->buffer.data() + device->buffered,
-                                 device->buffer.size() - device->buffered);
+        const ssize_t n =
+            ::read(device->fd, device->buffer.data() + device->buffered, device->buffer.size() - device->buffered);
         if (n < 0) {
             if (errno == EINTR)
                 continue;
@@ -392,8 +401,7 @@ void InputManager::handle(Device *device, const input_event &event) {
                 m_buttons |= button;
             else
                 m_buttons &= ~Qt::MouseButtons(button);
-            m_integration->mouseButton(m_integration->cursorPos(), m_buttons, button, pressed,
-                                       m_keyboard->modifiers());
+            m_integration->mouseButton(m_integration->cursorPos(), m_buttons, button, pressed, m_keyboard->modifiers());
             return;
         }
         if (event.code == BTN_TOUCH && (device->kinds & Touch)) {
@@ -413,16 +421,22 @@ void InputManager::handle(Device *device, const input_event &event) {
             const KeyboardState::Result r = m_keyboard->key(event.code, pressed, repeat);
             if (r.key == 0)
                 return;
-            m_integration->key(pressed ? QEvent::KeyPress : QEvent::KeyRelease, r.key, r.modifiers, event.code,
-                               r.text, repeat);
+            m_integration->key(pressed ? QEvent::KeyPress : QEvent::KeyRelease, r.key, r.modifiers, event.code, r.text,
+                               repeat);
         }
         return;
     }
 
     if (event.type == EV_REL && (device->kinds & Mouse)) {
         switch (event.code) {
-        case REL_X: device->dx += event.value; device->moved = true; break;
-        case REL_Y: device->dy += event.value; device->moved = true; break;
+        case REL_X:
+            device->dx += event.value;
+            device->moved = true;
+            break;
+        case REL_Y:
+            device->dy += event.value;
+            device->moved = true;
+            break;
         case REL_WHEEL:
             if (!device->hiResWheel)
                 device->wheelY += event.value * 120;
@@ -431,9 +445,14 @@ void InputManager::handle(Device *device, const input_event &event) {
             if (!device->hiResHWheel)
                 device->wheelX -= event.value * 120;
             break;
-        case REL_WHEEL_HI_RES: device->wheelY += event.value; break;
-        case REL_HWHEEL_HI_RES: device->wheelX -= event.value; break;
-        default: break;
+        case REL_WHEEL_HI_RES:
+            device->wheelY += event.value;
+            break;
+        case REL_HWHEEL_HI_RES:
+            device->wheelX -= event.value;
+            break;
+        default:
+            break;
         }
         return;
     }
@@ -454,11 +473,20 @@ void InputManager::handle(Device *device, const input_event &event) {
             return;
         if (device->protocolA) {
             switch (event.code) {
-            case ABS_MT_POSITION_X: device->pending.x = event.value; break;
-            case ABS_MT_POSITION_Y: device->pending.y = event.value; break;
-            case ABS_MT_PRESSURE: device->pending.pressure = event.value; break;
-            case ABS_MT_TRACKING_ID: device->pending.trackingId = event.value; break;
-            default: break;
+            case ABS_MT_POSITION_X:
+                device->pending.x = event.value;
+                break;
+            case ABS_MT_POSITION_Y:
+                device->pending.y = event.value;
+                break;
+            case ABS_MT_PRESSURE:
+                device->pending.pressure = event.value;
+                break;
+            case ABS_MT_TRACKING_ID:
+                device->pending.trackingId = event.value;
+                break;
+            default:
+                break;
             }
             return;
         }
@@ -469,21 +497,37 @@ void InputManager::handle(Device *device, const input_event &event) {
             }
             Contact &contact = device->contactSlots[device->currentSlot];
             switch (event.code) {
-            case ABS_MT_TRACKING_ID: contact.trackingId = event.value; break;
-            case ABS_MT_POSITION_X: contact.x = event.value; break;
-            case ABS_MT_POSITION_Y: contact.y = event.value; break;
-            case ABS_MT_PRESSURE: contact.pressure = event.value; break;
-            default: return;
+            case ABS_MT_TRACKING_ID:
+                contact.trackingId = event.value;
+                break;
+            case ABS_MT_POSITION_X:
+                contact.x = event.value;
+                break;
+            case ABS_MT_POSITION_Y:
+                contact.y = event.value;
+                break;
+            case ABS_MT_PRESSURE:
+                contact.pressure = event.value;
+                break;
+            default:
+                return;
             }
             contact.changed = true;
             return;
         }
         Contact &contact = device->contactSlots[0];
         switch (event.code) {
-        case ABS_X: contact.x = event.value; break;
-        case ABS_Y: contact.y = event.value; break;
-        case ABS_PRESSURE: contact.pressure = event.value; break;
-        default: return;
+        case ABS_X:
+            contact.x = event.value;
+            break;
+        case ABS_Y:
+            contact.y = event.value;
+            break;
+        case ABS_PRESSURE:
+            contact.pressure = event.value;
+            break;
+        default:
+            return;
         }
         contact.changed = true;
     }
@@ -573,9 +617,8 @@ void InputManager::reportTouch(Device *device) {
         points.append(point);
     }
     device->reported = std::move(reported);
-    const bool changed = std::any_of(points.begin(), points.end(), [](const QFbTouchPoint &p) {
-        return p.state != QEventPoint::Stationary;
-    });
+    const bool changed = std::any_of(points.begin(), points.end(),
+                                     [](const QFbTouchPoint &p) { return p.state != QEventPoint::Stationary; });
     if (changed)
         m_integration->touch(points, m_keyboard->modifiers());
 }

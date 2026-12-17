@@ -29,8 +29,8 @@ namespace QtKmsPrivate {
 struct OutputConfig {
     QString name;
     enum Mode { Preferred, Current, Off, Size } mode = Preferred;
-    QSize size;      // for Size
-    int refresh = 0; // for Size, in hertz; 0 for any
+    QSize size;          // for Size
+    int refresh = 0;     // for Size, in hertz; 0 for any
     QSizeF physicalSize; // physicalWidth and physicalHeight in millimetres, if given
 };
 

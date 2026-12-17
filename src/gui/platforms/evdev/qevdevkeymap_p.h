@@ -27,9 +27,9 @@ class KeyboardState {
 public:
     // What one press, repeat or release turns into.
     struct Result {
-        int key = 0;                                   // the Qt key; 0 if the code is not known
-        Qt::KeyboardModifiers modifiers;               // the modifiers with the key, as QKeyEvent has them
-        QString text;                                  // what the key types; empty on a release and for keys without text
+        int key = 0;                     // the Qt key; 0 if the code is not known
+        Qt::KeyboardModifiers modifiers; // the modifiers with the key, as QKeyEvent has them
+        QString text;                    // what the key types; empty on a release and for keys without text
     };
 
     // A key went down (`pressed`), repeated (`pressed` and `repeat`) or came up. Updates the modifiers and returns

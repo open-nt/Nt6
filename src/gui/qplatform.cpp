@@ -19,6 +19,9 @@
 #ifdef NT_HAVE_EGLFS
 #include "platforms/eglfs/qeglfsintegration_p.h"
 #endif
+#ifdef NT_HAVE_WAYLAND_CLIENT
+#include "platforms/wayland/qwaylandclientintegration_p.h"
+#endif
 #ifdef __ANDROID__
 #include "platforms/android/qandroidintegration_p.h"
 #endif
@@ -111,6 +114,9 @@ QStringList availablePlatforms() {
 #ifdef __ANDROID__
     names.append(QString::fromLatin1("android"));
 #endif
+#ifdef NT_HAVE_WAYLAND_CLIENT
+    names.append(QString::fromLatin1("wayland"));
+#endif
 #ifdef NT_HAVE_EGLFS
     names.append(QString::fromLatin1("eglfs"));
 #endif
@@ -154,6 +160,11 @@ QPlatformIntegration *createPlatformIntegration(const QString &name, int &argc, 
 #ifdef NT_HAVE_EGLFS
     if (key == QString::fromLatin1("eglfs"))
         return QEglFsIntegration::create(options);
+#endif
+#ifdef NT_HAVE_WAYLAND_CLIENT
+    // Qt's wayland-egl is the same platform: OpenGL there goes through the same windows.
+    if (key == QString::fromLatin1("wayland") || key == QString::fromLatin1("wayland-egl"))
+        return QtWaylandClientPrivate::Integration::create(options.split(QChar(','), Qt::SkipEmptyParts));
 #endif
 #ifdef __ANDROID__
     if (key == QString::fromLatin1("android"))

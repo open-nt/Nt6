@@ -285,10 +285,10 @@ int main(int argc, char **argv) {
         file = readFile(fb);
         return pixel(file, 200, 120) == qRgb(0, 0, 255);
     });
-    CHECK(pixel(file, 5, 5) == qRgb(0, 0, 0));          // no window: black
-    CHECK(pixel(file, 30, 30) == qRgb(255, 0, 0));      // the red window
-    CHECK(pixel(file, 200, 120) == qRgb(0, 0, 255));    // the blue window, on top where they overlap
-    CHECK(pixel(file, 160, 160) == qRgb(0, 0, 255));    // the blue window below the red one
+    CHECK(pixel(file, 5, 5) == qRgb(0, 0, 0));       // no window: black
+    CHECK(pixel(file, 30, 30) == qRgb(255, 0, 0));   // the red window
+    CHECK(pixel(file, 200, 120) == qRgb(0, 0, 255)); // the blue window, on top where they overlap
+    CHECK(pixel(file, 160, 160) == qRgb(0, 0, 255)); // the blue window below the red one
 
     // The mouse: moves from the middle of the screen, then a press on the red window.
     const QPoint start = QCursor::pos();

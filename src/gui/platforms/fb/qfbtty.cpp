@@ -78,12 +78,12 @@ QFbTty::QFbTty(const QString &device) {
     const char hideCursor[] = "\033[?25l";
     (void)!write(m_fd, hideCursor, sizeof(hideCursor) - 1);
 
-    struct sigaction action{};
+    struct sigaction action {};
     action.sa_handler = onSignal;
     action.sa_flags = static_cast<int>(SA_RESETHAND);
     sigemptyset(&action.sa_mask);
     for (int signal : handledSignals) {
-        struct sigaction previous{};
+        struct sigaction previous {};
         // A handler that the application installed stays: it is expected to quit the application, which puts the
         // console back.
         if (sigaction(signal, nullptr, &previous) == 0 && previous.sa_handler == SIG_DFL)
@@ -95,11 +95,11 @@ QFbTty::~QFbTty() {
     if (m_fd < 0)
         return;
     restore();
-    struct sigaction defaults{};
+    struct sigaction defaults {};
     defaults.sa_handler = SIG_DFL;
     sigemptyset(&defaults.sa_mask);
     for (int signal : handledSignals) {
-        struct sigaction current{};
+        struct sigaction current {};
         if (sigaction(signal, nullptr, &current) == 0 && current.sa_handler == onSignal)
             sigaction(signal, &defaults, nullptr);
     }

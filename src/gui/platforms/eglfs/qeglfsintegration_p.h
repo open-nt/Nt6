@@ -26,7 +26,7 @@ struct QEglFsGbm;
 namespace QtKmsPrivate {
 class Device;
 class DumbPresenter;
-}
+} // namespace QtKmsPrivate
 
 class QEglFsIntegration : public QFbIntegration {
 public:

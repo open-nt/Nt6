@@ -173,8 +173,8 @@ void QOpenGLContext::Data::presentEmulated(QWindow *window) {
     GLuint readFrom = t.fbo;
     GLuint resolveFbo = 0, resolveRb = 0;
     if (t.samples > 0) {
-        using Blit = void(QOPENGLF_APIENTRYP)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield,
-                                              GLenum);
+        using Blit =
+            void(QOPENGLF_APIENTRYP)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
         auto blit = reinterpret_cast<Blit>( // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
             egl::display().procAddress("glBlitFramebuffer", !es()));
         if (blit) {
@@ -618,8 +618,10 @@ void QOpenGLContext::doneCurrent() {
     Shows what was rendered into the window \a surface. The context must be
     current on it. With a swap interval of 1, the default, this waits for the
     display to show the frame; QSurfaceFormat::setSwapInterval() with 0 lets
-    rendering run as fast as it can. For an offscreen surface, or a window that
-    renders into a framebuffer object, it only flushes OpenGL.
+    rendering run as fast as it can. For an offscreen surface it only flushes
+    OpenGL. On a platform that shows OpenGL frames itself without EGL window
+    surfaces (\c wayland, and \c eglfs without GBM), the window renders into a
+    framebuffer object, and this reads the frame back and hands it to the platform.
 
     \sa makeCurrent(), QSurfaceFormat::setSwapInterval()
 */

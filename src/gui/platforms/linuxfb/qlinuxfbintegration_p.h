@@ -23,7 +23,7 @@ class QFbTty;
 namespace QtKmsPrivate {
 class Device;
 class DumbPresenter;
-}
+} // namespace QtKmsPrivate
 
 // Where the color channels are in a pixel of the framebuffer, as fb_var_screeninfo describes them.
 struct QFbPixelLayout {

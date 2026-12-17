@@ -1368,7 +1368,6 @@ endif()
 if(NT_HAVE_LINUXFB OR NT_HAVE_EGLFS)
     target_sources(NtGui PRIVATE
         src/gui/platforms/evdev/qevdevinput.cpp
-        src/gui/platforms/evdev/qevdevkeymap.cpp
         src/gui/platforms/fb/qfbintegration.cpp
         src/gui/platforms/fb/qfbtty.cpp
         src/gui/platforms/kms/qkmsdevice.cpp)
@@ -1380,6 +1379,22 @@ endif()
 if(NT_HAVE_EGLFS)
     target_sources(NtGui PRIVATE src/gui/platforms/eglfs/qeglfsintegration.cpp)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_EGLFS)
+endif()
+
+# The wayland platform is a client of a Wayland compositor. It speaks the protocol itself and draws in shared memory,
+# so it needs neither libwayland nor xkbcommon to build or to run.
+option(NT_USE_WAYLAND_CLIENT "Build the wayland platform of Nt GUI (a Wayland client)" ON)
+set(NT_HAVE_WAYLAND_CLIENT OFF)
+if(NT_USE_WAYLAND_CLIENT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT NT_ANDROID AND NOT NT_WASM)
+    set(NT_HAVE_WAYLAND_CLIENT ON)
+    target_sources(NtGui PRIVATE
+        src/gui/platforms/wayland/qwaylandclientintegration.cpp
+        src/gui/platforms/wayland/qwaylandclientwire.cpp)
+    target_compile_definitions(NtGui PRIVATE NT_HAVE_WAYLAND_CLIENT)
+endif()
+# The Linux key codes and the US layout, which evdev and Wayland keys share.
+if(NT_HAVE_LINUXFB OR NT_HAVE_EGLFS OR NT_HAVE_WAYLAND_CLIENT)
+    target_sources(NtGui PRIVATE src/gui/platforms/evdev/qevdevkeymap.cpp)
 endif()
 
 # The xcb platform talks to an X server (or XWayland); it is built when XCB is found.
@@ -3427,6 +3442,16 @@ if(NT_BUILD_TESTS)
         target_link_libraries(nt_gui_linuxfb_tests PRIVATE Nt::Gui)
         add_test(NAME nt_gui_linuxfb_tests COMMAND nt_gui_linuxfb_tests)
         nt_set_compile_options(nt_gui_linuxfb_tests)
+    endif()
+
+    # The wayland platform against Nt Wayland Compositor: the test is the compositor and runs itself again as the
+    # client, so no display server is needed.
+    if(NT_HAVE_WAYLAND_CLIENT AND NT_HAVE_WAYLAND)
+        add_executable(nt_gui_wayland_tests tests/test_gui_wayland.cpp)
+        target_link_libraries(nt_gui_wayland_tests PRIVATE Nt::Gui Nt::WaylandCompositor)
+        add_test(NAME nt_gui_wayland_tests COMMAND nt_gui_wayland_tests)
+        set_tests_properties(nt_gui_wayland_tests PROPERTIES TIMEOUT 120)
+        nt_set_compile_options(nt_gui_wayland_tests)
     endif()
 
     # The widget tests run on the offscreen platform too, and play the window system with the private headers.

@@ -167,8 +167,8 @@ QEglFsIntegration *QEglFsIntegration::create(const QString &options) {
         physical = QSizeF(physicalOverride);
     integration->m_tty = std::make_unique<QFbTty>(QString());
     integration->setFirstWindowFillsScreen(true);
-    integration->setScreen(std::make_unique<QFbScreen>(integration->m_kms->outputName(), QRect(QPoint(0, 0), size),
-                                                       32, physical));
+    integration->setScreen(
+        std::make_unique<QFbScreen>(integration->m_kms->outputName(), QRect(QPoint(0, 0), size), 32, physical));
     return integration.release();
 }
 
@@ -239,8 +239,7 @@ QRegion QEglFsIntegration::aboutToCompose() {
     // The topmost window is shown straight from its buffers when it fills the screen and renders with OpenGL.
     QWindow *direct = nullptr;
     if (const auto *top = static_cast<const QEglFsWindow *>(topWindow()))
-        if (top->gbmSurface && top->screenGeometry() == screen()->geometry() &&
-            top->surfaceSize == m_kms->size())
+        if (top->gbmSurface && top->screenGeometry() == screen()->geometry() && top->surfaceSize == m_kms->size())
             direct = top->window();
     QWindow *before = m_direct.exchange(direct);
     if (before && !direct) {

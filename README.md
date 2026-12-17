@@ -286,7 +286,7 @@ Header names match Qt: `#include <QObject>`, `#include <QtCore/QTimer>`, `#inclu
 
 ### Nt GUI: implemented
 
-Nt GUI is layered like Qt GUI: a `QGuiApplication` loads a platform integration (QPA), which creates the windows and delivers input. The platforms are `xcb` (X11, including XWayland), `android` (see [Android](#android)), `windows` (see [Windows](#windows)), `wasm` (a canvas in the browser; see [Nt on the web](https://open-nt.github.io/Nt6/nt-wasm.html)), `ssd1322` (an SSD1322 OLED display; see [Nt GUI](https://open-nt.github.io/Nt6/nt-gui.html)) and `offscreen` (no display, for tests); pick one with `-platform` or `QT_QPA_PLATFORM`.
+Nt GUI is layered like Qt GUI: a `QGuiApplication` loads a platform integration (QPA), which creates the windows and delivers input. The platforms are `xcb` (X11, including XWayland), `android` (see [Android](#android)), `windows` (see [Windows](#windows)), `wasm` (a canvas in the browser; see [Nt on the web](https://open-nt.github.io/Nt6/nt-wasm.html)), `ssd1322` (an SSD1322 OLED display; see [Nt GUI](https://open-nt.github.io/Nt6/nt-gui.html)), `linuxfb`, `eglfs` and `wayland` (full screen on embedded Linux through the framebuffer or DRM/KMS with evdev touch and keys, or as a Wayland client; see [Nt GUI on Embedded Linux](https://open-nt.github.io/Nt6/nt-embedded-linux.html)) and `offscreen` (no display, for tests); pick one with `-platform` or `QT_QPA_PLATFORM`.
 
 | Class | Notes |
 |---|---|

@@ -77,8 +77,12 @@ QString chooseDefaultPlatform() {
     const bool haveDisplay = envSet("DISPLAY");
     if (haveDisplay && names.contains(QString::fromLatin1("xcb")))
         return QString::fromLatin1("xcb");
+    // A Wayland session without XWayland: wayland, or offscreen if the compositor cannot be reached.
+    if (envSet("WAYLAND_DISPLAY") && names.contains(QString::fromLatin1("wayland")))
+        return QString::fromLatin1("wayland;offscreen");
     if (!haveDisplay)
-        std::fputs("Nt GUI: no display found (DISPLAY is not set); using the offscreen platform\n", stderr);
+        std::fputs("Nt GUI: no display found (DISPLAY and WAYLAND_DISPLAY are not set); using the offscreen platform\n",
+                   stderr);
     return QString::fromLatin1("offscreen");
 }
 
@@ -104,8 +108,9 @@ QString chooseDefaultPlatform() {
 
     The platform is chosen from the \c{-platform} command line option, then from
     the \c QT_QPA_PLATFORM environment variable, and otherwise it is \c windows on Windows,
-    \c wasm in a browser (see \l{Nt on the Web}), \c xcb if \c DISPLAY is set and \c offscreen if not. An unknown or unavailable platform
-    aborts the program, as in Qt.
+    \c wasm in a browser (see \l{Nt on the Web}), \c xcb if \c DISPLAY is set, \c wayland (then \c offscreen) if only
+    \c WAYLAND_DISPLAY is set, and \c offscreen if neither is. A value may list platforms separated by semicolons,
+    tried in turn, as in Qt. An unknown or unavailable platform aborts the program, as in Qt.
 
     The options that QGuiApplication reads are taken out of \c argc and \c argv, and so out of arguments(), as in
     Qt: a program that parses its command line, with QCommandLineParser for one, does not see them. \c{-reverse}
@@ -119,8 +124,9 @@ QString chooseDefaultPlatform() {
     \c{-qwindowgeometry}, \c{-qwindowicon}, \c{-session}, \c{-testability} and \c{-qmljsdebugger=}) are only
     taken out of the command line. Nt also reads \c{-platform=name}, and leaves the arguments after \c{--} alone, where Qt takes its options
     from them too.
-    Platform options after a colon are read by the \c ssd1322 platform and ignored by the others
-    (\c{xcb:foo}). There are no platform plugins:
+    Platform options after a colon are read by the \c ssd1322 and \c linuxfb platforms and ignored by the others
+    (\c{xcb:foo}); \c eglfs takes its settings from environment variables, as in Qt (see
+    \l{Nt GUI on Embedded Linux}). There are no platform plugins:
     the platforms are built in. \c qApp is not redefined by Nt GUI; use \c qGuiApp.
     \enddifferences
 
@@ -156,15 +162,22 @@ QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc
     }
     if (name.isEmpty())
         name = chooseDefaultPlatform();
-    QString options;
-    const qsizetype colon = name.indexOf(QChar(':'));
-    if (colon >= 0) {
-        options = name.mid(colon + 1);
-        name = name.left(colon);
-    }
-    g_state->platformName = name.toLower();
     g_state->styleHints = new QStyleHints;
-    g_state->integration.reset(QtPrivate::createPlatformIntegration(g_state->platformName, argc, argv, options));
+    // As in Qt, the name may list platforms to try in turn ("wayland;xcb"); each may have options after a colon.
+    const QStringList candidates = name.split(QChar(';'), Qt::SkipEmptyParts);
+    for (const QString &candidate : candidates) {
+        QString key = candidate.trimmed();
+        QString options;
+        const qsizetype colon = key.indexOf(QChar(':'));
+        if (colon >= 0) {
+            options = key.mid(colon + 1);
+            key = key.left(colon);
+        }
+        g_state->platformName = key.toLower();
+        g_state->integration.reset(QtPrivate::createPlatformIntegration(g_state->platformName, argc, argv, options));
+        if (g_state->integration)
+            break;
+    }
     if (!g_state->integration) {
         std::fprintf(stderr, "Nt GUI: could not start the platform \"%s\". Available platforms: %s\n",
                      name.toUtf8().constData(),

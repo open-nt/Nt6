@@ -489,8 +489,8 @@ void QFbIntegration::mouseMoved(const QPointF &global, Qt::MouseButtons buttons,
                                                  global, buttons, Qt::NoButton, QEvent::MouseMove, modifiers);
 }
 
-void QFbIntegration::mouseButton(const QPointF &global, Qt::MouseButtons buttons, Qt::MouseButton button,
-                                 bool pressed, Qt::KeyboardModifiers modifiers) {
+void QFbIntegration::mouseButton(const QPointF &global, Qt::MouseButtons buttons, Qt::MouseButton button, bool pressed,
+                                 Qt::KeyboardModifiers modifiers) {
     m_buttons = buttons;
     QFbWindow *target = m_grab;
     if (pressed && !target) {
@@ -500,10 +500,9 @@ void QFbIntegration::mouseButton(const QPointF &global, Qt::MouseButtons buttons
             activateFromInput(target);
     }
     if (target) {
-        QWindowSystemInterface::handleMouseEvent(target->window(), global - QPointF(target->screenGeometry().topLeft()),
-                                                 global, buttons, button,
-                                                 pressed ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease,
-                                                 modifiers);
+        QWindowSystemInterface::handleMouseEvent(
+            target->window(), global - QPointF(target->screenGeometry().topLeft()), global, buttons, button,
+            pressed ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, modifiers);
     }
     if (!pressed && !buttons)
         m_grab = nullptr;

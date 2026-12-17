@@ -2049,6 +2049,9 @@ nt_set_compile_options(NtQml)
 add_library(NtQuick
     src/quick/qquickanchors.cpp
     src/quick/qquickanimation.cpp
+    src/quick/qquickbuttons.cpp
+    src/quick/qquickcontrol.cpp
+    src/quick/qquickcontrolsmodule.cpp
     src/quick/qquickimage.cpp
     src/quick/qquickitem.cpp
     src/quick/qquickkeys.cpp
@@ -2056,7 +2059,9 @@ add_library(NtQuick
     src/quick/qquicklayoutsmodule.cpp
     src/quick/qquickmousearea.cpp
     src/quick/qquickpainteditem.cpp
+    src/quick/qquickpopup.cpp
     src/quick/qquickpositioners.cpp
+    src/quick/qquickrangecontrols.cpp
     src/quick/qquickrectangle.cpp
     src/quick/qquickrepeater.cpp
     src/quick/qquickstate.cpp
@@ -2071,6 +2076,7 @@ add_library(NtQuick
 add_library(Nt::Quick ALIAS NtQuick)
 add_library(Qt6::Quick ALIAS NtQuick)
 add_library(Qt6::QuickLayouts ALIAS NtQuick)
+add_library(Qt6::QuickControls2 ALIAS NtQuick)
 target_include_directories(NtQuick
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>
@@ -2087,7 +2093,8 @@ nt_set_compile_options(NtQuick)
 # nothing else refers to it.
 if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
     target_link_options(NtQuick INTERFACE "LINKER:--undefined=nt_quick_qml_types"
-                                          "LINKER:--undefined=nt_quick_layouts_qml_types")
+                                          "LINKER:--undefined=nt_quick_layouts_qml_types"
+                                          "LINKER:--undefined=nt_quick_controls_qml_types")
 endif()
 
 # Nt FM: an FM synthesiser for game sound effects. The default sound output on Linux loads ALSA at run time,
@@ -4038,6 +4045,11 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_layouts_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_layouts_tests COMMAND nt_quick_layouts_tests)
     nt_set_compile_options(nt_quick_layouts_tests)
+
+    add_executable(nt_quick_controls_tests tests/test_quick_controls.cpp)
+    target_link_libraries(nt_quick_controls_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_controls_tests COMMAND nt_quick_controls_tests)
+    nt_set_compile_options(nt_quick_controls_tests)
 
     add_executable(nt_fmqml_tests tests/test_fmqml.cpp)
     target_link_libraries(nt_fmqml_tests PRIVATE Nt::FMQml)

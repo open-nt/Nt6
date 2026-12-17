@@ -9,7 +9,7 @@
 # the packages of the distributions (see NtPackaging.cmake):
 #
 #   Development  Base and the libraries: headers, static or shared libraries, CMake package
-#   Tools        ntmoc, ntrcc, ndoc, ntpaths, ntuic, ntlupdate, ntlrelease, ntlconvert, ntdisplayemu, ntcast, ntinstallerbase, ntbinarycreator, ntarchivegen, ntsb and, with Vulkan, ntgltfview
+#   Tools        ntmoc, ntrcc, ntqmltocpp, ndoc, ntpaths, ntuic, ntlupdate, ntlrelease, ntlconvert, ntdisplayemu, ntcast, ntinstallerbase, ntbinarycreator, ntarchivegen, ntsb and, with Vulkan, ntgltfview
 #
 # and, apart from them, IconPacks (Nt Icon Packs: fonts of Lucide, Material Design Icons, Phosphor, Tabler and Codicons), FontAwesome (Nt Font Awesome: Font Awesome Free, SIL OFL and CC BY 4.0), BrandIcons (Nt Brand Icons: Simple Icons logos, CC0, trademarks of their owners; the copyright
 # file says so) and MaterialSymbols: Nt Material Symbols, whose icons are Google's and licensed under Apache 2.0,
@@ -25,7 +25,7 @@ include(CMakePackageConfigHelpers)
 set(NT_INSTALL_INCLUDEDIR ${CMAKE_INSTALL_INCLUDEDIR}/nt6)
 set(NT_INSTALL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/Nt6)
 
-set(NT_MODULES Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes SerialBus Mqtt Cast Installer Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml UiTools Designer InstallerGui Test WaylandCompositor)
+set(NT_MODULES Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes SerialBus Mqtt Cast Installer Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml UiTools Designer InstallerGui Test WaylandCompositor QuickUltralite QuickUltraliteHeadless)
 set(NT_INSTALL_MODULES)
 foreach(module IN LISTS NT_MODULES)
     # A cross build for Android leaves out some modules (see doc/android.h), and macOS keeps the modules that are not
@@ -118,7 +118,7 @@ endif()
 set(NT_TOOL_COMPONENTS)
 set(NT_TOOL_EXPORTS)
 if(NOT CMAKE_CROSSCOMPILING)
-    foreach(_nt_tool ntmoc ntrcc ndoc ntpaths ntprotobufgen ntuic ntlupdate ntlrelease ntlconvert ntlinguist ntdesigner ntdisplayemu ntcast ntinstallerbase ntbinarycreator ntarchivegen ntgltfview ntsb nttsnplanner ntmarkdown ntmacdeployqt)
+    foreach(_nt_tool ntmoc ntrcc ndoc ntpaths ntprotobufgen ntuic ntlupdate ntlrelease ntlconvert ntlinguist ntdesigner ntdisplayemu ntcast ntinstallerbase ntbinarycreator ntarchivegen ntgltfview ntsb nttsnplanner ntmarkdown ntmacdeployqt ntqmltocpp)
         if(NOT TARGET ${_nt_tool})
             continue()
         endif()
@@ -128,7 +128,7 @@ if(NOT CMAKE_CROSSCOMPILING)
         endif()
         # Tool_<name>: component names do not tell case apart, and ntcast is not NtCast.
         list(APPEND NT_TOOL_COMPONENTS Tool_${_nt_tool})
-        if(_nt_tool MATCHES "^(ntmoc|ntrcc|ndoc|ntprotobufgen|ntuic|ntlupdate|ntlrelease|ntlconvert)$")
+        if(_nt_tool MATCHES "^(ntmoc|ntrcc|ndoc|ntprotobufgen|ntuic|ntlupdate|ntlrelease|ntlconvert|ntqmltocpp)$")
             string(REGEX REPLACE "^nt(.)" "\\1" _nt_export "${_nt_tool}")
             set_target_properties(${_nt_tool} PROPERTIES EXPORT_NAME ${_nt_export})
             install(TARGETS ${_nt_tool}

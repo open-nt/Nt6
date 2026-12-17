@@ -97,8 +97,12 @@ void QQuickViewPrivate::updateSize() {
     return app.exec();
     \endcode
 
-    The view makes its own QQmlEngine unless one is given. A QML file whose root is a \c Window is shown
-    with QQmlApplicationEngine instead.
+    The view makes its own QQmlEngine unless one is given. A QML file whose root is a \c Window is not
+    shown by the view; load it with QQmlApplicationEngine instead.
+
+    \differences
+    The view draws with the QPainter scene graph renderer described under QSGNode, on every platform.
+    \enddifferences
 
     \sa QQuickWindow, QQmlApplicationEngine
 */

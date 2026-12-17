@@ -17,9 +17,16 @@
 #include <QtGui/qstylehints.h>
 #include <QtGui/qwindow.h>
 
+#include <QtCore/qfileinfo.h>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#ifdef __linux__
+#include <fcntl.h>
+#include <linux/kd.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#endif
 
 /*!
     \module NtGui
@@ -64,6 +71,22 @@ bool envSet(const char *name) {
     return v && *v;
 }
 
+#ifdef __linux__
+// True when the foreground virtual console shows text, so that no display server is drawing on the screen and the
+// framebuffer is free to take; false also when the console cannot be read.
+bool consoleIsFree() {
+    const int fd = ::open("/dev/tty0", O_RDONLY | O_CLOEXEC | O_NOCTTY);
+    if (fd < 0)
+        return false;
+    int mode = -1;
+    const bool text = ioctl(fd, KDGETMODE, &mode) == 0 && mode == KD_TEXT;
+    ::close(fd);
+    return text;
+}
+#else
+bool consoleIsFree() { return false; }
+#endif
+
 QString chooseDefaultPlatform() {
     const QStringList names = QtPrivate::availablePlatforms();
     if (names.contains(QString::fromLatin1("android")))
@@ -80,10 +103,19 @@ QString chooseDefaultPlatform() {
     // A Wayland session without XWayland: wayland, or offscreen if the compositor cannot be reached.
     if (envSet("WAYLAND_DISPLAY") && names.contains(QString::fromLatin1("wayland")))
         return QString::fromLatin1("wayland;offscreen");
-    if (!haveDisplay)
-        std::fputs("Nt GUI: no display found (DISPLAY and WAYLAND_DISPLAY are not set); using the offscreen platform\n",
-                   stderr);
-    return QString::fromLatin1("offscreen");
+    // No window system: the device's own display. eglfs where there is a DRM device (without EGL or GBM it still
+    // shows the windows through DRM, drawn in memory), linuxfb where there is only a framebuffer and its console
+    // shows text (no display server has it), then offscreen. eglfs refuses a DRM device that a display server holds.
+    QString platforms;
+    bool drm = envSet("QT_QPA_EGLFS_KMS_CONFIG");
+    for (int i = 0; i < 8 && !drm; ++i)
+        drm = QFileInfo::exists(QStringLiteral("/dev/dri/card%1").arg(i));
+    if (drm && names.contains(QString::fromLatin1("eglfs")))
+        platforms += QStringLiteral("eglfs;");
+    if (names.contains(QString::fromLatin1("linuxfb")) && QFileInfo::exists(QStringLiteral("/dev/fb0")) &&
+        consoleIsFree())
+        platforms += QStringLiteral("linuxfb;");
+    return platforms + QStringLiteral("offscreen");
 }
 
 } // namespace
@@ -109,7 +141,9 @@ QString chooseDefaultPlatform() {
     The platform is chosen from the \c{-platform} command line option, then from
     the \c QT_QPA_PLATFORM environment variable, and otherwise it is \c windows on Windows,
     \c wasm in a browser (see \l{Nt on the Web}), \c xcb if \c DISPLAY is set, \c wayland (then \c offscreen) if only
-    \c WAYLAND_DISPLAY is set, and \c offscreen if neither is. A value may list platforms separated by semicolons,
+    \c WAYLAND_DISPLAY is set. With neither, on Linux it is \c eglfs when there is a DRM device, then \c linuxfb when
+    there is a framebuffer whose console no display server holds, and \c offscreen when neither starts (see
+    \l{Nt GUI on Embedded Linux}). A value may list platforms separated by semicolons,
     tried in turn, as in Qt. An unknown or unavailable platform aborts the program, as in Qt.
 
     The options that QGuiApplication reads are taken out of \c argc and \c argv, and so out of arguments(), as in
@@ -160,7 +194,8 @@ QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc
         if (env)
             name = QString::fromLocal8Bit(env);
     }
-    if (name.isEmpty())
+    const bool chosenByDefault = name.isEmpty();
+    if (chosenByDefault)
         name = chooseDefaultPlatform();
     g_state->styleHints = new QStyleHints;
     // As in Qt, the name may list platforms to try in turn ("wayland;xcb"); each may have options after a colon.
@@ -184,6 +219,10 @@ QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc
                      QtPrivate::availablePlatforms().join(QString::fromLatin1(", ")).toUtf8().constData());
         std::abort();
     }
+    if (chosenByDefault && g_state->platformName == QLatin1String("offscreen"))
+        std::fputs("Nt GUI: no display found (no DISPLAY or WAYLAND_DISPLAY, and no display device to take); using the "
+                   "offscreen platform\n",
+                   stderr);
     g_state->integration->initialize();
     QtPrivate::GuiAccess::setPlatformColorScheme(g_state->integration->colorScheme());
     QtPrivate::GuiAccess::applyDesktopSettings();

@@ -225,6 +225,13 @@ std::unique_ptr<Device> Device::open(QString *error) {
         QString why;
         if (device->pickOutput(config, &why)) {
             drmIoctl(fd, DRM_IOCTL_SET_MASTER, nullptr); // usually already master; fails harmlessly otherwise
+            // Only the master may set modes. Authenticating the magic 0 is refused with EACCES to anyone else (as
+            // libdrm's drmIsMaster() tests it): then a display server already shows this device.
+            drm_auth auth{};
+            if (drmIoctl(fd, DRM_IOCTL_AUTH_MAGIC, &auth) != 0 && errno == EACCES) {
+                lastError = QStringLiteral("%1: another program, such as a display server, is showing it").arg(path);
+                continue;
+            }
             return device;
         }
         lastError = QStringLiteral("%1: %2").arg(path, why);

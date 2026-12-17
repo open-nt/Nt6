@@ -142,8 +142,8 @@
 
     The platform is the value of the \c{-platform} command line option, or else of
     the \c QT_QPA_PLATFORM environment variable. Without either, Nt GUI uses
-    \c xcb when \c DISPLAY is set, \c wayland when only \c WAYLAND_DISPLAY is set, and \c offscreen otherwise,
-    with a message. As in Qt, the value can list several platforms separated by semicolons, as in
+    \c xcb when \c DISPLAY is set, \c wayland when only \c WAYLAND_DISPLAY is set, then the device's own
+    display (\c eglfs, then \c linuxfb), and \c offscreen otherwise, with a message. As in Qt, the value can list several platforms separated by semicolons, as in
     \c{"wayland;xcb"}, and the first one that starts is used.
 
     \section1 Painting Without a Window

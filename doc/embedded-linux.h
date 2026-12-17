@@ -30,6 +30,14 @@
     QT_QPA_PLATFORM="wayland;linuxfb" ./myapp   # the first one that works
     \endcode
 
+    Without \c{-platform} or \c QT_QPA_PLATFORM, and with neither \c DISPLAY nor \c WAYLAND_DISPLAY set, a
+    program on Linux takes the device's display itself: \c eglfs when there is a DRM device
+    (\c{/dev/dri/card*}), else \c linuxfb when there is a framebuffer and the console shows text, else
+    \c offscreen. \c eglfs without working EGL or GBM still shows the windows through DRM, drawn in memory, so a
+    GPU driver is not needed for it to start. Neither takes a display that a display server already shows:
+    \c eglfs refuses a DRM device it cannot be master of, and \c linuxfb is only chosen when the console is in
+    text mode and readable (\c{/dev/tty0}; name \c linuxfb yourself when the program may not read it).
+
     None of the three needs a library beyond the C library at build time: the framebuffer, DRM and input devices
     are read with their kernel interfaces, \c libgbm and EGL are loaded when the program starts, and the Wayland
     protocol is spoken directly. They are built on Linux unless \c NT_USE_LINUXFB, \c NT_USE_EGLFS or

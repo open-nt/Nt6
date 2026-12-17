@@ -101,7 +101,7 @@
 
     \section1 Platforms
 
-    Nt GUI has three platforms:
+    Nt GUI has these platforms on Linux:
 
     \list
     \li \c xcb talks to an X11 server, including XWayland on a Wayland desktop.
@@ -111,6 +111,9 @@
     \li \c ssd1322 shows the windows on an OLED panel with an SSD1322 controller,
         connected over SPI, through QSsd1322Display. It is built on Linux unless
         \c NT_USE_SSD1322 is off.
+    \li \c linuxfb and \c eglfs run one application full screen on a device with no window system, through the
+        framebuffer or DRM/KMS, with input from the evdev devices, and \c wayland is a client of a Wayland
+        compositor. See \l{Nt GUI on Embedded Linux}.
     \endlist
 
     The \c ssd1322 platform takes its settings as options after the name, separated by colons:
@@ -139,8 +142,10 @@
 
     The platform is the value of the \c{-platform} command line option, or else of
     the \c QT_QPA_PLATFORM environment variable. Without either, Nt GUI uses
-    \c xcb when \c DISPLAY is set, and \c offscreen otherwise, with a message. On Zephyr it uses
-    \c zephyr, the display that the devicetree chooses; see \l{Nt on Zephyr}.
+    \c xcb when \c DISPLAY is set, \c wayland when only \c WAYLAND_DISPLAY is set, then the device's own
+    display (\c eglfs, then \c linuxfb), and \c offscreen otherwise, with a message. On Zephyr it uses
+    \c zephyr, the display that the devicetree chooses; see \l{Nt on Zephyr}. As in Qt, the value can list
+    several platforms separated by semicolons, as in \c{"wayland;xcb"}, and the first one that starts is used.
 
     \section1 Painting Without a Window
 

@@ -13,6 +13,15 @@
 #ifdef NT_HAVE_SSD1322
 #include "platforms/ssd1322/qssd1322integration_p.h"
 #endif
+#ifdef NT_HAVE_LINUXFB
+#include "platforms/linuxfb/qlinuxfbintegration_p.h"
+#endif
+#ifdef NT_HAVE_EGLFS
+#include "platforms/eglfs/qeglfsintegration_p.h"
+#endif
+#ifdef NT_HAVE_WAYLAND_CLIENT
+#include "platforms/wayland/qwaylandclientintegration_p.h"
+#endif
 #ifdef NT_HAVE_ZEPHYR_DISPLAY
 #include "platforms/zephyr/qzephyrintegration_p.h"
 #endif
@@ -112,6 +121,15 @@ QStringList availablePlatforms() {
 #ifdef __ANDROID__
     names.append(QString::fromLatin1("android"));
 #endif
+#ifdef NT_HAVE_WAYLAND_CLIENT
+    names.append(QString::fromLatin1("wayland"));
+#endif
+#ifdef NT_HAVE_EGLFS
+    names.append(QString::fromLatin1("eglfs"));
+#endif
+#ifdef NT_HAVE_LINUXFB
+    names.append(QString::fromLatin1("linuxfb"));
+#endif
 #ifdef NT_HAVE_SSD1322
     names.append(QString::fromLatin1("ssd1322"));
 #endif
@@ -141,6 +159,19 @@ QPlatformIntegration *createPlatformIntegration(const QString &name, int &argc, 
 #ifdef NT_HAVE_SSD1322
     if (key == QString::fromLatin1("ssd1322"))
         return QSsd1322Integration::create(options);
+#endif
+#ifdef NT_HAVE_LINUXFB
+    if (key == QString::fromLatin1("linuxfb"))
+        return QLinuxFbIntegration::create(options);
+#endif
+#ifdef NT_HAVE_EGLFS
+    if (key == QString::fromLatin1("eglfs"))
+        return QEglFsIntegration::create(options);
+#endif
+#ifdef NT_HAVE_WAYLAND_CLIENT
+    // Qt's wayland-egl is the same platform: OpenGL there goes through the same windows.
+    if (key == QString::fromLatin1("wayland") || key == QString::fromLatin1("wayland-egl"))
+        return QtWaylandClientPrivate::Integration::create(options.split(QChar(','), Qt::SkipEmptyParts));
 #endif
 #ifdef NT_HAVE_ZEPHYR_DISPLAY
     if (key == QString::fromLatin1("zephyr"))

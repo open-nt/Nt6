@@ -1413,6 +1413,54 @@ if(NT_USE_SSD1322 AND TARGET NtGpio AND NOT NT_ANDROID AND NOT NT_WASM AND NOT N
     target_link_libraries(NtGui PRIVATE NtGpio)
 endif()
 
+# The platforms that own a whole screen without a window system, as on embedded Linux: linuxfb draws into the
+# framebuffer device (or a DRM/KMS display), eglfs shows OpenGL and the windows on a DRM/KMS display. Both read the
+# keyboards, mice and touch screens of evdev. They use the kernel's own interfaces and need no library to build;
+# eglfs loads libgbm and libEGL at run time for OpenGL.
+option(NT_USE_LINUXFB "Build the linuxfb platform of Nt GUI (the Linux framebuffer)" ON)
+option(NT_USE_EGLFS "Build the eglfs platform of Nt GUI (OpenGL on a DRM/KMS display)" ON)
+set(NT_HAVE_LINUXFB OFF)
+set(NT_HAVE_EGLFS OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT NT_ANDROID AND NOT NT_WASM)
+    if(NT_USE_LINUXFB)
+        set(NT_HAVE_LINUXFB ON)
+    endif()
+    if(NT_USE_EGLFS)
+        set(NT_HAVE_EGLFS ON)
+    endif()
+endif()
+if(NT_HAVE_LINUXFB OR NT_HAVE_EGLFS)
+    target_sources(NtGui PRIVATE
+        src/gui/platforms/evdev/qevdevinput.cpp
+        src/gui/platforms/fb/qfbintegration.cpp
+        src/gui/platforms/fb/qfbtty.cpp
+        src/gui/platforms/kms/qkmsdevice.cpp)
+endif()
+if(NT_HAVE_LINUXFB)
+    target_sources(NtGui PRIVATE src/gui/platforms/linuxfb/qlinuxfbintegration.cpp)
+    target_compile_definitions(NtGui PRIVATE NT_HAVE_LINUXFB)
+endif()
+if(NT_HAVE_EGLFS)
+    target_sources(NtGui PRIVATE src/gui/platforms/eglfs/qeglfsintegration.cpp)
+    target_compile_definitions(NtGui PRIVATE NT_HAVE_EGLFS)
+endif()
+
+# The wayland platform is a client of a Wayland compositor. It speaks the protocol itself and draws in shared memory,
+# so it needs neither libwayland nor xkbcommon to build or to run.
+option(NT_USE_WAYLAND_CLIENT "Build the wayland platform of Nt GUI (a Wayland client)" ON)
+set(NT_HAVE_WAYLAND_CLIENT OFF)
+if(NT_USE_WAYLAND_CLIENT AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT NT_ANDROID AND NOT NT_WASM)
+    set(NT_HAVE_WAYLAND_CLIENT ON)
+    target_sources(NtGui PRIVATE
+        src/gui/platforms/wayland/qwaylandclientintegration.cpp
+        src/gui/platforms/wayland/qwaylandclientwire.cpp)
+    target_compile_definitions(NtGui PRIVATE NT_HAVE_WAYLAND_CLIENT)
+endif()
+# The Linux key codes and the US layout, which evdev and Wayland keys share.
+if(NT_HAVE_LINUXFB OR NT_HAVE_EGLFS OR NT_HAVE_WAYLAND_CLIENT)
+    target_sources(NtGui PRIVATE src/gui/platforms/evdev/qevdevkeymap.cpp)
+endif()
+
 # The xcb platform talks to an X server (or XWayland); it is built when XCB is found.
 option(NT_USE_XCB "Build the xcb platform of Nt GUI" ON)
 set(NT_HAVE_XCB OFF)
@@ -3463,6 +3511,26 @@ if(NT_BUILD_TESTS)
         target_link_libraries(nt_gui_ssd1322_tests PRIVATE Nt::Gui Nt::Gpio)
         add_test(NAME nt_gui_ssd1322_tests COMMAND nt_gui_ssd1322_tests)
         nt_set_compile_options(nt_gui_ssd1322_tests)
+    endif()
+
+    # The linuxfb platform on a file in place of the framebuffer, with pipes in place of the input devices; and the
+    # keymap, device options, pixel formats and KMS configuration that linuxfb and eglfs share.
+    if(NT_HAVE_LINUXFB)
+        add_executable(nt_gui_linuxfb_tests tests/test_gui_linuxfb.cpp)
+        target_include_directories(nt_gui_linuxfb_tests PRIVATE src/gui)
+        target_link_libraries(nt_gui_linuxfb_tests PRIVATE Nt::Gui)
+        add_test(NAME nt_gui_linuxfb_tests COMMAND nt_gui_linuxfb_tests)
+        nt_set_compile_options(nt_gui_linuxfb_tests)
+    endif()
+
+    # The wayland platform against Nt Wayland Compositor: the test is the compositor and runs itself again as the
+    # client, so no display server is needed.
+    if(NT_HAVE_WAYLAND_CLIENT AND NT_HAVE_WAYLAND)
+        add_executable(nt_gui_wayland_tests tests/test_gui_wayland.cpp)
+        target_link_libraries(nt_gui_wayland_tests PRIVATE Nt::Gui Nt::WaylandCompositor)
+        add_test(NAME nt_gui_wayland_tests COMMAND nt_gui_wayland_tests)
+        set_tests_properties(nt_gui_wayland_tests PROPERTIES TIMEOUT 120)
+        nt_set_compile_options(nt_gui_wayland_tests)
     endif()
 
     # The widget tests run on the offscreen platform too, and play the window system with the private headers.

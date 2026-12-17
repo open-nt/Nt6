@@ -62,8 +62,9 @@ jobs:
           if [ ! -d zephyrproject/.west ]; then
               west init -m https://github.com/zephyrproject-rtos/zephyr --mr "$ZEPHYR_VERSION" zephyrproject
               # Only the modules that the two boards need.
-              west -z zephyrproject config manifest.project-filter -- '-.*,+cmsis,+cmsis_6,+hal_nxp,+littlefs,+mbedtls,+picolibc'
-              (cd zephyrproject && west update --narrow -o=--depth=1)
+              # west config writes the workspace's own settings, so it has to run inside the workspace.
+              (cd zephyrproject && west config manifest.project-filter -- '-.*,+cmsis,+cmsis_6,+hal_nxp,+littlefs,+mbedtls,+picolibc' && \
+                  west update --narrow -o=--depth=1)
           fi
           pip install -r zephyrproject/zephyr/scripts/requirements-base.txt
           echo "ZEPHYR_BASE=$GITHUB_WORKSPACE/zephyrproject/zephyr" >> "$GITHUB_ENV"

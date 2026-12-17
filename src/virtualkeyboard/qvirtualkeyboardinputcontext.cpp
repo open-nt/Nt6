@@ -123,6 +123,8 @@ void QVirtualKeyboardInputContextPrivate::update(Qt::InputMethodQueries queries)
         newAnchor = newCursor = 0;
         newAnchorRect = newCursorRect = QRectF();
     }
+    // A field that takes text after one that does not, both empty, differs in this alone: it starts a sentence.
+    const bool enabledChanged = nowEnabled != enabled;
     enabled = nowEnabled;
     const bool hintsChanged = newHints != hints;
     const bool textChanged = newSurrounding != surrounding;
@@ -154,7 +156,7 @@ void QVirtualKeyboardInputContextPrivate::update(Qt::InputMethodQueries queries)
         emit q->anchorRectangleChanged();
     if (cursorRectChanged)
         emit q->cursorRectangleChanged();
-    if (hintsChanged || textChanged || cursorChanged)
+    if (enabledChanged || hintsChanged || textChanged || cursorChanged)
         updateCase();
     if (textChanged || cursorChanged)
         engine->updateInputMethod();

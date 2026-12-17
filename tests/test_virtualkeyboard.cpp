@@ -16,6 +16,7 @@
 #include <QtWidgets/qboxlayout.h>
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qplaintextedit.h>
+#include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qwidget.h>
 
 #include "qpa/qwindowsysteminterface_p.h"
@@ -365,6 +366,41 @@ void testCustomInputMethod() {
     CHECK(engine->inputMethod() != &method);
 }
 
+// As on a touch screen: a button has the focus, a tap on a field gives it the focus and shows the keys, and taps on
+// the keys type into it.
+void testTapToFocus() {
+    auto *platform = static_cast<PlatformInputContext *>(QtPrivate::GuiAccess::inputContext());
+    QWidget window;
+    auto *layout = new QVBoxLayout(&window);
+    auto *button = new QPushButton(QStringLiteral("Press"));
+    auto *field = new QLineEdit;
+    layout->addWidget(button);
+    layout->addStretch();
+    layout->addWidget(field);
+    window.setGeometry(QGuiApplication::primaryScreen()->geometry());
+    window.show();
+    settle();
+    button->setFocus();
+    settle();
+    QWindow *handle = window.windowHandle();
+    const QPointF at = QPointF(field->mapTo(&window, field->rect().center()));
+    const QPointF global = at + QPointF(handle->geometry().topLeft());
+    QWindowSystemInterface::handleTouchEvent(handle, {QEventPoint(7, QEventPoint::Pressed, at, global)});
+    settle();
+    QWindowSystemInterface::handleTouchEvent(handle, {QEventPoint(7, QEventPoint::Released, at, global)});
+    settle();
+    CHECK(field->hasFocus());
+    Panel *panel = platform->panel();
+    CHECK(panel && panel->isVisible());
+    if (!panel)
+        return;
+    tap(panel, panel->keyRect(QStringLiteral("h")));
+    tap(panel, panel->keyRect(QStringLiteral("i")));
+    tap(panel, panel->keyRect(KeyKind::Space));
+    tap(panel, panel->keyRect(KeyKind::Backspace));
+    CHECK(field->text() == QStringLiteral("Hi"));
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -374,6 +410,7 @@ int main(int argc, char **argv) {
     testComposer();
     testLayouts();
     testKeyboard();
+    testTapToFocus();
     testCustomInputMethod();
     if (g_failures == 0)
         std::printf("All Nt Virtual Keyboard tests passed\n");

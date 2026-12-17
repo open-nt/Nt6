@@ -185,7 +185,7 @@ void MainWindow::createActions() {
                                                            {Qt::ColorScheme::Light, QStringLiteral("&Light")},
                                                            {Qt::ColorScheme::Dark, QStringLiteral("&Dark")}};
     for (const auto &[scheme, name] : schemes) {
-        QAction *action = appearance->addAction(name, this, [this, scheme] { setColorScheme(scheme); });
+        QAction *action = appearance->addAction(name, this, [this, s = scheme] { setColorScheme(s); });
         action->setCheckable(true);
         action->setData(schemeKey(scheme));
         m_schemes->addAction(action);

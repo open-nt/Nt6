@@ -99,6 +99,7 @@ struct QOpenGLContext::Data {
     void queryVersion();
     void freeDead();
     bool bindEmulated(QWindow *window);
+    void presentEmulated(QWindow *window);
     void deleteTarget(Target &t, bool current);
 };
 
@@ -157,6 +158,63 @@ void QOpenGLContext::Data::deleteTarget(Target &t, bool current) {
         d.egl->DestroySurface(d.display, t.pbuffer);
         t.pbuffer = nullptr;
     }
+}
+
+// Reads the frame that `window` rendered into its framebuffer object and gives it to the platform, for a platform
+// that shows such frames (linuxfb, eglfs without GBM, wayland).
+void QOpenGLContext::Data::presentEmulated(QWindow *window) {
+    const auto it = targets.find(window);
+    if (it == targets.end() || !it->second.fbo || it->second.size.isEmpty())
+        return;
+    const Target &t = it->second;
+    QOpenGLFunctions *f = functions.get();
+    GLint previous = 0;
+    f->glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+    GLuint readFrom = t.fbo;
+    GLuint resolveFbo = 0, resolveRb = 0;
+    if (t.samples > 0) {
+        using Blit = void(QOPENGLF_APIENTRYP)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield,
+                                              GLenum);
+        auto blit = reinterpret_cast<Blit>( // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+            egl::display().procAddress("glBlitFramebuffer", !es()));
+        if (blit) {
+            f->glGenFramebuffers(1, &resolveFbo);
+            f->glGenRenderbuffers(1, &resolveRb);
+            f->glBindRenderbuffer(GL_RENDERBUFFER, resolveRb);
+            f->glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, t.size.width(), t.size.height());
+            f->glBindRenderbuffer(GL_RENDERBUFFER, 0);
+            f->glBindFramebuffer(GL_FRAMEBUFFER, resolveFbo);
+            f->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, resolveRb);
+            f->glBindFramebuffer(GL_READ_FRAMEBUFFER, t.fbo);
+            f->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolveFbo);
+            blit(0, 0, t.size.width(), t.size.height(), 0, 0, t.size.width(), t.size.height(), GL_COLOR_BUFFER_BIT,
+                 GL_NEAREST);
+            readFrom = resolveFbo;
+        }
+    }
+    f->glBindFramebuffer(GL_FRAMEBUFFER, readFrom);
+    const int w = t.size.width(), h = t.size.height();
+    std::vector<unsigned char> rgba(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u);
+    f->glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    f->glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    f->glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous));
+    if (resolveFbo) {
+        f->glDeleteFramebuffers(1, &resolveFbo);
+        f->glDeleteRenderbuffers(1, &resolveRb);
+    }
+    QImage frame(t.size, QImage::Format_ARGB32_Premultiplied);
+    for (int y = 0; y < h; ++y) {
+        // OpenGL's rows go up from the bottom.
+        const unsigned char *src = rgba.data() + static_cast<std::size_t>(h - 1 - y) * static_cast<std::size_t>(w) * 4u;
+        auto *dst = reinterpret_cast<QRgb *>(frame.scanLine(y)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        for (int x = 0; x < w; ++x, src += 4)
+            dst[x] = (static_cast<QRgb>(src[3]) << 24) | (static_cast<QRgb>(src[0]) << 16) |
+                     (static_cast<QRgb>(src[1]) << 8) | static_cast<QRgb>(src[2]);
+    }
+    const qreal dpr = window->devicePixelRatio() > 0 ? window->devicePixelRatio() : 1.0;
+    frame.setDevicePixelRatio(dpr);
+    if (QPlatformIntegration *integration = QtPrivate::GuiAccess::integration())
+        integration->presentOpenGLFrame(window, frame);
 }
 
 // Makes the framebuffer object of `window` (created or resized to the window) the target of drawing.
@@ -581,11 +639,16 @@ void QOpenGLContext::swapBuffers(QSurface *surface) {
             eglSurface = it->second;
     }
     const egl::Display &d = egl::display();
+    QPlatformIntegration *integration = QtPrivate::GuiAccess::integration();
     if (eglSurface) {
         d.egl->SwapBuffers(d.display, eglSurface);
+        if (integration && surface->surfaceClass() == QSurface::Window)
+            integration->windowSurfaceSwapped(static_cast<QWindow *>(surface));
         checkQueuedEvents();
     } else if (m_d->functions) {
         m_d->functions->glFlush();
+        if (integration && integration->showsOpenGLFrames() && surface->surfaceClass() == QSurface::Window)
+            m_d->presentEmulated(static_cast<QWindow *>(surface));
     }
 }
 

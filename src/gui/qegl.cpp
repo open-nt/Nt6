@@ -165,6 +165,12 @@ void initialize(Display *d) {
         } else if (native.platform == PLATFORM_SURFACELESS_MESA) {
             if (void *device = firstDevice(*egl))
                 tryDisplay(PLATFORM_DEVICE_EXT, device);
+        } else if (native.platform == PLATFORM_GBM_KHR) {
+            // A KMS device that the EGL library cannot drive: render without a window system, into framebuffer
+            // objects whose frames the platform shows (QPlatformIntegration::presentOpenGLFrame()).
+            if (!tryDisplay(PLATFORM_SURFACELESS_MESA, nullptr))
+                if (void *device = firstDevice(*egl))
+                    tryDisplay(PLATFORM_DEVICE_EXT, device);
         }
     }
     if (!d->display) {

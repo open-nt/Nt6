@@ -13,6 +13,12 @@
 #ifdef NT_HAVE_SSD1322
 #include "platforms/ssd1322/qssd1322integration_p.h"
 #endif
+#ifdef NT_HAVE_LINUXFB
+#include "platforms/linuxfb/qlinuxfbintegration_p.h"
+#endif
+#ifdef NT_HAVE_EGLFS
+#include "platforms/eglfs/qeglfsintegration_p.h"
+#endif
 #ifdef __ANDROID__
 #include "platforms/android/qandroidintegration_p.h"
 #endif
@@ -105,6 +111,12 @@ QStringList availablePlatforms() {
 #ifdef __ANDROID__
     names.append(QString::fromLatin1("android"));
 #endif
+#ifdef NT_HAVE_EGLFS
+    names.append(QString::fromLatin1("eglfs"));
+#endif
+#ifdef NT_HAVE_LINUXFB
+    names.append(QString::fromLatin1("linuxfb"));
+#endif
 #ifdef NT_HAVE_SSD1322
     names.append(QString::fromLatin1("ssd1322"));
 #endif
@@ -134,6 +146,14 @@ QPlatformIntegration *createPlatformIntegration(const QString &name, int &argc, 
 #ifdef NT_HAVE_SSD1322
     if (key == QString::fromLatin1("ssd1322"))
         return QSsd1322Integration::create(options);
+#endif
+#ifdef NT_HAVE_LINUXFB
+    if (key == QString::fromLatin1("linuxfb"))
+        return QLinuxFbIntegration::create(options);
+#endif
+#ifdef NT_HAVE_EGLFS
+    if (key == QString::fromLatin1("eglfs"))
+        return QEglFsIntegration::create(options);
 #endif
 #ifdef __ANDROID__
     if (key == QString::fromLatin1("android"))

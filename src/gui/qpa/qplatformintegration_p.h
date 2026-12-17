@@ -18,6 +18,7 @@ struct QEglNativePlatform {
     bool windowSurfaces = false; // windows get EGL window surfaces; otherwise each renders into a framebuffer object
     unsigned visualId = 0;       // the native visual of the windows, which the EGL config must match; 0 for any
 };
+class QImage;
 class QPlatformClipboard;
 class QPlatformWindow;
 class QPalette;
@@ -101,6 +102,19 @@ public:
     // swap of buffers does. The EGL library can read events from the connection into the platform's own queue,
     // where no socket notifier sees them; the platform makes sure that they are handled.
     virtual void checkQueuedEvents() {}
+    // Called after eglSwapBuffers() on the EGL window surface of `window`, on the thread that swapped: eglfs puts
+    // the new buffer on the screen here.
+    virtual void windowSurfaceSwapped(QWindow *window) { (void)window; }
+    // Whether the platform shows the frames of OpenGL windows that have no EGL window surface and render into a
+    // framebuffer object (see QEglNativePlatform::windowSurfaces). QOpenGLContext::swapBuffers() then reads each frame
+    // back and passes it to presentOpenGLFrame(), on the thread of the context. The default does neither, so a
+    // platform that only keeps frames for tests (offscreen) pays nothing.
+    virtual bool showsOpenGLFrames() const { return false; }
+    // `frame` is the latest frame of `window`, ARGB32 premultiplied, with the device pixel ratio of the window.
+    virtual void presentOpenGLFrame(QWindow *window, const QImage &frame) {
+        (void)window;
+        (void)frame;
+    }
     // The clipboard of the platform: by default one that keeps the data in the process.
     virtual QPlatformClipboard *clipboard() const;
     // Whether the platform has an input panel (an on-screen keyboard), and shows or hides it. A widget that takes

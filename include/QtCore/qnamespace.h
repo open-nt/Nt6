@@ -516,6 +516,19 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(Modifiers)
     \value Key_Z The Z key.
     \value Key_Menu The Menu key, which opens a context menu.
     \value Key_Back The Back key of a browser, remote control or gamepad.
+    \value Key_Forward The Forward key of a browser or remote control.
+    \value Key_VolumeDown The key that turns the volume down.
+    \value Key_VolumeMute The key that mutes the sound.
+    \value Key_VolumeUp The key that turns the volume up.
+    \value Key_MediaPlay The Play key of a media player.
+    \value Key_MediaStop The Stop key of a media player.
+    \value Key_MediaPrevious The key that goes to the previous track.
+    \value Key_MediaNext The key that goes to the next track.
+    \value Key_MediaTogglePlayPause The key that plays or pauses.
+    \value Key_MonBrightnessUp The key that makes the screen brighter.
+    \value Key_MonBrightnessDown The key that makes the screen darker.
+    \value Key_PowerOff The power key.
+    \value Key_Sleep The sleep key.
     \value Key_Plus The + key.
     \value Key_Comma The , key.
     \value Key_Minus The - key.
@@ -587,6 +600,19 @@ enum Key {
     Key_F35 = 0x01000052,
     Key_Menu = 0x01000055,
     Key_Back = 0x01000061,
+    Key_Forward = 0x01000062,
+    Key_VolumeDown = 0x01000070,
+    Key_VolumeMute = 0x01000071,
+    Key_VolumeUp = 0x01000072,
+    Key_MediaPlay = 0x01000080,
+    Key_MediaStop = 0x01000081,
+    Key_MediaPrevious = 0x01000082,
+    Key_MediaNext = 0x01000083,
+    Key_MediaTogglePlayPause = 0x01000085,
+    Key_MonBrightnessUp = 0x010000b2,
+    Key_MonBrightnessDown = 0x010000b3,
+    Key_PowerOff = 0x010000b7,
+    Key_Sleep = 0x01020004,
     Key_Space = 0x20,
     Key_Exclam = 0x21,
     Key_QuoteDbl = 0x22,

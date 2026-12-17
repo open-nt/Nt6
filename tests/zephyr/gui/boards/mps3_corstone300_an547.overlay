@@ -1,0 +1,30 @@
+/* MIT License - see LICENSE */
+
+/* The program is too large for the 512 KB of ITCM that the board runs from, so it runs from the DDR that QEMU gives
+ * the AN547 (run.sh starts it there). The display is held in RAM.
+ */
+/ {
+	chosen {
+		zephyr,flash = &nt_code;
+		zephyr,sram = &nt_ram;
+		zephyr,display = &ram_display;
+	};
+
+	nt_code: memory@60000000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x60000000 DT_SIZE_M(16)>;
+		zephyr,memory-region = "NT_CODE";
+	};
+
+	nt_ram: memory@61000000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x61000000 DT_SIZE_M(64)>;
+		zephyr,memory-region = "NT_RAM";
+	};
+
+	ram_display: display {
+		compatible = "nt,ram-display";
+		width = <640>;
+		height = <480>;
+	};
+};

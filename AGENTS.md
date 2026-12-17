@@ -14,7 +14,7 @@ Everything in the libraries and tools is MIT licensed, with one exception that i
 material under other licenses, as published, with its `LICENSE` and a `README.md` that says where it comes from.
 `third_party/material-symbols` (Google's icons, Apache-2.0) is compiled only into `NtMaterialSymbols`. Do not make
 another library or tool use it, do not copy its files into `src/` or `include/` (whose files say they are MIT), and
-keep it in its own CMake component and packages (`nt6-material-symbols`). `third_party/sqlite` (the SQLite amalgamation, public domain) is compiled into `NtSql` as the SQLite of `QSQLITE` when the system has none and always on Android; see its `README.md`. `third_party/simple-icons` (Simple Icons logos, CC0; the logos are trademarks of their owners, approved 2026-12-03) is compiled only into `NtBrandIcons` (`nt6-brand-icons`) and its font `NtBrands.ttf`; the same rules as for Material Symbols. `third_party/fontawesome-free` (Font Awesome Free 7, fonts SIL OFL 1.1, icons CC BY 4.0, approved 2026-12-03) is compiled only into `NtFontAwesome` (`nt6-fontawesome`); keep the fonts unmodified. `assets/icons` (Nt Icons, MIT) is drawn for Nt, except the icons that follow Lucide's strokes (ISC, about 240, listed in `assets/icons/NOTICE.md`); `assets/icons/NOTICE.md` has the notice and is installed with the development files. `third_party/icon-packs` (Lucide ISC, Material Design Icons Apache-2.0, Phosphor, Tabler, Eva, Simple Line and Bootstrap Icons MIT, Codicons CC-BY-4.0; approved 2026-12-03 with "add more high value fonts") is compiled only into `NtIconPacks` (`nt6-icon-packs`). `third_party/noto-sans` (Noto Sans, Noto Sans Bold and Noto Sans Mono, SIL OFL 1.1, approved 2026-12-05 with the FreeType port of Emscripten) is embedded only into WebAssembly builds of `NtGui`; keep the fonts unmodified. `third_party/os-logos` (the Tux, Windows 11, Android robot and Zephyr logos, from Wikimedia Commons and the Zephyr repository; attribution licenses, Apache-2.0 and trademarks, approved 2026-12-07 with "look for real logos to use add to third party") is used only by the landing page in `site/`, which `packaging/docs-site.sh` copies them to; keep the files unmodified and the credits in the page footer. `third_party/flag-emblems` (flags from Wikimedia Commons, public domain except the flag of Oman, Open Government Licence - Oman 1.0) is compiled only into `NtFlags`; keep the files unmodified. New third-party material needs the user's
+keep it in its own CMake component and packages (`nt6-material-symbols`). `third_party/sqlite` (the SQLite amalgamation, public domain) is compiled into `NtSql` as the SQLite of `QSQLITE` when the system has none and always on Android; see its `README.md`. `third_party/simple-icons` (Simple Icons logos, CC0; the logos are trademarks of their owners, approved 2026-12-03) is compiled only into `NtBrandIcons` (`nt6-brand-icons`) and its font `NtBrands.ttf`; the same rules as for Material Symbols. `third_party/fontawesome-free` (Font Awesome Free 7, fonts SIL OFL 1.1, icons CC BY 4.0, approved 2026-12-03) is compiled only into `NtFontAwesome` (`nt6-fontawesome`); keep the fonts unmodified. `assets/icons` (Nt Icons, MIT) is drawn for Nt, except the icons that follow Lucide's strokes (ISC, about 240, listed in `assets/icons/NOTICE.md`); `assets/icons/NOTICE.md` has the notice and is installed with the development files. `third_party/icon-packs` (Lucide ISC, Material Design Icons Apache-2.0, Phosphor, Tabler, Eva, Simple Line and Bootstrap Icons MIT, Codicons CC-BY-4.0; approved 2026-12-03 with "add more high value fonts") is compiled only into `NtIconPacks` (`nt6-icon-packs`). `third_party/noto-sans` (Noto Sans, Noto Sans Bold and Noto Sans Mono, SIL OFL 1.1, approved 2026-12-05 with the FreeType port of Emscripten) is embedded only into WebAssembly builds of `NtGui` and, with `CONFIG_NT_GUI_NOTO_SANS`, Zephyr builds of it; keep the fonts unmodified. `third_party/os-logos` (the Tux, Windows 11, Android robot and Zephyr logos, from Wikimedia Commons and the Zephyr repository; attribution licenses, Apache-2.0 and trademarks, approved 2026-12-07 with "look for real logos to use add to third party") is used only by the landing page in `site/`, which `packaging/docs-site.sh` copies them to; keep the files unmodified and the credits in the page footer. `third_party/flag-emblems` (flags from Wikimedia Commons, public domain except the flag of Oman, Open Government Licence - Oman 1.0) is compiled only into `NtFlags`; keep the files unmodified. New third-party material needs the user's
 approval first.
 
 ## Platform support
@@ -25,7 +25,7 @@ Nt should be cross-platform, targeting:
 - Android
 - Windows
 - macOS (OSX)
-- Zephyr (Nt Core and Nt Network only, headless; see `doc/zephyr.h`)
+- Zephyr (Nt Core and Nt Network, and Nt GUI and Nt Widgets on a board's display; see `doc/zephyr.h`)
 - The web (WebAssembly, Nt Core and Nt GUI; see `doc/wasm.h`)
 
 **Linux first, portability later.** Develop and validate on Linux now. Don't
@@ -72,7 +72,7 @@ build `tests/wasm` (see its `CMakeLists.txt`); `.github/workflows/wasm.yml` does
 ## Zephyr
 
 `zephyr/` makes the repository a Zephyr module; `CONFIG_NT` builds with `NT_ZEPHYR=ON`, which
-keeps only Nt Core and Nt Network and drops the classes listed in `doc/zephyr.h`. Zephyr-only code
+keeps Nt Core and Nt Network, and the modules that their `CONFIG_NT_*` options turn on, and drops the classes listed in `doc/zephyr.h`. The GUI platform is `src/gui/platforms/zephyr/`; what it does to pixels, touches and keys is in `qzephyrdisplay_p.h`, which needs no Zephyr and is tested on the host (`tests/test_zephyr_display.cpp`). Zephyr-only code
 lives in `src/zephyr/`. Two headers are force-included there instead of scattering `#ifdef`s:
 `include/QtCore/qstdthreads_zephyr_p.h` (the `std::mutex` family, which the Zephyr SDK's libstdc++
 lacks) and `src/zephyr/ntposix_zephyr_p.h` (POSIX functions Zephyr lacks). Do not use
@@ -80,7 +80,7 @@ lacks) and `src/zephyr/ntposix_zephyr_p.h` (POSIX functions Zephyr lacks). Do no
 `QtPrivate::startDetachedThread()` or QThread. `./check.sh` does not build for Zephyr; after touching
 platform code, build `zephyr/hello` of the examples repository (github.com/open-nt/nt6-examples, checked out
 next to Nt) with west (e.g. `-b mimxrt1170_evk/mimxrt1176/cm7`) and run `zephyr/qemu`
-(`west build -b mps2/an385 zephyr/qemu -t run -- -DNT_ROOT=$PWD/../Nt`), which must print `Nt sample: PASS`. A cross build gets `ntmoc`/`ntrcc` from `cmake/NtHostTools.cmake`.
+(`west build -b mps2/an385 zephyr/qemu -t run -- -DNT_ROOT=$PWD/../Nt`), which must print `Nt sample: PASS`. After touching Nt GUI or Nt Widgets for Zephyr, also build `tests/zephyr/gui` for `mps3/corstone300/an547` and run it with `tests/zephyr/gui/run.sh`, which must print `Nt GUI on Zephyr: PASS`. A cross build gets `ntmoc`/`ntrcc` from `cmake/NtHostTools.cmake`.
 
 ## Before every commit: `./check.sh`
 

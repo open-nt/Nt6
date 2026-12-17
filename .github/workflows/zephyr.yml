@@ -1,0 +1,92 @@
+# Builds Nt's GUI and widgets for Zephyr with the Zephyr SDK: runs the GUI test (tests/zephyr/gui) on an emulated
+# Cortex-M55 board in QEMU, where it draws on a display held in RAM and is touched, typed on and clicked through
+# Zephyr's input subsystem, and builds the widgets demo (tests/zephyr/gui_demo) for the i.MX RT1170 evaluation kit with
+# NXP's MIPI panel, which no runner can show.
+name: Zephyr
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ZEPHYR_VERSION: v4.5.0
+  ZEPHYR_SDK_VERSION: 1.0.1
+
+jobs:
+  zephyr:
+    name: GUI on Zephyr (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: QEMU mps3/corstone300/an547
+            board: mps3/corstone300/an547
+            app: tests/zephyr/gui
+            args: ""
+            run: true
+          - name: i.MX RT1170 EVK with RK055HDMIPI4MA0
+            board: mimxrt1170_evk/mimxrt1176/cm7
+            app: tests/zephyr/gui_demo
+            args: --shield rk055hdmipi4ma0
+            run: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: nt
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build qemu-system-arm python3-venv
+          python3 -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/venv/bin/pip" install west
+
+      - name: Cache Zephyr and its SDK
+        uses: actions/cache@v4
+        with:
+          path: |
+            zephyrproject
+            zephyr-sdk-${{ env.ZEPHYR_SDK_VERSION }}
+          key: zephyr-${{ env.ZEPHYR_VERSION }}-sdk-${{ env.ZEPHYR_SDK_VERSION }}-arm-1
+
+      - name: Fetch Zephyr
+        run: |
+          if [ ! -d zephyrproject/.west ]; then
+              west init -m https://github.com/zephyrproject-rtos/zephyr --mr "$ZEPHYR_VERSION" zephyrproject
+              # Only the modules that the two boards need.
+              # west config writes the workspace's own settings, so it has to run inside the workspace.
+              (cd zephyrproject && west config manifest.project-filter -- '-.*,+cmsis,+cmsis_6,+hal_nxp,+littlefs,+mbedtls,+picolibc' && \
+                  west update --narrow -o=--depth=1)
+          fi
+          pip install -r zephyrproject/zephyr/scripts/requirements-base.txt
+          echo "ZEPHYR_BASE=$GITHUB_WORKSPACE/zephyrproject/zephyr" >> "$GITHUB_ENV"
+
+      - name: Fetch the Zephyr SDK
+        run: |
+          sdk="zephyr-sdk-$ZEPHYR_SDK_VERSION"
+          url="https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$ZEPHYR_SDK_VERSION"
+          if [ ! -d "$sdk/gnu/arm-zephyr-eabi" ]; then
+              curl -fsSL "$url/${sdk}_linux-x86_64_minimal.tar.xz" | tar xJ
+              mkdir -p "$sdk/gnu"
+              curl -fsSL "$url/toolchain_gnu_linux-x86_64_arm-zephyr-eabi.tar.xz" | tar xJ -C "$sdk/gnu"
+          fi
+          "$sdk/setup.sh" -c
+
+      - name: Build
+        run: |
+          cd zephyrproject
+          # shellcheck disable=SC2086
+          west build -p -b "${{ matrix.board }}" ${{ matrix.args }} -d "$GITHUB_WORKSPACE/build" \
+              "$GITHUB_WORKSPACE/nt/${{ matrix.app }}"
+
+      - name: Run in QEMU
+        if: matrix.run
+        run: nt/tests/zephyr/gui/run.sh build 300

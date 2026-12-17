@@ -30,7 +30,7 @@
 - **Built module by module.** More than 50 modules, among them `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt PDF`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt Location` (geocoding, routing and a map widget), `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Installer`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test`; [Status](#status) lists what each one has and what is missing.
 - **Checked on every commit.** Tests run under AddressSanitizer, UBSan and ThreadSanitizer, and release packages carry SLSA level 3 provenance.
 
-Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android), [Windows](#windows), the web ([WebAssembly](https://open-nt.github.io/Nt6/nt-wasm.html), Core and GUI) and, headless, [Zephyr](#zephyr-embedded-headless) are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
+Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android), [Windows](#windows), the web ([WebAssembly](https://open-nt.github.io/Nt6/nt-wasm.html), Core and GUI) and [Zephyr](#zephyr-embedded-headless), headless or on a board's display, are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
 
 **[Documentation](https://open-nt.github.io/Nt6/)** · **[Install](https://open-nt.github.io/Nt6/install.html)** · **[Examples](https://open-nt.github.io/nt6-examples/)** · **[Contributing](CONTRIBUTING.md)** · **[Discussions](https://github.com/open-nt/Nt6/discussions)**
 
@@ -40,9 +40,10 @@ The same list, with each platform's guide, is on the [Supported Devices](https:/
 
 | Hardware | Platform | Status |
 |---|---|---|
-| **NXP MIMXRT1170-EVKB** (i.MX RT1176, revision B; `mimxrt1170_evk/mimxrt1176/cm7`) | Zephyr 4.5 | Primary embedded target. Runs Nt GPIO (the user LEDs `led0`/`led1` and button `sw0`, any pin as `gpio9:3`) and Nt Multimedia audio: headphones and a headset microphone on its WM8962 codec through `QAudioHeadset` (bias, gain, impedance matching, microphone and button sensing). Nt Core and Nt Network build for it, and Nt Tsn builds with gPTP on its ENET controller (the schedule is kept by the real-time thread, as Zephyr's driver offloads none of 802.1Qbv, 802.1Qav or launch time); Nt Tsn has not yet run on the board. See [Zephyr](#zephyr-embedded-headless) and [Using Nt Tsn](https://open-nt.github.io/Nt6/nt-tsn.html). |
+| **NXP MIMXRT1170-EVKB** (i.MX RT1176, revision B; `mimxrt1170_evk/mimxrt1176/cm7`) | Zephyr 4.5 | Primary embedded target. Runs Nt GPIO (the user LEDs `led0`/`led1` and button `sw0`, any pin as `gpio9:3`) and Nt Multimedia audio: headphones and a headset microphone on its WM8962 codec through `QAudioHeadset` (bias, gain, impedance matching, microphone and button sensing). Nt Core and Nt Network build for it, Nt GUI and Nt Widgets build for it with NXP's RK055HDMIPI4MA0 MIPI panel and its touch screen (not yet run on the panel), and Nt Tsn builds with gPTP on its ENET controller (the schedule is kept by the real-time thread, as Zephyr's driver offloads none of 802.1Qbv, 802.1Qav or launch time); Nt Tsn has not yet run on the board. See [Zephyr](#zephyr-embedded-headless) and [Using Nt Tsn](https://open-nt.github.io/Nt6/nt-tsn.html). |
 | NXP MIMXRT1170-EVK (revision A; `mimxrt1170_evk@A/mimxrt1176/cm7`) | Zephyr 4.5 | Nt Multimedia audio builds for its WM8960, untested, without `QAudioHeadset`. |
 | Arm MPS2 AN385 in QEMU (`mps2/an385`) | Zephyr 4.5 | Runs the self-checking [`zephyr/qemu`](https://github.com/open-nt/nt6-examples/tree/main/zephyr/qemu) sample, without audio. |
+| Arm MPS3 AN547 in QEMU (`mps3/corstone300/an547`) | Zephyr 4.5 | Runs the self-checking GUI test (`tests/zephyr/gui`): widgets on a display held in RAM, touched, typed on and clicked through Zephyr's input subsystem. |
 | **Generic Linux**: x86-64 and arm64 PCs and boards | Linux | All modules; audio through ALSA (and PipeWire or PulseAudio), cameras through Video4Linux2. Nt Tsn runs a gate schedule in software on any multi-queue network card, and in hardware on cards that offload it: Intel i210 (launch time, `TxTimeAssist`) and Intel i225 and i226 (the whole schedule, `FullOffload`). |
 | **NXP i.MX 95** (Cortex-A55) | Linux | The arm64 packages. Nt Tsn uses gPTP and offloads `taprio` and `cbs` to the ENETC ports and the NETC switch (`FullOffload`). Its Cortex-M cores, under Zephyr, can run 802.1Qbv on the NETC switch's DSA ports (`CONFIG_NET_QBV`). See [Using Nt Tsn](https://open-nt.github.io/Nt6/nt-tsn.html). |
 | **NVIDIA Jetson AGX Orin** | Linux (Ubuntu, arm64) | The arm64 packages and the snap. Nt Tsn uses gPTP on the MGBE (10GbE) port with linuxptp; its driver sets scheduled traffic through a private ioctl rather than tc, so Nt Tsn runs the schedule in software. |
@@ -442,7 +443,7 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::Icons Nt6::BrandIcons Nt6::F
 
 ### Platforms and tools
 
-- **Zephyr.** Nt Core, Nt Network, Nt HTTP Server, Nt Mqtt, Nt GPIO, Nt Serial Port, Nt Sensors, Nt SerialBus (CAN), the audio part of Nt Multimedia and Nt FM build as a Zephyr module for microcontrollers, headless; see [Zephyr](#zephyr-embedded-headless).
+- **Zephyr.** Nt Core, Nt Network, Nt HTTP Server, Nt Mqtt, Nt GPIO, Nt Serial Port, Nt Sensors, Nt SerialBus (CAN), the audio part of Nt Multimedia and Nt FM build as a Zephyr module for microcontrollers, and so do Nt GUI and Nt Widgets, which draw on the board's display; see [Zephyr](#zephyr-embedded-headless).
 - **Windows.** Nt Core, GUI, Widgets, Svg, Svg Widgets, Xml, Concurrent and Test cross build with MinGW-w64, with a `windows` platform for Nt GUI and the Fluent style (`windows11`), the look of Windows 11, which is the default there; tested on Windows and under Wine; see [Windows](#windows).
 - **The web.** Nt Core and Nt GUI build with Emscripten into WebAssembly, with a `wasm` platform that draws into a canvas and an event loop that yields to the browser; see [Nt on the web](https://open-nt.github.io/Nt6/nt-wasm.html).
 - **Android.** Projects written for Qt 6 build with the NDK into APKs with their `CMakeLists.txt` unchanged (`find_package(Qt6)`, `qt_add_executable()`); see [Android](#android).
@@ -994,6 +995,8 @@ With `CONFIG_NT_MULTIMEDIA=y` (and `CONFIG_I2S`, `CONFIG_AUDIO_CODEC`, `CONFIG_I
 ```sh
 west build -b mimxrt1170_evk/mimxrt1176/cm7 zephyr/headset -- -DNT_ROOT=/path/to/Nt -DCONFIG_APP_MIC_IMPEDANCE=150
 ```
+
+With `CONFIG_NT_GUI=y` (and `CONFIG_DISPLAY`, `CONFIG_INPUT`), `Nt::Gui` and `Nt::Widgets` draw on the display that the devicetree chooses as `zephyr,display`, with touches, keys and a mouse from Zephyr's input subsystem; dialogs sit over the window that fills the screen, as on Android. [`tests/zephyr/gui`](tests/zephyr/gui) checks it in QEMU, and [`tests/zephyr/gui_demo`](tests/zephyr/gui_demo) builds for the MIMXRT1170-EVKB with its MIPI panel (`--shield rk055hdmipi4ma0`); see [Nt on Zephyr](https://open-nt.github.io/Nt6/nt-zephyr.html).
 
 With `CONFIG_NT_SENSORS=y` (and `CONFIG_SENSOR`), `Nt::Sensors` reads the sensors that devicetree aliases such as `accel0` or `ambient-temp0` name; [`zephyr/sensors`](https://github.com/open-nt/nt6-examples/tree/main/zephyr/sensors) lists and reads them. The MIMXRT1170-EVKB itself has no such sensor, so add one on its Arduino header or I2C bus.
 

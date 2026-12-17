@@ -36,12 +36,13 @@ constexpr SpringSpec slowEffectsSpring{1.0, 800};
 
 // How many times slower than real time the springs run: 1, unless a test that runs under a sanitizer, which slows
 // everything else down several times over, slows them as much so that what it looks at part of the way is still there.
-inline std::atomic<double> motionSlowdown{1.0};
+// A float, as an eight-byte atomic needs a library that the toolchains of 32-bit Cortex-M lack.
+inline std::atomic<float> motionSlowdown{1.0F};
 
 // The time on `clock` in seconds, as the springs see it.
 inline double motionSeconds(const QElapsedTimer &clock) {
     return static_cast<double>(clock.nsecsElapsed()) * 1e-9 /
-           std::max(motionSlowdown.load(std::memory_order_relaxed), 1e-3);
+           std::max(static_cast<double>(motionSlowdown.load(std::memory_order_relaxed)), 1e-3);
 }
 
 // A damped harmonic oscillator on its way from a position and a velocity to a target, worked out in closed form.

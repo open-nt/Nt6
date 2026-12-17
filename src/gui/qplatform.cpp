@@ -13,6 +13,9 @@
 #ifdef NT_HAVE_SSD1322
 #include "platforms/ssd1322/qssd1322integration_p.h"
 #endif
+#ifdef NT_HAVE_ZEPHYR_DISPLAY
+#include "platforms/zephyr/qzephyrintegration_p.h"
+#endif
 #ifdef __ANDROID__
 #include "platforms/android/qandroidintegration_p.h"
 #endif
@@ -102,6 +105,10 @@ QStringList availablePlatforms() {
 #ifdef NT_HAVE_XCB
     names.append(QString::fromLatin1("xcb"));
 #endif
+#ifdef NT_HAVE_ZEPHYR_DISPLAY
+    if (QZephyrIntegration::hasDisplay())
+        names.append(QString::fromLatin1("zephyr"));
+#endif
 #ifdef __ANDROID__
     names.append(QString::fromLatin1("android"));
 #endif
@@ -134,6 +141,10 @@ QPlatformIntegration *createPlatformIntegration(const QString &name, int &argc, 
 #ifdef NT_HAVE_SSD1322
     if (key == QString::fromLatin1("ssd1322"))
         return QSsd1322Integration::create(options);
+#endif
+#ifdef NT_HAVE_ZEPHYR_DISPLAY
+    if (key == QString::fromLatin1("zephyr"))
+        return QZephyrIntegration::create();
 #endif
 #ifdef __ANDROID__
     if (key == QString::fromLatin1("android"))

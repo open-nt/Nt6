@@ -139,7 +139,8 @@
 
     The platform is the value of the \c{-platform} command line option, or else of
     the \c QT_QPA_PLATFORM environment variable. Without either, Nt GUI uses
-    \c xcb when \c DISPLAY is set, and \c offscreen otherwise, with a message.
+    \c xcb when \c DISPLAY is set, and \c offscreen otherwise, with a message. On Zephyr it uses
+    \c zephyr, the display that the devicetree chooses; see \l{Nt on Zephyr}.
 
     \section1 Painting Without a Window
 

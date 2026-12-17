@@ -68,6 +68,9 @@ QString chooseDefaultPlatform() {
     const QStringList names = QtPrivate::availablePlatforms();
     if (names.contains(QString::fromLatin1("android")))
         return QString::fromLatin1("android");
+    // Zephyr: the display of the devicetree, if it chooses one.
+    if (names.contains(QString::fromLatin1("zephyr")))
+        return QString::fromLatin1("zephyr");
     if (names.contains(QString::fromLatin1("windows")))
         return QString::fromLatin1("windows");
     if (names.contains(QString::fromLatin1("cocoa")))
@@ -77,8 +80,12 @@ QString chooseDefaultPlatform() {
     const bool haveDisplay = envSet("DISPLAY");
     if (haveDisplay && names.contains(QString::fromLatin1("xcb")))
         return QString::fromLatin1("xcb");
+#ifdef __ZEPHYR__
+    std::fputs("Nt GUI: the devicetree chooses no display (zephyr,display); using the offscreen platform\n", stderr);
+#else
     if (!haveDisplay)
         std::fputs("Nt GUI: no display found (DISPLAY is not set); using the offscreen platform\n", stderr);
+#endif
     return QString::fromLatin1("offscreen");
 }
 

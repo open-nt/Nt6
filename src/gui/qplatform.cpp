@@ -22,6 +22,9 @@
 #ifdef __EMSCRIPTEN__
 #include "platforms/wasm/qwasmintegration_p.h"
 #endif
+#if defined(__APPLE__) && defined(NT_HAVE_COCOA)
+#include "platforms/cocoa/qcocoaintegration_p.h"
+#endif
 
 #include <QtCore/qdebug.h>
 #include <QtCore/qmimedatabase.h>
@@ -93,6 +96,9 @@ QStringList availablePlatforms() {
 #ifdef _WIN32
     names.append(QString::fromLatin1("windows"));
 #endif
+#if defined(__APPLE__) && defined(NT_HAVE_COCOA)
+    names.append(QString::fromLatin1("cocoa"));
+#endif
 #ifdef NT_HAVE_XCB
     names.append(QString::fromLatin1("xcb"));
 #endif
@@ -116,6 +122,10 @@ QPlatformIntegration *createPlatformIntegration(const QString &name, int &argc, 
 #ifdef _WIN32
     if (key == QString::fromLatin1("windows"))
         return new QWindowsIntegration;
+#endif
+#if defined(__APPLE__) && defined(NT_HAVE_COCOA)
+    if (key == QString::fromLatin1("cocoa"))
+        return new QCocoaIntegration;
 #endif
 #ifdef __EMSCRIPTEN__
     if (key == QString::fromLatin1("wasm"))

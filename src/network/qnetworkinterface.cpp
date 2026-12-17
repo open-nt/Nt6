@@ -9,9 +9,15 @@
 #include <net/if.h>
 #else
 #include <ifaddrs.h>
+#ifdef __APPLE__
+// The link-layer addresses of BSD (AF_LINK) instead of Linux's packet sockets.
+#include <net/if_dl.h>
+#include <net/if_types.h>
+#else
 #include <linux/if_packet.h>
-#include <net/if.h>
 #include <net/if_arp.h>
+#endif
+#include <net/if.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -64,7 +70,11 @@ QHostAddress maskFromPrefix(int length, bool v6) {
 
 #ifndef __ZEPHYR__
 int interfaceMtu(const char *name) {
+#ifdef SOCK_CLOEXEC
     const int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+#else
+    const int fd = ::socket(AF_INET, SOCK_DGRAM, 0); // closed again at once
+#endif
     if (fd < 0)
         return 0;
     ifreq req = {};
@@ -74,10 +84,12 @@ int interfaceMtu(const char *name) {
     return mtu;
 }
 
+#ifndef __APPLE__
 bool isWireless(const QString &name) {
     struct stat st;
     return ::stat((QString("/sys/class/net/") + name + QString("/wireless")).toUtf8().constData(), &st) == 0;
 }
+#endif
 
 QNetworkInterface::InterfaceFlags toFlags(unsigned f) {
     QNetworkInterface::InterfaceFlags r;
@@ -391,6 +403,38 @@ QList<QNetworkInterface> QNetworkInterface::allInterfaces() {
         return result.last();
     };
 
+    // The type and hardware address of an interface, from its link-layer entry; false for any other entry.
+    const auto readLinkLayer = [](QNetworkInterface &i, const sockaddr *address) {
+        QString mac;
+#ifdef __APPLE__
+        if (address->sa_family != AF_LINK)
+            return false;
+        // macOS does not tell Wi-Fi from wired Ethernet here; both are of type IFT_ETHER.
+        const auto *dl = reinterpret_cast<const sockaddr_dl *>(address);
+        if (dl->sdl_type == IFT_ETHER && i.m_type == Unknown)
+            i.m_type = Ethernet;
+        const auto *bytes = reinterpret_cast<const unsigned char *>(LLADDR(dl));
+        for (int b = 0; b < dl->sdl_alen; ++b) {
+            char hex[4];
+            std::snprintf(hex, sizeof hex, b ? ":%02X" : "%02X", bytes[b]);
+            mac.append(QString::fromUtf8(hex));
+        }
+#else
+        if (address->sa_family != AF_PACKET)
+            return false;
+        const auto *ll = reinterpret_cast<const sockaddr_ll *>(address);
+        if (ll->sll_hatype == ARPHRD_ETHER && i.m_type == Unknown)
+            i.m_type = isWireless(i.m_name) ? Wifi : Ethernet;
+        for (int b = 0; b < ll->sll_halen; ++b) {
+            char hex[4];
+            std::snprintf(hex, sizeof hex, b ? ":%02X" : "%02X", ll->sll_addr[b]);
+            mac.append(QString::fromUtf8(hex));
+        }
+#endif
+        i.m_hardware = mac;
+        return true;
+    };
+
     for (ifaddrs *a = list; a; a = a->ifa_next) {
         QNetworkInterface &i = find(a->ifa_name);
         i.m_flags = toFlags(a->ifa_flags);
@@ -400,19 +444,10 @@ QList<QNetworkInterface> QNetworkInterface::allInterfaces() {
             i.m_type = Ppp;
         if (!a->ifa_addr)
             continue;
+        if (readLinkLayer(i, a->ifa_addr))
+            continue;
         const int family = a->ifa_addr->sa_family;
-        if (family == AF_PACKET) {
-            const auto *ll = reinterpret_cast<const sockaddr_ll *>(a->ifa_addr);
-            if (ll->sll_hatype == ARPHRD_ETHER && i.m_type == Unknown)
-                i.m_type = isWireless(i.m_name) ? Wifi : Ethernet;
-            QString mac;
-            for (int b = 0; b < ll->sll_halen; ++b) {
-                char hex[4];
-                std::snprintf(hex, sizeof hex, b ? ":%02X" : "%02X", ll->sll_addr[b]);
-                mac.append(QString::fromUtf8(hex));
-            }
-            i.m_hardware = mac;
-        } else if (family == AF_INET || family == AF_INET6) {
+        if (family == AF_INET || family == AF_INET6) {
             QNetworkAddressEntry entry;
             entry.setIp(toAddress(a->ifa_addr));
             entry.setNetmask(toAddress(a->ifa_netmask));

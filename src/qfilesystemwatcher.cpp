@@ -11,8 +11,8 @@
 
 #include <cerrno>
 #include <dirent.h>
-#if defined(__EMSCRIPTEN__) || defined(_WIN32)
-// The web and Windows have no inotify: inotify_init1() fails, so every path is polled.
+#if defined(__EMSCRIPTEN__) || defined(_WIN32) || defined(__APPLE__)
+// The web, Windows and macOS have no inotify: inotify_init1() fails, so every path is polled.
 #include <cstdint>
 struct inotify_event {
     int wd;

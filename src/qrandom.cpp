@@ -27,8 +27,9 @@ void systemBytes(void *out, std::size_t size) {
 #ifdef _WIN32
         const std::size_t chunk = size < 0x10000000u ? size : 0x10000000u;
         const ssize_t n = QtPrivate::windowsRandom(p, chunk) ? static_cast<ssize_t>(chunk) : -1;
-#elif defined(__ZEPHYR__)
-        // getentropy() fills at most 256 bytes at a time, from the entropy driver of the board.
+#elif defined(__ZEPHYR__) || defined(__APPLE__)
+        // getentropy() fills at most 256 bytes at a time: from the entropy driver of the board on Zephyr, from the
+        // kernel's generator on macOS, which has no getrandom().
         const std::size_t chunk = size < 256 ? size : 256;
         const ssize_t n = getentropy(p, chunk) == 0 ? static_cast<ssize_t>(chunk) : -1;
 #else

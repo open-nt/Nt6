@@ -41,7 +41,15 @@ else()
     set(NT_WASM OFF)
 endif()
 
-if(NT_WASM)
+# macOS builds Nt Core, Network, GUI with the cocoa platform, Widgets and the libraries they need, and the tools that
+# make app bundles and .dmg disk images. See doc/macos.h.
+if(APPLE AND NOT IOS)
+    set(NT_MACOS ON)
+else()
+    set(NT_MACOS OFF)
+endif()
+
+if(NT_WASM OR NT_MACOS)
     option(NT_BUILD_TESTS "Build tests" OFF)
 else()
     option(NT_BUILD_TESTS "Build tests" ${_nt_hosted})
@@ -286,6 +294,13 @@ else()
         # log: Nt Core writes its messages to logcat, so programs without Nt GUI need it too.
         target_link_libraries(NtCore PRIVATE android log)
     endif()
+    if(NT_MACOS)
+        # The paths of the executable and its app bundle. The header names the stat fields and limits of Linux as
+        # macOS spells them.
+        target_sources(NtCore PRIVATE src/macos/qmacospaths.cpp)
+        target_compile_options(NtCore PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/src/macos/ntposix_macos_p.h>")
+    endif()
     # QLibrary loads with dlopen(). QSharedMemory and QSystemSemaphore use POSIX shared memory and named
     # semaphores, which older C libraries keep in librt.
     target_link_libraries(NtCore PRIVATE ${CMAKE_DL_LIBS})
@@ -340,8 +355,14 @@ function(nt_link_compression target)
     if(NT_HAVE_ZSTD)
         target_compile_definitions(${target} PRIVATE NT_HAVE_ZSTD)
         target_include_directories(${target} SYSTEM PRIVATE ${NT_ZSTD_INCLUDE_DIRS})
-        target_link_directories(${target} PRIVATE ${NT_ZSTD_LIBRARY_DIRS})
-        target_link_libraries(${target} PRIVATE ${NT_ZSTD_LIBRARIES})
+        if(NT_MACOS)
+            # Homebrew's libraries are not where the linker looks, and the directory would not reach the programs
+            # that link a static NtCore: they get the full path.
+            target_link_libraries(${target} PRIVATE ${NT_ZSTD_LINK_LIBRARIES})
+        else()
+            target_link_directories(${target} PRIVATE ${NT_ZSTD_LIBRARY_DIRS})
+            target_link_libraries(${target} PRIVATE ${NT_ZSTD_LIBRARIES})
+        endif()
     endif()
 endfunction()
 nt_link_compression(NtCore)
@@ -449,7 +470,7 @@ nt_set_compile_options(NtNetwork)
 
 # Nt GPIO: GPIO lines, PWM, ADC, DAC, I2C and SPI. On Linux through the GPIO character device, sysfs
 # and /dev/i2c-N and /dev/spidevB.C; on Zephyr, when CONFIG_NT_GPIO is set, through its drivers.
-if(NOT WIN32 AND (NOT NT_ZEPHYR OR CONFIG_NT_GPIO))
+if(NOT WIN32 AND NOT NT_MACOS AND (NOT NT_ZEPHYR OR CONFIG_NT_GPIO))
 add_library(NtGpio
     src/gpio/qgpioline.cpp
     src/gpio/qperipheral.cpp
@@ -497,7 +518,7 @@ else()
     target_compile_definitions(NtGpio PRIVATE NT_HAVE_HW_EMULATOR)
 endif()
 nt_set_compile_options(NtGpio)
-endif() # NOT WIN32 AND (NOT NT_ZEPHYR OR CONFIG_NT_GPIO)
+endif() # NOT WIN32 AND NOT NT_MACOS AND (NOT NT_ZEPHYR OR CONFIG_NT_GPIO)
 
 # Nt SerialPort: POSIX terminals on Linux, and the UART drivers of Zephyr when CONFIG_NT_SERIALPORT asks.
 if(NOT NT_ANDROID AND (NOT NT_ZEPHYR OR CONFIG_NT_SERIALPORT))
@@ -1171,6 +1192,18 @@ if(WIN32)
     target_compile_definitions(NtGui PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
     target_link_libraries(NtGui PRIVATE user32 gdi32 dwmapi shcore advapi32)
 endif()
+if(NT_MACOS)
+    # The platform of macOS: AppKit windows, software rendering into the layers of their views, and the event loop
+    # waiting in AppKit. Objective-C++ with ARC. See doc/macos.h.
+    enable_language(OBJCXX)
+    target_sources(NtGui PRIVATE
+        src/gui/platforms/cocoa/qcocoaintegration.mm
+        src/gui/platforms/cocoa/qcocoawindow.mm)
+    target_compile_options(NtGui PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    target_compile_definitions(NtGui PRIVATE NT_HAVE_COCOA)
+    target_link_libraries(NtGui PRIVATE "-framework AppKit" "-framework QuartzCore" "-framework CoreGraphics"
+                                        "-framework CoreFoundation")
+endif()
 add_library(Nt::Gui ALIAS NtGui)
 add_library(Qt6::Gui ALIAS NtGui)
 target_include_directories(NtGui
@@ -1183,7 +1216,7 @@ target_include_directories(NtGui
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(NtGui PUBLIC NtCore)
-if(NOT WIN32 AND NOT NT_WASM)
+if(NOT WIN32 AND NOT NT_WASM AND NOT NT_MACOS)
     # The XDG desktop portal, which is reached over D-Bus.
     target_sources(NtGui PRIVATE src/gui/qdesktopportal.cpp)
     target_link_libraries(NtGui PRIVATE NtDBus)
@@ -1211,12 +1244,18 @@ if(NT_USE_FREETYPE AND NT_WASM)
     endforeach()
     set(NT_HAVE_FREETYPE ON)
     set(NT_FT_WASM ON)
-elseif(NT_USE_FREETYPE AND (NT_ANDROID OR WIN32))
-    # Windows has no FreeType or fontconfig of its own either; the fonts are the files in its font folders.
+elseif(NT_USE_FREETYPE AND (NT_ANDROID OR WIN32 OR NT_MACOS))
+    # Windows has no FreeType or fontconfig of its own either; the fonts are the files in its font folders. Neither has
+    # macOS, where a FreeType built here also keeps app bundles free of libraries from Homebrew.
     # Android has no FreeType for NDK code, and no fontconfig: FreeType is built from source, and the fonts are the
     # files in /system/fonts. NT_FREETYPE_SOURCE_DIR names a checkout or an unpacked release; without it the
     # release is downloaded.
-    set(NT_FREETYPE_SOURCE_DIR "" CACHE PATH "FreeType source to build for Android and Windows; downloaded when empty")
+    set(NT_FREETYPE_SOURCE_DIR "" CACHE PATH
+        "FreeType source to build for Android, macOS and Windows; downloaded when empty")
+    if(NT_MACOS)
+        # A zlib that FreeType finds on its own could be Homebrew's; FreeType's own copy reads compressed fonts.
+        set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
+    endif()
     include(FetchContent)
     set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
     set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
@@ -1275,8 +1314,12 @@ endif()
 if(NT_HAVE_JPEG)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_JPEG)
     target_include_directories(NtGui SYSTEM PRIVATE ${NT_JPEG_INCLUDE_DIRS})
-    target_link_directories(NtGui PRIVATE ${NT_JPEG_LIBRARY_DIRS})
-    target_link_libraries(NtGui PRIVATE ${NT_JPEG_LIBRARIES})
+    if(NT_MACOS) # as for libzstd: the full path of Homebrew's library
+        target_link_libraries(NtGui PRIVATE ${NT_JPEG_LINK_LIBRARIES})
+    else()
+        target_link_directories(NtGui PRIVATE ${NT_JPEG_LIBRARY_DIRS})
+        target_link_libraries(NtGui PRIVATE ${NT_JPEG_LIBRARIES})
+    endif()
 endif()
 if(NT_HAVE_ZLIB)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_ZLIB)
@@ -1297,7 +1340,7 @@ endif()
 # The xcb platform talks to an X server (or XWayland); it is built when XCB is found.
 option(NT_USE_XCB "Build the xcb platform of Nt GUI" ON)
 set(NT_HAVE_XCB OFF)
-if(NT_USE_XCB AND NOT CMAKE_CROSSCOMPILING)
+if(NT_USE_XCB AND NOT CMAKE_CROSSCOMPILING AND NOT NT_MACOS)
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
         pkg_check_modules(NT_XCB QUIET xcb)
@@ -1469,6 +1512,8 @@ target_include_directories(NtWidgets
 target_link_libraries(NtWidgets PUBLIC NtGui)
 if(WIN32)
     target_sources(NtWidgets PRIVATE src/windows/qsystemtrayicon_windows.cpp)
+elseif(NT_MACOS)
+    target_sources(NtWidgets PRIVATE src/macos/qsystemtrayicon_macos.cpp)
 else()
     target_sources(NtWidgets PRIVATE src/widgets/qsystemtrayicon.cpp)
     target_link_libraries(NtWidgets PRIVATE NtDBus)
@@ -2337,7 +2382,7 @@ set(NT_MOC_DEFINES)
 nt_moc_library(NtHttpServer include/QtHttpServer)
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_HTTPSERVER
 if(NOT NT_ZEPHYR)
-if(WIN32 OR NT_WASM)
+if(WIN32 OR NT_WASM OR NT_MACOS)
     nt_moc_library(NtGui include/QtGui) # src/gui/qpa only declares the desktop portal as a QObject
 else()
     nt_moc_library(NtGui include/QtGui src/gui/qpa)
@@ -2351,7 +2396,11 @@ nt_moc_library(NtPdfWidgets include/QtPdfWidgets)
 nt_moc_library(NtUiTools include/QtUiTools)
 nt_moc_library(NtDesigner include/QtDesigner)
 nt_enable_automoc(NtDesigner)
-nt_enable_automoc(ntdesigner)
+# On the case-insensitive file system of macOS the automoc targets of NtDesigner and ntdesigner would have the same
+# name; ntdesigner is not built there (see the end of this file).
+if(NOT NT_MACOS)
+    nt_enable_automoc(ntdesigner)
+endif()
 
 # The widgets of Nt's other modules go into the widget box when this build has the module
 foreach(_nt_dw SVG:NtSvgWidgets CHARTS:NtCharts MULTIMEDIA:NtMultimediaWidgets LOCATION:NtLocationWidgets
@@ -2750,6 +2799,16 @@ if(NOT NT_ZEPHYR AND NOT CMAKE_CROSSCOMPILING)
     nt_set_compile_options(ntsb)
 endif()
 
+# ntmacdeployqt: copies the libraries that an app bundle needs into it, signs it and makes a .dmg disk image of it, as
+# Qt's macdeployqt does. See doc/macos.h.
+if(NT_MACOS)
+    add_executable(ntmacdeployqt tools/ntmacdeployqt/main.cpp)
+    target_compile_definitions(ntmacdeployqt PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    target_link_libraries(ntmacdeployqt PRIVATE Nt::Core)
+    nt_set_compile_options(ntmacdeployqt)
+    add_executable(Nt::macdeployqt ALIAS ntmacdeployqt)
+endif()
+
 # The Windows port is at its first stage: only these libraries are ported. The others stay out of the default build,
 # so that building everything works. See doc/windows.h.
 if(WIN32)
@@ -2775,6 +2834,26 @@ if(NT_WASM)
             set_target_properties(${_nt_target} PROPERTIES EXCLUDE_FROM_ALL TRUE)
         endif()
     endforeach()
+endif()
+
+# The macOS port is at its first stage too: these libraries and tools are ported, and the others stay out of the
+# default build and the installation. The tests are the project in tests/macos. See doc/macos.h.
+if(NT_MACOS)
+    set(_nt_macos_targets NtCore NtNetwork NtGui NtWidgets NtConcurrent NtXml NtSvg NtSvgWidgets NtTest
+                          ntmoc ntrcc ntuic ntmacdeployqt)
+    get_property(_nt_all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_nt_target IN LISTS _nt_all_targets)
+        get_target_property(_nt_type ${_nt_target} TYPE)
+        if(_nt_type MATCHES "LIBRARY$|^EXECUTABLE$" AND NOT _nt_type STREQUAL "INTERFACE_LIBRARY"
+           AND NOT _nt_target IN_LIST _nt_macos_targets)
+            set_target_properties(${_nt_target} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+        endif()
+    endforeach()
+    if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+        include(GNUInstallDirs)
+        include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtInstall.cmake)
+    endif()
+    return()
 endif()
 
 # The rest is the documentation, the packages and the tests, none of which is cross built. A cross build for Android

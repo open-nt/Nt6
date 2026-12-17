@@ -1,0 +1,76 @@
+# Builds the macOS port (doc/macos.h) with the tests in tests/macos, runs them, and makes a .dmg of the "Nt Hello"
+# app bundle with ntmacdeployqt: the disk image is mounted, the bundle in it checked and its program started.
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS build, tests and .dmg
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          cmake -S tests/macos -B build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DNT_USE_JPEG=OFF
+          cmake --build build-macos -- -k 0 2>&1 | tee build.log; test "${PIPESTATUS[0]}" = 0
+          echo "warnings: $(grep -c "warning:" build.log)"
+
+      - name: Core test
+        run: build-macos/nt_macos_core_tests
+
+      - name: GUI test (offscreen)
+        run: |
+          cd build-macos
+          QT_QPA_PLATFORM=offscreen ./nt_macos_gui_tests
+          mv window.png window-offscreen.png
+
+      - name: GUI test (cocoa)
+        run: |
+          set -o pipefail
+          cd build-macos
+          ./nt_macos_gui_tests | tee gui.txt
+          grep -q "^platform: cocoa" gui.txt
+
+      - name: Make the .dmg
+        run: |
+          build-macos/nt/ntmacdeployqt "build-macos/Nt Hello.app" -dmg -verbose=2
+          ls -l build-macos/*.dmg
+
+      - name: Check the .dmg
+        run: |
+          set -e
+          hdiutil verify "build-macos/Nt Hello.dmg"
+          mount=$(mktemp -d)
+          hdiutil attach "build-macos/Nt Hello.dmg" -nobrowse -readonly -mountpoint "$mount"
+          ls -la "$mount"
+          test -d "$mount/Nt Hello.app"
+          test "$(readlink "$mount/Applications")" = /Applications
+          codesign --verify --deep --strict --verbose=2 "$mount/Nt Hello.app"
+          # Only libraries of macOS itself, or ones inside the bundle.
+          otool -L "$mount/Nt Hello.app/Contents/MacOS/Nt Hello" | tail -n +2 | tee libs.txt
+          ! grep -v -E '^\s+(/usr/lib/|/System/|@rpath/|@executable_path/)' libs.txt
+          # The program runs from the disk image, offscreen and in a window.
+          QT_QPA_PLATFORM=offscreen "$mount/Nt Hello.app/Contents/MacOS/Nt Hello" --self-test
+          "$mount/Nt Hello.app/Contents/MacOS/Nt Hello" --self-test | tee app.txt
+          grep -q "^platform cocoa: PASS" app.txt
+          hdiutil detach "$mount"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nt-macos
+          path: |
+            build.log
+            build-macos/window*.png
+            build-macos/screen.png
+            build-macos/*.dmg

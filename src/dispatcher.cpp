@@ -43,6 +43,8 @@ std::atomic<int> g_nextNotifierId{1};
 
 #ifndef _WIN32
 
+std::atomic<NativeWait> g_nativeWait{nullptr};
+
 // How much one poll() can wait for. Zephyr fixes it when the system is configured: CONFIG_ZVFS_POLL_MAX, only 3 by
 // default, counts the events the kernel waits for, and makes poll() fail with more. A descriptor takes one event
 // for each of POLLIN and POLLOUT that it is polled for (the latter for TCP sockets only, so counting it is safe),
@@ -151,6 +153,10 @@ int pollYielding(std::vector<pollfd> &fds, int timeoutMs) {
 #endif
 
 } // namespace
+
+#ifndef _WIN32
+void setNativeWait(NativeWait wait) { g_nativeWait.store(wait, std::memory_order_release); }
+#endif
 
 Dispatcher::Dispatcher() {
 #ifdef _WIN32
@@ -357,9 +363,8 @@ void Dispatcher::deliver(const Posted &p) {
 bool Dispatcher::process(bool wait, const std::atomic<bool> *stop, Clock::time_point until) {
     std::unique_lock<std::mutex> lk(m_);
     std::vector<int> ready; // notifier ids with fd activity
-#ifdef _WIN32
+    // Whether the wait delivered messages (Windows) or native events (a NativeWait) to the windows.
     bool dispatchedMessages = false;
-#endif
 
     for (;;) {
         if (wait && stop && stop->load())
@@ -443,7 +448,9 @@ bool Dispatcher::process(bool wait, const std::atomic<bool> *stop, Clock::time_p
             watches.push_back({slot, n.id, ev});
         }
 
-        const bool needPoll = wait || fds.size() > 1;
+        // A native wait also brings the events of the platform, so it runs on every pass.
+        const NativeWait nativeWait = g_nativeWait.load(std::memory_order_acquire);
+        const bool needPoll = wait || fds.size() > 1 || nativeWait;
         int r = 0;
         if (needPoll) {
             lk.unlock();
@@ -453,7 +460,9 @@ bool Dispatcher::process(bool wait, const std::atomic<bool> *stop, Clock::time_p
 #ifdef __EMSCRIPTEN__
             r = pollYielding(fds, timeout);
 #else
-            r = pollMany(fds, timeout);
+            bool dispatched = false;
+            r = nativeWait ? nativeWait(fds.data(), fds.size(), timeout, &dispatched) : pollMany(fds, timeout);
+            dispatchedMessages = dispatchedMessages || dispatched;
 #endif
             if (observer)
                 observer->awake();
@@ -484,6 +493,9 @@ bool Dispatcher::process(bool wait, const std::atomic<bool> *stop, Clock::time_p
                     ready.push_back(w.id);
             }
         }
+        // A handler of a native event may have quit the loop or posted events, so the caller gets to look.
+        if (dispatchedMessages)
+            break;
 #endif
         if (!wait)
             break;
@@ -498,11 +510,7 @@ bool Dispatcher::process(bool wait, const std::atomic<bool> *stop, Clock::time_p
         }
     }
 
-#ifdef _WIN32
     bool did = dispatchedMessages;
-#else
-    bool did = false;
-#endif
     const std::uint64_t maxSeq = seq_;
 
     for (int id : ready) {

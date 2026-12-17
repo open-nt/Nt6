@@ -77,8 +77,17 @@ bool ensureHigh(int &fd) {
 }
 
 bool makePipe(int fds[2]) {
+#ifdef __APPLE__
+    // macOS has no pipe2(). Another thread may fork between the two calls, but the descriptors close at its exec(),
+    // which every child of QProcess does at once.
+    if (::pipe(fds) != 0)
+        return false;
+    ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    ::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+#else
     if (::pipe2(fds, O_CLOEXEC) != 0)
         return false;
+#endif
     if (!ensureHigh(fds[0]) || !ensureHigh(fds[1])) {
         const int e = errno;
         ::close(fds[0]);
@@ -124,9 +133,19 @@ ssize_t writeNoSigpipe(int fd, const char *data, std::size_t size) {
     } while (n < 0 && errno == EINTR);
     const int e = errno;
     if (n < 0 && e == EPIPE && !wasPending) {
+#ifdef __APPLE__
+        // macOS has no sigtimedwait(): sigwait() takes the signal without waiting when it is pending.
+        sigemptyset(&pending);
+        sigpending(&pending);
+        if (sigismember(&pending, SIGPIPE) == 1) {
+            int taken = 0;
+            sigwait(&block, &taken);
+        }
+#else
         const timespec zero = {0, 0};
         while (::sigtimedwait(&block, nullptr, &zero) < 0 && errno == EINTR) {
         }
+#endif
     }
     pthread_sigmask(SIG_SETMASK, &previous, nullptr);
     errno = e;

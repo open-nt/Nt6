@@ -20,6 +20,9 @@
 #include "windows/qwindowspaths_p.h"
 #include "windows/ntposix_windows_p.h"
 #endif
+#ifdef __APPLE__
+#include "macos/qmacospaths_p.h"
+#endif
 
 /*
     Differences from Qt:
@@ -74,6 +77,15 @@ QString dataHome() { return g_testMode ? testHome("share") : localAppData("XDG_D
 QString configHome() { return g_testMode ? testHome("config") : localAppData("XDG_CONFIG_HOME", ""); }
 QString cacheHome() { return g_testMode ? testHome("cache") : localAppData("XDG_CACHE_HOME", "/cache"); }
 QString stateHome() { return g_testMode ? testHome("state") : localAppData("XDG_STATE_HOME", "/State"); }
+#elif defined(__APPLE__)
+// macOS keeps what a user's programs write under ~/Library, as Qt's locations do. The XDG variables still override
+// them.
+QString dataHome() {
+    return g_testMode ? testHome("share") : dirFromEnv("XDG_DATA_HOME", "Library/Application Support");
+}
+QString configHome() { return g_testMode ? testHome("config") : dirFromEnv("XDG_CONFIG_HOME", "Library/Preferences"); }
+QString cacheHome() { return g_testMode ? testHome("cache") : dirFromEnv("XDG_CACHE_HOME", "Library/Caches"); }
+QString stateHome() { return g_testMode ? testHome("state") : dirFromEnv("XDG_STATE_HOME", "Library/Preferences"); }
 #else
 QString dataHome() { return g_testMode ? testHome("share") : dirFromEnv("XDG_DATA_HOME", ".local/share"); }
 QString configHome() { return g_testMode ? testHome("config") : dirFromEnv("XDG_CONFIG_HOME", ".config"); }
@@ -97,6 +109,9 @@ QString appName() {
     if (module.isEmpty())
         return QCoreApplication::applicationName();
     return QFileInfo(module).completeBaseName();
+#elif defined(__APPLE__)
+    const QString path = QtPrivate::macExecutablePath();
+    return path.isEmpty() ? QCoreApplication::applicationName() : QFileInfo(path).fileName();
 #else
     char buf[4096];
     const ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
@@ -114,6 +129,13 @@ QString withApp(const QString &base) {
 // Looks up a key such as XDG_MUSIC_DIR in ~/.config/user-dirs.dirs.
 QString userDir(const char *key, const char *fallbackName) {
     const QString home = homeDir();
+#ifdef __APPLE__
+    // macOS has no user-dirs.dirs; the folders have fixed names in the home directory.
+    (void)key;
+    if (std::string(fallbackName) == "Videos")
+        fallbackName = "Movies";
+    return QDir::cleanPath(home + QChar(u'/') + QString::fromUtf8(fallbackName));
+#else
     QString result;
     std::ifstream in((configHome() + QString::fromUtf8("/user-dirs.dirs")).toStdString());
     std::string line;
@@ -136,6 +158,7 @@ QString userDir(const char *key, const char *fallbackName) {
     if (result.isEmpty() || result == home)
         result = QDir::cleanPath(home + QChar(u'/') + QString::fromUtf8(fallbackName));
     return result;
+#endif
 }
 
 QString runtimeDir() {
@@ -189,6 +212,10 @@ bool existsAsSpecified(const QString &path, QStandardPaths::LocateOptions option
     \c CONFIG_NT_HOME_PATH, where \c CONFIG_NT_STORAGE mounts LittleFS, and the
     application sub-directory is QCoreApplication::applicationName(). The
     system-wide locations do not exist. See \l{Nt on Zephyr}.
+
+    On macOS the user's locations are those of macOS below \c ~/Library, such as
+    \c{~/Library/Application Support}, unless the XDG variables name others.
+    See \l{Nt on macOS}.
     \enddifferences
 */
 
@@ -254,8 +281,15 @@ QString QStandardPaths::writableLocation(StandardLocation type) {
     case DownloadLocation: return userDir("XDG_DOWNLOAD_DIR", "Downloads");
     case PublicShareLocation: return userDir("XDG_PUBLICSHARE_DIR", "Public");
     case TemplatesLocation: return userDir("XDG_TEMPLATES_DIR", "Templates");
+#ifdef __APPLE__
+    case FontsLocation:
+        return homeDir() + QString::fromUtf8("/Library/Fonts");
+    case ApplicationsLocation:
+        return homeDir() + QString::fromUtf8("/Applications");
+#else
     case FontsLocation: return dataHome() + QString::fromUtf8("/fonts");
     case ApplicationsLocation: return dataHome() + QString::fromUtf8("/applications");
+#endif
     case TempLocation: return QDir::tempPath();
     case HomeLocation: return homeDir();
     case AppLocalDataLocation:

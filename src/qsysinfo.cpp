@@ -15,6 +15,9 @@
 #ifdef _WIN32
 #include "windows/ntposix_windows_p.h"
 #endif
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 
 namespace {
 
@@ -32,6 +35,17 @@ std::map<std::string, std::string> readOsRelease() {
     values["NAME"] = "Windows";
     values["VERSION_ID"] = product;
     values["PRETTY_NAME"] = "Windows " + product;
+    return values;
+#elif defined(__APPLE__)
+    // macOS has no os-release either; the kernel tells the version of the product ("15.3.1").
+    char version[64] = {};
+    std::size_t size = sizeof version - 1;
+    if (::sysctlbyname("kern.osproductversion", version, &size, nullptr, 0) != 0)
+        return values;
+    values["ID"] = "macos";
+    values["NAME"] = "macOS";
+    values["VERSION_ID"] = version;
+    values["PRETTY_NAME"] = std::string("macOS ") + version;
     return values;
 #else
     for (const char *path : {"/etc/os-release", "/usr/lib/os-release"}) {
@@ -304,7 +318,11 @@ QOperatingSystemVersion QOperatingSystemVersion::current() {
             break;
         parts[i] = n;
     }
+#ifdef __APPLE__
+    QOperatingSystemVersion v(MacOS, parts[0], parts[1], parts[2]);
+#else
     QOperatingSystemVersion v(Unknown, parts[0], parts[1], parts[2]);
+#endif
     v.m_name = osReleaseValue("NAME");
     if (v.m_name.isEmpty())
         v.m_name = QStringLiteral("Linux");

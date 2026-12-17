@@ -256,6 +256,7 @@ private:
     qreal m_tabStop = 80;
     bool m_selecting = false;
     bool m_laying = false;
+    bool m_richScrollBars = false; // QTextEdit shows rich text and sets the scroll bars from its document
     bool m_layAgain = false;
     int m_scrollPosition = -1;
     bool m_undoAvailable = false;

@@ -1125,6 +1125,10 @@ add_library(NtGui
     src/gui/qtextdocument.cpp
     src/gui/qtextformat.cpp
     src/gui/qtextmarkdown.cpp
+    src/gui/qmermaid.cpp
+    src/gui/qdiagram.cpp
+    src/gui/qmathtex.cpp
+    src/gui/qsvgbob.cpp
     src/gui/qtextlayout.cpp
     src/gui/qtextlayout_api.cpp
     src/gui/qtransform.cpp
@@ -2520,6 +2524,32 @@ if(TARGET NtWidgets AND TARGET NtTsn AND NOT NT_ZEPHYR)
     endif()
 endif()
 
+# ntmarkdown: the Markdown Viewer, a tab for each Markdown document (QTextBrowser, with Mermaid diagrams) and the files
+# of the last session opened again. Its guide, which shows what it draws, is compiled in. Its window is tested too.
+if(TARGET NtWidgets AND TARGET NtSvg AND NOT NT_ZEPHYR)
+    set(NT_MARKDOWN_APP_SOURCES tools/ntmarkdown/mainwindow.cpp)
+    add_executable(ntmarkdown tools/ntmarkdown/main.cpp ${NT_MARKDOWN_APP_SOURCES})
+    target_include_directories(ntmarkdown PRIVATE tools/ntmarkdown tools/common)
+    target_compile_definitions(ntmarkdown PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    target_link_libraries(ntmarkdown PRIVATE NtWidgets NtSvg)
+    nt_add_tool_logo(ntmarkdown ICON ntmarkdown)
+    nt_add_resources(ntmarkdown ntmarkdownguide PREFIX /ntmarkdown/guide
+        BASE ${CMAKE_CURRENT_SOURCE_DIR}/tools/ntmarkdown/guide FILES ${CMAKE_CURRENT_SOURCE_DIR}/tools/ntmarkdown/guide/guide.md)
+    nt_set_compile_options(ntmarkdown)
+    nt_enable_automoc(ntmarkdown)
+    if(NT_BUILD_TESTS)
+        add_executable(nt_markdown_app_tests tests/test_markdown_app.cpp ${NT_MARKDOWN_APP_SOURCES})
+        target_include_directories(nt_markdown_app_tests PRIVATE tools/ntmarkdown)
+        target_link_libraries(nt_markdown_app_tests PRIVATE NtWidgets)
+        nt_add_resources(nt_markdown_app_tests ntmarkdownguidetests PREFIX /ntmarkdown/guide
+            BASE ${CMAKE_CURRENT_SOURCE_DIR}/tools/ntmarkdown/guide FILES ${CMAKE_CURRENT_SOURCE_DIR}/tools/ntmarkdown/guide/guide.md)
+        add_test(NAME nt_markdown_app_tests COMMAND nt_markdown_app_tests)
+        set_tests_properties(nt_markdown_app_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_markdown_app_tests)
+        nt_enable_automoc(nt_markdown_app_tests)
+    endif()
+endif()
+
 # Nt Material Symbols: Google's icons, which are NOT MIT licensed (Apache 2.0, see third_party/material-symbols), in a
 # library of their own that nothing else in Nt links with. It is installed as a component of its own.
 option(NT_BUILD_MATERIAL_SYMBOLS "Build Nt Material Symbols, the library with Google's Apache 2.0 icons" ON)
@@ -3491,6 +3521,14 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_richtext_tests COMMAND nt_richtext_tests)
     set_tests_properties(nt_richtext_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_richtext_tests)
+
+    # Markdown in QTextDocument: code languages, references, and the Mermaid diagrams it draws.
+    add_executable(nt_markdown_tests tests/test_markdown.cpp)
+    target_include_directories(nt_markdown_tests PRIVATE src/gui)
+    target_link_libraries(nt_markdown_tests PRIVATE Nt::Widgets)
+    add_test(NAME nt_markdown_tests COMMAND nt_markdown_tests)
+    set_tests_properties(nt_markdown_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_markdown_tests)
 
     # Rich text in the widgets: QLabel, QTextEdit and the links of QTextBrowser.
     add_executable(nt_widgets_richtext_tests tests/test_widgets_richtext.cpp)

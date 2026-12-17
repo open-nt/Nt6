@@ -100,7 +100,7 @@ Classes with `Q_OBJECT` need one more line, `nt_enable_automoc(hello)`; see [ntm
 | System | Command |
 |---|---|
 | Ubuntu 22.04, 24.04, 26.04 | add the signed [apt repository](https://open-nt.github.io/Nt6/install.html), then `sudo apt install libnt6-dev nt6-tools nt6-linguist nt6-designer` |
-| Any Linux with snapd | `sudo snap install open-nt6` ([Snap Store](https://snapcraft.io/open-nt6); pass `-DCMAKE_PREFIX_PATH=/snap/open-nt6/current/usr` to CMake) |
+| Any Linux with snapd | `sudo snap install open-nt6` ([Snap Store](https://snapcraft.io/open-nt6); pass `-DCMAKE_PREFIX_PATH=/snap/open-nt6/current/usr` to CMake; the Markdown Viewer is `open-nt6.ntmarkdown`) |
 | Enterprise Linux 9 and 10 | add the signed [dnf repository](https://open-nt.github.io/Nt6/install.html), then `sudo dnf install nt6-devel nt6-tools nt6-linguist nt6-designer` |
 | Arch Linux | add the signed [pacman repository](https://open-nt.github.io/Nt6/install.html), then `sudo pacman -S nt6` |
 | From source | `cmake -S . -B build && cmake --build build && sudo cmake --install build` |
@@ -1012,7 +1012,7 @@ Install instructions for every system below are in the [Installing Nt](https://o
 | Arch Linux | `nt6-<version>-1-x86_64.pkg.tar.zst` | `arch.yml` |
 | Any Linux with snapd (amd64 and arm64) | `open-nt6_<version>_amd64.snap`, `open-nt6_<version>_arm64.snap` (`snap install open-nt6`, from the [Snap Store](https://snapcraft.io/open-nt6)) | `snap.yml` |
 
-`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc`, `ntuic`, `ndoc`, `ntpaths` and the other tools that were built (`ntprotobufgen`, `ntgltfview`, `ntcast`, `ntdisplayemu`, the installer tools `ntbinarycreator`, `ntarchivegen` and `ntinstallerbase`, ...); `nt6-linguist` holds `ntlinguist`, `ntlupdate`, `ntlrelease` and `ntlconvert`, `nt6-designer` holds `ntdesigner` and the `Nt::Designer` library, and `nt6-tsnplanner` holds `nttsnplanner`, the TSN Planner, with its desktop entry. Arch has one package with everything. In a project:
+`libnt6-dev` / `nt6-devel` holds the headers (in `/usr/include/nt6`, so Nt can sit next to Qt), the static libraries and the CMake package; `nt6-tools` holds `ntmoc`, `ntrcc`, `ntuic`, `ndoc`, `ntpaths` and the other tools that were built (`ntprotobufgen`, `ntgltfview`, `ntcast`, `ntdisplayemu`, the installer tools `ntbinarycreator`, `ntarchivegen` and `ntinstallerbase`, ...); `nt6-linguist` holds `ntlinguist`, `ntlupdate`, `ntlrelease` and `ntlconvert`, `nt6-designer` holds `ntdesigner` and the `Nt::Designer` library, `nt6-tsnplanner` holds `nttsnplanner`, the TSN Planner, and `nt6-markdown` holds `ntmarkdown`, the Markdown Viewer, each with its desktop entry and icon. Arch has one package with everything. In a project:
 
 ```cmake
 find_package(Nt6 6 REQUIRED)

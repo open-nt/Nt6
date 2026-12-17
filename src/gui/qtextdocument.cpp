@@ -4,16 +4,23 @@
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qfile.h>
 #include <QtCore/qhash.h>
+#include <QtCore/qregularexpression.h>
 #include <QtCore/qthread.h>
 #include <QtGui/qimage.h>
 #include <QtGui/qpixmap.h>
 #include <QtGui/qcolor.h>
 #include <QtGui/qfontmetrics.h>
+#include <QtGui/qguiapplication.h>
 #include <QtGui/qpainter.h>
+#include <QtGui/qpainterpath.h>
+#include <QtGui/qpalette.h>
+#include <QtGui/qscreen.h>
 #include <QtGui/qtextobject.h>
 #include <QtGui/qtexttable.h>
 
+#include "qdiagram_p.h"
 #include "qtextdocument_p.h"
+#include "qtextlayout_p.h"
 #include "qtextmarkdown_p.h"
 
 #include <algorithm>
@@ -180,6 +187,9 @@ struct TableInfo {
     int columns = 0;
     int column = 0; // while reading HTML: the cells of the current row so far
     QTextTableFormat format;
+    bool markdown = false; // a table of setMarkdown(): drawn in the colours of the text, like the palette's
+    // Whether the table is drawn in the colours of the text: one of setMarkdown() whose border has no colour given.
+    bool themed() const { return markdown && !format.hasProperty(QTextFormat::FrameBorderBrush); }
     // As laid out:
     qreal x = 0;               // the left edge
     std::vector<qreal> edges;  // the left edge of each column, from the left edge of the table, and its right edge
@@ -226,6 +236,7 @@ public:
     QSizeF laidOutSize;
     std::vector<TableInfo> tables;
     std::vector<TableInfo> parsedTables;    // the tables of the HTML being read, for setBlocks()
+    bool readingMarkdown = false;           // parseHtml() reads the HTML of setMarkdown()
     QTextFrame *root = nullptr;             // a child of the document
     std::vector<QTextTable *> tableObjects; // children of the root frame, one for each of the tables
     QString styleSheet;
@@ -373,7 +384,8 @@ void QTextDocumentPrivate::drawImages(QPainter *painter, const Block &block) con
             const qreal w = format.doubleProperty(QTextFormat::ImageWidth);
             const qreal h = format.doubleProperty(QTextFormat::ImageHeight);
             const QPointF origin = layout.position();
-            const QRectF box(origin.x() + line.cursorToX(pos), origin.y() + line.y() + line.ascent() - h, w, h);
+            const qreal above = QtPrivate::imageAscent(layout.font(), format, line.ascent(), line.descent());
+            const QRectF box(origin.x() + line.cursorToX(pos), origin.y() + line.y() + line.ascent() - above, w, h);
             const QImage picture = loadImage(format);
             if (!picture.isNull()) {
                 painter->drawImage(box, picture);
@@ -1079,6 +1091,19 @@ std::vector<Block> QTextDocumentPrivate::htmlBlocks(const QString &html) {
                         image.setProperty(QTextFormat::ImageAltText, tag.attributes.value(QStringLiteral("alt")));
                     if (tag.attributes.contains(QStringLiteral("title")))
                         image.setProperty(QTextFormat::ImageTitle, tag.attributes.value(QStringLiteral("title")));
+                    // Where it sits on the line: style="vertical-align: middle", or the align attribute of old.
+                    static const QRegularExpression verticalAlign(QStringLiteral("vertical-align\\s*:\\s*([a-z-]+)"),
+                                                                  QRegularExpression::CaseInsensitiveOption);
+                    QString valign = verticalAlign.match(tag.attributes.value(QStringLiteral("style"))).captured(1);
+                    if (valign.isEmpty())
+                        valign = tag.attributes.value(QStringLiteral("align"));
+                    valign = valign.trimmed().toLower();
+                    if (valign == QStringLiteral("middle"))
+                        image.setVerticalAlignment(QTextCharFormat::AlignMiddle);
+                    else if (valign == QStringLiteral("top") || valign == QStringLiteral("text-top"))
+                        image.setVerticalAlignment(QTextCharFormat::AlignTop);
+                    else if (valign == QStringLiteral("bottom") || valign == QStringLiteral("text-bottom"))
+                        image.setVerticalAlignment(QTextCharFormat::AlignBottom);
                     current.collapsed = false;
                     appendText(QString(QChar::ObjectReplacementCharacter), image);
                     continue;
@@ -1117,6 +1142,7 @@ std::vector<Block> QTextDocumentPrivate::htmlBlocks(const QString &html) {
                     bool ok = false;
                     const qreal border = tag.attributes.value(QStringLiteral("border")).toDouble(&ok);
                     info.format.setBorder(ok ? border : 0); // HTML tables have no border unless they say so
+                    info.markdown = readingMarkdown;
                     const qreal padding = tag.attributes.value(QStringLiteral("cellpadding")).toDouble(&ok);
                     if (ok)
                         info.format.setCellPadding(padding);
@@ -1263,6 +1289,11 @@ std::vector<Block> QTextDocumentPrivate::htmlBlocks(const QString &html) {
                     if (name == QStringLiteral("li") && scope.listLevel >= 0) {
                         current.listStyle = scope.listStyle;
                         current.listNumber = ++counters[scope.listLevel];
+                        // The checkbox of a task, as Qt writes it.
+                        if (scope.classes.contains(QStringLiteral("checked")))
+                            current.format.setMarker(QTextBlockFormat::MarkerType::Checked);
+                        else if (scope.classes.contains(QStringLiteral("unchecked")))
+                            current.format.setMarker(QTextBlockFormat::MarkerType::Unchecked);
                     }
                     blockOpen = name == QStringLiteral("p") || name == QStringLiteral("li") || name == QStringLiteral("pre");
                     // Only these keep a block that stays empty; the others make one when text comes.
@@ -1500,6 +1531,19 @@ QString QTextDocumentPrivate::blockHtml(const Block &block) const {
                 tag += QStringLiteral(" width=\"") + QString::number(image.width()) + QChar('"');
             if (image.height() > 0)
                 tag += QStringLiteral(" height=\"") + QString::number(image.height()) + QChar('"');
+            switch (image.verticalAlignment()) {
+            case QTextCharFormat::AlignMiddle:
+                tag += QStringLiteral(" style=\"vertical-align: middle;\"");
+                break;
+            case QTextCharFormat::AlignTop:
+                tag += QStringLiteral(" style=\"vertical-align: top;\"");
+                break;
+            case QTextCharFormat::AlignBottom:
+                tag += QStringLiteral(" style=\"vertical-align: bottom;\"");
+                break;
+            default:
+                break;
+            }
             tag += QStringLiteral(" />");
             text.replace(QChar::ObjectReplacementCharacter, tag);
             if (format.isAnchor())
@@ -1699,6 +1743,35 @@ QVariant QTextDocument::resource(int type, const QUrl &name) const {
     const QUrl url = d->baseUrl.isEmpty() || !name.isRelative() ? name : d->baseUrl.resolved(name);
     const QString key = url.toString();
     QVariant r = d->resources.value(key);
+    QString diagram;
+    QtPrivate::DiagramLanguage language = QtPrivate::DiagramLanguage::Mermaid;
+    if (!r.isValid() && type == ImageResource && QtPrivate::diagramSource(url, &language, &diagram)) {
+        // A diagram or a formula of setMarkdown(): drawn in the default font, in the dark theme on a dark palette
+        // (a formula in the palette's text colour), at the pixel ratio of the primary screen, and kept for each
+        // font and theme, so that a larger font draws it again.
+        const QPalette palette = QGuiApplication::palette();
+        const bool dark = palette.color(QPalette::Base).lightness() < 128;
+        QtPrivate::MermaidTheme theme = QtPrivate::mermaidTheme(dark);
+        const bool math =
+            language == QtPrivate::DiagramLanguage::Math || language == QtPrivate::DiagramLanguage::InlineMath;
+        if (math)
+            theme.text = palette.color(QPalette::Text);
+        const QFont font = defaultFont();
+        const QString drawn = key + QStringLiteral("#") + font.toString() +
+                              (dark ? QStringLiteral("#dark") : QString()) +
+                              (math ? QStringLiteral("#") + theme.text.name() : QString());
+        r = d->cachedResources.value(drawn);
+        if (r.isValid())
+            return r;
+        const QScreen *screen = QGuiApplication::primaryScreen();
+        const QImage image =
+            QtPrivate::diagramImage(language, diagram, font, theme, screen ? screen->devicePixelRatio() : 1.0);
+        if (!image.isNull()) {
+            r = QVariant(image);
+            d->cachedResources.insert(drawn, r);
+        }
+        return r;
+    }
     if (!r.isValid())
         r = d->cachedResources.value(key);
     if (!r.isValid()) {
@@ -2404,14 +2477,42 @@ void QTextDocument::setHtml(const QString &html) { d->parseHtml(html); }
     \endcode
 
     The Markdown becomes HTML, which is read as setHtml() reads it: headings, paragraphs, emphasis, code spans and
-    blocks, block quotes, lists, links, images (as their text), rules and tables.
+    blocks, block quotes, lists, links (also by reference, \c{[text][label]} with \c{[label]: url} on a line of its
+    own), images, rules and tables. The first word after the fence of a code block is its language, kept as the
+    class of its \c{<code>} (\c{language-cpp}).
+
+    With GitHub's dialect, a code block in the language \c mermaid is drawn as a diagram, as GitHub draws it:
+    flowcharts (\c graph and \c flowchart, with their shapes, links, subgraphs and \c classDef styles), sequence
+    diagrams, class, state and entity relationship diagrams, Gantt charts and pie charts, in the syntax of Mermaid
+    11. A code block in the language \c dot (or \c graphviz) is drawn as a Graphviz graph, laid out in ranks as
+    \c dot lays it out, with its node shapes, records, clusters, colours, styles and arrowheads; one in the language
+    \c bob (or \c svgbob) is ASCII art drawn as Svgbob draws it, its lines, corners and arrows as strokes.
+
+    Mathematics in LaTeX's notation, as GitHub reads it, is typeset: \c{$...$} or \c{$`...`$} in a line of text,
+    and \c{$$...$$} or a code block in the language \c math on lines of its own. The formula is drawn with an
+    OpenType math font when one is installed (Latin Modern Math, STIX Two Math, TeX Gyre or DejaVu Math, Noto Sans
+    Math), in the text colour of the palette, and one in a line of text sits on its baseline (QTextCharFormat::
+    AlignMiddle). A dollar sign that does not start or end math, such as the one in "$5", is text.
+
+    Each diagram or formula is an image whose name is a URL of its own scheme (\c{mermaid:}, \c{dot:}, \c{svgbob:},
+    \c{math:} and \c{math-inline:}); resource() draws it in the defaultFont(), in dark colours when the palette is
+    dark, and toMarkdown() writes the code block or the formula again. A diagram of another kind, or one that
+    cannot be read, stays a code block, with the reason under it; a formula that cannot be read stays as it was
+    typed.
+
+    \code
+    browser->setMarkdown("```mermaid\ngraph LR\n  A[Open] --> B{Valid?}\n  B -- yes --> C[Show]\n```\n"
+                         "The area is $\\pi r^2$.\n");
+    \endcode
 
     \sa toMarkdown(), setHtml()
 */
 void QTextDocument::setMarkdown(const QString &markdown, MarkdownFeatures features) {
     const bool github = (features & MarkdownDialectGitHub) == MarkdownDialectGitHub;
     const bool noHtml = (features & MarkdownNoHTML) == MarkdownNoHTML;
+    d->readingMarkdown = true;
     d->parseHtml(QtPrivate::markdownToHtml(markdown, github, noHtml));
+    d->readingMarkdown = false;
 }
 
 /*!
@@ -2546,7 +2647,13 @@ QString QTextDocument::toHtml() const {
                 openList = block.listStyle;
                 openLevel = block.listLevel;
             }
-            html += QStringLiteral("<li") + attributes + QChar('>') + d->blockHtml(block) + QStringLiteral("</li>\n");
+            const QTextBlockFormat::MarkerType marker = format.marker();
+            const QString task = marker == QTextBlockFormat::MarkerType::Checked ? QStringLiteral(" class=\"checked\"")
+                                 : marker == QTextBlockFormat::MarkerType::Unchecked
+                                     ? QStringLiteral(" class=\"unchecked\"")
+                                     : QString();
+            html += QStringLiteral("<li") + task + attributes + QChar('>') + d->blockHtml(block) +
+                    QStringLiteral("</li>\n");
             continue;
         }
         const int level = format.headingLevel();
@@ -2800,6 +2907,30 @@ void QTextDocument::drawContents(QPainter *painter, const QRectF &rect) {
     if (clip)
         painter->setClipRect(QRect(qRound(rect.x()), qRound(rect.y()), qRound(rect.width()), qRound(rect.height())));
     const QPen pen = painter->pen();
+    // The tables of Markdown are drawn in the colour of the text, faintly, so that they suit a light and a dark
+    // palette: rounded, with the header row shaded and every other row a little.
+    const auto faint = [&pen](qreal alpha) {
+        QColor color = pen.color();
+        color.setAlphaF(alpha);
+        return color;
+    };
+    for (const TableInfo &table : d->tables) {
+        if (!table.themed() || table.rowTops.empty())
+            continue;
+        const qreal top = table.rowTops.front();
+        const QRectF box(table.x, top, table.edges.back(), table.bottom - top);
+        QPainterPath outline;
+        outline.addRoundedRect(box, 6, 6);
+        painter->save();
+        painter->setClipPath(outline, Qt::IntersectClip);
+        painter->setPen(Qt::NoPen);
+        for (std::size_t i = 0; i < table.rowTops.size(); i += 2) {
+            const qreal rowBottom = i + 1 < table.rowTops.size() ? table.rowTops[i + 1] : table.bottom;
+            painter->setBrush(faint(i == 0 ? 0.07 : 0.025));
+            painter->drawRect(QRectF(box.left(), table.rowTops[i], box.width(), rowBottom - table.rowTops[i]));
+        }
+        painter->restore();
+    }
     for (const Block &block : d->blocks) {
         if (clip && (block.y + block.height < rect.y() || block.y > rect.y() + rect.height()))
             continue;
@@ -2812,7 +2943,41 @@ void QTextDocument::drawContents(QPainter *painter, const QRectF &rect) {
         }
         if (!block.layout)
             continue;
-        if (block.listStyle != 0 && block.layout->lineCount() > 0) {
+        const QTextBlockFormat::MarkerType task = block.format.marker();
+        if (block.listStyle != 0 && block.layout->lineCount() > 0 && task != QTextBlockFormat::MarkerType::NoMarker) {
+            // The checkbox of a task, in place of the bullet, drawn like Adwaita's: a rounded square, outlined
+            // faintly when empty and filled with the accent colour, with a check, when done.
+            const QFontMetricsF metrics(d->font);
+            const QTextLine first = block.layout->lineAt(0);
+            const qreal size = std::clamp<qreal>(std::round(metrics.ascent() * 0.95), 12, 28);
+            const qreal middle = block.y + first.y() + first.ascent() - metrics.capHeight() / 2;
+            const QRectF box(block.left - size - 6, middle - size / 2, size, size);
+            const QPalette palette = QGuiApplication::palette();
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing);
+            if (task == QTextBlockFormat::MarkerType::Checked) {
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(palette.color(QPalette::Highlight));
+                painter->drawRoundedRect(box, size * 0.22, size * 0.22);
+                QPen check(palette.color(QPalette::HighlightedText), std::max<qreal>(1.5, size * 0.13));
+                check.setCapStyle(Qt::RoundCap);
+                check.setJoinStyle(Qt::RoundJoin);
+                painter->setPen(check);
+                painter->setBrush(Qt::NoBrush);
+                const QPointF o = box.topLeft();
+                const QPointF points[] = {o + QPointF(size * 0.26, size * 0.52), o + QPointF(size * 0.43, size * 0.69),
+                                          o + QPointF(size * 0.75, size * 0.34)};
+                painter->drawPolyline(points, 3);
+            } else {
+                const qreal line = std::max<qreal>(1.5, size * 0.13);
+                painter->setPen(QPen(faint(0.3), line));
+                painter->setBrush(Qt::NoBrush);
+                painter->drawRoundedRect(box.adjusted(line / 2, line / 2, -line / 2, -line / 2), size * 0.2,
+                                         size * 0.2);
+            }
+            painter->restore();
+            painter->setPen(pen);
+        } else if (block.listStyle != 0 && block.layout->lineCount() > 0) {
             // The mark of a list item, right-aligned in the indentation before its first line.
             const QString mark = marker(block);
             const QFontMetrics metrics(d->font);
@@ -2831,6 +2996,23 @@ void QTextDocument::drawContents(QPainter *painter, const QRectF &rect) {
         const qreal border = table.format.border();
         if (border <= 0 || table.rowTops.empty())
             continue;
+        if (table.themed()) {
+            const qreal top = table.rowTops.front();
+            const qreal width = table.edges.back();
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setBrush(Qt::NoBrush);
+            painter->setPen(QPen(faint(0.18), 1));
+            painter->drawRoundedRect(QRectF(table.x + 0.5, top + 0.5, width - 1, table.bottom - top - 1), 6, 6);
+            for (std::size_t i = 1; i < table.rowTops.size(); ++i)
+                painter->drawLine(QPointF(table.x, table.rowTops[i]), QPointF(table.x + width, table.rowTops[i]));
+            painter->setPen(QPen(faint(0.1), 1));
+            for (std::size_t c = 1; c + 1 < table.edges.size(); ++c)
+                painter->drawLine(QPointF(table.x + table.edges[c], top),
+                                  QPointF(table.x + table.edges[c], table.bottom));
+            painter->restore();
+            continue;
+        }
         const QBrush brush = table.format.borderBrush();
         painter->setPen(QPen(brush.style() != Qt::NoBrush ? brush.color() : QColor(128, 128, 128), border));
         painter->setBrush(Qt::NoBrush);
@@ -2875,6 +3057,17 @@ QString QTextDocumentPrivate::markdown() const {
             text.replace(QChar(0x2028), QStringLiteral("  \n"));
             if (format.isImageFormat()) {
                 const QTextImageFormat image = format.toImageFormat();
+                QString diagram;
+                QtPrivate::DiagramLanguage language = QtPrivate::DiagramLanguage::Mermaid;
+                if (QtPrivate::diagramSource(QUrl(image.name()), &language, &diagram)) {
+                    // A diagram or a formula goes back to its text.
+                    if (language == QtPrivate::DiagramLanguage::InlineMath)
+                        out += QChar('$') + diagram + QChar('$');
+                    else
+                        out += QStringLiteral("```") + QtPrivate::diagramFence(language) + QChar('\n') + diagram +
+                               QStringLiteral("\n```");
+                    continue;
+                }
                 text.replace(QChar::ObjectReplacementCharacter, QStringLiteral("![") +
                                                                     image.stringProperty(QTextFormat::ImageAltText) +
                                                                     QStringLiteral("](") + image.name() + QChar(')'));
@@ -2924,6 +3117,10 @@ QString QTextDocumentPrivate::markdown() const {
                      (block.listStyle == QTextListFormat::ListDecimal ? QString::number(block.listNumber) + QChar('.')
                                                                       : QStringLiteral("-")) +
                      QChar(' ');
+            if (block.format.marker() == QTextBlockFormat::MarkerType::Checked)
+                prefix += QStringLiteral("[x] ");
+            else if (block.format.marker() == QTextBlockFormat::MarkerType::Unchecked)
+                prefix += QStringLiteral("[ ] ");
         }
         md += prefix + inlineMarkdown(block) + QChar('\n');
         // Items of one list follow each other; anything else is a paragraph of its own.

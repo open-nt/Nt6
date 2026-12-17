@@ -66,7 +66,7 @@ constexpr int wrappedWidth =
     \image widgets/qlabel.png QLabel in the light color scheme
 
     \differences
-    The label shows plain text, rich text or a pixmap: no movies, pictures, Markdown, selection of the text with the mouse or links
+    The label shows plain text, rich text, Markdown or a pixmap: no movies, pictures, selection of the text with the mouse or links
     reached with the keys. It has no \c indent().
     Of the textInteractionFlags(), only Qt::LinksAccessibleByMouse has an effect. Nothing opens a link for openExternalLinks(): a click emits
     linkActivated() with or without it. Rich text is placed as a whole by the alignment of the label; its
@@ -168,7 +168,8 @@ void QLabel::updateBuddyShortcut() {
 */
 
 /*!
-    Sets how the text of the label is read to \a format. Qt::MarkdownText is shown as plain text.
+    Sets how the text of the label is read to \a format. Qt::MarkdownText is read as QTextDocument::setMarkdown()
+    reads it.
 
     \sa textFormat()
 */
@@ -217,8 +218,8 @@ void QLabel::setTextFormat(Qt::TextFormat format) {
 
 // Makes the document of a text that is rich text, and drops that of one that is not.
 void QLabel::updateDocument() {
-    const bool rich =
-        !m_text.isEmpty() && (m_format == Qt::RichText || (m_format == Qt::AutoText && Qt::mightBeRichText(m_text)));
+    const bool rich = !m_text.isEmpty() && (m_format == Qt::RichText || m_format == Qt::MarkdownText ||
+                                            (m_format == Qt::AutoText && Qt::mightBeRichText(m_text)));
     setHovered(QString());
     m_pressed.clear();
     if (!rich) {
@@ -231,7 +232,10 @@ void QLabel::updateDocument() {
         m_document->setResourceProvider(m_resourceProvider);
     }
     m_document->setDefaultFont(font());
-    m_document->setHtml(m_text);
+    if (m_format == Qt::MarkdownText)
+        m_document->setMarkdown(m_text);
+    else
+        m_document->setHtml(m_text);
     // The mouse is followed without a button too, for the links.
     if (m_text.contains(QStringLiteral("href"), Qt::CaseInsensitive))
         setMouseTracking(true);
@@ -560,7 +564,10 @@ void QLabel::changeEvent(QEvent *event) {
     if (m_document && event->type() == QEvent::FontChange) {
         // The sizes of the HTML are taken of the font.
         m_document->setDefaultFont(font());
-        m_document->setHtml(m_text);
+        if (m_format == Qt::MarkdownText)
+            m_document->setMarkdown(m_text);
+        else
+            m_document->setHtml(m_text);
         updateGeometry();
     }
     QFrame::changeEvent(event);

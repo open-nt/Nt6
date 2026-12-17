@@ -74,7 +74,8 @@ set(CPACK_STRIP_FILES ON)
 # Each library and each tool is a component (see NtInstall.cmake). The packages of the distributions are made of
 # groups of them, one package for each group: Development (libnt6-dev, nt6-devel), Tools (nt6-tools), Linguist
 # (nt6-linguist: ntlupdate, ntlrelease, ntlconvert and the window ntlinguist), Designer (nt6-designer: ntdesigner and the NtDesigner
-# library) and TsnPlanner (nt6-tsnplanner: the window nttsnplanner). The installer shows them one by one.
+# library), TsnPlanner (nt6-tsnplanner: the window nttsnplanner) and Markdown (nt6-markdown: the window ntmarkdown). The
+# installer shows them one by one.
 include(CPackComponent)
 set(CPACK_COMPONENTS_GROUPING ONE_PER_GROUP)
 cpack_add_component_group(Development DISPLAY_NAME "Libraries" EXPANDED
@@ -87,6 +88,8 @@ cpack_add_component_group(Designer DISPLAY_NAME "Nt Designer"
     DESCRIPTION "ntdesigner, the form editor for Qt Widgets Designer forms, and the NtDesigner library.")
 cpack_add_component_group(TsnPlanner DISPLAY_NAME "Nt TSN Planner"
     DESCRIPTION "nttsnplanner, the window that plans the gate schedule, traffic classes and streams of a TSN interface.")
+cpack_add_component_group(Markdown DISPLAY_NAME "Nt Markdown Viewer"
+    DESCRIPTION "ntmarkdown, the window that shows Markdown documents in tabs, with Mermaid diagrams, and edits them.")
 cpack_add_component(Base GROUP Development REQUIRED DISPLAY_NAME "CMake package"
     DESCRIPTION "find_package(Nt6) and the CMake functions of Nt (qt_add_executable(), moc and rcc).")
 foreach(_nt_component IN LISTS NT_LIBRARY_COMPONENTS)
@@ -117,6 +120,8 @@ foreach(_nt_component IN LISTS NT_TOOL_COMPONENTS)
         set(_nt_group Designer)
     elseif(_nt_component STREQUAL "Tool_nttsnplanner")
         set(_nt_group TsnPlanner)
+    elseif(_nt_component STREQUAL "Tool_ntmarkdown")
+        set(_nt_group Markdown)
     endif()
     cpack_add_component(${_nt_component} GROUP ${_nt_group} ${_nt_required} DISPLAY_NAME "${_nt_component}")
 endforeach()
@@ -184,6 +189,13 @@ set(CPACK_DEBIAN_TSNPLANNER_PACKAGE_SUGGESTS "iproute2, ethtool, linuxptp")
 set(CPACK_DEBIAN_TSNPLANNER_DESCRIPTION
     "Nt TSN Planner: nttsnplanner, a window that plans the gate schedule (IEEE 802.1Qbv), traffic classes and streams of a time-sensitive network interface, with a guide to TSN, and writes the taprio and ethtool commands of Linux")
 
+# The viewer is for anyone who reads Markdown, not only for developers: it needs none of the development files.
+set(CPACK_DEBIAN_MARKDOWN_PACKAGE_NAME nt6-markdown)
+set(CPACK_DEBIAN_MARKDOWN_PACKAGE_SECTION text)
+set(CPACK_DEBIAN_MARKDOWN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_MARKDOWN_DESCRIPTION
+    "Nt Markdown Viewer: ntmarkdown, a window that shows Markdown documents in tabs, with GitHub's tables and task lists and Mermaid diagrams (flowcharts, sequence, class, state and ER diagrams, Gantt and pie charts) drawn in place, and edits their source")
+
 set(CPACK_DEBIAN_MATERIALSYMBOLS_PACKAGE_NAME nt6-material-symbols)
 set(CPACK_DEBIAN_MATERIALSYMBOLS_PACKAGE_SECTION libdevel)
 set(CPACK_DEBIAN_MATERIALSYMBOLS_PACKAGE_DEPENDS
@@ -212,7 +224,8 @@ set(CPACK_DEBIAN_ICONPACKS_PACKAGE_DEPENDS
 set(CPACK_DEBIAN_ICONPACKS_DESCRIPTION
     "Nt Icon Packs: Lucide, Material Design, Phosphor, Tabler, Codicons, Eva, Simple Line and Bootstrap icon fonts for Nt (ISC, Apache-2.0, MIT and CC-BY-4.0, not MIT only)")
 
-# Enterprise Linux and Fedora: nt6-devel, nt6-tools, nt6-linguist, nt6-designer, nt6-tsnplanner and the icon packages.
+# Enterprise Linux and Fedora: nt6-devel, nt6-tools, nt6-linguist, nt6-designer, nt6-tsnplanner, nt6-markdown and the
+# icon packages.
 set(CPACK_RPM_COMPONENT_INSTALL ON)
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 # CPack has no license for each component, so the tag says it by the name of the package, which the spec has set before
@@ -240,6 +253,9 @@ set(CPACK_RPM_DESIGNER_PACKAGE_REQUIRES "nt6-devel = ${CPACK_RPM_PACKAGE_VERSION
 set(CPACK_RPM_TSNPLANNER_PACKAGE_NAME nt6-tsnplanner)
 set(CPACK_RPM_TSNPLANNER_PACKAGE_GROUP "Applications/Internet")
 set(CPACK_RPM_TSNPLANNER_PACKAGE_SUMMARY "nttsnplanner, a planner for the gate schedules and streams of TSN interfaces, for Nt")
+set(CPACK_RPM_MARKDOWN_PACKAGE_NAME nt6-markdown)
+set(CPACK_RPM_MARKDOWN_PACKAGE_GROUP "Applications/Text")
+set(CPACK_RPM_MARKDOWN_PACKAGE_SUMMARY "ntmarkdown, a Markdown viewer and editor with Mermaid diagrams, for Nt")
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_NAME nt6-material-symbols)
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_GROUP "Development/Libraries")
 set(CPACK_RPM_MATERIALSYMBOLS_PACKAGE_SUMMARY "Material Symbols icons for Nt (icons under Apache-2.0, not MIT)")
@@ -259,7 +275,12 @@ set(CPACK_RPM_ICONPACKS_PACKAGE_REQUIRES "nt6-devel = ${CPACK_RPM_PACKAGE_VERSIO
 # Directories that belong to the system or to other packages.
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
     ${CPACK_PACKAGING_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/cmake
-    ${CPACK_PACKAGING_INSTALL_PREFIX}/${CMAKE_INSTALL_DATAROOTDIR}/doc)
+    ${CPACK_PACKAGING_INSTALL_PREFIX}/${CMAKE_INSTALL_DATAROOTDIR}/doc
+    ${CPACK_PACKAGING_INSTALL_PREFIX}/${CMAKE_INSTALL_DATAROOTDIR}/applications
+    ${CPACK_PACKAGING_INSTALL_PREFIX}/${CMAKE_INSTALL_DATAROOTDIR}/icons
+    ${CPACK_PACKAGING_INSTALL_PREFIX}/${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor
+    ${CPACK_PACKAGING_INSTALL_PREFIX}/${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable
+    ${CPACK_PACKAGING_INSTALL_PREFIX}/${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps)
 
 # Arch Linux: CPack has no pacman generator, so the External generator calls
 # NtPacman.cmake, which writes nt6-<version>-<release>-<arch>.pkg.tar.zst.
@@ -304,9 +325,9 @@ if(TARGET ntbinarycreator AND TARGET ntinstallerbase)
     set(_nt_kind_Essentials Core Gui Widgets Network Concurrent Sql Xml UiTools Test)
     # The programs with a window or a workflow of their own: Nt Designer (shown by its library, NtDesigner),
     # Nt Linguist, which has no library: ntlupdate stands for it, and the other two tools go with it; its window,
-    # ntlinguist, is shown beside it; and the TSN Planner, nttsnplanner.
+    # ntlinguist, is shown beside it; the TSN Planner, nttsnplanner; and the Markdown Viewer, ntmarkdown.
     set(_nt_kind_Tools_name "Tools")
-    set(_nt_kind_Tools Designer Tool_ntlupdate Tool_ntlinguist Tool_nttsnplanner)
+    set(_nt_kind_Tools Designer Tool_ntlupdate Tool_ntlinguist Tool_nttsnplanner Tool_ntmarkdown)
     set(_nt_kind_Graphics_name "Graphics and Charts")
     set(_nt_kind_Graphics Svg SvgWidgets Pdf PdfWidgets OpenGL OpenGLWidgets Charts PrintSupport Qml Gltf Barcode)
     set(_nt_kind_Icons_name "Icons")
@@ -381,6 +402,14 @@ if(TARGET ntbinarycreator AND TARGET ntinstallerbase)
         list(APPEND _nt_ifw_components Tool_nttsnplanner)
         cpack_ifw_configure_component(Tool_nttsnplanner DEFAULT TRUE DISPLAY_NAME "Nt TSN Planner (nttsnplanner)"
             DESCRIPTION "nttsnplanner plans the gate schedule (IEEE 802.1Qbv), traffic classes and streams of a time-sensitive network interface, checks them, teaches TSN in its guide and writes the taprio and ethtool commands of Linux.")
+    endif()
+    # ntmarkdown, the Markdown Viewer, is a program of its own too.
+    if("Tool_ntmarkdown" IN_LIST NT_TOOL_COMPONENTS)
+        list(APPEND _nt_kind_Tools_members Tool_ntmarkdown)
+        set(_nt_kind_of_Tool_ntmarkdown Tools)
+        list(APPEND _nt_ifw_components Tool_ntmarkdown)
+        cpack_ifw_configure_component(Tool_ntmarkdown DEFAULT TRUE DISPLAY_NAME "Nt Markdown Viewer (ntmarkdown)"
+            DESCRIPTION "ntmarkdown shows Markdown documents in tabs, with GitHub's tables and task lists and Mermaid diagrams (flowcharts, sequence, class, state and ER diagrams, Gantt and pie charts) drawn in place, in light or dark, and edits their source.")
     endif()
     set(_nt_kind_priority 100)
     foreach(_nt_kind IN LISTS _nt_kinds)

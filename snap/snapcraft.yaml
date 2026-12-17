@@ -1,15 +1,18 @@
 # MIT License - see LICENSE
 #
-# The snap of Nt: the ntmoc, ntrcc and ndoc tools, plus the headers, static libraries
-# and CMake package under /snap/open-nt6/current/usr. Built by .github/workflows/snap.yml.
+# The snap of Nt: the ntmoc, ntrcc and ndoc tools and the Markdown Viewer, ntmarkdown, plus the headers, static
+# libraries and CMake package under /snap/open-nt6/current/usr. Built by .github/workflows/snap.yml.
 name: open-nt6
 title: Nt
-summary: Clean-room subset of the Qt 6 API, with its moc replacement and doc generator
+summary: Clean-room Qt 6 API subset, its moc and doc tools, and a Markdown Viewer
 description: |
   Nt is a small, MIT-licensed implementation of a subset of the Qt 6 API.
 
   This snap provides ntmoc and ntrcc, replacements for Qt's moc and rcc,
-  and ndoc, the documentation generator. The headers, static libraries and CMake package
+  and ndoc, the documentation generator, and ntmarkdown, the Nt Markdown Viewer:
+  Markdown documents in tabs, with tables, task lists and Mermaid diagrams
+  (flowcharts, sequence, class, state and ER diagrams, Gantt and pie charts)
+  drawn in place, in light or dark, and their source to edit. The headers, static libraries and CMake package
   are in /snap/open-nt6/current/usr; build against them with
   -DCMAKE_PREFIX_PATH=/snap/open-nt6/current/usr.
 website: https://open-nt.github.io/Nt6/
@@ -40,6 +43,16 @@ apps:
     command: usr/bin/ndoc
     plugs: [home]
     aliases: [ndoc]
+  # The Markdown Viewer, a window. Its menu entry is snap/gui/ntmarkdown.desktop, which keeps the viewer's own
+  # icon (an entry named by desktop: gets the snap's icon instead). Nt draws the window itself and shows it through
+  # X11 (XWayland on a Wayland desktop), with the fonts of the system: the desktop plug shares them and their
+  # fontconfig cache. The libraries it loads are staged below.
+  ntmarkdown:
+    command: usr/bin/ntmarkdown
+    common-id: org.open_nt.ntmarkdown
+    plugs: [home, removable-media, x11, desktop, desktop-legacy]
+    environment:
+      LD_LIBRARY_PATH: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
 
 parts:
   nt:
@@ -65,9 +78,22 @@ parts:
       - libssl-dev
       - libvulkan-dev
       - libxcb1-dev
+      # Windows are drawn through shared memory with it, and with PutImage, a copy through the socket, without.
+      - libxcb-shm0-dev
       - libzstd-dev
       - pkg-config
       - zlib1g-dev
+    # What ntmarkdown loads that the core24 base does not have.
+    stage-packages:
+      - libbrotli1
+      - libfontconfig1
+      - libfreetype6
+      - libjpeg-turbo8
+      - libpng16-16t64
+      - libxau6
+      - libxcb-shm0
+      - libxcb1
+      - libxdmcp6
     override-build: |
       craftctl set version="$(head -n 1 "$CRAFT_PART_SRC/VERSION")"
       craftctl default

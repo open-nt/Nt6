@@ -1,19 +1,34 @@
 // MIT License - see LICENSE
 #include "qtextmarkdown_p.h"
 
+#include "qdiagram_p.h"
+
+#include <QtCore/qhash.h>
 #include <QtCore/qregularexpression.h>
 #include <QtCore/qstringlist.h>
 
 namespace {
 
+// A link reference definition, [label]: destination "title", by its label made plain (see referenceKey()).
+using References = QHash<QString, QString>;
+
 struct Options {
     bool github;
     bool noHtml;
+    const References *references;
 };
+
+// The label of a link reference as it is matched: case folded, with runs of white space as one space.
+QString referenceKey(const QString &label) { return label.simplified().toCaseFolded(); }
 
 QString escape(const QString &text) { return text.toHtmlEscaped(); }
 
-bool isPunctuation(QChar c) { return c.unicode() < 128 && c.isPunct(); }
+// CommonMark's ASCII punctuation: what a backslash escapes. It counts the symbols as well ($ + < = > ^ ` | ~),
+// which Unicode does not call punctuation.
+bool isPunctuation(QChar c) {
+    const char16_t u = c.unicode();
+    return (u >= u'!' && u <= u'/') || (u >= u':' && u <= u'@') || (u >= u'[' && u <= u'`') || (u >= u'{' && u <= u'~');
+}
 
 int leadingSpaces(const QString &line) {
     int n = 0;
@@ -93,6 +108,66 @@ qsizetype closingBracket(const QString &text, qsizetype pos) {
     return -1;
 }
 
+// The image of a diagram or a formula on its own line, centred; or, if it cannot be drawn, its text as code with the
+// reason under it.
+QString pictureHtml(QtPrivate::DiagramLanguage language, const QString &source, const QString &name) {
+    QString error;
+    if (QtPrivate::diagramCheck(language, source, &error)) {
+        QString alt;
+        switch (language) {
+        case QtPrivate::DiagramLanguage::Mermaid:
+            alt = QStringLiteral("Mermaid diagram");
+            break;
+        case QtPrivate::DiagramLanguage::Dot:
+            alt = QStringLiteral("Graphviz graph");
+            break;
+        case QtPrivate::DiagramLanguage::Svgbob:
+            alt = QStringLiteral("Svgbob drawing");
+            break;
+        default:
+            alt = source.simplified();
+            break;
+        }
+        return QStringLiteral("<p align=\"center\"><img src=\"") + QtPrivate::diagramUrl(language, source) +
+               QStringLiteral("\" alt=\"") + escape(alt) + QStringLiteral("\"/></p>\n");
+    }
+    static const char *const names[] = {"Mermaid", "Graphviz", "Svgbob", "Math", "Math"};
+    return QStringLiteral("<pre><code class=\"language-") + escape(name.toLower()) + QStringLiteral("\">") +
+           escape(source) + QStringLiteral("</code></pre>\n<p><i>") +
+           escape(QString::fromLatin1(names[static_cast<int>(language)]) + QStringLiteral(": ") + error) +
+           QStringLiteral("</i></p>\n");
+}
+
+// The end of the math that starts with the dollar sign at `pos`, as GitHub reads it: $`...`$, or $...$ with no
+// space inside either dollar sign and no digit right after the closing one. The formula in *formula, and the
+// position after the closing dollar sign; -1 if it is not math.
+qsizetype inlineMath(const QString &text, qsizetype pos, QString *formula) {
+    const qsizetype n = text.size();
+    if (pos + 1 < n && text.at(pos + 1) == QChar('`')) {
+        const qsizetype end = text.indexOf(QStringLiteral("`$"), pos + 2);
+        if (end < 0 || end == pos + 2)
+            return -1;
+        *formula = text.mid(pos + 2, end - pos - 2);
+        return end + 2;
+    }
+    if (pos + 1 >= n || text.at(pos + 1).isSpace() || text.at(pos + 1) == QChar('$'))
+        return -1;
+    for (qsizetype j = pos + 1; j < n; ++j) {
+        const QChar c = text.at(j);
+        if (c == QChar('\\')) {
+            ++j;
+            continue;
+        }
+        if (c != QChar('$'))
+            continue;
+        if (text.at(j - 1).isSpace() || (j + 1 < n && text.at(j + 1).isDigit()))
+            continue;
+        *formula = text.mid(pos + 1, j - pos - 1);
+        return j + 1;
+    }
+    return -1;
+}
+
 QString inlineHtml(const QString &text, const Options &options) {
     static const QRegularExpression autolink(
         QStringLiteral("^<((?:https?|ftp|mailto):[^\\s<>]+|[^\\s<>@]+@[^\\s<>@]+)>"));
@@ -130,6 +205,36 @@ QString inlineHtml(const QString &text, const Options &options) {
             }
             ++i;
             continue;
+        }
+        // Math: $...$, $`...`$ and $$...$$, as an image that sits in the line; as it is typed if it cannot be
+        // drawn.
+        if (c == QChar('$') && options.github) {
+            QString formula;
+            qsizetype end = -1;
+            if (i + 1 < n && text.at(i + 1) == QChar('$')) {
+                const qsizetype close = text.indexOf(QStringLiteral("$$"), i + 2);
+                if (close > i + 2) {
+                    formula = text.mid(i + 2, close - i - 2);
+                    end = close + 2;
+                }
+            } else {
+                end = inlineMath(text, i, &formula);
+            }
+            QString error;
+            formula.replace(QChar('\n'), QChar(' '));
+            if (end > 0 && QtPrivate::diagramCheck(QtPrivate::DiagramLanguage::InlineMath, formula, &error)) {
+                out += QStringLiteral("<img src=\"") +
+                       QtPrivate::diagramUrl(QtPrivate::DiagramLanguage::InlineMath, formula) +
+                       QStringLiteral("\" alt=\"") + escape(formula) +
+                       QStringLiteral("\" style=\"vertical-align: middle\"/>");
+                i = end;
+                continue;
+            }
+            if (end > 0) {
+                out += escape(text.mid(i, end - i));
+                i = end;
+                continue;
+            }
         }
         if (c == QChar('`')) {
             qsizetype run = 0;
@@ -194,6 +299,31 @@ QString inlineHtml(const QString &text, const Options &options) {
                            inlineHtml(label, options) + QStringLiteral("</a>");
                 i = after;
                 continue;
+            }
+            // A reference: [text][label], [label][] or [label], with the label defined elsewhere in the text.
+            if (close > 0 && options.references && !options.references->isEmpty()) {
+                const QString label = text.mid(open + 1, close - open - 1);
+                QString key = label;
+                qsizetype end = close + 1;
+                if (end < n && text.at(end) == QChar('[')) {
+                    const qsizetype second = closingBracket(text, end);
+                    if (second > 0) {
+                        const QString inner = text.mid(end + 1, second - end - 1);
+                        key = inner.trimmed().isEmpty() ? label : inner;
+                        end = second + 1;
+                    }
+                }
+                const auto it = options.references->constFind(referenceKey(key));
+                if (it != options.references->constEnd()) {
+                    if (image)
+                        out += QStringLiteral("<img src=\"") + escape(it.value()) + QStringLiteral("\" alt=\"") +
+                               escape(label) + QStringLiteral("\"/>");
+                    else
+                        out += QStringLiteral("<a href=\"") + escape(it.value()) + QStringLiteral("\">") +
+                               inlineHtml(label, options) + QStringLiteral("</a>");
+                    i = end;
+                    continue;
+                }
             }
         }
         if (c == QChar('*') || c == QChar('_') || (options.github && c == QChar('~'))) {
@@ -328,6 +458,8 @@ bool startsBlock(const QString &line, const Options &options) {
     if (fenceRe().match(line).hasMatch() || headingRe().match(line).hasMatch() || ruleRe().match(line).hasMatch())
         return true;
     const QString trimmed = line.trimmed();
+    if (options.github && trimmed.startsWith(QStringLiteral("$$")) && leadingSpaces(line) < 4)
+        return true;
     if (trimmed.startsWith(QChar('>')))
         return true;
     const QRegularExpressionMatch list = listRe().match(line);
@@ -365,8 +497,50 @@ QString blocksHtml(const QStringList &lines, const Options &options) {
                 code.append(l.mid(std::min(indent, leadingSpaces(l))));
                 ++i;
             }
-            html += QStringLiteral("<pre><code>") + escape(code.join(QChar('\n'))) + QStringLiteral("</code></pre>\n");
+            // The info string's first word is the language, kept as the class of the code. A diagram (mermaid,
+            // dot, bob) or a formula (math) becomes an image that QTextDocument::resource() draws; one that cannot
+            // be drawn stays as code, with the reason under it.
+            const QString language = fence.captured(2).trimmed().section(QChar(' '), 0, 0);
+            const QString source = code.join(QChar('\n'));
+            QtPrivate::DiagramLanguage drawn = QtPrivate::DiagramLanguage::Mermaid;
+            if (options.github && QtPrivate::diagramLanguage(language, &drawn)) {
+                html += pictureHtml(drawn, source, language);
+                continue;
+            }
+            html += (language.isEmpty()
+                         ? QStringLiteral("<pre><code>")
+                         : QStringLiteral("<pre><code class=\"language-") + escape(language) + QStringLiteral("\">")) +
+                    escape(source) + QStringLiteral("</code></pre>\n");
             continue;
+        }
+        // A formula on lines of its own, between $$ and $$.
+        if (options.github && line.trimmed().startsWith(QStringLiteral("$$")) && leadingSpaces(line) < 4) {
+            QString first = line.trimmed().mid(2);
+            QStringList body;
+            qsizetype last = -1;
+            if (first.trimmed().endsWith(QStringLiteral("$$"))) {
+                body.append(first.trimmed().chopped(2));
+                last = i;
+            } else {
+                body.append(first);
+                for (qsizetype j = i + 1; j < n && !isBlank(lines.at(j)); ++j) {
+                    const QString t = lines.at(j).trimmed();
+                    if (t.endsWith(QStringLiteral("$$"))) {
+                        body.append(t.chopped(2));
+                        last = j;
+                        break;
+                    }
+                    body.append(lines.at(j));
+                }
+            }
+            if (last >= 0) {
+                const QString formula = body.join(QChar('\n')).trimmed();
+                if (!formula.isEmpty()) {
+                    html += pictureHtml(QtPrivate::DiagramLanguage::Math, formula, QStringLiteral("math"));
+                    i = last + 1;
+                    continue;
+                }
+            }
         }
         const QRegularExpressionMatch heading = headingRe().match(line);
         if (heading.hasMatch()) {
@@ -445,8 +619,9 @@ QString blocksHtml(const QStringList &lines, const Options &options) {
                 if (options.github &&
                     (first.startsWith(QStringLiteral("[ ] ")) || first.startsWith(QStringLiteral("[x] ")) ||
                      first.startsWith(QStringLiteral("[X] ")))) {
-                    box = first.at(1) == QChar(' ') ? QString(QChar(0x2610)) + QChar(' ')
-                                                    : QString(QChar(0x2611)) + QChar(' ');
+                    // The item's checkbox, as Qt's HTML writes it: QTextBlockFormat::marker().
+                    box = first.at(1) == QChar(' ') ? QStringLiteral(" class=\"unchecked\"")
+                                                    : QStringLiteral(" class=\"checked\"");
                     content.first() = first.mid(4);
                 }
                 items.append(box + QChar('\x01') + blocksHtml(content, options));
@@ -472,7 +647,7 @@ QString blocksHtml(const QStringList &lines, const Options &options) {
                     const qsizetype end = body.indexOf(QStringLiteral("</p>"));
                     body = body.mid(3, end - 3) + body.mid(end + 4);
                 }
-                list += QStringLiteral("<li>") + escape(box) + body + QStringLiteral("</li>\n");
+                list += QStringLiteral("<li") + box + QChar('>') + body + QStringLiteral("</li>\n");
             }
             html += list + (ordered ? QStringLiteral("</ol>\n") : QStringLiteral("</ul>\n"));
             continue;
@@ -504,7 +679,7 @@ QString blocksHtml(const QStringList &lines, const Options &options) {
                                   : left        ? QStringLiteral(" align=\"left\"")
                                                 : QString());
                 }
-                QString table = QStringLiteral("<table border=\"1\" cellspacing=\"0\" cellpadding=\"4\">\n<tr>");
+                QString table = QStringLiteral("<table border=\"1\" cellspacing=\"0\" cellpadding=\"6\">\n<tr>");
                 for (qsizetype c = 0; c < header.size(); ++c)
                     table += QStringLiteral("<th") + aligns.at(c) + QChar('>') + inlineHtml(header.at(c), options) +
                              QStringLiteral("</th>");
@@ -578,5 +753,35 @@ QString QtPrivate::markdownToHtml(const QString &markdown, bool github, bool noH
         if (i > 0)
             line = lead + line.mid(i);
     }
-    return blocksHtml(lines, Options{github, noHtml});
+    // Link reference definitions, outside code, on lines of their own after a blank line or another definition:
+    // read, and taken out of the text.
+    static const QRegularExpression definition(
+        QStringLiteral("^ {0,3}\\[([^\\]]+)\\]:\\s*<?([^\\s>]+)>?(?:\\s+(?:\"[^\"]*\"|'[^']*'|\\([^)]*\\)))?\\s*$"));
+    References references;
+    QString fence;
+    bool afterBreak = true;
+    for (QString &line : lines) {
+        const QRegularExpressionMatch f = fenceRe().match(line);
+        if (fence.isEmpty() && f.hasMatch()) {
+            fence = f.captured(1).left(3);
+        } else if (!fence.isEmpty() && line.trimmed().startsWith(fence)) {
+            fence.clear();
+            afterBreak = false;
+            continue;
+        }
+        if (!fence.isEmpty()) {
+            afterBreak = false;
+            continue;
+        }
+        const QRegularExpressionMatch d = definition.match(line);
+        if (afterBreak && d.hasMatch() && !d.captured(1).startsWith(QChar('^'))) {
+            const QString key = referenceKey(d.captured(1));
+            if (!references.contains(key)) // the first definition of a label counts
+                references.insert(key, d.captured(2));
+            line.clear();
+            continue;
+        }
+        afterBreak = isBlank(line);
+    }
+    return blocksHtml(lines, Options{github, noHtml, &references});
 }

@@ -585,10 +585,21 @@ int bindToInterfaceOption(int fd, const QString &name) {
 }
 
 int setLaunchTimeOption(int fd, const QTsnClockData &clock, bool deadlineMode, bool reportErrors) {
-    // Zephyr takes the launch time by the interface's PTP clock, and has neither of the options.
-    ARG_UNUSED(clock);
+    // Zephyr takes the launch time by the interface's PTP clock, and has neither of the options. Only a driver with
+    // ETHERNET_TXTIME holds a frame until its time: any other sends it at once, so the launch time would be accepted
+    // and then ignored. Refuse it unless the clock is the PTP clock of an interface that offloads launch times.
     ARG_UNUSED(deadlineMode);
     ARG_UNUSED(reportErrors);
+    if (clock.clockId != PtpClock)
+        return ENOTSUP;
+    bool offloaded = false;
+    for (const QtPrivate::ZephyrInterface &i : QtPrivate::zephyrInterfaces()) {
+        struct net_if *iface = net_if_get_by_index(i.index);
+        if (iface && ptpClockOf(iface) == deviceOf(clock) && (capabilitiesOf(iface) & ETHERNET_TXTIME))
+            offloaded = true;
+    }
+    if (!offloaded)
+        return ENOTSUP;
     const int on = 1;
     return zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_TXTIME, &on, sizeof on) == 0 ? 0 : errno;
 }

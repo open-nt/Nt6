@@ -53,7 +53,9 @@ using namespace QtTsnPrivate;
     \differences
     This class is part of Nt only; Qt has no TSN support, and QUdpSocket has no launch time.
     On Linux, software timestamps are converted from the system's real-time clock to TAI. On Zephyr
-    (\c CONFIG_NT_TSN), launch times need a driver with \c ETHERNET_TXTIME, timestamps come from
+    (\c CONFIG_NT_TSN), setLaunchTime() fails with \c UnsupportedError unless the clock is the PTP
+    clock of an interface whose driver offloads launch times (\c ETHERNET_TXTIME), as any other driver
+    would send the datagram at once; timestamps come from
     the Ethernet driver's PTP clock (software and hardware receive timestamps are the same there),
     transmit timestamps are refused with \c UnsupportedError, and takeLaunchTimeErrors() always
     returns 0, as Zephyr does not report dropped frames.

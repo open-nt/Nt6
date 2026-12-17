@@ -37,6 +37,13 @@ using namespace QtTsnPrivate;
     The thread should run with a real-time policy (\c SCHED_FIFO), on a CPU of its own, with its
     memory locked, or the wake-up latency will be that of an ordinary thread.
 
+    On Zephyr, give the thread a cooperative priority above the Ethernet driver's receive thread
+    (for the main thread, \c CONFIG_MAIN_THREAD_PRIORITY; \c -15 is above the NXP ENET driver's
+    \c K_PRIO_COOP(2)). A cooperative thread that is running still delays the wake-up until it
+    yields, so frames that the board has to receive cost latency: on an i.MX RT1170 at a 1 ms cycle,
+    the 99.9th percentile was about 5 us on a direct link, 25 us with gPTP running, and about
+    1 ms on a busy office LAN. Keep the port on the TSN network, not on a general LAN.
+
     \differences
     This class is part of Nt only; Qt has no TSN support. On Linux a hardware clock cannot be slept
     on directly, so the timer sleeps on the system's TAI clock for the matching time; phc2sys must

@@ -109,7 +109,7 @@ AttachedRegistry &attachedRegistry() {
 void registerAttached(const QMetaObject *mo, std::function<QObject *(QObject *)> create) {
     QMutexLocker lock(&g_registryMutex);
     if (!attachedRegistry().factories.contains(mo))
-        attachedRegistry().factories.insert(mo, std::move(create));
+        attachedRegistry().factories[mo] = std::move(create);
 }
 
 bool hasAttached(const QMetaObject *mo) {

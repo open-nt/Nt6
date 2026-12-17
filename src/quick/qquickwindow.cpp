@@ -1,0 +1,1003 @@
+// MIT License - see LICENSE
+#include "qquickwindow_p.h"
+
+#include "qsgpainternode_p.h"
+
+#include <QtCore/qcoreapplication.h>
+#include <QtCore/qdebug.h>
+#include <QtGui/qbackingstore.h>
+#include <QtGui/qguiapplication.h>
+#include <QtGui/qopenglcontext.h>
+#include <QtGui/qopenglfunctions.h>
+#include <QtGui/qpainter.h>
+#include <QtOpenGL/qopenglpaintdevice.h>
+#include <QtQuick/qquickitem.h>
+
+#include <algorithm>
+#include <cstdlib>
+
+namespace {
+
+// What the program asked for with setGraphicsApi() or setSceneGraphBackend(), if anything.
+QSGRendererInterface::GraphicsApi requestedApi = QSGRendererInterface::Unknown;
+QString requestedBackend;
+QQuickWindow::TextRenderType textRendering = QQuickWindow::QtTextRendering;
+bool defaultAlphaBuffer = false;
+
+QSGRendererInterface::GraphicsApi chooseApi() {
+    if (requestedApi == QSGRendererInterface::Software || requestedApi == QSGRendererInterface::OpenGL)
+        return requestedApi;
+    const QString backend = requestedBackend.isEmpty() ? qEnvironmentVariable("QT_QUICK_BACKEND") : requestedBackend;
+    if (backend == QLatin1String("software"))
+        return QSGRendererInterface::Software;
+    const QString rhi = qEnvironmentVariable("QSG_RHI_BACKEND");
+    if (rhi == QLatin1String("opengl") || rhi == QLatin1String("gl"))
+        return QSGRendererInterface::OpenGL;
+    const QString platform = QGuiApplication::platformName();
+    if (platform.startsWith(QLatin1String("eglfs")) || platform.startsWith(QLatin1String("wayland")) ||
+        platform == QLatin1String("xcb"))
+        return QSGRendererInterface::OpenGL;
+    return QSGRendererInterface::Software;
+}
+
+class WindowRendererInterface : public QSGRendererInterface {
+public:
+    explicit WindowRendererInterface(QQuickWindowPrivate *window) : m_window(window) {}
+    GraphicsApi graphicsApi() const override { return m_window->activeApi(); }
+    void *getResource(QQuickWindow *window, Resource resource) const override {
+        (void)window;
+        if (resource == PainterResource)
+            return m_window->painter;
+        if (resource == OpenGLContextResource)
+            return m_window->glContext.get();
+        return nullptr;
+    }
+
+private:
+    QQuickWindowPrivate *m_window;
+};
+
+// The content item of a window: the root of its items, and the root focus scope.
+class RootItem : public QQuickItem {
+public:
+    RootItem() { setFlag(ItemIsFocusScope); }
+};
+
+bool acceptsAnything(QQuickItem *) { return true; }
+bool acceptsHover(QQuickItem *item) { return QQuickItemPrivate::get(item)->hoverEnabled; }
+bool acceptsTouch(QQuickItem *item) { return QQuickItemPrivate::get(item)->acceptTouch; }
+
+Qt::MouseButton pressedButton;
+bool acceptsPressedButton(QQuickItem *item) { return (item->acceptedMouseButtons() & pressedButton) != 0; }
+
+void collectItemsAt(QQuickItem *item, const QPointF &scenePos, bool (*accepts)(QQuickItem *),
+                    QList<QQuickItem *> *out) {
+    QQuickItemPrivate *d = QQuickItemPrivate::get(item);
+    if (!d->effectiveVisible)
+        return;
+    const QPointF local = item->mapFromScene(scenePos);
+    if (item->clip() && !item->clipRect().contains(local))
+        return;
+    const QList<QQuickItem *> children = d->paintOrderChildItems();
+    for (auto it = children.crbegin(); it != children.crend(); ++it)
+        if (QQuickItemPrivate::get(*it)->z >= 0)
+            collectItemsAt(*it, scenePos, accepts, out);
+    if (d->effectiveEnable && item->contains(local) && accepts(item))
+        out->append(item);
+    for (auto it = children.crbegin(); it != children.crend(); ++it)
+        if (QQuickItemPrivate::get(*it)->z < 0)
+            collectItemsAt(*it, scenePos, accepts, out);
+}
+
+} // namespace
+
+QQuickWindowPrivate::QQuickWindowPrivate(QQuickWindow *window)
+    : q(window), rootNode(std::make_unique<QSGRootNode>()),
+      rendererInterface(std::make_unique<WindowRendererInterface>(this)), api(chooseApi()) {}
+
+QQuickWindowPrivate::~QQuickWindowPrivate() = default;
+
+void QQuickWindowPrivate::polishItems() {
+    for (int round = 0; round < 100 && !itemsToPolish.isEmpty(); ++round) {
+        const QList<QPointer<QQuickItem>> items = std::exchange(itemsToPolish, {});
+        for (const QPointer<QQuickItem> &item : items)
+            if (item && QQuickItemPrivate::get(item)->window == q)
+                item->ensurePolished();
+    }
+}
+
+void QQuickWindowPrivate::syncSceneGraph() {
+    emit q->beforeSynchronizing();
+    rootNode->removeAllChildNodes();
+    if (contentItem)
+        if (QSGNode *node = syncItem(contentItem))
+            rootNode->appendChildNode(node);
+    synced = true;
+    emit q->afterSynchronizing();
+}
+
+QSGNode *QQuickWindowPrivate::syncItem(QQuickItem *item) {
+    QQuickItemPrivate *d = QQuickItemPrivate::get(item);
+    if (!d->effectiveVisible || d->opacity <= 0)
+        return nullptr;
+    if (!d->itemNode) {
+        d->itemNode = new QSGTransformNode;
+        d->itemNode->setFlag(QSGNode::OwnedByParent, false);
+    }
+    d->itemNode->setMatrix(QMatrix4x4(d->itemToParentTransform()));
+    d->itemNode->removeAllChildNodes();
+    QSGNode *container = d->itemNode;
+
+    if (d->opacity < 1) {
+        if (!d->opacityNode) {
+            d->opacityNode = new QSGOpacityNode;
+            d->opacityNode->setFlag(QSGNode::OwnedByParent, false);
+        }
+        d->opacityNode->removeAllChildNodes();
+        d->opacityNode->setOpacity(d->opacity);
+        container->appendChildNode(d->opacityNode);
+        container = d->opacityNode;
+    } else if (d->opacityNode) {
+        d->opacityNode->removeAllChildNodes();
+        delete d->opacityNode;
+        d->opacityNode = nullptr;
+    }
+
+    if (d->clip) {
+        if (!d->clipNode) {
+            d->clipNode = new QSGClipNode;
+            d->clipNode->setFlag(QSGNode::OwnedByParent, false);
+            d->clipNode->setIsRectangular(true);
+        }
+        d->clipNode->removeAllChildNodes();
+        d->clipNode->setClipRect(item->clipRect());
+        container->appendChildNode(d->clipNode);
+        container = d->clipNode;
+    } else if (d->clipNode) {
+        d->clipNode->removeAllChildNodes();
+        delete d->clipNode;
+        d->clipNode = nullptr;
+    }
+
+    const QList<QQuickItem *> children = d->paintOrderChildItems();
+    qsizetype i = 0;
+    for (; i < children.size() && QQuickItemPrivate::get(children[i])->z < 0; ++i)
+        if (QSGNode *node = syncItem(children[i]))
+            container->appendChildNode(node);
+
+    if (d->flags.testFlag(QQuickItem::ItemHasContents)) {
+        if (d->dirtyContents || !d->paintNode) {
+            QQuickItem::UpdatePaintNodeData data;
+            data.transformNode = d->itemNode;
+            QSGNode *old = d->paintNode;
+            QSGNode *node = item->updatePaintNode(old, &data);
+            if (node != old)
+                delete old;
+            d->paintNode = node;
+            d->dirtyContents = false;
+        }
+        if (d->paintNode)
+            container->appendChildNode(d->paintNode);
+    } else if (d->paintNode) {
+        delete d->paintNode;
+        d->paintNode = nullptr;
+    }
+
+    for (; i < children.size(); ++i)
+        if (QSGNode *node = syncItem(children[i]))
+            container->appendChildNode(node);
+    return d->itemNode;
+}
+
+void QQuickWindowPrivate::paintScene(QPainter *p, const QSize &size, bool background) {
+    painter = p;
+    if (background) {
+        p->save();
+        p->setCompositionMode(QPainter::CompositionMode_Source);
+        p->fillRect(QRectF(QPointF(0, 0), QSizeF(size)), color);
+        p->restore();
+    }
+    p->setRenderHint(QPainter::Antialiasing, true);
+    p->setRenderHint(QPainter::SmoothPixmapTransform, true);
+    QtQuickPrivate::renderTree(p, rootNode.get());
+    painter = nullptr;
+}
+
+void QQuickWindowPrivate::renderFrame() {
+    if (inFrame)
+        return;
+    inFrame = true;
+    updatePending = false;
+    polishItems();
+    emit q->afterAnimating();
+    if (!sceneGraphInitialized) {
+        sceneGraphInitialized = true;
+        emit q->sceneGraphInitialized();
+    }
+    syncSceneGraph();
+    updatePending = false;
+    if (q->isExposed() && q->width() > 0 && q->height() > 0) {
+        emit q->beforeRendering();
+        bool rendered = false;
+        if (activeApi() == QSGRendererInterface::OpenGL)
+            rendered = renderOpenGL();
+        if (!rendered)
+            renderSoftware();
+        emit q->afterRendering();
+        emit q->frameSwapped();
+    }
+    emit q->afterFrameEnd();
+    inFrame = false;
+    if (updatePending)
+        q->requestUpdate();
+}
+
+bool QQuickWindowPrivate::renderOpenGL() {
+    if (glFailed)
+        return false;
+    if (!glContext) {
+        q->create();
+        auto context = std::make_unique<QOpenGLContext>();
+        context->setScreen(q->screen());
+        context->setFormat(q->requestedFormat());
+        if (!context->create()) {
+            glFailed = true;
+            emit q->sceneGraphError(QQuickWindow::ContextNotAvailable,
+                                    QStringLiteral("No OpenGL context could be made; drawing in software"));
+            return false;
+        }
+        glContext = std::move(context);
+    }
+    if (!glContext->makeCurrent(q)) {
+        glFailed = true;
+        glContext.reset();
+        emit q->sceneGraphError(QQuickWindow::ContextNotAvailable,
+                                QStringLiteral("The OpenGL context could not be made current; drawing in software"));
+        return false;
+    }
+    QOpenGLFunctions *f = glContext->functions();
+    const qreal dpr = q->effectiveDevicePixelRatio();
+    const QSize px(qRound(q->width() * dpr), qRound(q->height() * dpr));
+    f->glBindFramebuffer(GL_FRAMEBUFFER, glContext->defaultFramebufferObject());
+    f->glViewport(0, 0, px.width(), px.height());
+    f->glClearColor(static_cast<GLfloat>(color.redF()), static_cast<GLfloat>(color.greenF()),
+                    static_cast<GLfloat>(color.blueF()), static_cast<GLfloat>(color.alphaF()));
+    f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    {
+        QOpenGLPaintDevice device(px);
+        device.setDevicePixelRatio(dpr);
+        QPainter p(&device);
+        paintScene(&p, q->size(), false);
+    }
+    glContext->swapBuffers(q);
+    return true;
+}
+
+void QQuickWindowPrivate::renderSoftware() {
+    if (!backingStore)
+        backingStore = std::make_unique<QBackingStore>(q);
+    const QSize size = q->size();
+    backingStore->resize(size);
+    const QRect rect(QPoint(0, 0), size);
+    backingStore->beginPaint(QRegion(rect));
+    if (QPaintDevice *device = backingStore->paintDevice()) {
+        QPainter p(device);
+        paintScene(&p, size);
+    }
+    backingStore->endPaint();
+    backingStore->flush(QRegion(rect));
+}
+
+void QQuickWindowPrivate::scheduleUpdate() {
+    if (updatePending)
+        return;
+    updatePending = true;
+    if (!inFrame)
+        q->requestUpdate();
+}
+
+void QQuickWindowPrivate::itemRemoved(QQuickItem *item, bool leaving) {
+    const bool dying = QQuickItemPrivate::get(item)->inDestructor;
+    if (mouseGrabber == item) {
+        if (dying)
+            mouseGrabber = nullptr;
+        else
+            setMouseGrabber(nullptr);
+    }
+    if (touchGrabber == item)
+        touchGrabber = nullptr;
+    if (hoverItems.removeAll(item) > 0)
+        QQuickItemPrivate::get(item)->hovered = false;
+    if (!leaving)
+        return;
+    if (activeFocusChain.removeAll(item) > 0) {
+        QQuickItemPrivate::get(item)->activeFocus = false;
+        if (!dying) {
+            item->itemChange(QQuickItem::ItemActiveFocusHasChanged, QQuickItem::ItemChangeData(false));
+            emit item->activeFocusChanged(false);
+        }
+    }
+    if (activeFocusItem == item) {
+        activeFocusItem = nullptr;
+        emit q->activeFocusItemChanged();
+    }
+}
+
+void QQuickWindowPrivate::setFocusInScope(QQuickItem *scope, QQuickItem *item, Qt::FocusReason reason) {
+    (void)scope;
+    item->setFocus(true, reason);
+}
+
+void QQuickWindowPrivate::clearFocusInScope(QQuickItem *scope, QQuickItem *item, Qt::FocusReason reason) {
+    (void)scope;
+    item->setFocus(false, reason);
+}
+
+void QQuickWindowPrivate::updateActiveFocus(Qt::FocusReason reason) {
+    QList<QQuickItem *> chain;
+    if (contentItem) {
+        chain.append(contentItem);
+        QQuickItem *scope = contentItem;
+        while (QQuickItem *focused = QQuickItemPrivate::focusItemIn(scope)) {
+            chain.append(focused);
+            if (!focused->isFocusScope())
+                break;
+            scope = focused;
+        }
+    }
+    if (chain == activeFocusChain)
+        return;
+    const QList<QQuickItem *> oldChain = std::exchange(activeFocusChain, chain);
+    QQuickItem *oldItem = activeFocusItem;
+    QQuickItem *newItem = chain.isEmpty() ? nullptr : chain.last();
+    activeFocusItem = newItem;
+
+    QList<QQuickItem *> lost;
+    QList<QQuickItem *> gained;
+    for (QQuickItem *item : oldChain)
+        if (!chain.contains(item))
+            lost.append(item);
+    for (QQuickItem *item : chain)
+        if (!oldChain.contains(item))
+            gained.append(item);
+    for (QQuickItem *item : lost)
+        QQuickItemPrivate::get(item)->activeFocus = false;
+    for (QQuickItem *item : gained)
+        QQuickItemPrivate::get(item)->activeFocus = true;
+
+    if (oldItem && oldItem != newItem && lost.contains(oldItem)) {
+        QFocusEvent out(QEvent::FocusOut, reason);
+        QCoreApplication::sendEvent(oldItem, &out);
+    }
+    for (QQuickItem *item : lost) {
+        item->itemChange(QQuickItem::ItemActiveFocusHasChanged, QQuickItem::ItemChangeData(false));
+        emit item->activeFocusChanged(false);
+    }
+    for (QQuickItem *item : gained) {
+        item->itemChange(QQuickItem::ItemActiveFocusHasChanged, QQuickItem::ItemChangeData(true));
+        emit item->activeFocusChanged(true);
+    }
+    if (newItem != oldItem) {
+        if (newItem) {
+            QFocusEvent in(QEvent::FocusIn, reason);
+            QCoreApplication::sendEvent(newItem, &in);
+        }
+        emit q->activeFocusItemChanged();
+    }
+}
+
+QList<QQuickItem *> QQuickWindowPrivate::itemsAt(QQuickItem *item, const QPointF &scenePos,
+                                                 bool (*accepts)(QQuickItem *)) const {
+    QList<QQuickItem *> items;
+    if (item)
+        collectItemsAt(item, scenePos, accepts, &items);
+    return items;
+}
+
+static QMouseEvent localMouseEvent(QQuickItem *item, QMouseEvent *event, QEvent::Type type) {
+    return QMouseEvent(type, item->mapFromScene(event->position()), event->globalPosition(), event->button(),
+                       event->buttons(), event->modifiers());
+}
+
+bool QQuickWindowPrivate::sendFilteredEvent(QQuickItem *target, QEvent *event) {
+    QList<QQuickItem *> filters;
+    for (QQuickItem *p = target->parentItem(); p; p = p->parentItem())
+        if (p->filtersChildMouseEvents() && p->isEnabled() && p->isVisible())
+            filters.prepend(p);
+    for (QQuickItem *filter : filters) {
+        if (event->type() >= QEvent::MouseButtonPress && event->type() <= QEvent::MouseMove) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            QMouseEvent local = localMouseEvent(filter, mouse, mouse->type());
+            if (filter->childMouseEventFilter(target, &local))
+                return true;
+        } else if (filter->childMouseEventFilter(target, event)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool QQuickWindowPrivate::deliverMouse(QQuickItem *item, QMouseEvent *event, QEvent::Type type) {
+    QMouseEvent local = localMouseEvent(item, event, type);
+    local.setAccepted(true);
+    QCoreApplication::sendEvent(item, &local);
+    return local.isAccepted();
+}
+
+void QQuickWindowPrivate::deliverPress(QMouseEvent *event) {
+    pressedButton = event->button();
+    const QList<QQuickItem *> candidates = itemsAt(contentItem, event->position(), acceptsPressedButton);
+    for (QQuickItem *target : candidates) {
+        const QPointer<QQuickItem> guard(target);
+        if (sendFilteredEvent(target, event)) {
+            event->accept();
+            return;
+        }
+        if (!guard)
+            continue;
+        if (deliverMouse(target, event, QEvent::MouseButtonPress)) {
+            if (guard && !mouseGrabber)
+                setMouseGrabber(target);
+            event->accept();
+            return;
+        }
+    }
+    event->ignore();
+}
+
+void QQuickWindowPrivate::setMouseGrabber(QQuickItem *item) {
+    if (mouseGrabber == item)
+        return;
+    QQuickItem *old = mouseGrabber;
+    mouseGrabber = item;
+    if (old) {
+        QEvent ungrab(QEvent::UngrabMouse);
+        QCoreApplication::sendEvent(old, &ungrab);
+    }
+}
+
+void QQuickWindowPrivate::deliverHover(const QPointF &scenePos, const QPointF &globalPos,
+                                       Qt::KeyboardModifiers modifiers) {
+    QList<QQuickItem *> now;
+    const QList<QQuickItem *> under = itemsAt(contentItem, scenePos, acceptsHover);
+    if (!under.isEmpty()) {
+        QQuickItem *top = under.first();
+        for (QQuickItem *item = top; item; item = item->parentItem())
+            if (under.contains(item))
+                now.append(item);
+    }
+    const QPointF oldScene = lastMousePos;
+    const QList<QQuickItem *> before = hoverItems;
+    for (QQuickItem *item : before) {
+        if (now.contains(item))
+            continue;
+        hoverItems.removeAll(item);
+        QQuickItemPrivate::get(item)->hovered = false;
+        QHoverEvent leave(QEvent::HoverLeave, item->mapFromScene(scenePos), globalPos, item->mapFromScene(oldScene),
+                          modifiers);
+        QCoreApplication::sendEvent(item, &leave);
+    }
+    for (auto it = now.crbegin(); it != now.crend(); ++it) {
+        QQuickItem *item = *it;
+        const QPointer<QQuickItem> guard(item);
+        const bool entering = !hoverItems.contains(item);
+        if (entering) {
+            hoverItems.append(item);
+            QQuickItemPrivate::get(item)->hovered = true;
+        }
+        QHoverEvent hover(entering ? QEvent::HoverEnter : QEvent::HoverMove, item->mapFromScene(scenePos), globalPos,
+                          item->mapFromScene(oldScene), modifiers);
+        QCoreApplication::sendEvent(item, &hover);
+        if (!guard)
+            return;
+    }
+    QQuickItem *withCursor = nullptr;
+    for (QQuickItem *item : now) {
+        if (QQuickItemPrivate::get(item)->hasCursor) {
+            withCursor = item;
+            break;
+        }
+    }
+    if (withCursor)
+        q->setCursor(withCursor->cursor());
+    else
+        q->unsetCursor();
+}
+
+void QQuickWindowPrivate::clearHover() {
+    const QList<QQuickItem *> before = std::exchange(hoverItems, {});
+    for (QQuickItem *item : before) {
+        QQuickItemPrivate::get(item)->hovered = false;
+        const QPointF pos = item->mapFromScene(lastMousePos);
+        QHoverEvent leave(QEvent::HoverLeave, pos, pos, pos, Qt::NoModifier);
+        QCoreApplication::sendEvent(item, &leave);
+    }
+}
+
+void QQuickWindowPrivate::deliverKey(QKeyEvent *event) {
+    QQuickItem *item = activeFocusItem;
+    while (item) {
+        const QPointer<QQuickItem> guard(item);
+        QQuickItemPrivate *d = QQuickItemPrivate::get(item);
+        const bool press = event->type() == QEvent::KeyPress;
+        if (d->keyHandler) {
+            event->setAccepted(false);
+            if (press)
+                d->keyHandler->keyPressed(event, false);
+            else
+                d->keyHandler->keyReleased(event, false);
+            if (event->isAccepted() || !guard)
+                return;
+        }
+        if (item->isEnabled()) {
+            event->setAccepted(true);
+            QCoreApplication::sendEvent(item, event);
+            if (event->isAccepted() || !guard)
+                return;
+        }
+        if (d->keyHandler) {
+            event->setAccepted(false);
+            if (press)
+                d->keyHandler->keyPressed(event, true);
+            else
+                d->keyHandler->keyReleased(event, true);
+            if (event->isAccepted() || !guard)
+                return;
+        }
+        item = item->parentItem();
+    }
+    event->ignore();
+}
+
+/*!
+    \class QQuickWindow
+    \inmodule NtQuick
+    \since Nt 6.4
+    \brief The QQuickWindow class is a window that shows a scene of QQuickItem objects.
+
+    Items show in the window once they are descendants of its contentItem(). The window draws them in a
+    frame whenever one of them changes: it lays out items that asked for polish(), asks items with contents
+    for their scene graph nodes, and paints the nodes.
+
+    The window paints with OpenGL ES on platforms that have it (eglfs, Wayland and X11) and in software,
+    into its backing store, elsewhere and when OpenGL fails. Set the environment variable
+    \c QT_QUICK_BACKEND to \c software, or call setGraphicsApi(), to choose software rendering.
+
+    \code
+    QQuickWindow window;
+    auto *rect = new QQuickRectangle(window.contentItem());
+    window.resize(320, 240);
+    window.show();
+    \endcode
+
+    \differences
+    The scene graph is built and painted on the GUI thread; there is no render thread and no RHI, so
+    Vulkan, Metal and Direct3D are not available. Shaders of QSGMaterial subclasses are not run: the
+    built-in materials are drawn with QPainter.
+    \enddifferences
+
+    \sa QQuickView, QQuickItem
+*/
+
+/*!
+    \enum QQuickWindow::CreateTextureOption
+
+    How createTextureFromImage() makes a texture.
+
+    \value TextureHasAlphaChannel The texture has an alpha channel.
+    \value TextureHasMipmaps The texture has mipmaps; ignored by Nt.
+    \value TextureOwnsGLTexture The texture owns its OpenGL texture; ignored by Nt.
+    \value TextureCanUseAtlas The texture may be put in an atlas; ignored by Nt.
+    \value TextureIsOpaque The texture is opaque.
+*/
+
+/*!
+    \enum QQuickWindow::SceneGraphError
+
+    Why the scene graph could not render.
+
+    \value ContextNotAvailable No graphics context could be made.
+*/
+
+/*!
+    \enum QQuickWindow::TextRenderType
+
+    How text is drawn.
+
+    \value QtTextRendering Text is drawn by Nt; the only kind Nt has.
+    \value NativeTextRendering Text is drawn by the platform's text engine.
+    \value CurveTextRendering Text is drawn as curves.
+*/
+
+/*!
+    Constructs a window with the window \a parent.
+*/
+QQuickWindow::QQuickWindow(QWindow *parent) : QWindow(parent), d(std::make_unique<QQuickWindowPrivate>(this)) {
+    setSurfaceType(d->api == QSGRendererInterface::OpenGL ? QSurface::OpenGLSurface : QSurface::RasterSurface);
+    d->contentItem = new RootItem;
+    d->contentItem->setObjectName(QStringLiteral("contentItem"));
+    QQuickItemPrivate::get(d->contentItem)->refWindow(this);
+    d->updateActiveFocus(Qt::OtherFocusReason);
+}
+
+/*!
+    Destroys the window and its content item. Items in the content item that the window does not own are
+    taken out of it.
+*/
+QQuickWindow::~QQuickWindow() {
+    QQuickItem *content = d->contentItem;
+    d->contentItem = nullptr;
+    delete content;
+    d->activeFocusChain.clear();
+    d->activeFocusItem = nullptr;
+    d->rootNode.reset();
+    if (d->glContext && d->glContext->makeCurrent(this))
+        d->glContext->doneCurrent();
+    d->glContext.reset();
+    d->backingStore.reset();
+}
+
+/*!
+    Returns the item that all items in the window are descendants of.
+*/
+QQuickItem *QQuickWindow::contentItem() const { return d->contentItem; }
+
+/*!
+    Returns the item that gets key events, or \c nullptr.
+*/
+QQuickItem *QQuickWindow::activeFocusItem() const { return d->activeFocusItem; }
+
+/*!
+    Returns the item that gets all mouse events, or \c nullptr.
+*/
+QQuickItem *QQuickWindow::mouseGrabberItem() const { return d->mouseGrabber; }
+
+/*!
+    Draws the window into an image and returns it. This works when the window is not shown.
+*/
+QImage QQuickWindow::grabWindow() {
+    d->polishItems();
+    d->syncSceneGraph();
+    const qreal dpr = effectiveDevicePixelRatio();
+    QImage image(QSize(qRound(width() * dpr), qRound(height() * dpr)), QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(dpr);
+    image.fill(Qt::transparent);
+    {
+        QPainter p(&image);
+        d->paintScene(&p, size());
+    }
+    return image;
+}
+
+/*!
+    Sets the color the window is filled with under its items to \a color.
+*/
+void QQuickWindow::setColor(const QColor &color) {
+    if (color == d->color)
+        return;
+    d->color = color;
+    d->scheduleUpdate();
+    emit colorChanged(color);
+}
+
+/*!
+    Returns the color the window is filled with under its items. The default is white.
+*/
+QColor QQuickWindow::color() const { return d->color; }
+
+/*!
+    Returns \c true if new windows ask for an alpha channel.
+*/
+bool QQuickWindow::hasDefaultAlphaBuffer() { return defaultAlphaBuffer; }
+
+/*!
+    Makes new windows ask for an alpha channel if \a useAlpha is \c true.
+*/
+void QQuickWindow::setDefaultAlphaBuffer(bool useAlpha) { defaultAlphaBuffer = useAlpha; }
+
+/*!
+    Keeps the graphics context when the window is hidden if \a persistent is \c true.
+*/
+void QQuickWindow::setPersistentGraphics(bool persistent) { d->persistentGraphics = persistent; }
+
+/*!
+    Returns \c true if the graphics context is kept when the window is hidden.
+*/
+bool QQuickWindow::isPersistentGraphics() const { return d->persistentGraphics; }
+
+/*!
+    Keeps the scene graph when the window is hidden if \a persistent is \c true.
+*/
+void QQuickWindow::setPersistentSceneGraph(bool persistent) { d->persistentSceneGraph = persistent; }
+
+/*!
+    Returns \c true if the scene graph is kept when the window is hidden.
+*/
+bool QQuickWindow::isPersistentSceneGraph() const { return d->persistentSceneGraph; }
+
+/*!
+    Returns \c true once the window has made its first frame.
+*/
+bool QQuickWindow::isSceneGraphInitialized() const { return d->sceneGraphInitialized; }
+
+/*!
+    Returns a new texture holding \a image. The caller owns it.
+*/
+QSGTexture *QQuickWindow::createTextureFromImage(const QImage &image) const {
+    return createTextureFromImage(image, {});
+}
+
+/*!
+    Returns a new texture holding \a image, made as \a options say. The caller owns it.
+*/
+QSGTexture *QQuickWindow::createTextureFromImage(const QImage &image, CreateTextureOptions options) const {
+    const bool alpha =
+        !options.testFlag(TextureIsOpaque) && (options.testFlag(TextureHasAlphaChannel) || image.hasAlphaChannel());
+    return new QtQuickPrivate::PlainTexture(image, alpha);
+}
+
+/*!
+    Returns a new node that draws a rectangle of one color. The caller owns it.
+*/
+QSGRectangleNode *QQuickWindow::createRectangleNode() const { return new QtQuickPrivate::RectangleNode; }
+
+/*!
+    Returns a new node that draws a texture. The caller owns it.
+*/
+QSGImageNode *QQuickWindow::createImageNode() const { return new QtQuickPrivate::ImageNode; }
+
+/*!
+    Returns what the window renders with.
+*/
+QSGRendererInterface *QQuickWindow::rendererInterface() const { return d->rendererInterface.get(); }
+
+/*!
+    Makes windows created after the call render with \a api: QSGRendererInterface::Software or
+    QSGRendererInterface::OpenGL. Other values choose the default.
+*/
+void QQuickWindow::setGraphicsApi(QSGRendererInterface::GraphicsApi api) { requestedApi = api; }
+
+/*!
+    Returns what new windows render with.
+*/
+QSGRendererInterface::GraphicsApi QQuickWindow::graphicsApi() { return chooseApi(); }
+
+/*!
+    Makes windows created after the call use the scene graph \a backend: \c software, or an empty string
+    for the default.
+*/
+void QQuickWindow::setSceneGraphBackend(const QString &backend) { requestedBackend = backend; }
+
+/*!
+    Returns the scene graph backend that setSceneGraphBackend() asked for.
+*/
+QString QQuickWindow::sceneGraphBackend() { return requestedBackend; }
+
+/*!
+    Returns how text is drawn.
+*/
+QQuickWindow::TextRenderType QQuickWindow::textRenderType() { return textRendering; }
+
+/*!
+    Asks for text to be drawn as \a renderType says. Nt draws all text itself.
+*/
+void QQuickWindow::setTextRenderType(TextRenderType renderType) { textRendering = renderType; }
+
+/*!
+    Returns the ratio of device pixels to the window's pixels that the window renders with.
+*/
+qreal QQuickWindow::effectiveDevicePixelRatio() const {
+    const qreal dpr = devicePixelRatio();
+    return dpr > 0 ? dpr : 1.0;
+}
+
+/*!
+    Asks for a new frame.
+*/
+void QQuickWindow::update() { d->scheduleUpdate(); }
+
+/*!
+    Frees what the window holds for rendering, when it is not needed for the next frame.
+*/
+void QQuickWindow::releaseResources() {
+    if (!d->persistentGraphics || !isVisible()) {
+        d->glContext.reset();
+        d->backingStore.reset();
+        d->glFailed = false;
+    }
+}
+
+/*!
+    \reimp
+*/
+bool QQuickWindow::event(QEvent *event) {
+    switch (event->type()) {
+    case QEvent::UpdateRequest:
+        QWindow::event(event);
+        d->renderFrame();
+        return true;
+    case QEvent::Leave:
+        d->clearHover();
+        return QWindow::event(event);
+    default:
+        return QWindow::event(event);
+    }
+}
+
+/*!
+    \reimp
+*/
+void QQuickWindow::exposeEvent(QExposeEvent *event) {
+    (void)event;
+    if (isExposed())
+        d->renderFrame();
+}
+
+/*!
+    \reimp
+*/
+void QQuickWindow::resizeEvent(QResizeEvent *event) {
+    (void)event;
+    d->contentItem->setSize(QSizeF(size()));
+    d->scheduleUpdate();
+}
+
+/*!
+    \reimp
+*/
+void QQuickWindow::showEvent(QShowEvent *event) {
+    (void)event;
+    d->scheduleUpdate();
+}
+
+/*!
+    \reimp
+*/
+void QQuickWindow::hideEvent(QHideEvent *event) {
+    (void)event;
+    if (!d->persistentGraphics)
+        releaseResources();
+}
+
+/*!
+    \reimp
+*/
+void QQuickWindow::focusInEvent(QFocusEvent *event) {
+    (void)event;
+    d->updateActiveFocus(Qt::ActiveWindowFocusReason);
+}
+
+/*!
+    \reimp
+*/
+void QQuickWindow::focusOutEvent(QFocusEvent *event) { (void)event; }
+
+/*!
+    \reimp
+*/
+void QQuickWindow::keyPressEvent(QKeyEvent *event) { d->deliverKey(event); }
+
+/*!
+    \reimp
+*/
+void QQuickWindow::keyReleaseEvent(QKeyEvent *event) { d->deliverKey(event); }
+
+/*!
+    \reimp
+*/
+void QQuickWindow::mousePressEvent(QMouseEvent *event) {
+    d->lastMousePos = event->position();
+    if (d->mouseGrabber) {
+        // A second button while the first is held goes to the item holding the grab.
+        if (!d->sendFilteredEvent(d->mouseGrabber, event))
+            d->deliverMouse(d->mouseGrabber, event, QEvent::MouseButtonPress);
+        event->accept();
+        return;
+    }
+    d->deliverPress(event);
+}
+
+/*!
+    \reimp
+*/
+void QQuickWindow::mouseReleaseEvent(QMouseEvent *event) {
+    d->lastMousePos = event->position();
+    if (QQuickItem *grabber = d->mouseGrabber) {
+        const QPointer<QQuickItem> guard(grabber);
+        if (!d->sendFilteredEvent(grabber, event) && guard)
+            d->deliverMouse(grabber, event, QEvent::MouseButtonRelease);
+        if (event->buttons() == Qt::NoButton)
+            d->setMouseGrabber(nullptr);
+        event->accept();
+    } else {
+        event->ignore();
+    }
+    d->deliverHover(event->position(), event->globalPosition(), event->modifiers());
+}
+
+/*!
+    \reimp
+*/
+void QQuickWindow::mouseDoubleClickEvent(QMouseEvent *event) {
+    d->lastMousePos = event->position();
+    QQuickItem *target = d->mouseGrabber;
+    if (!target) {
+        pressedButton = event->button();
+        const QList<QQuickItem *> items = d->itemsAt(d->contentItem, event->position(), acceptsPressedButton);
+        target = items.isEmpty() ? nullptr : items.first();
+    }
+    if (!target) {
+        event->ignore();
+        return;
+    }
+    if (!d->sendFilteredEvent(target, event))
+        event->setAccepted(d->deliverMouse(target, event, QEvent::MouseButtonDblClick));
+}
+
+/*!
+    \reimp
+*/
+void QQuickWindow::mouseMoveEvent(QMouseEvent *event) {
+    if (QQuickItem *grabber = d->mouseGrabber) {
+        const QPointer<QQuickItem> guard(grabber);
+        if (!d->sendFilteredEvent(grabber, event) && guard && d->mouseGrabber == grabber)
+            d->deliverMouse(grabber, event, QEvent::MouseMove);
+        event->accept();
+    } else {
+        d->deliverHover(event->position(), event->globalPosition(), event->modifiers());
+        event->ignore();
+    }
+    d->lastMousePos = event->position();
+}
+
+/*!
+    \reimp
+*/
+void QQuickWindow::wheelEvent(QWheelEvent *event) {
+    const QList<QQuickItem *> items = d->itemsAt(d->contentItem, event->position(), acceptsAnything);
+    for (QQuickItem *item : items) {
+        QWheelEvent local(item->mapFromScene(event->position()), event->globalPosition(), event->pixelDelta(),
+                          event->angleDelta(), event->buttons(), event->modifiers(), event->phase(), event->inverted());
+        local.setAccepted(true);
+        QCoreApplication::sendEvent(item, &local);
+        if (local.isAccepted()) {
+            event->accept();
+            return;
+        }
+    }
+    event->ignore();
+}
+
+/*!
+    \reimp
+*/
+void QQuickWindow::touchEvent(QTouchEvent *event) {
+    if (event->type() == QEvent::TouchBegin) {
+        d->touchGrabber = nullptr;
+        if (event->pointCount() > 0) {
+            const QEventPoint &first = event->points().first();
+            const QList<QQuickItem *> items = d->itemsAt(d->contentItem, first.scenePosition(), acceptsTouch);
+            if (!items.isEmpty())
+                d->touchGrabber = items.first();
+        }
+    }
+    QQuickItem *target = d->touchGrabber;
+    if (!target) {
+        event->ignore();
+        return;
+    }
+    QList<QEventPoint> points = event->points();
+    for (QEventPoint &point : points)
+        point.setPosition(target->mapFromScene(point.scenePosition()));
+    QTouchEvent local(event->type(), event->modifiers(), points);
+    local.setAccepted(true);
+    QCoreApplication::sendEvent(target, &local);
+    event->setAccepted(local.isAccepted());
+    if (!local.isAccepted() || event->type() == QEvent::TouchEnd || event->type() == QEvent::TouchCancel) {
+        if (!local.isAccepted() && d->touchGrabber)
+            d->touchGrabber->touchUngrabEvent();
+        d->touchGrabber = nullptr;
+    }
+}
+
+#include "moc_qquickwindow.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

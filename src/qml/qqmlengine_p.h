@@ -315,6 +315,13 @@ private:
                       QObject *root);
     void resolveAlias(QObject *owner, const QString &name, QObject *target, const QString &property);
     void addToDefault(QObject *parent, QObject *child, int line);
+    // The name of the default property of `object`, or an empty string.
+    QString defaultPropertyName(QObject *object) const;
+    // True if the property `name` of `object` holds a Component: an object declared for it is then wrapped in
+    // one, as the delegate of a Repeater is.
+    bool takesComponent(QObject *object, const QString &name) const;
+    // Makes `node` the body of a new component made in `context`.
+    QQmlComponent *implicitComponent(const QmlObjectNode *node, QQmlContext *context);
     bool applyAttached(QObject *object, const QtJSPrivate::QmlBinding *b, QQmlContext *context, Env *scope,
                        QObject *root);
     void applyOnAssignment(QObject *object, const QtJSPrivate::QmlBinding *b, QQmlContext *context, QObject *root);

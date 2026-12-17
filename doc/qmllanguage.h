@@ -124,10 +124,9 @@
 
     \section1 Not Yet Supported
 
-    Visual types (Qt Quick), attached properties other than \c{Component.onCompleted} and
-    \c{Component.onDestruction}, \c Behavior and other "on" assignments, \c Binding, \c Loader,
-    \c Repeater, models and views, JavaScript files imported by documents, required properties being
-    checked, translations, and network URLs. Documents are interpreted, not compiled to C++.
+    \c Binding, models and views, JavaScript files imported by documents, required properties being
+    checked, translations, and network URLs. Documents are interpreted, not compiled to C++. The visual
+    types, \c Loader, \c Repeater and \c Behavior come with Nt Quick: see \l{Using Nt Quick}.
 
     The \c hello_qml example runs a document with a C++ type, a Timer and bindings.
 */

@@ -113,7 +113,7 @@ void QQmlProperty::resolve(QObject *object, const QString &name) {
     while (o && dot > 0) {
         const QVariant v = o->property(rest.left(dot).toUtf8().constData());
         o = v.metaType().flags() & QMetaType::PointerToQObject ? *static_cast<QObject *const *>(v.constData())
-                                                                : nullptr;
+                                                               : nullptr;
         rest = rest.mid(dot + 1);
         dot = rest.indexOf(u'.');
     }

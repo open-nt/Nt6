@@ -125,6 +125,10 @@ bool isHandlerName(const QString &name) {
     return name.size() > 2 && name.startsWith(QLatin1String("on")) && name.at(2).isUpper();
 }
 
+bool isComponentNode(const QmlObjectNode *node) {
+    return node->typeName == QLatin1String("Component") || node->typeName == QLatin1String("QtQml.Component");
+}
+
 } // namespace
 
 // The imports of a document, and the types they bring.
@@ -556,17 +560,10 @@ QObject *Creator::instantiate(const QmlObjectNode *node, QQmlContext *context, Q
     QObject *o = nullptr;
     if (type.isComponent) {
         // "Component { Item {} }": a component that makes its one object later, in this context.
-        auto *c = new QQmlComponent(m_engine);
         const QmlObjectNode *body = node->children.empty() ? nullptr : node->children.front();
         if (node->children.size() > 1)
             fail(node->line, QStringLiteral("a Component holds a single object"));
-        c->m_program = m_doc.program;
-        c->m_root = body;
-        c->m_url = m_doc.url;
-        c->m_creationContext = context;
-        c->setStatus(body ? QQmlComponent::Ready : QQmlComponent::Error);
-        o = c;
-        QQmlEngine::setContextForObject(o, context);
+        o = implicitComponent(body, context);
     } else if (type.cpp) {
         if (!type.cpp->create) {
             fail(node->line, QStringLiteral("%1 cannot be made: %2").arg(node->typeName, type.cpp->noCreationReason));
@@ -633,16 +630,46 @@ QObject *Creator::instantiate(const QmlObjectNode *node, QQmlContext *context, Q
     return o;
 }
 
-void Creator::addToDefault(QObject *parent, QObject *child, int line) {
-    Runtime *rt = m_data->rt;
-    ObjectData *d = m_data->objects.value(parent);
+QQmlComponent *Creator::implicitComponent(const QmlObjectNode *node, QQmlContext *context) {
+    auto *c = new QQmlComponent(m_engine);
+    c->m_program = m_doc.program;
+    c->m_root = node;
+    c->m_url = m_doc.url;
+    c->m_creationContext = context;
+    c->setStatus(node ? QQmlComponent::Ready : QQmlComponent::Error);
+    QQmlEngine::setContextForObject(c, context);
+    return c;
+}
+
+QString Creator::defaultPropertyName(QObject *object) const {
+    const ObjectData *d = m_data->objects.value(object);
     QString name = d ? d->defaultProperty : QString();
     if (name.isEmpty()) {
-        const QMetaObject *mo = parent->metaObject();
+        const QMetaObject *mo = object->metaObject();
         const int i = mo->indexOfClassInfo("DefaultProperty");
         if (i >= 0)
             name = QString::fromLatin1(mo->classInfo(i).value());
     }
+    return name;
+}
+
+bool Creator::takesComponent(QObject *object, const QString &name) const {
+    if (name.isEmpty())
+        return false;
+    if (ObjectData *d = m_data->objects.value(object); d && d->property(name))
+        return d->property(name)->type == QLatin1String("Component");
+    const QMetaObject *mo = object->metaObject();
+    const int index = mo->indexOfProperty(name.toUtf8().constData());
+    if (index < 0)
+        return false;
+    const QMetaObject *target = mo->property(index).metaType().metaObject();
+    return target && target->inherits(&QQmlComponent::staticMetaObject);
+}
+
+void Creator::addToDefault(QObject *parent, QObject *child, int line) {
+    Runtime *rt = m_data->rt;
+    ObjectData *d = m_data->objects.value(parent);
+    const QString name = defaultPropertyName(parent);
     if (!child->parent())
         child->setParent(parent);
     if (name.isEmpty())
@@ -753,8 +780,13 @@ void Creator::applyMembers(QObject *o, const QmlObjectNode *node, QQmlContext *c
     }
     if (connections)
         connections->location = location(node->line);
-    for (const QmlObjectNode *child : node->children)
-        instantiate(child, context, o, &root);
+    const bool defaultTakesComponent = !node->children.empty() && takesComponent(o, defaultPropertyName(o));
+    for (const QmlObjectNode *child : node->children) {
+        if (defaultTakesComponent && !isComponentNode(child))
+            addToDefault(o, implicitComponent(child, context), child->line);
+        else
+            instantiate(child, context, o, &root);
+    }
     for (const QmlBinding *b : node->bindings)
         applyBinding(o, b, context, scope, root);
 }
@@ -866,7 +898,9 @@ void Creator::applyBinding(QObject *o, const QmlBinding *b, QQmlContext *context
     }
     QPointer<QObject> target = o;
     if (b->object) {
-        QObject *child = instantiate(b->object, context, nullptr, &root);
+        QObject *child = takesComponent(o, name) && !isComponentNode(b->object)
+                             ? implicitComponent(b->object, context)
+                             : instantiate(b->object, context, nullptr, &root);
         if (!child)
             return;
         if (!child->parent())

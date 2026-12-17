@@ -151,46 +151,46 @@ namespace {
 void registerBuiltinValueTypes() {
     static const bool done = [] {
         const auto field = [](Runtime *rt, const Value &v) { return rt->toNumber(v); };
-        registerValueTypeWriter(QMetaType::QPointF, [field](Runtime *rt, QVariant *value, const QString &f,
-                                                            const Value &v) {
-            QPointF p = value->toPointF();
-            if (f == QLatin1String("x"))
-                p.setX(field(rt, v));
-            else if (f == QLatin1String("y"))
-                p.setY(field(rt, v));
-            else
-                return false;
-            *value = p;
-            return true;
-        });
-        registerValueTypeWriter(QMetaType::QSizeF, [field](Runtime *rt, QVariant *value, const QString &f,
-                                                           const Value &v) {
-            QSizeF size = value->toSizeF();
-            if (f == QLatin1String("width"))
-                size.setWidth(field(rt, v));
-            else if (f == QLatin1String("height"))
-                size.setHeight(field(rt, v));
-            else
-                return false;
-            *value = size;
-            return true;
-        });
-        registerValueTypeWriter(QMetaType::QRectF, [field](Runtime *rt, QVariant *value, const QString &f,
-                                                           const Value &v) {
-            QRectF r = value->toRectF();
-            if (f == QLatin1String("x"))
-                r.moveLeft(field(rt, v));
-            else if (f == QLatin1String("y"))
-                r.moveTop(field(rt, v));
-            else if (f == QLatin1String("width"))
-                r.setWidth(field(rt, v));
-            else if (f == QLatin1String("height"))
-                r.setHeight(field(rt, v));
-            else
-                return false;
-            *value = r;
-            return true;
-        });
+        registerValueTypeWriter(QMetaType::QPointF,
+                                [field](Runtime *rt, QVariant *value, const QString &f, const Value &v) {
+                                    QPointF p = value->toPointF();
+                                    if (f == QLatin1String("x"))
+                                        p.setX(field(rt, v));
+                                    else if (f == QLatin1String("y"))
+                                        p.setY(field(rt, v));
+                                    else
+                                        return false;
+                                    *value = p;
+                                    return true;
+                                });
+        registerValueTypeWriter(QMetaType::QSizeF,
+                                [field](Runtime *rt, QVariant *value, const QString &f, const Value &v) {
+                                    QSizeF size = value->toSizeF();
+                                    if (f == QLatin1String("width"))
+                                        size.setWidth(field(rt, v));
+                                    else if (f == QLatin1String("height"))
+                                        size.setHeight(field(rt, v));
+                                    else
+                                        return false;
+                                    *value = size;
+                                    return true;
+                                });
+        registerValueTypeWriter(QMetaType::QRectF,
+                                [field](Runtime *rt, QVariant *value, const QString &f, const Value &v) {
+                                    QRectF r = value->toRectF();
+                                    if (f == QLatin1String("x"))
+                                        r.moveLeft(field(rt, v));
+                                    else if (f == QLatin1String("y"))
+                                        r.moveTop(field(rt, v));
+                                    else if (f == QLatin1String("width"))
+                                        r.setWidth(field(rt, v));
+                                    else if (f == QLatin1String("height"))
+                                        r.setHeight(field(rt, v));
+                                    else
+                                        return false;
+                                    *value = r;
+                                    return true;
+                                });
         return true;
     }();
     (void)done;
@@ -205,7 +205,7 @@ void addEngineInitializer(std::function<void(EngineData *)> initializer) {
 
 void registerValueTypeWriter(int typeId, ValueTypeWriter writer) {
     QMutexLocker lock(&g_extensionsMutex);
-    valueTypeWriters().insert(typeId, std::move(writer));
+    valueTypeWriters()[typeId] = std::move(writer);
 }
 
 CustomBindings::~CustomBindings() = default;
@@ -1105,6 +1105,13 @@ void EngineData::installQtObject() {
     using QtJSPrivate::argument;
     Object *qt = rt->newObject();
     rt->global->setOwn(QStringLiteral("Qt"), Value::object(qt), false);
+    // The values of the Qt namespace's enumerations: Qt.AlignLeft, Qt.Key_Return, Qt.LeftButton.
+    const QMetaObject &ns = Qt::staticMetaObject;
+    for (int e = 0; e < ns.enumeratorCount(); ++e) {
+        const QMetaEnum metaEnum = ns.enumerator(e);
+        for (int k = 0; k < metaEnum.keyCount(); ++k)
+            qt->setOwn(QString::fromLatin1(metaEnum.key(k)), Value::number(metaEnum.value(k)), false);
+    }
     addMethod(*rt, qt, QStringLiteral("binding"), 1, [](Runtime &r, const Value &, const Values &args, Object *) {
         Function *f = argument(args, 0).asFunction();
         if (!f)

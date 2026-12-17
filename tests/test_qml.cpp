@@ -2,7 +2,7 @@
 //
 // Tests for the QML engine of Nt Qml: documents, bindings and their dependencies, ids, declared properties,
 // signals and functions, aliases, enumerations, C++ types, types written in QML, modules, components,
-// Timer, Connections, singletons, contexts and errors.
+// Timer, Connections, singletons, contexts and errors, attached properties, value sources and QQmlProperty.
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdir.h>
 #include <QtCore/qeventloop.h>
@@ -455,6 +455,89 @@ static void testContextsAndErrors() {
     CHECK(sawLoop);
 }
 
+static void testAttachedAndValueSources() {
+    qmlRegisterUncreatableType<Tag>("Test.Extras", 1, 0, "Tag", QStringLiteral("attached only"));
+    qmlRegisterType<Doubler>("Test.Extras", 1, 0, "Doubler");
+    qmlRegisterType<Shape>("Test.Extras", 1, 0, "Shape");
+    qmlRegisterType<Gauge>("Test.Extras", 1, 0, "Gauge");
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"QML(
+        import QtQml
+        import Test.Extras 1.0
+        Gauge {
+            id: main
+            property int pings: 0
+            Tag.label: "main " + value
+            Tag.weight: 3
+            Tag.onPinged: function(times) { main.pings += times }
+            value: 2
+            Doubler on value { factor: 21 }
+            next: Gauge { Tag.label: "next" }
+        }
+    )QML"));
+    auto *g = qobject_cast<Gauge *>(root.get());
+    CHECK(g);
+    if (!g)
+        return;
+    auto *tag = qobject_cast<TagAttached *>(qmlAttachedPropertiesObject<Tag>(g, false));
+    CHECK(tag);
+    if (!tag)
+        return;
+    CHECK(tag->parent() == g);
+    CHECK(tag->weight() == 3);
+    // The value source wrote after the value was set, and the attached binding follows it.
+    CHECK(g->value() == 42);
+    CHECK(tag->label() == "main 42");
+    g->setValue(5);
+    CHECK(tag->label() == "main 5");
+    emit tag->pinged(4);
+    CHECK(prop(g, "pings").toInt() == 4);
+    auto *nextTag = qobject_cast<TagAttached *>(qmlAttachedPropertiesObject<Tag>(g->next(), false));
+    CHECK(nextTag && nextTag->label() == "next");
+    CHECK(qmlAttachedPropertiesObject<Tag>(g, true) == tag);
+    CHECK(!qmlAttachedPropertiesObject<Tag>(&engine, false));
+
+    // Fields of points and rectangles are written one at a time.
+    std::unique_ptr<QObject> shape(make(engine, R"QML(
+        import Test.Extras 1.0
+        Shape {
+            property real side: 4
+            origin.x: 1
+            origin.y: side * 2
+            bounds.width: side
+            bounds.height: 3
+        }
+    )QML"));
+    auto *s = qobject_cast<Shape *>(shape.get());
+    CHECK(s && s->origin() == QPointF(1, 8) && s->bounds() == QRectF(0, 0, 4, 3));
+    if (s) {
+        s->setProperty("side", 10);
+        CHECK(s->origin() == QPointF(1, 20) && s->bounds().width() == 10);
+    }
+
+    // QQmlProperty names properties, grouped properties and signals.
+    QQmlProperty value(g, QStringLiteral("value"));
+    CHECK(value.isValid() && value.isProperty() && value.isWritable() && value.hasNotifySignal());
+    CHECK(value.propertyMetaType().id() == QMetaType::Double && value.propertyTypeCategory() == QQmlProperty::Normal);
+    CHECK(value.write(7) && g->value() == 7);
+    CHECK(value.read().toDouble() == 7 && QQmlProperty::read(g, QStringLiteral("value")).toDouble() == 7);
+    QQmlProperty nextValue(g, QStringLiteral("next.value"));
+    CHECK(nextValue.isValid() && nextValue.object() == g->next() && nextValue.name() == "value");
+    CHECK(QQmlProperty(g, QStringLiteral("next")).propertyTypeCategory() == QQmlProperty::Object);
+    CHECK(QQmlProperty(g, QStringLiteral("parts")).propertyTypeCategory() == QQmlProperty::List);
+    QQmlProperty alarm(g, QStringLiteral("onAlarm"));
+    CHECK(alarm.isSignalProperty() && alarm.method().name() == "alarm");
+    CHECK(!QQmlProperty(g, QStringLiteral("nothing")).isValid());
+    CHECK(QQmlProperty(g, QStringLiteral("pings")).read().toInt() == 4);
+    CHECK(QQmlProperty(g, QStringLiteral("parts")) == QQmlProperty(g, QStringLiteral("parts")));
+
+    // An attached type that has no attached properties is an error.
+    QQmlComponent bad(&engine);
+    bad.setData("import Test.Extras 1.0\nGauge { Shape.x: 1 }", QUrl(QStringLiteral("file:///bad.qml")));
+    std::unique_ptr<QObject> b(bad.create());
+    CHECK(bad.errorString().contains("no attached properties"));
+}
+
 int main(int argc, char *argv[]) {
     QCoreApplication app(argc, argv);
     testBindings();
@@ -466,6 +549,7 @@ int main(int argc, char *argv[]) {
     testSingletonEnums();
     testReturnedObjectOwnership();
     testContextsAndErrors();
+    testAttachedAndValueSources();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

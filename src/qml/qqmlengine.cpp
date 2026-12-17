@@ -18,6 +18,7 @@
 #include <QtCore/qfileinfo.h>
 #include <QtCore/qmetaobject.h>
 #include <QtCore/qmutex.h>
+#include <QtCore/qrect.h>
 #include <QtCore/qtimer.h>
 
 #include <cmath>
@@ -128,6 +129,89 @@ QString typeName(const QObject *object) {
     return QString::fromLatin1(object->metaObject()->className());
 }
 
+namespace {
+
+std::vector<std::function<void(EngineData *)>> &engineInitializers() {
+    static auto *list = new std::vector<std::function<void(EngineData *)>>;
+    return *list;
+}
+
+QHash<int, ValueTypeWriter> &valueTypeWriters() {
+    static auto *writers = new QHash<int, ValueTypeWriter>;
+    return *writers;
+}
+
+QMutex g_extensionsMutex;
+
+} // namespace
+
+namespace {
+
+// Points, sizes and rectangles: "origin.x: 4", "size.width: 20".
+void registerBuiltinValueTypes() {
+    static const bool done = [] {
+        const auto field = [](Runtime *rt, const Value &v) { return rt->toNumber(v); };
+        registerValueTypeWriter(QMetaType::QPointF, [field](Runtime *rt, QVariant *value, const QString &f,
+                                                            const Value &v) {
+            QPointF p = value->toPointF();
+            if (f == QLatin1String("x"))
+                p.setX(field(rt, v));
+            else if (f == QLatin1String("y"))
+                p.setY(field(rt, v));
+            else
+                return false;
+            *value = p;
+            return true;
+        });
+        registerValueTypeWriter(QMetaType::QSizeF, [field](Runtime *rt, QVariant *value, const QString &f,
+                                                           const Value &v) {
+            QSizeF size = value->toSizeF();
+            if (f == QLatin1String("width"))
+                size.setWidth(field(rt, v));
+            else if (f == QLatin1String("height"))
+                size.setHeight(field(rt, v));
+            else
+                return false;
+            *value = size;
+            return true;
+        });
+        registerValueTypeWriter(QMetaType::QRectF, [field](Runtime *rt, QVariant *value, const QString &f,
+                                                           const Value &v) {
+            QRectF r = value->toRectF();
+            if (f == QLatin1String("x"))
+                r.moveLeft(field(rt, v));
+            else if (f == QLatin1String("y"))
+                r.moveTop(field(rt, v));
+            else if (f == QLatin1String("width"))
+                r.setWidth(field(rt, v));
+            else if (f == QLatin1String("height"))
+                r.setHeight(field(rt, v));
+            else
+                return false;
+            *value = r;
+            return true;
+        });
+        return true;
+    }();
+    (void)done;
+}
+
+} // namespace
+
+void addEngineInitializer(std::function<void(EngineData *)> initializer) {
+    QMutexLocker lock(&g_extensionsMutex);
+    engineInitializers().push_back(std::move(initializer));
+}
+
+void registerValueTypeWriter(int typeId, ValueTypeWriter writer) {
+    QMutexLocker lock(&g_extensionsMutex);
+    valueTypeWriters().insert(typeId, std::move(writer));
+}
+
+CustomBindings::~CustomBindings() = default;
+
+PropertyInterceptor::~PropertyInterceptor() = default;
+
 ObjectData::~ObjectData() {
     for (const QMetaObject::Connection &c : connections)
         QObject::disconnect(c);
@@ -145,9 +229,17 @@ DeclaredProperty *ObjectData::property(const QString &name) {
 EngineData::EngineData(QQmlEngine *e) : engine(e), rt(EngineAccess::runtime(e)) {
     watcher = new DynamicPropertyWatcher(this);
     watcher->setParent(e);
+    registerBuiltinValueTypes();
     installHooks();
     installQtObject();
     rt->rootProviders.emplace_back([this](std::vector<QtJSPrivate::Cell *> *roots) { markRoots(roots); });
+    std::vector<std::function<void(EngineData *)>> initializers;
+    {
+        QMutexLocker lock(&g_extensionsMutex);
+        initializers = engineInitializers();
+    }
+    for (const auto &init : initializers)
+        init(this);
 }
 
 EngineData::~EngineData() {
@@ -167,7 +259,11 @@ EngineData::~EngineData() {
     rt->qmlHas = nullptr;
     rt->qmlRead = nullptr;
     rt->qmlWrite = nullptr;
+    rt->qmlIntercept = nullptr;
     rt->translationRead = nullptr;
+    for (Binding *b : std::as_const(m_parked))
+        delete b;
+    m_parked.clear();
 }
 
 EngineData *EngineData::of(const QObject *object) {
@@ -245,6 +341,13 @@ void EngineData::markRoots(std::vector<QtJSPrivate::Cell *> *roots) const {
             roots->push_back(f);
         for (Function *f : d->onDestruction)
             roots->push_back(f);
+        for (const Value &v : d->retained)
+            mark(v);
+    }
+    for (const Binding *b : m_parked) {
+        if (b->function)
+            roots->push_back(b->function);
+        mark(b->thisObject);
     }
     for (Object *o : m_contextScopes)
         roots->push_back(o);
@@ -324,6 +427,11 @@ void EngineData::installHooks() {
         return getDeclared(o, name, out);
     };
     rt->qmlSet = [this](QObject *o, const QString &name, const Value &value) {
+        if (PropertyInterceptor *i = interceptor(o, name); i && objects.value(o) && objects.value(o)->property(name)) {
+            removeBinding(o, name);
+            i->intercept(rt->toVariant(value));
+            return true;
+        }
         return setDeclared(o, name, value, false);
     };
     rt->qmlHas = [this](QObject *o, const QString &name) {
@@ -357,6 +465,13 @@ void EngineData::installHooks() {
         if (!m_capture.empty() && m_capture.back()->target == o && m_capture.back()->property == name)
             return;
         removeBinding(o, name);
+    };
+    rt->qmlIntercept = [this](QObject *o, const QString &name, const QVariant &value) {
+        PropertyInterceptor *i = interceptor(o, name);
+        if (!i)
+            return false;
+        i->intercept(value);
+        return true;
     };
 }
 
@@ -576,12 +691,50 @@ bool EngineData::writeProperty(QObject *object, const QString &name, const Value
             *error = QStringLiteral("attached property '%1' is not supported").arg(name);
             return false;
         }
+        const QMetaObject *headMo = object->metaObject();
+        const int headIndex = headMo->indexOfProperty(head.toUtf8().constData());
+        if (headIndex >= 0 && !(headMo->property(headIndex).metaType().flags() & QMetaType::PointerToQObject) &&
+            !name.mid(dot + 1).contains(u'.')) {
+            // A field of a value: "font.pixelSize".
+            const QMetaProperty prop = headMo->property(headIndex);
+            ValueTypeWriter writer;
+            {
+                QMutexLocker lock(&g_extensionsMutex);
+                writer = valueTypeWriters().value(prop.metaType().id());
+            }
+            QVariant v = prop.read(object);
+            try {
+                if (!writer || !writer(rt, &v, name.mid(dot + 1), value)) {
+                    *error = QStringLiteral("cannot assign to non-existent property \"%1\"").arg(name);
+                    return false;
+                }
+            } catch (const Throw &t) {
+                *error = errorText(t.value);
+                return false;
+            }
+            if (!prop.write(object, v)) {
+                *error = QStringLiteral("cannot assign to \"%1\"").arg(name);
+                return false;
+            }
+            return true;
+        }
         QObject *group = rt->unwrapQObject(readProperty(object, head));
         if (!group) {
             *error = QStringLiteral("cannot assign to '%1': '%2' is not an object").arg(name, head);
             return false;
         }
         return writeProperty(group, name.mid(dot + 1), value, error);
+    }
+    if (PropertyInterceptor *i = interceptor(object, name)) {
+        const QMetaObject *imo = object->metaObject();
+        const int index = imo->indexOfProperty(name.toUtf8().constData());
+        try {
+            i->intercept(index >= 0 ? rt->toVariant(value, imo->property(index).metaType()) : rt->toVariant(value));
+        } catch (const Throw &t) {
+            *error = errorText(t.value);
+            return false;
+        }
+        return true;
     }
     if (ObjectData *d = objects.value(object); d && d->property(name)) {
         try {
@@ -661,6 +814,72 @@ void EngineData::setBinding(QObject *object, const QString &name, Binding *bindi
     data(object, true)->bindings.insert(name, binding);
     m_live.insert(binding);
     evaluate(binding);
+}
+
+Binding *EngineData::bindingOf(QObject *object, const QString &name) const {
+    ObjectData *d = objects.value(object);
+    return d ? d->bindings.value(name) : nullptr;
+}
+
+Binding *EngineData::newBinding(QObject *object, const QString &name, Function *function, const Value &thisObject,
+                                const QString &location) {
+    auto *b = new Binding;
+    b->target = object;
+    b->property = name;
+    b->function = function;
+    b->thisObject = thisObject;
+    b->location = location;
+    m_parked.insert(b);
+    return b;
+}
+
+Binding *EngineData::takeBinding(QObject *object, const QString &name) {
+    ObjectData *d = objects.value(object);
+    if (!d)
+        return nullptr;
+    Binding *b = d->bindings.value(name);
+    if (!b || b->evaluating)
+        return nullptr;
+    d->bindings.remove(name);
+    m_live.remove(b);
+    for (const Dependency &dep : b->dependencies) {
+        QObject::disconnect(dep.connection);
+        if (!dep.key.isEmpty())
+            m_dependents[dep.key].remove(b);
+    }
+    b->dependencies.clear();
+    m_parked.insert(b);
+    return b;
+}
+
+void EngineData::restoreBinding(QObject *object, const QString &name, Binding *binding) {
+    if (!binding || !m_parked.remove(binding))
+        return;
+    if (!object) {
+        delete binding;
+        return;
+    }
+    binding->target = object;
+    binding->property = name;
+    setBinding(object, name, binding);
+}
+
+void EngineData::deleteBinding(Binding *binding) {
+    if (binding && m_parked.remove(binding))
+        delete binding;
+}
+
+void EngineData::addInterceptor(QObject *object, const QString &name, PropertyInterceptor *interceptor) {
+    m_interceptors.insert(qMakePair(object, name), interceptor);
+}
+
+void EngineData::removeInterceptor(PropertyInterceptor *interceptor) {
+    for (auto it = m_interceptors.begin(); it != m_interceptors.end();)
+        it = it.value() == interceptor ? m_interceptors.erase(it) : std::next(it);
+}
+
+PropertyInterceptor *EngineData::interceptor(QObject *object, const QString &name) const {
+    return m_interceptors.isEmpty() ? nullptr : m_interceptors.value(qMakePair(object, name));
 }
 
 void EngineData::removeBinding(QObject *object, const QString &name) {

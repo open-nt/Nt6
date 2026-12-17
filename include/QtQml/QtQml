@@ -11,3 +11,5 @@
 #include "qqmlerror.h"
 #include "qqmllist.h"
 #include "qqmlparserstatus.h"
+#include "qqmlproperty.h"
+#include "qqmlpropertyvaluesource.h"

@@ -7,6 +7,9 @@
 // An object is made, then its declared properties, signals and functions are added, then its children
 // are made. Bindings and values are set when the whole tree exists, so that ids can be used anywhere;
 // then the objects are completed.
+#include <QtQml/qqmlproperty.h>
+#include <QtQml/qqmlpropertyvaluesource.h>
+
 #include "qqmlengine_p.h"
 #include "qqmltypes_p.h"
 
@@ -819,14 +822,15 @@ void Creator::applyBinding(QObject *o, const QmlBinding *b, QQmlContext *context
     }
     const qsizetype dot = name.indexOf(u'.');
     if (dot > 0 && name.at(0).isUpper()) {
-        m_data->warn(location(b->line), QStringLiteral("attached properties are not supported yet: %1").arg(name));
+        applyAttached(o, b, context, scope, root);
         return;
     }
     if (b->onAssignment) {
-        m_data->warn(location(b->line),
-                     QStringLiteral("\"%1 on %2\" is not supported yet; it is ignored").arg(b->object->typeName, name));
+        applyOnAssignment(o, b, context, root);
         return;
     }
+    if (applyCustom(o, b, scope))
+        return;
     const QString last = name.mid(name.lastIndexOf(u'.') + 1);
     if (isHandlerName(last) && !d->property(last) && o->metaObject()->indexOfProperty(last.toUtf8().constData()) < 0) {
         Handler h;
@@ -912,6 +916,84 @@ void Creator::applyBinding(QObject *o, const QmlBinding *b, QQmlContext *context
                                     binding->location = where;
                                     m_data->setBinding(target.data(), name, binding);
                                 }});
+}
+
+bool Creator::applyAttached(QObject *o, const QmlBinding *b, QQmlContext *context, Env *scope, QObject *root) {
+    // "Keys.onPressed: ...", "Layout.fillWidth: true": the binding goes to the object that the type attaches.
+    const QString &name = b->name;
+    const qsizetype dot = name.indexOf(u'.');
+    const QString head = name.left(dot);
+    if (!m_imports) {
+        m_imports = std::make_shared<Imports>(m_data, m_doc);
+        m_imports->prepare(&errors);
+    }
+    const Imports::Type t = m_imports->resolve(head);
+    const QMetaObject *mo = t.cpp ? t.cpp->metaObject : nullptr;
+    if (!mo || !hasAttached(mo)) {
+        fail(b->line, QStringLiteral("%1 has no attached properties: %2").arg(head, name));
+        return false;
+    }
+    QObject *attached = QtQmlPrivate::attachedPropertiesObject(o, mo, true);
+    if (!attached) {
+        fail(b->line, QStringLiteral("%1 cannot be attached to %2").arg(head, typeName(o)));
+        return false;
+    }
+    m_attachedBindings.push_back(*b);
+    QmlBinding &copy = m_attachedBindings.back();
+    copy.name = name.mid(dot + 1);
+    applyBinding(attached, &copy, context, scope, root);
+    return true;
+}
+
+void Creator::applyOnAssignment(QObject *o, const QmlBinding *b, QQmlContext *context, QObject *root) {
+    // "NumberAnimation on x {}" sets a value source on the property; "Behavior on x {}" an interceptor.
+    QObject *child = instantiate(b->object, context, nullptr, &root);
+    if (!child)
+        return;
+    if (!child->parent())
+        child->setParent(o);
+    const QQmlProperty property(o, b->name);
+    if (!property.isProperty()) {
+        fail(b->line, QStringLiteral("%1 has no property \"%2\"").arg(typeName(o), b->name));
+        return;
+    }
+    if (auto *interceptor = dynamic_cast<PropertyInterceptor *>(child)) {
+        interceptor->setTarget(property);
+        m_data->addInterceptor(property.object(), property.name(), interceptor);
+        // The engine may go first, so it is looked up when the interceptor goes.
+        QPointer<QQmlEngine> engine = m_engine;
+        QObject::connect(child, &QObject::destroyed, [engine, interceptor] {
+            if (EngineData *data = EngineData::of(engine.data()))
+                data->removeInterceptor(interceptor);
+        });
+        return;
+    }
+    if (auto *source = dynamic_cast<QQmlPropertyValueSource *>(child)) {
+        source->setTarget(property);
+        return;
+    }
+    fail(b->line, QStringLiteral("%1 cannot be put on a property with \"on\"").arg(b->object->typeName));
+}
+
+bool Creator::applyCustom(QObject *o, const QmlBinding *b, Env *scope) {
+    // Types such as PropertyChanges take bindings to names that are not their own properties.
+    auto *custom = dynamic_cast<CustomBindings *>(o);
+    if (!custom || b->object || !b->objects.empty())
+        return false;
+    const QString &name = b->name;
+    const QString head = name.left(name.indexOf(u'.'));
+    ObjectData *d = m_data->data(o, true);
+    if (d->property(head) || o->metaObject()->indexOfProperty(head.toUtf8().constData()) >= 0)
+        return false;
+    Runtime *rt = m_data->rt;
+    Value constant;
+    Function *fn = nullptr;
+    if (!(b->expression && constantValue(b->expression, &constant))) {
+        fn = QtJSPrivate::makeClosure(*rt, b->function, m_doc.program, scope);
+        d->retained.push_back(Value::object(fn));
+    }
+    custom->setCustomBinding(name, constant, fn, location(b->line));
+    return true;
 }
 
 void Creator::complete() {

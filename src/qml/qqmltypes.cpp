@@ -5,7 +5,10 @@
 
 #include "qqmltypes_p.h"
 
+#include <QtCore/qhash.h>
 #include <QtCore/qmutex.h>
+#include <QtCore/qpair.h>
+#include <QtCore/qpointer.h>
 
 namespace QtQmlPrivate {
 
@@ -86,6 +89,58 @@ int registerType(const char *uri, int versionMajor, int versionMinor, const char
     TypeRegistry &r = TypeRegistry::instance();
     r.add(t);
     return static_cast<int>(r.types.size()) - 1;
+}
+
+namespace {
+
+struct AttachedRegistry {
+    QHash<const QMetaObject *, std::function<QObject *(QObject *)>> factories;
+    // The attached objects made so far, by the object and the type that attaches them; children of the object.
+    QHash<QPair<const QObject *, const QMetaObject *>, QPointer<QObject>> objects;
+};
+
+AttachedRegistry &attachedRegistry() {
+    static AttachedRegistry *r = new AttachedRegistry;
+    return *r;
+}
+
+} // namespace
+
+void registerAttached(const QMetaObject *mo, std::function<QObject *(QObject *)> create) {
+    QMutexLocker lock(&g_registryMutex);
+    if (!attachedRegistry().factories.contains(mo))
+        attachedRegistry().factories.insert(mo, std::move(create));
+}
+
+bool hasAttached(const QMetaObject *mo) {
+    QMutexLocker lock(&g_registryMutex);
+    return attachedRegistry().factories.contains(mo);
+}
+
+QObject *attachedPropertiesObject(const QObject *object, const QMetaObject *mo, bool create) {
+    if (!object || !mo)
+        return nullptr;
+    std::function<QObject *(QObject *)> factory;
+    {
+        QMutexLocker lock(&g_registryMutex);
+        AttachedRegistry &r = attachedRegistry();
+        const auto key = qMakePair(object, mo);
+        if (QObject *existing = r.objects.value(key).data())
+            return existing;
+        if (!create)
+            return nullptr;
+        factory = r.factories.value(mo);
+    }
+    if (!factory)
+        return nullptr;
+    QObject *attached = factory(const_cast<QObject *>(object));
+    if (!attached)
+        return nullptr;
+    if (!attached->parent())
+        attached->setParent(const_cast<QObject *>(object));
+    QMutexLocker lock(&g_registryMutex);
+    attachedRegistry().objects.insert(qMakePair(object, mo), attached);
+    return attached;
 }
 
 int registerSingleton(const char *uri, int versionMajor, int versionMinor, const char *qmlName, const QMetaObject *mo,

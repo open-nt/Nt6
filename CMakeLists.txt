@@ -2029,6 +2029,7 @@ add_library(NtQml
     src/qml/qqmlcomponent.cpp
     src/qml/qqmlcreator.cpp
     src/qml/qqmlengine.cpp
+    src/qml/qqmlproperty.cpp
     src/qml/qqmltypes.cpp
 )
 add_library(Nt::Qml ALIAS NtQml)

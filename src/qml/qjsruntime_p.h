@@ -325,6 +325,8 @@ public:
     std::function<bool(QObject *object, const QString &name)> qmlHas;
     std::function<void(QObject *object, const QString &name, int propertyIndex)> qmlRead;
     std::function<void(QObject *object, const QString &name)> qmlWrite;
+    // A write from a script that QML intercepts ("Behavior on x"); returns true if it took the value.
+    std::function<bool(QObject *object, const QString &name, const QVariant &value)> qmlIntercept;
     // Called when a script translates a text with qsTr() and its siblings, so that a binding that does is
     // evaluated again by QQmlEngine::retranslate().
     std::function<void()> translationRead;

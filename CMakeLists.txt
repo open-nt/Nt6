@@ -1990,6 +1990,11 @@ if(NOT CMAKE_CROSSCOMPILING AND TARGET NtGui AND NT_BUILD_QUICKULTRALITE)
     target_include_directories(ntqmltocpp PRIVATE src/qml src/gui)
     target_link_libraries(ntqmltocpp PRIVATE NtQml NtGui NtQuickUltralite)
     nt_set_compile_options(ntqmltocpp)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # GCC 15 under the sanitizers reports -Wmaybe-uninitialized inside libstdc++'s <regex> (std::function in
+        # _NFA::_M_insert_repeat), a false positive in the standard library that -Werror would turn into an error.
+        target_compile_options(ntqmltocpp PRIVATE -Wno-maybe-uninitialized)
+    endif()
     add_executable(Nt::qmltocpp ALIAS ntqmltocpp)
 endif()
 

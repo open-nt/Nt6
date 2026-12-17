@@ -4,6 +4,7 @@
 
 #include "qfontengine_p.h"
 #include "qtextlayout_p.h"
+#include "qtextshaping_p.h"
 
 #include <algorithm>
 #include <cmath>
@@ -636,6 +637,17 @@ void QPainterPath::addRoundedRect(const QRectF &rect, qreal xRadius, qreal yRadi
 */
 void QPainterPath::addText(const QPointF &point, const QFont &font, const QString &text) {
     const std::shared_ptr<QFontEngine> engine = QFontEngine::create(font);
+    if (QtPrivate::needsShaping(text)) {
+        for (const QtPrivate::LineGlyph &g : QtPrivate::shapeLine(*engine, text).glyphs) {
+            const double x = point.x() + static_cast<double>(g.x64) / 64.0;
+            const double y = point.y() - g.y64 / 64.0;
+            if (g.index >= 0)
+                g.engine->addOutlineByIndex(static_cast<unsigned>(g.index), x, y, this);
+            else
+                g.engine->addOutline(g.codePoint, x, y, this);
+        }
+        return;
+    }
     double x = point.x();
     char32_t previous = 0;
     QtPrivate::forEachCodePoint(text, [&](char32_t cp) {

@@ -12,6 +12,10 @@
 #include FT_OUTLINE_H
 #include FT_TRUETYPE_TABLES_H
 #include FT_TRUETYPE_TAGS_H
+#ifdef NT_HAVE_HARFBUZZ
+#include <hb-ft.h>
+#include <hb.h>
+#endif
 #endif
 
 #include <QtGui/qpainterpath.h>
@@ -526,6 +530,31 @@ bool showsSomething(char32_t c) {
            !(c >= 0xd800 && c <= 0xdfff) && c < 0xe0000;
 }
 
+// Renders the glyph `index` of `face` into `g`, which keeps its advance when the glyph cannot be loaded.
+void renderGlyph(FT_Face face, FT_UInt index, QGlyph &g) {
+    if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP) != 0 ||
+        FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0)
+        return;
+    FT_GlyphSlot slot = face->glyph;
+    // The unhinted advance (16.16 pixels, here in 26.6), so that text is as wide at every size and scale as the
+    // font's design says, rather than rounded to whole pixels by the hinter.
+    g.advance64 = static_cast<int>(slot->linearHoriAdvance >> 10);
+    g.left = slot->bitmap_left;
+    g.top = slot->bitmap_top;
+    g.width = static_cast<int>(slot->bitmap.width);
+    g.height = static_cast<int>(slot->bitmap.rows);
+    g.stride = g.width;
+    if (slot->bitmap.pixel_mode == FT_PIXEL_MODE_GRAY && g.width > 0 && g.height > 0) {
+        g.bitmap.resize(static_cast<std::size_t>(g.stride) * static_cast<std::size_t>(g.height));
+        const int pitch = slot->bitmap.pitch;
+        for (int row = 0; row < g.height; ++row)
+            std::copy_n(slot->bitmap.buffer + static_cast<std::ptrdiff_t>(row) * pitch, g.width,
+                        g.bitmap.begin() + static_cast<std::ptrdiff_t>(row) * g.stride);
+    } else {
+        g.width = g.height = 0;
+    }
+}
+
 // Collects an outline from FreeType into a QPainterPath.
 struct OutlineSink {
     QPainterPath *path;
@@ -682,6 +711,10 @@ QFontEngine::~QFontEngine() {
 #ifdef NT_HAVE_FREETYPE
     if (m_face) {
         std::lock_guard<std::mutex> lock(libraryMutex());
+#ifdef NT_HAVE_HARFBUZZ
+        if (m_shaper)
+            hb_font_destroy(static_cast<hb_font_t *>(m_shaper));
+#endif
         FT_Done_Face(static_cast<FT_Face>(m_face));
     }
 #endif
@@ -840,31 +873,117 @@ const QGlyph &QFontEngine::glyph(char32_t codePoint) {
     if (m_face) {
         std::lock_guard<std::mutex> libLock(libraryMutex());
         auto face = static_cast<FT_Face>(m_face);
-        const FT_UInt index = FT_Get_Char_Index(face, codePoint);
-        if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP) == 0 &&
-            FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) == 0) {
-            FT_GlyphSlot slot = face->glyph;
-            // The unhinted advance (16.16 pixels, here in 26.6), so that text is as wide at every size and
-            // scale as the font's design says, rather than rounded to whole pixels by the hinter.
-            g.advance64 = static_cast<int>(slot->linearHoriAdvance >> 10);
-            g.left = slot->bitmap_left;
-            g.top = slot->bitmap_top;
-            g.width = static_cast<int>(slot->bitmap.width);
-            g.height = static_cast<int>(slot->bitmap.rows);
-            g.stride = g.width;
-            if (slot->bitmap.pixel_mode == FT_PIXEL_MODE_GRAY && g.width > 0 && g.height > 0) {
-                g.bitmap.resize(static_cast<std::size_t>(g.stride) * static_cast<std::size_t>(g.height));
-                const int pitch = slot->bitmap.pitch;
-                for (int row = 0; row < g.height; ++row)
-                    std::copy_n(slot->bitmap.buffer + static_cast<std::ptrdiff_t>(row) * pitch, g.width,
-                                g.bitmap.begin() + static_cast<std::ptrdiff_t>(row) * g.stride);
-            } else {
-                g.width = g.height = 0;
-            }
-        }
+        renderGlyph(face, FT_Get_Char_Index(face, codePoint), g);
     }
 #endif
     return m_glyphs.emplace(codePoint, std::move(g)).first->second;
+}
+
+QFontEngine *QFontEngine::engineFor(char32_t codePoint) {
+    QFontEngine *other = fallbackFor(codePoint);
+    return other ? other : this;
+}
+
+const QGlyph &QFontEngine::glyphByIndex(unsigned index) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const auto it = m_indexGlyphs.find(index);
+    if (it != m_indexGlyphs.end())
+        return it->second;
+    QGlyph g;
+#ifdef NT_HAVE_FREETYPE
+    if (m_face) {
+        std::lock_guard<std::mutex> libLock(libraryMutex());
+        renderGlyph(static_cast<FT_Face>(m_face), index, g);
+    }
+#endif
+    return m_indexGlyphs.emplace(index, std::move(g)).first->second;
+}
+
+void QFontEngine::addOutlineByIndex(unsigned index, double originX, double originY, QPainterPath *path) {
+#ifdef NT_HAVE_FREETYPE
+    if (m_face && path) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        std::lock_guard<std::mutex> libLock(libraryMutex());
+        auto face = static_cast<FT_Face>(m_face);
+        if (FT_Load_Glyph(face, index, FT_LOAD_NO_BITMAP | FT_LOAD_NO_HINTING) == 0 &&
+            face->glyph->format == FT_GLYPH_FORMAT_OUTLINE) {
+            OutlineSink sink{path, originX, originY};
+            FT_Outline_Funcs funcs{};
+            funcs.move_to = outlineMoveTo;
+            funcs.line_to = outlineLineTo;
+            funcs.conic_to = outlineConicTo;
+            funcs.cubic_to = outlineCubicTo;
+            FT_Outline_Decompose(&face->glyph->outline, &funcs, &sink);
+            if (sink.open)
+                path->closeSubpath();
+        }
+    }
+#else
+    (void)index;
+    (void)originX;
+    (void)originY;
+    (void)path;
+#endif
+}
+
+bool QFontEngine::canShape() {
+#ifdef NT_HAVE_HARFBUZZ
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool QFontEngine::shape(const QString &text, qsizetype start, qsizetype length, bool rightToLeft,
+                        std::vector<ShapedGlyph> &out) {
+#ifdef NT_HAVE_HARFBUZZ
+    if (!m_face || length <= 0 || start < 0 || start + length > text.size())
+        return false;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::mutex> libLock(libraryMutex());
+    auto face = static_cast<FT_Face>(m_face);
+    if (!FT_IS_SCALABLE(face))
+        return false;
+    if (!m_shaper) {
+        // HarfBuzz's own OpenType functions on the font's tables, scaled to 26.6 pixels: advances that match the
+        // unhinted ones glyph() uses.
+        hb_face_t *hbFace = hb_ft_face_create_referenced(face);
+        hb_font_t *font = hb_font_create(hbFace);
+        hb_face_destroy(hbFace);
+        const int scale = static_cast<int>(std::lround(m_pixelSize * 64.0));
+        hb_font_set_scale(font, scale, scale);
+        const auto ppem = static_cast<unsigned>(std::lround(m_pixelSize));
+        hb_font_set_ppem(font, ppem, ppem);
+        m_shaper = font;
+    }
+    hb_buffer_t *buffer = hb_buffer_create();
+    hb_buffer_add_utf16(buffer, reinterpret_cast<const uint16_t *>(text.utf16()), static_cast<int>(text.size()),
+                        static_cast<unsigned>(start), static_cast<int>(length));
+    hb_buffer_set_direction(buffer, rightToLeft ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
+    hb_buffer_guess_segment_properties(buffer);
+    hb_feature_t noKerning{};
+    noKerning.tag = HB_TAG('k', 'e', 'r', 'n');
+    noKerning.value = 0;
+    noKerning.start = HB_FEATURE_GLOBAL_START;
+    noKerning.end = HB_FEATURE_GLOBAL_END;
+    hb_shape(static_cast<hb_font_t *>(m_shaper), buffer, m_kerning ? nullptr : &noKerning, m_kerning ? 0 : 1);
+    unsigned count = 0;
+    const hb_glyph_info_t *infos = hb_buffer_get_glyph_infos(buffer, &count);
+    const hb_glyph_position_t *positions = hb_buffer_get_glyph_positions(buffer, &count);
+    out.reserve(out.size() + count);
+    for (unsigned i = 0; i < count; ++i)
+        out.push_back({infos[i].codepoint, static_cast<qsizetype>(infos[i].cluster), positions[i].x_advance,
+                       positions[i].x_offset, positions[i].y_offset});
+    hb_buffer_destroy(buffer);
+    return true;
+#else
+    (void)text;
+    (void)start;
+    (void)length;
+    (void)rightToLeft;
+    (void)out;
+    return false;
+#endif
 }
 
 QStringList QFontEngine::families() {

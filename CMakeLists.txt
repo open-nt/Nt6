@@ -1198,6 +1198,7 @@ add_library(NtGui
     src/gui/qmathtex.cpp
     src/gui/qsvgbob.cpp
     src/gui/qtextlayout.cpp
+    src/gui/qtextshaping.cpp
     src/gui/qtextlayout_api.cpp
     src/gui/qtransform.cpp
     src/gui/qundogroup.cpp
@@ -1361,6 +1362,24 @@ if(NT_HAVE_FREETYPE)
         target_include_directories(NtGui SYSTEM PRIVATE ${NT_FT_INCLUDE_DIRS})
         target_link_directories(NtGui PRIVATE ${NT_FT_LIBRARY_DIRS})
         target_link_libraries(NtGui PRIVATE ${NT_FT_LIBRARIES})
+    endif()
+endif()
+
+# Complex scripts (Arabic, the Indic scripts, Thai and others) are shaped with HarfBuzz where it is found next to
+# FreeType. Without it, text is still put in bidirectional order and Arabic takes its presentation forms, but marks
+# are not placed and Indic conjuncts are not formed.
+option(NT_USE_HARFBUZZ "Shape complex scripts in Nt GUI with HarfBuzz" ON)
+set(NT_HAVE_HARFBUZZ OFF)
+if(NT_USE_HARFBUZZ AND NT_FT_FOUND)
+    pkg_check_modules(NT_HB QUIET harfbuzz)
+    if(NT_HB_FOUND)
+        set(NT_HAVE_HARFBUZZ ON)
+        target_compile_definitions(NtGui PRIVATE NT_HAVE_HARFBUZZ)
+        target_include_directories(NtGui SYSTEM PRIVATE ${NT_HB_INCLUDE_DIRS})
+        target_link_directories(NtGui PRIVATE ${NT_HB_LIBRARY_DIRS})
+        target_link_libraries(NtGui PRIVATE ${NT_HB_LIBRARIES})
+    else()
+        message(STATUS "HarfBuzz was not found: complex scripts are drawn without shaping")
     endif()
 endif()
 
@@ -3742,6 +3761,14 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_gui_additions_tests COMMAND nt_gui_additions_tests)
     set_tests_properties(nt_gui_additions_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_gui_additions_tests)
+
+    add_executable(nt_textshaping_tests tests/test_textshaping.cpp)
+    target_include_directories(nt_textshaping_tests PRIVATE src/gui)
+    target_link_libraries(nt_textshaping_tests PRIVATE Nt::Test Nt::Gui)
+    nt_enable_automoc(nt_textshaping_tests)
+    add_test(NAME nt_textshaping_tests COMMAND nt_textshaping_tests)
+    set_tests_properties(nt_textshaping_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_textshaping_tests)
 
     add_executable(nt_test_widgets_tests tests/test_qtest_widgets.cpp)
     target_link_libraries(nt_test_widgets_tests PRIVATE Nt::Test Nt::Widgets)

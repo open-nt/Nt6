@@ -72,6 +72,32 @@ public:
     // The change to the advance of `left` when `right` follows it, from the font's kerning, in 26.6 pixels; 0 when the
     // font does not kern them, kerning is off, or either character is drawn from another font.
     int kerning64(char32_t left, char32_t right);
+    // Whether the font asked for kerning (QFont::kerning()).
+    bool kerningEnabled() const { return m_kerning; }
+
+    // The engine that draws `codePoint`: this one, or the engine of the system font that glyph() falls back to.
+    QFontEngine *engineFor(char32_t codePoint);
+    // The glyph with index `index` in the font file, rendered as glyph() renders one. Valid as long as the engine
+    // lives.
+    const QGlyph &glyphByIndex(unsigned index);
+    // Appends the outline of the glyph with index `index` to `path`, as addOutline() does.
+    void addOutlineByIndex(unsigned index, double originX, double originY, class QPainterPath *path);
+
+    // One glyph that shape() put out: its index in the font file, the UTF-16 index in the text of the first character
+    // it stands for, and its advance and offset from the pen in 26.6 pixels (y up).
+    struct ShapedGlyph {
+        unsigned index = 0;
+        qsizetype cluster = 0;
+        int xAdvance64 = 0;
+        int xOffset64 = 0;
+        int yOffset64 = 0;
+    };
+    // Whether shape() can shape text: Nt was built with HarfBuzz.
+    static bool canShape();
+    // Shapes `length` UTF-16 units of `text` from `start`, all of one direction and drawn with this engine, and
+    // appends the glyphs in visual order, left to right. The rest of `text` is context for the shaper. Returns false,
+    // with nothing appended, when the engine cannot shape.
+    bool shape(const QString &text, qsizetype start, qsizetype length, bool rightToLeft, std::vector<ShapedGlyph> &out);
 
 private:
     QFontEngine(void *face, double pixelSize);
@@ -91,6 +117,8 @@ private:
     int m_letterExtra64 = 0;        // QFont::AbsoluteSpacing, 26.6 pixels
     int m_wordExtra64 = 0;          // added to spaces, 26.6 pixels
     std::unordered_map<char32_t, QGlyph> m_glyphs;
+    std::unordered_map<unsigned, QGlyph> m_indexGlyphs;
+    void *m_shaper = nullptr; // hb_font_t, made on the first shape()
     bool m_kerning = true; // QFont::kerning()
     bool m_kerningRead = false;
     std::unique_ptr<QtPrivate::OpenTypeKerning> m_gpos;

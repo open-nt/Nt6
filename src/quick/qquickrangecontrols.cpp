@@ -442,7 +442,7 @@ QQuickBusyIndicator::QQuickBusyIndicator(QQuickItem *parent) : QQuickControl(par
             for (int i = 0; i < dots; ++i) {
                 const qreal angle = 2 * M_PI * i / dots;
                 QColor color = QQuickControlColors::accent();
-                color.setAlphaF(static_cast<float>(1.0 - 0.1 * ((i - m_step + dots) % dots)));
+                color.setAlphaF(1.0 - 0.1 * ((i - m_step + dots) % dots));
                 painter->setBrush(color);
                 const QPointF at = centre + QPointF(std::cos(angle) * radius, std::sin(angle) * radius);
                 painter->drawEllipse(at, dot / 2, dot / 2);

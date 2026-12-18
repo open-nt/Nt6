@@ -676,9 +676,11 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 | `Column`, `Row`, `Grid`, `Flow`, `Repeater`, `Loader`, `Window` | positioners, delegates, components loaded on demand, windows declared in QML |
 | `State`, `Transition`, `PropertyChanges`, the animations, `Behavior` | states, transitions and animations, also as value sources (`NumberAnimation on x`) |
 
+`import QtQuick.Layouts` gives `RowLayout`, `ColumnLayout`, `GridLayout` and `StackLayout`, with the `Layout` attached properties: minimum, preferred and maximum sizes, `fillWidth` and `fillHeight`, `alignment`, margins, stretch factors, and the cell, row and column spans of a grid. They are part of `Nt::Quick` (also `Qt6::QuickLayouts`).
+
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
 
-Differences from Qt: no Flickable or views (`ListView`, `GridView`), no Qt Quick Layouts or Controls yet; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
+Differences from Qt: no Flickable or views (`ListView`, `GridView`), no Qt Quick Controls yet; no `LayoutMirroring`; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt FM: FM synthesis for game audio
 
@@ -742,7 +744,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Quick | Nt Quick | ✔ (partial, see Status) |
 | Qt Quick Controls | Nt Quick Controls |  |
 | Qt Quick Dialogs | Nt Quick Dialogs |  |
-| Qt Quick Layouts | Nt Quick Layouts |  |
+| Qt Quick Layouts | Nt Quick Layouts | ✔ (part of Nt Quick) |
 | Qt Quick Test | Nt Quick Test |  |
 | Qt Test | Nt Test | ✔ |
 | Qt Widgets | Nt Widgets | ✔ (partial, see Status) |

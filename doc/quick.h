@@ -131,6 +131,53 @@
     A \c StackLayout shows only the child at \c currentIndex, sized to the layout. Layouts lay out at once
     while they are outside a window, and before the next frame inside one.
 
+    \section1 Controls
+
+    \c{import QtQuick.Controls}, or \c{QtQuick.Controls.Basic}, gives the controls. They draw in one light
+    look of their own; a control's \c background, \c contentItem and \c indicator can be replaced with
+    items of your own.
+
+    \code
+    import QtQuick
+    import QtQuick.Controls
+    import QtQuick.Layouts
+
+    ApplicationWindow {
+        width: 360; height: 240; visible: true
+        header: ToolBar { Label { text: "Settings"; anchors.centerIn: parent } }
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: 12
+            Switch { id: wifi; text: "Wi-Fi" }
+            Slider { Layout.fillWidth: true; enabled: wifi.checked }
+            ComboBox { model: ["Low", "Medium", "High"] }
+            Button { text: "Apply"; onClicked: confirm.open() }
+        }
+        Dialog { id: confirm; title: "Apply?"; standardButtons: Dialog.Ok | Dialog.Cancel; modal: true }
+    }
+    \endcode
+
+    \table
+    \header \li Types \li Notes
+    \row \li \c Button, \c ToolButton, \c RoundButton, \c CheckBox, \c RadioButton, \c Switch,
+             \c ButtonGroup
+         \li \c clicked, \c pressed, \c checked and \c toggled; tristate check boxes; exclusive groups,
+             also through \c ButtonGroup.group
+    \row \li \c Slider, \c ProgressBar, \c BusyIndicator, \c SpinBox, \c TextField
+         \li value ranges with steps; spin boxes with up and down buttons; text entry with placeholder text
+    \row \li \c ComboBox
+         \li models of numbers, string lists and arrays of objects, with \c textRole and \c valueRole
+    \row \li \c Label, \c Pane, \c Frame, \c GroupBox, \c ToolBar, \c Page, \c TabBar, \c TabButton
+         \li containers with padding; a page's header and footer; tabs
+    \row \li \c Popup, \c Dialog
+         \li shown above the window's items, with \c closePolicy, \c modal and \c dim; dialogs with a title
+             and standard buttons, \c accepted and \c rejected
+    \row \li \c StackView
+         \li \c push(), \c pop(), \c replace() and \c clear() of items, components and URLs, without
+             animated transitions
+    \row \li \c ApplicationWindow
+         \li a window with a menu bar, a header and a footer around its content
+    \endtable
+
     \section1 Items in C++
 
     Subclass QQuickPaintedItem to draw an item with QPainter, or QQuickItem to give the scene graph nodes
@@ -148,8 +195,9 @@
 
     \section1 Not Yet Supported
 
-    Flickable, ListView, GridView, PathView and the models of QtQml.Models; Qt Quick Controls (to
-    follow); \c LayoutMirroring; TextEdit and rich text; shader effects, layers, particles, shapes and
+    Flickable, ListView, GridView, PathView and the models of QtQml.Models; styles of Qt Quick Controls other than its built-in look, and the controls \c Menu, \c Drawer,
+    \c ToolTip, \c ScrollView, \c ScrollBar, \c SwipeView, \c Dial, \c RangeSlider, \c Tumbler, \c TextArea
+    and \c SplitView; \c LayoutMirroring; TextEdit and rich text; shader effects, layers, particles, shapes and
     \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded
     render loop and Vulkan, Metal or Direct3D; \c Image loading from the network; transitions animating
     the positioners' \c add, \c move and \c populate. The renderer does not batch geometry: it draws

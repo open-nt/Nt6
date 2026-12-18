@@ -198,6 +198,7 @@ static void testCppTypes() {
             property string reason
             onAlarm: function(level, reason) { main.alarms += level; main.reason = reason }
             property double viaMethod: doubled()
+            property string described: describe("text") + " " + describe(7)
             property int unitValue: Gauge.Fahrenheit
             Gauge { objectName: "child"; value: 3 }
             Gauge { objectName: "child2" }
@@ -215,6 +216,8 @@ static void testCppTypes() {
     CHECK(g->m_parts.at(0)->parent() == g);
     CHECK(g->begun == 1 && g->completedWithValue == 21.5);
     CHECK(prop(g, "viaMethod").toDouble() == 43.0);
+    // A QVariant parameter receives the variant of the argument.
+    CHECK(prop(g, "described").toString() == QLatin1String("QString:text double:7"));
     CHECK(prop(g, "unitValue").toInt() == Gauge::Fahrenheit);
     // C++ property changes update the bindings that read them.
     g->setValue(30);

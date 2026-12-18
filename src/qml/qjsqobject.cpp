@@ -90,21 +90,24 @@ Value invokeMethod(Runtime &runtime, QObject *object, const QList<QMetaMethod> &
     const QMetaMethod m = *best;
     const int count = m.parameterCount();
     const QList<QByteArray> typeNames = m.parameterTypes();
+    // Each argument as the parameter's type. A QVariant parameter takes the variant itself: values[i] is then
+    // that variant, and the argument points at it rather than at what it holds.
     QVariant values[10];
     QGenericArgument a[10];
     for (int i = 0; i < count; ++i) {
         const QMetaType type = m.parameterMetaType(i);
         const Value &arg = args[static_cast<std::size_t>(i)];
         if (type.id() == QMetaType::QVariant) {
-            values[i] = QVariant::fromValue(runtime.toVariant(arg));
-        } else {
-            values[i] = runtime.toVariant(arg, type);
-            if (values[i].metaType() != type && !values[i].convert(type))
-                runtime.throwTypeError(QStringLiteral("%1(): argument %2 cannot be converted to %3")
-                                           .arg(name)
-                                           .arg(i + 1)
-                                           .arg(QString::fromUtf8(typeNames.value(i))));
+            values[i] = runtime.toVariant(arg);
+            a[i] = QGenericArgument(typeNames.at(i).constData(), &values[i]);
+            continue;
         }
+        values[i] = runtime.toVariant(arg, type);
+        if (values[i].metaType() != type && !values[i].convert(type))
+            runtime.throwTypeError(QStringLiteral("%1(): argument %2 cannot be converted to %3")
+                                       .arg(name)
+                                       .arg(i + 1)
+                                       .arg(QString::fromUtf8(typeNames.value(i))));
         a[i] = QGenericArgument(typeNames.at(i).constData(), values[i].constData());
     }
     const QMetaType returnType = m.returnMetaType();

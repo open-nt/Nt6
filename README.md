@@ -678,9 +678,19 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 
 `import QtQuick.Layouts` gives `RowLayout`, `ColumnLayout`, `GridLayout` and `StackLayout`, with the `Layout` attached properties: minimum, preferred and maximum sizes, `fillWidth` and `fillHeight`, `alignment`, margins, stretch factors, and the cell, row and column spans of a grid. They are part of `Nt::Quick` (also `Qt6::QuickLayouts`).
 
+`import QtQuick.Controls` (or `QtQuick.Controls.Basic`) gives the controls, drawn in one built-in light look. They are part of `Nt::Quick` (also `Qt6::QuickControls2`).
+
+| Types | Notes |
+|---|---|
+| `Button`, `ToolButton`, `RoundButton`, `CheckBox`, `RadioButton`, `Switch`, `ButtonGroup` | clicks, `pressed` and `checked`, tristate check boxes, exclusive groups, `autoRepeat`, keys |
+| `Slider`, `ProgressBar`, `BusyIndicator`, `SpinBox`, `TextField` | ranges with `stepSize` and `snapMode`, editable spin boxes, text entry with placeholder text |
+| `ComboBox` | models of numbers, string lists, arrays of objects with `textRole` and `valueRole`, `find()`, keys and wheel |
+| `Label`, `Pane`, `Frame`, `GroupBox`, `ToolBar`, `Page`, `TabBar`, `TabButton` | containers with padding, a page's header and footer, tabs |
+| `Popup`, `Dialog`, `StackView`, `ApplicationWindow` | popups with close policies and modality, dialogs with standard buttons, `push()` and `pop()`, a window's menu bar, header and footer |
+
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
 
-Differences from Qt: no Flickable or views (`ListView`, `GridView`), no Qt Quick Controls yet; no `LayoutMirroring`; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
+Differences from Qt: no Flickable or views (`ListView`, `GridView`), no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `Menu`, `Drawer`, `ToolTip`, `ScrollView`, `ScrollBar`, `SwipeView`, `Dial`, `RangeSlider`, `Tumbler`, `TextArea` or `SplitView`; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt FM: FM synthesis for game audio
 
@@ -742,7 +752,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Qml WorkerScript | Nt Qml WorkerScript |  |
 | Qt Qml Models | Nt Qml Models |  |
 | Qt Quick | Nt Quick | ✔ (partial, see Status) |
-| Qt Quick Controls | Nt Quick Controls |  |
+| Qt Quick Controls | Nt Quick Controls | ✔ (partial, part of Nt Quick) |
 | Qt Quick Dialogs | Nt Quick Dialogs |  |
 | Qt Quick Layouts | Nt Quick Layouts | ✔ (part of Nt Quick) |
 | Qt Quick Test | Nt Quick Test |  |

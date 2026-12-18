@@ -41,7 +41,13 @@ enum FrameType : quint8 {
     ContinuationFrame = 9
 };
 
-enum FrameFlag : quint8 { EndStreamFlag = 0x1, AckFlag = 0x1, EndHeadersFlag = 0x4, PaddedFlag = 0x8, PriorityFlag = 0x20 };
+enum FrameFlag : quint8 {
+    EndStreamFlag = 0x1,
+    AckFlag = 0x1,
+    EndHeadersFlag = 0x4,
+    PaddedFlag = 0x8,
+    PriorityFlag = 0x20
+};
 
 enum ErrorCode : quint32 {
     NoError = 0,
@@ -124,10 +130,10 @@ private:
     qint64 m_recvWindow = 65535;
     qint64 m_recvConsumed = 0;
     QByteArray m_outData;
-    bool m_outEnd = false;              // END_STREAM goes with the last of m_outData
-    bool m_hasTrailers = false;         // trailers wait for m_outData to be sent
+    bool m_outEnd = false;      // END_STREAM goes with the last of m_outData
+    bool m_hasTrailers = false; // trailers wait for m_outData to be sent
     Hpack::HeaderList m_trailers;
-    Hpack::HeaderList m_openHeaders;    // the first headers of a client stream waiting for a free slot
+    Hpack::HeaderList m_openHeaders; // the first headers of a client stream waiting for a free slot
     bool m_openEnd = false;
     bool m_waitingToOpen = false;
 };
@@ -212,15 +218,15 @@ private:
     QByteArray m_in;
     qsizetype m_inPos = 0;
     bool m_started = false;
-    bool m_prefaceSeen = false;      // a server: the client's preface arrived
-    bool m_settingsSeen = false;     // the peer's first SETTINGS arrived
+    bool m_prefaceSeen = false;  // a server: the client's preface arrived
+    bool m_settingsSeen = false; // the peer's first SETTINGS arrived
     bool m_closed = false;
     bool m_goAwaySent = false;
     bool m_goAwayReceived = false;
     bool m_processing = false;
-    QList<Http2Stream *> m_all; // every stream that exists
+    QList<Http2Stream *> m_all;              // every stream that exists
     QHash<quint32, Http2Stream *> m_streams; // the open and half closed ones
-    QList<QPointer<Http2Stream>> m_waiting; // client streams waiting to open
+    QList<QPointer<Http2Stream>> m_waiting;  // client streams waiting to open
     int m_active = 0;
     quint32 m_nextStreamId;
     quint32 m_lastPeerStreamId = 0;

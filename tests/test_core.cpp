@@ -392,6 +392,25 @@ static void testConnectionFlags() {
     QCoreApplication::processEvents();
     CHECK(shots == 1);
 
+    // A move-only functor, which owns the sender: the slot runs once and its removal deletes the sender, as in
+    // the pattern of Qt GRPC's documentation.
+    {
+        auto owned = std::make_unique<QTimer>();
+        QTimer *sender = owned.get();
+        QPointer<QTimer> watch(sender);
+        int calls = 0;
+        QObject::connect(
+            sender, &QTimer::timeout, sender, [owned = std::move(owned), &calls] { calls += owned ? 1 : 0; },
+            Qt::SingleShotConnection);
+        sender->timeout();
+        CHECK(calls == 1 && watch.isNull());
+        auto value = std::make_unique<int>(41);
+        QTimer plain;
+        QObject::connect(&plain, &QTimer::timeout, [v = std::move(value)] { ++*v; });
+        plain.timeout();
+        plain.timeout();
+    }
+
     // qConstOverload and qNonConstOverload pick by constness.
     auto constValue = qConstOverload<>(&Counter::value);
     auto mutableValue = qNonConstOverload<>(&Counter::value);

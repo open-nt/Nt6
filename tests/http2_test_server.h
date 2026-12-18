@@ -12,6 +12,9 @@
 #include <QtNetwork/qhttp2configuration.h>
 #include <QtNetwork/qtcpserver.h>
 #include <QtNetwork/qtcpsocket.h>
+#ifndef QT_NO_LOCALSOCKET
+#include <QtNetwork/qlocalsocket.h>
+#endif
 
 #include "qhttp2connection_p.h"
 
@@ -47,11 +50,26 @@ public:
         return QByteArray();
     }
 
+#ifndef QT_NO_LOCALSOCKET
+    // Serves a connection of a QLocalServer.
+    void attachLocal(QLocalSocket *socket) {
+        auto *c = wrap(socket);
+        QPointer<QLocalSocket> guard(socket);
+        c->connectionClosed = [guard](quint32, const QString &) {
+            if (guard)
+                guard->disconnectFromServer();
+        };
+        QObject::connect(socket, &QLocalSocket::disconnected, c, [c] { c->deviceClosed(QString("closed")); });
+        QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+        c->start();
+    }
+#endif
+
 private:
-    void attach(QTcpSocket *socket) {
+    QtPrivate::Http2Connection *wrap(QIODevice *device) {
         ++connections;
-        auto *c = new QtPrivate::Http2Connection(socket, QtPrivate::Http2Connection::Role::Server, configuration,
-                                                 socket);
+        auto *c =
+            new QtPrivate::Http2Connection(device, QtPrivate::Http2Connection::Role::Server, configuration, device);
         live.append(c);
         c->newStream = [this](Stream *stream) {
             auto seen = std::make_shared<bool>(false);
@@ -62,6 +80,11 @@ private:
                     onHeaders(stream, headers, end, first);
             };
         };
+        return c;
+    }
+
+    void attach(QTcpSocket *socket) {
+        auto *c = wrap(socket);
         // After a protocol error the connection is over: close the socket.
         QPointer<QTcpSocket> guard(socket);
         c->connectionClosed = [guard](quint32, const QString &) {

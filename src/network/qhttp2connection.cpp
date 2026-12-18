@@ -15,14 +15,24 @@ namespace QtPrivate {
 
 namespace Http2 {
 
-const char kPreface[24] = {'P', 'R', 'I', ' ', '*', ' ', 'H', 'T', 'T', 'P', '/', '2',
+const char kPreface[24] = {'P', 'R', 'I',  ' ',  '*',  ' ',  'H', 'T', 'T',  'P',  '/',  '2',
                            '.', '0', '\r', '\n', '\r', '\n', 'S', 'M', '\r', '\n', '\r', '\n'};
 
 QString errorName(quint32 code) {
-    static const char *const names[] = {"NO_ERROR",           "PROTOCOL_ERROR",    "INTERNAL_ERROR",  "FLOW_CONTROL_ERROR",
-                                        "SETTINGS_TIMEOUT",   "STREAM_CLOSED",     "FRAME_SIZE_ERROR", "REFUSED_STREAM",
-                                        "CANCEL",             "COMPRESSION_ERROR", "CONNECT_ERROR",   "ENHANCE_YOUR_CALM",
-                                        "INADEQUATE_SECURITY", "HTTP_1_1_REQUIRED"};
+    static const char *const names[] = {"NO_ERROR",
+                                        "PROTOCOL_ERROR",
+                                        "INTERNAL_ERROR",
+                                        "FLOW_CONTROL_ERROR",
+                                        "SETTINGS_TIMEOUT",
+                                        "STREAM_CLOSED",
+                                        "FRAME_SIZE_ERROR",
+                                        "REFUSED_STREAM",
+                                        "CANCEL",
+                                        "COMPRESSION_ERROR",
+                                        "CONNECT_ERROR",
+                                        "ENHANCE_YOUR_CALM",
+                                        "INADEQUATE_SECURITY",
+                                        "HTTP_1_1_REQUIRED"};
     if (code < sizeof(names) / sizeof(names[0]))
         return QString::fromLatin1(names[code]);
     return QString("error ") + QString::number(code);
@@ -618,7 +628,8 @@ bool Http2Connection::handleGoAway(quint32 streamId, const QByteArray &payload) 
         s->m_state = State::Closed;
         closeStream(s);
         if (s)
-            callBack(s->errorOccurred, quint32(Http2::RefusedStream), QString("The server is shutting down the connection"));
+            callBack(s->errorOccurred, quint32(Http2::RefusedStream),
+                     QString("The server is shutting down the connection"));
         if (!guard)
             return false;
     }
@@ -725,8 +736,7 @@ void Http2Connection::failAll(quint32 code, const QString &text) {
     }
 }
 
-bool Http2Connection::openStream(Http2Stream *stream, const Hpack::HeaderList &headers, bool endStream,
-                                 bool queued) {
+bool Http2Connection::openStream(Http2Stream *stream, const Hpack::HeaderList &headers, bool endStream, bool queued) {
     if (isGoingAway())
         return false;
     if (!m_started || quint32(m_active) >= m_peerMaxStreams || (!queued && !m_waiting.isEmpty())) {
@@ -789,8 +799,8 @@ void Http2Connection::flushStream(Http2Stream *stream) {
     QPointer<Http2Stream> s(stream);
     qint64 written = 0;
     while (!stream->m_outData.isEmpty()) {
-        const qint64 n = std::min({qint64(stream->m_outData.size()), m_sendWindow, stream->m_sendWindow,
-                                   qint64(m_peerMaxFrame)});
+        const qint64 n =
+            std::min({qint64(stream->m_outData.size()), m_sendWindow, stream->m_sendWindow, qint64(m_peerMaxFrame)});
         if (n <= 0)
             break;
         const bool last = n == stream->m_outData.size();

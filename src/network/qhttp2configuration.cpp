@@ -49,18 +49,6 @@ constexpr unsigned kMaxFrame = 16777215U; // 2^24 - 1
 */
 
 /*!
-    \fn bool QHttp2Configuration::operator==(const QHttp2Configuration &a, const QHttp2Configuration &b)
-
-    Returns \c true if \a a and \a b have the same parameters.
-*/
-
-/*!
-    \fn bool QHttp2Configuration::operator!=(const QHttp2Configuration &a, const QHttp2Configuration &b)
-
-    Returns \c true if \a a and \a b differ in any parameter.
-*/
-
-/*!
     Sets whether server push is allowed to \a enable.
 
     \sa serverPushEnabled()

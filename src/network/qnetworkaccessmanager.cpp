@@ -505,7 +505,9 @@ private:
         m_h2 = new Http2Connection(m_socket, Http2Connection::Role::Client, m_request.http2Configuration(), this);
         m_h2->start();
         m_h2Stream = m_h2->createStream();
-        m_h2Stream->headersReceived = [this](const Hpack::HeaderList &headers, bool end) { onHttp2Headers(headers, end); };
+        m_h2Stream->headersReceived = [this](const Hpack::HeaderList &headers, bool end) {
+            onHttp2Headers(headers, end);
+        };
         m_h2Stream->dataReceived = [this](const QByteArray &data, bool end) { onHttp2Data(data, end); };
         m_h2Stream->errorOccurred = [this](quint32 code, const QString &text) {
             if (m_finished || m_phase == Done)

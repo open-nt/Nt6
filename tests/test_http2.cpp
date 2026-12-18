@@ -20,12 +20,12 @@
 using namespace QtPrivate;
 
 static int g_failures = 0;
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        if (!(cond)) {                                                           \
-            std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);          \
-            ++g_failures;                                                        \
-        }                                                                        \
+#define CHECK(cond)                                                                                                    \
+    do {                                                                                                               \
+        if (!(cond)) {                                                                                                 \
+            std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);                                                \
+            ++g_failures;                                                                                              \
+        }                                                                                                              \
     } while (0)
 
 // Runs the loop until quit() or the timeout; returns false on timeout.
@@ -420,7 +420,8 @@ static void testResetAndGoAway() {
     // sends the frame itself.
     quint32 goAwayCode = 0xffffffff;
     client.connection->goAwayReceived = [&](quint32 code) { goAwayCode = code; };
-    QTcpSocket *serverSocket = qobject_cast<QTcpSocket *>(server.live.value(0) ? server.live.value(0)->parent() : nullptr);
+    QTcpSocket *serverSocket =
+        qobject_cast<QTcpSocket *>(server.live.value(0) ? server.live.value(0)->parent() : nullptr);
     CHECK(serverSocket != nullptr);
     if (serverSocket) {
         const QByteArray frame = hex("000008 07 00 00000000 00000005 00000000");
@@ -466,16 +467,16 @@ static void testProtocolErrors() {
     // A frame larger than the announced maximum; a WINDOW_UPDATE that overflows the window; a server that opens a
     // stream; a bad header block.
     const char *const attacks[] = {
-        "004001 00 00 00000001",                     // 16385 bytes of DATA
-        "000004 08 00 00000000 7fffffff",            // connection window past 2^31 - 1
-        "000001 01 05 00000002 82",                  // HEADERS on stream 2, opened by the server
-        "000001 01 05 00000001 bf",                  // HEADERS with an index past the tables
-        "000008 06 00 00000001 0102030405060708",    // PING on a stream
-        "000003 04 00 00000000 000000",              // SETTINGS of 3 bytes
-        "000001 09 04 00000001 82",                  // CONTINUATION without HEADERS
+        "004001 00 00 00000001",                  // 16385 bytes of DATA
+        "000004 08 00 00000000 7fffffff",         // connection window past 2^31 - 1
+        "000001 01 05 00000002 82",               // HEADERS on stream 2, opened by the server
+        "000001 01 05 00000001 bf",               // HEADERS with an index past the tables
+        "000008 06 00 00000001 0102030405060708", // PING on a stream
+        "000003 04 00 00000000 000000",           // SETTINGS of 3 bytes
+        "000001 09 04 00000001 82",               // CONTINUATION without HEADERS
     };
-    const quint32 expected[] = {Http2::FrameSizeError, Http2::FlowControlError, Http2::ProtocolError,
-                                Http2::CompressionError, Http2::ProtocolError, Http2::FrameSizeError,
+    const quint32 expected[] = {Http2::FrameSizeError,   Http2::FlowControlError, Http2::ProtocolError,
+                                Http2::CompressionError, Http2::ProtocolError,    Http2::FrameSizeError,
                                 Http2::ProtocolError};
     for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); ++i) {
         rawGot.clear();
@@ -551,8 +552,11 @@ static void serveHttp(Http2TestServer &server, QList<Hpack::HeaderList> *request
         CHECK(end);
         if (path == "/hello") {
             s->sendHeaders({{":status", "100"}}, false); // an interim response first
-            s->sendHeaders({{":status", "200"}, {"content-type", "text/plain"}, {"content-length", "13"},
-                            {"set-cookie", "a=1"}, {"set-cookie", "b=2"}},
+            s->sendHeaders({{":status", "200"},
+                            {"content-type", "text/plain"},
+                            {"content-length", "13"},
+                            {"set-cookie", "a=1"},
+                            {"set-cookie", "b=2"}},
                            false);
             s->sendData("Hello, ", false);
             s->sendData("HTTP/2", true);
@@ -612,8 +616,8 @@ static void testNetworkAccessManagerDirect() {
     QObject::connect(postReply, &QNetworkReply::uploadProgress, [&](qint64 sent, qint64) { lastSent = sent; });
     reply.reset(run(postReply));
     CHECK(reply->error() == QNetworkReply::NoError && reply->httpStatusCode() == 201);
-    CHECK(reply->readAll() == QByteArray::number(body.size()) + " " +
-                                  QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex());
+    CHECK(reply->readAll() ==
+          QByteArray::number(body.size()) + " " + QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex());
     CHECK(lastSent == body.size());
     CHECK(header(requests.last(), "content-length") == QByteArray::number(body.size()));
 
@@ -712,7 +716,8 @@ static void testConfiguration() {
     QHttp2Configuration d;
     CHECK(c != d);
     d.swap(c);
-    CHECK(d.serverPushEnabled() && !d.huffmanCompressionEnabled() && d.maxConcurrentStreams() == 7 && c == QHttp2Configuration());
+    CHECK(d.serverPushEnabled() && !d.huffmanCompressionEnabled() && d.maxConcurrentStreams() == 7 &&
+          c == QHttp2Configuration());
 }
 
 int main(int argc, char **argv) {

@@ -101,7 +101,7 @@ void QVirtualKeyboardInputContextPrivate::update(Qt::InputMethodQueries queries)
         QInputMethodQueryEvent query(queries | Qt::ImEnabled);
         QCoreApplication::sendEvent(object, &query);
         nowEnabled = query.value(Qt::ImEnabled).toBool();
-        const auto read = [&query, queries](Qt::InputMethodQuery which, auto current, auto convert) {
+        const auto read = [&query, queries](Qt::InputMethodQuery which, const auto &current, auto convert) {
             return queries.testFlag(which) ? convert(query.value(which)) : current;
         };
         newHints = read(Qt::ImHints, hints, [](const QVariant &v) {

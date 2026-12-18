@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include "qtextlayout_p.h"
+#include "qtextshaping_p.h"
 
 #include <QtCore/qnamespace.h>
 
@@ -22,6 +23,8 @@ int kerning64(QFontEngine &engine, char32_t previous, char32_t codePoint) {
 namespace {
 
 long long textWidth64(QFontEngine &engine, const QString &text) {
+    if (needsShaping(text))
+        return shapeLine(engine, text).width64;
     long long total = 0;
     char32_t previous = 0;
     forEachCodePoint(text, [&](char32_t cp) {

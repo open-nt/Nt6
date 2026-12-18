@@ -73,6 +73,7 @@ parts:
       - g++
       - libfontconfig-dev
       - libfreetype-dev
+      - libharfbuzz-dev
       - libjpeg-dev
       - libsqlite3-dev
       - libssl-dev
@@ -88,6 +89,7 @@ parts:
       - libbrotli1
       - libfontconfig1
       - libfreetype6
+      - libharfbuzz0b
       - libjpeg-turbo8
       - libpng16-16t64
       - libxau6

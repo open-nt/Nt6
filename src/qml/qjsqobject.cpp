@@ -282,6 +282,8 @@ bool QObjectWrapper::setOwn(Runtime &runtime, const QString &name, const Value &
             } else {
                 v = runtime.toVariant(value, prop.metaType());
             }
+            if (runtime.qmlIntercept && runtime.qmlIntercept(o, name, v))
+                return true;
             if (!prop.write(o, v))
                 runtime.throwTypeError(QStringLiteral("cannot assign %1 to the property '%2' of type %3")
                                            .arg(runtime.toString(value), name, QString::fromLatin1(prop.typeName())));

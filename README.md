@@ -27,7 +27,7 @@
 
 - **MIT, all the way down.** The libraries and the tools (`ntmoc`, `ntrcc`, `ntuic`, `ntprotobufgen`, `ndoc`, `ntgltfview`, `ntdesigner`, `ntlinguist` and the Linguist tools) are MIT licensed, so you can link Nt statically into any program, open or closed. The exceptions are optional icon libraries that keep the licenses of their icons, each a package of its own that nothing else in Nt uses: [Nt Material Symbols](#material-symbols-not-mit) (Apache 2.0), Nt Brand Icons (CC0; the logos are trademarks of their owners), Nt Font Awesome (SIL OFL 1.1 and CC BY 4.0) and Nt Icon Packs (ISC, Apache 2.0, MIT and CC BY 4.0). Nt Flags draws flags that are in the public domain (Oman's is under the Open Government Licence - Oman), and about 240 Nt Icons follow Lucide's strokes (ISC); see `third_party/` and `assets/icons/NOTICE.md`.
 - **Source compatible.** `#include <QTimer>`, `Q_OBJECT`, `signals:`, `connect()` and the `Qt6::` CMake targets work as they do in Qt.
-- **Built module by module.** More than 50 modules, among them `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt PDF`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt Location` (geocoding, routing and a map widget), `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Installer`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test`; [Status](#status) lists what each one has and what is missing.
+- **Built module by module.** More than 50 modules, among them `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt PDF`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Quick`, `Nt Multimedia` (audio and cameras), `Nt Positioning`, `Nt Location` (geocoding, routing and a map widget), `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt Installer`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test`; [Status](#status) lists what each one has and what is missing.
 - **Checked on every commit.** Tests run under AddressSanitizer, UBSan and ThreadSanitizer, and release packages carry SLSA level 3 provenance.
 
 Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android), [Windows](#windows), the web ([WebAssembly](https://open-nt.github.io/Nt6/nt-wasm.html), Core and GUI) and [Zephyr](#zephyr-embedded-headless), headless or on a board's display, are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
@@ -453,7 +453,7 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::Icons Nt6::BrandIcons Nt6::F
 
 ## Qt 6 modules and their Nt names
 
-The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (for example `Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::Pdf`, `Nt::PdfWidgets`, `Nt::PrintSupport`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Location`, `Nt::LocationWidgets`, `Nt::Concurrent`, `Nt::Xml` and `Nt::Test` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
+The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (for example `Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::Pdf`, `Nt::PdfWidgets`, `Nt::PrintSupport`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Quick`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Location`, `Nt::LocationWidgets`, `Nt::Concurrent`, `Nt::Xml` and `Nt::Test` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
 
 ✔ = Nt has a version (partial unless noted). Blank = not started. Module list checked against the Qt 6 module overview.
 
@@ -662,7 +662,24 @@ Nt Qml runs JavaScript and QML documents. The JavaScript engine is Nt's own inte
 
 Guides: [Using Nt Qml](https://open-nt.github.io/Nt6/nt-qml.html) (JavaScript) and [Using Nt QML](https://open-nt.github.io/Nt6/nt-qml-language.html) (documents). The [`js_scripting`](https://github.com/open-nt/nt6-examples/blob/main/qml/scripting.cpp) and [`hello_qml`](https://github.com/open-nt/nt6-examples/blob/main/qml/hello_qml.cpp) examples show both.
 
-Differences from Qt: interpreted, not compiled; no Qt Quick (visual types) yet; no attached properties other than `Component.onCompleted`/`onDestruction`, no `Behavior`, `Binding`, `Loader`, `Repeater` or models; no JavaScript modules or `.js` imports; no network URLs; `QML_ELEMENT` macros compile but types are registered with `qmlRegisterType()`.
+Differences from Qt: interpreted, not compiled; no `Binding` or models; no JavaScript modules or `.js` imports; no network URLs; `QML_ELEMENT` macros compile but types are registered with `qmlRegisterType()`.
+
+### Nt Quick: QML user interfaces
+
+Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, drawn by a scene graph with OpenGL ES on eglfs, Wayland and X11 and in software elsewhere (linuxfb, Zephyr, or `QT_QUICK_BACKEND=software`). Link with `Nt::Quick`; documents `import QtQuick` and `QtQuick.Window`.
+
+| Class or type | Notes |
+|---|---|
+| `QQuickItem`, `QQuickPaintedItem` | the visual tree, geometry, implicit sizes, anchors, focus and key, mouse and hover events, `updatePaintNode()`, painting with QPainter |
+| `QQuickWindow`, `QQuickView` | rendering with OpenGL ES or in software, `grabWindow()`, loading a document as the root item |
+| `QSGNode` and its subclasses, `QSGGeometry`, the flat, vertex-color and texture materials | the scene graph that items give the renderer |
+| `Item`, `Rectangle`, `Text`, `TextInput`, `Image`, `MouseArea`, `Keys`, `KeyNavigation`, `FocusScope` | the visual types, their input and focus |
+| `Column`, `Row`, `Grid`, `Flow`, `Repeater`, `Loader`, `Window` | positioners, delegates, components loaded on demand, windows declared in QML |
+| `State`, `Transition`, `PropertyChanges`, the animations, `Behavior` | states, transitions and animations, also as value sources (`NumberAnimation on x`) |
+
+Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
+
+Differences from Qt: no Flickable or views (`ListView`, `GridView`), no Qt Quick Layouts or Controls yet; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt FM: FM synthesis for game audio
 
@@ -723,7 +740,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Qml Core | Nt Qml Core |  |
 | Qt Qml WorkerScript | Nt Qml WorkerScript |  |
 | Qt Qml Models | Nt Qml Models |  |
-| Qt Quick | Nt Quick |  |
+| Qt Quick | Nt Quick | ✔ (partial, see Status) |
 | Qt Quick Controls | Nt Quick Controls |  |
 | Qt Quick Dialogs | Nt Quick Dialogs |  |
 | Qt Quick Layouts | Nt Quick Layouts |  |

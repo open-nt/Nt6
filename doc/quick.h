@@ -92,6 +92,92 @@
     \c r, \c g, \c b and \c a, and fonts their fields. Every engine also has the enumerations of the
     \c Qt namespace, such as \c Qt.AlignHCenter and \c Qt.Key_Return.
 
+    \section1 Layouts
+
+    \c{import QtQuick.Layouts} gives \c RowLayout, \c ColumnLayout, \c GridLayout and \c StackLayout. A
+    layout sizes and places its visible children from their implicit sizes and the \c Layout attached
+    properties, and takes the sum of their sizes as its own implicit size:
+
+    \code
+    import QtQuick
+    import QtQuick.Layouts
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 8
+        Text { text: "Name" }
+        TextInput { Layout.fillWidth: true }
+        Rectangle { Layout.preferredWidth: 24; Layout.preferredHeight: 24; Layout.alignment: Qt.AlignTop }
+    }
+    \endcode
+
+    \table
+    \header \li Attached property \li Meaning
+    \row \li \c Layout.minimumWidth, \c minimumHeight, \c preferredWidth, \c preferredHeight,
+             \c maximumWidth, \c maximumHeight
+         \li the sizes the layout keeps the item within; a preferred size of -1 uses the implicit size
+    \row \li \c Layout.fillWidth, \c Layout.fillHeight
+         \li the item grows to share the room that is left, by its stretch factor
+    \row \li \c Layout.alignment
+         \li where an item that does not fill its cell sits in it
+    \row \li \c Layout.margins, \c leftMargin, \c topMargin, \c rightMargin, \c bottomMargin
+         \li room kept around the item inside its cell
+    \row \li \c Layout.row, \c column, \c rowSpan, \c columnSpan
+         \li the cells of an item in a \c GridLayout
+    \row \li \c Layout.horizontalStretchFactor, \c verticalStretchFactor
+         \li how filling items share the room that is left
+    \endtable
+
+    A \c StackLayout shows only the child at \c currentIndex, sized to the layout. Layouts lay out at once
+    while they are outside a window, and before the next frame inside one.
+
+    \section1 Controls
+
+    \c{import QtQuick.Controls}, or \c{QtQuick.Controls.Basic}, gives the controls. They draw in one light
+    look of their own; a control's \c background, \c contentItem and \c indicator can be replaced with
+    items of your own.
+
+    \code
+    import QtQuick
+    import QtQuick.Controls
+    import QtQuick.Layouts
+
+    ApplicationWindow {
+        width: 360; height: 240; visible: true
+        header: ToolBar { Label { text: "Settings"; anchors.centerIn: parent } }
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: 12
+            Switch { id: wifi; text: "Wi-Fi" }
+            Slider { Layout.fillWidth: true; enabled: wifi.checked }
+            ComboBox { model: ["Low", "Medium", "High"] }
+            Button { text: "Apply"; onClicked: confirm.open() }
+        }
+        Dialog { id: confirm; title: "Apply?"; standardButtons: Dialog.Ok | Dialog.Cancel; modal: true }
+    }
+    \endcode
+
+    \table
+    \header \li Types \li Notes
+    \row \li \c Button, \c ToolButton, \c RoundButton, \c CheckBox, \c RadioButton, \c Switch,
+             \c ButtonGroup
+         \li \c clicked, \c pressed, \c checked and \c toggled; tristate check boxes; exclusive groups,
+             also through \c ButtonGroup.group
+    \row \li \c Slider, \c ProgressBar, \c BusyIndicator, \c SpinBox, \c TextField
+         \li value ranges with steps; spin boxes with up and down buttons; text entry with placeholder text
+    \row \li \c ComboBox
+         \li models of numbers, string lists and arrays of objects, with \c textRole and \c valueRole
+    \row \li \c Label, \c Pane, \c Frame, \c GroupBox, \c ToolBar, \c Page, \c TabBar, \c TabButton
+         \li containers with padding; a page's header and footer; tabs
+    \row \li \c Popup, \c Dialog
+         \li shown above the window's items, with \c closePolicy, \c modal and \c dim; dialogs with a title
+             and standard buttons, \c accepted and \c rejected
+    \row \li \c StackView
+         \li \c push(), \c pop(), \c replace() and \c clear() of items, components and URLs, without
+             animated transitions
+    \row \li \c ApplicationWindow
+         \li a window with a menu bar, a header and a footer around its content
+    \endtable
+
     \section1 Items in C++
 
     Subclass QQuickPaintedItem to draw an item with QPainter, or QQuickItem to give the scene graph nodes
@@ -109,8 +195,9 @@
 
     \section1 Not Yet Supported
 
-    Flickable, ListView, GridView, PathView and the models of QtQml.Models; Qt Quick Layouts and Qt Quick
-    Controls (to follow); TextEdit and rich text; shader effects, layers, particles, shapes and
+    Flickable, ListView, GridView, PathView and the models of QtQml.Models; styles of Qt Quick Controls other than its built-in look, and the controls \c Menu, \c Drawer,
+    \c ToolTip, \c ScrollView, \c ScrollBar, \c SwipeView, \c Dial, \c RangeSlider, \c Tumbler, \c TextArea
+    and \c SplitView; \c LayoutMirroring; TextEdit and rich text; shader effects, layers, particles, shapes and
     \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded
     render loop and Vulkan, Metal or Direct3D; \c Image loading from the network; transitions animating
     the positioners' \c add, \c move and \c populate. The renderer does not batch geometry: it draws

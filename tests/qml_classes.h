@@ -59,6 +59,10 @@ public:
     }
 
     Q_INVOKABLE double doubled() const { return m_value * 2; }
+    // Describes the variant it is given, so a test can see what a QVariant parameter receives.
+    Q_INVOKABLE QString describe(const QVariant &v) const {
+        return QString::fromLatin1(v.metaType().name()) + QLatin1Char(':') + v.toString();
+    }
 
     void classBegin() override { ++begun; }
     void componentComplete() override { completedWithValue = m_value; }

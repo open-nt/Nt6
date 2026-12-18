@@ -97,6 +97,13 @@ QWidgetWindow::QWidgetWindow(QWidget *widget) : m_widget(widget) {}
 
 QWidgetWindow::~QWidgetWindow() = default;
 
+QObject *QWidgetWindow::focusObject() const {
+    if (!m_widget)
+        return QPaintDeviceWindow::focusObject();
+    QWidget *focus = m_widget->focusWidget();
+    return focus ? focus : m_widget;
+}
+
 void QWidgetWindow::forget(QWidget *widget) {
     if (m_grab == widget)
         m_grab = nullptr;

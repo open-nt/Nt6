@@ -302,6 +302,16 @@ config NT_WIDGETS
 	  Builds Nt Widgets: QWidget, the layouts, the buttons, the item views and the other
 	  widgets. Link the application with Nt::Widgets.
 
+config NT_VIRTUALKEYBOARD
+	bool "Nt Virtual Keyboard"
+	help
+	  Builds Nt Virtual Keyboard: an on-screen keyboard at the bottom of the display for the
+	  fields of a touch screen, with the input methods of Qt Virtual Keyboard's C++ classes.
+	  Link the application with Nt::VirtualKeyboard and the keyboard shows when a field that
+	  takes text gets the focus (a QT_IM_MODULE of none turns it off). The embedded Noto Sans
+	  draws the Latin, Greek and Cyrillic keys; Korean, Arabic and Hebrew need a font with
+	  their letters. See doc/virtualkeyboard.h.
+
 config NT_GUI_SCALE_PERCENT
 	int "Scale of the display, in percent"
 	default 100

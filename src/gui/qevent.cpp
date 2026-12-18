@@ -915,7 +915,8 @@ QShortcutEvent::~QShortcutEvent() = default;
     \endcode
 
     \differences
-    Nt has no input method of the platform that sends these events; an application or a test sends them.
+    The input method of the platform that sends these events is the one that QT_IM_MODULE names, such as the virtual
+    keyboard of Nt Virtual Keyboard; without one, an application or a test sends them.
     \enddifferences
 */
 
@@ -937,7 +938,7 @@ QShortcutEvent::~QShortcutEvent() = default;
     \brief The Attribute class is something an input method says about its preedit string.
 
     \differences
-    The attributes are kept for the widget; Nt editors do not draw preedit strings.
+    The editors of Nt draw the preedit string underlined at the cursor and read only its Cursor attribute.
     \enddifferences
 */
 
@@ -1029,3 +1030,54 @@ void QInputMethodEvent::setCommitString(const QString &commitString, int replace
 
     Returns how many characters of the text the commit string replaces.
 */
+
+/*!
+    \class QInputMethodQueryEvent
+    \since 5.0
+    \brief The QInputMethodQueryEvent class asks the object that takes text about it, for an input method.
+
+    An input method sends it to QGuiApplication::focusObject() to learn what the object holds: the text around the
+    cursor, where the cursor is drawn, what kind of text it takes. The object answers with setValue() for each query;
+    QWidget does that with QWidget::inputMethodQuery().
+
+    \code
+    QInputMethodQueryEvent query(Qt::ImSurroundingText | Qt::ImCursorPosition);
+    QCoreApplication::sendEvent(QGuiApplication::focusObject(), &query);
+    const QString text = query.value(Qt::ImSurroundingText).toString();
+    \endcode
+*/
+
+/*!
+    Constructs an event that asks for the properties \a queries.
+*/
+QInputMethodQueryEvent::QInputMethodQueryEvent(Qt::InputMethodQueries queries)
+    : QEvent(QEvent::InputMethodQuery), m_queries(queries) {}
+
+/*!
+    Destroys the event.
+*/
+QInputMethodQueryEvent::~QInputMethodQueryEvent() = default;
+
+/*!
+    Answers the query \a query with \a value.
+*/
+void QInputMethodQueryEvent::setValue(Qt::InputMethodQuery query, const QVariant &value) {
+    for (Answer &answer : m_values) {
+        if (answer.query == query) {
+            answer.value = value;
+            return;
+        }
+    }
+    m_values.append(Answer{query, value});
+}
+
+/*!
+    Returns the answer to the query \a query, or an invalid QVariant if there is none.
+*/
+QVariant QInputMethodQueryEvent::value(Qt::InputMethodQuery query) const {
+    for (const Answer &answer : m_values) {
+        if (answer.query == query)
+            return answer.value;
+    }
+    return QVariant();
+}

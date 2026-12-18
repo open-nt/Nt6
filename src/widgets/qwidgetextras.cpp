@@ -9,6 +9,7 @@
 #include <QtCore/qdebug.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qguiapplication.h>
+#include <QtGui/qinputmethod.h>
 #include <QtGui/qscreen.h>
 #include <QtWidgets/qapplication.h>
 
@@ -986,10 +987,14 @@ QVariant QWidget::inputMethodQuery(Qt::InputMethodQuery query) const {
     \since 6.0
 
     Tells the input method that the input method property \a query of the
-    widget, such as where the cursor is, changed. Nt has no input method
-    that follows it, so this does nothing.
+    widget, such as where the cursor is, changed, if the widget has the focus.
+
+    \sa QInputMethod::update()
 */
-void QWidget::updateMicroFocus(Qt::InputMethodQuery query) { (void)query; }
+void QWidget::updateMicroFocus(Qt::InputMethodQuery query) {
+    if (hasFocus())
+        QGuiApplication::inputMethod()->update(Qt::InputMethodQueries(query));
+}
 
 /*!
     \since 6.0

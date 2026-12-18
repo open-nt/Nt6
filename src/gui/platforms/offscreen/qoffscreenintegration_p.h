@@ -127,16 +127,22 @@ public:
     bool dialogTitles = true; // and of one that does not show their titles
     bool showsDialogTitles() const override { return dialogTitles; }
     int maximumDialogWidth() const override { return dialogWidthLimit; }
-    bool hasInputPanel() const override { return inputPanel.present; }
+    // The panel of tests that set inputPanel.present, or else that of the input method that QT_IM_MODULE names.
+    bool hasInputPanel() const override { return inputPanel.present || QPlatformIntegration::hasInputPanel(); }
     void setInputPanelVisible(bool visible) override {
         inputPanel.visible = visible;
         inputPanel.requests += visible ? 1 : 0;
+        QPlatformIntegration::setInputPanelVisible(visible);
     }
-    void setInputMethodHints(Qt::InputMethodHints hints) override { inputPanel.hints = hints; }
+    void setInputMethodHints(Qt::InputMethodHints hints) override {
+        inputPanel.hints = hints;
+        QPlatformIntegration::setInputMethodHints(hints);
+    }
     void setInputItem(QWindow *window, int minimumHeight, const QRect &item) override {
         inputPanel.window = window;
         inputPanel.minimumHeight = minimumHeight;
         inputPanel.item = item;
+        QPlatformIntegration::setInputItem(window, minimumHeight, item);
     }
 
 private:

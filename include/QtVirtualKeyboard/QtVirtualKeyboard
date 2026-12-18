@@ -1,0 +1,5 @@
+#include <QtGui/QtGui>
+#include "qvirtualkeyboardinputengine.h"
+#include "qvirtualkeyboardselectionlistmodel.h"
+#include "qvirtualkeyboardabstractinputmethod.h"
+#include "qvirtualkeyboardinputcontext.h"

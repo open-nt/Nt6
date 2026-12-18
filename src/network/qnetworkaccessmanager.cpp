@@ -9,6 +9,8 @@
 #include <QtNetwork/qnetworkaccessmanager.h>
 #include <QtNetwork/qtcpsocket.h>
 
+#include "qhttp2connection_p.h"
+
 #ifndef QT_NO_SSL
 #include <QtNetwork/qsslsocket.h>
 #endif
@@ -431,7 +433,14 @@ private:
 #ifndef QT_NO_SSL
         if (m_url.scheme() == QString("https")) {
             auto *secure = new QSslSocket(this);
-            secure->setSslConfiguration(m_request.sslConfiguration());
+            QSslConfiguration configuration = m_request.sslConfiguration();
+            if (configuration.allowedNextProtocols().isEmpty()) {
+                if (http2Direct())
+                    configuration.setAllowedNextProtocols({QByteArray("h2")});
+                else if (http2Allowed())
+                    configuration.setAllowedNextProtocols({QByteArray("h2"), QByteArray("http/1.1")});
+            }
+            secure->setSslConfiguration(configuration);
             secure->setPeerVerifyName(m_url.host());
             secure->ignoreSslErrors(m_ignoreList);
             QObject::connect(secure, &QAbstractSocket::connected, this, [secure] { secure->startClientEncryption(); });
@@ -443,7 +452,12 @@ private:
 #endif
         {
             m_socket = new QTcpSocket(this);
-            QObject::connect(m_socket, &QAbstractSocket::connected, this, [this] { sendRequest(); });
+            QObject::connect(m_socket, &QAbstractSocket::connected, this, [this] {
+                if (http2Direct())
+                    startHttp2();
+                else
+                    sendRequest();
+            });
         }
         QObject::connect(m_socket, &QIODevice::readyRead, this, [this] { onData(); });
         QObject::connect(m_socket, &QIODevice::bytesWritten, this, [this](qint64 n) { onWritten(n); });
@@ -469,12 +483,164 @@ private:
         encrypted();
         if (guard && m_manager)
             m_manager->encrypted(this);
-        if (guard && !m_finished)
+        if (!guard || m_finished)
+            return;
+        const QByteArray protocol = m_sslConfiguration.nextNegotiatedProtocol();
+        if (protocol == "h2" || (protocol.isEmpty() && http2Direct()))
+            startHttp2();
+        else if (http2Direct())
+            finish(ProtocolFailure, QString("The server did not accept HTTP/2"));
+        else
             sendRequest();
     }
 #endif
 
+    bool http2Allowed() const { return m_request.attribute(QNetworkRequest::Http2AllowedAttribute, true).toBool(); }
+    bool http2Direct() const { return m_request.attribute(QNetworkRequest::Http2DirectAttribute, false).toBool(); }
+
+    // Sends the request on an HTTP/2 connection over m_socket, as its only stream.
+    void startHttp2() {
+        m_http2 = true;
+        m_h2Final = false;
+        m_h2 = new Http2Connection(m_socket, Http2Connection::Role::Client, m_request.http2Configuration(), this);
+        m_h2->start();
+        m_h2Stream = m_h2->createStream();
+        m_h2Stream->headersReceived = [this](const Hpack::HeaderList &headers, bool end) { onHttp2Headers(headers, end); };
+        m_h2Stream->dataReceived = [this](const QByteArray &data, bool end) { onHttp2Data(data, end); };
+        m_h2Stream->errorOccurred = [this](quint32 code, const QString &text) {
+            if (m_finished || m_phase == Done)
+                return;
+            if (code == Http2::ConnectError)
+                finish(RemoteHostClosedError, QString("Connection closed before the response was complete"));
+            else
+                finish(ProtocolFailure, text);
+        };
+        m_h2Stream->dataWritten = [this](qint64 n) {
+            armTimeout();
+            m_uploaded += n;
+            uploadProgress(m_uploaded, m_upload.size());
+        };
+
+        QByteArray authority = m_url.host(QUrl::FullyEncoded).toUtf8();
+        if (authority.contains(':'))
+            authority = '[' + authority + ']';
+        if (m_url.port() >= 0 && m_url.port() != defaultPort(m_url))
+            authority += ':' + QByteArray::number(m_url.port());
+        Hpack::HeaderList headers = {{":method", m_verb},
+                                     {":scheme", m_url.scheme().toLatin1()},
+                                     {":authority", authority},
+                                     {":path", requestTarget()}};
+        if (!m_request.hasRawHeader("User-Agent"))
+            headers.append(Hpack::HeaderField("user-agent", "Nt/6"));
+        if (!m_request.hasRawHeader("Accept"))
+            headers.append(Hpack::HeaderField("accept", "*/*"));
+        if (!m_url.userName().isEmpty() && !m_request.hasRawHeader("Authorization")) {
+            const QByteArray credentials = (m_url.userName() + QChar(u':') + m_url.password()).toUtf8();
+            headers.append(Hpack::HeaderField("authorization", "Basic " + credentials.toBase64()));
+        }
+        const bool hasBody = !m_upload.isEmpty() || m_verb == "POST" || m_verb == "PUT";
+        if (hasBody)
+            headers.append(Hpack::HeaderField("content-length", QByteArray::number(m_upload.size())));
+        for (const QByteArray &name : m_request.rawHeaderList()) {
+            const QByteArray lower = name.toLower();
+            // Connection-specific fields have no place in HTTP/2 (RFC 9113, 8.2.2).
+            if (lower == "host" || lower == "content-length" || lower == "connection" || lower == "keep-alive" ||
+                lower == "proxy-connection" || lower == "transfer-encoding" || lower == "upgrade")
+                continue;
+            const QByteArray value = m_request.rawHeader(name);
+            if (lower == "te" && value.trimmed().toLower() != "trailers")
+                continue;
+            headers.append(Hpack::HeaderField(lower, value));
+        }
+        m_uploaded = 0;
+        m_h2Stream->sendHeaders(headers, !hasBody);
+        if (hasBody)
+            m_h2Stream->sendData(m_upload, true);
+    }
+
+    void onHttp2Headers(const Hpack::HeaderList &headers, bool endStream) {
+        if (m_finished || m_phase == Done)
+            return;
+        armTimeout();
+        m_receivedAny = true;
+        if (m_h2Final) { // trailers
+            if (endStream)
+                complete();
+            return;
+        }
+        int status = -1;
+        QList<std::pair<QByteArray, QByteArray>> fields;
+        for (const auto &h : headers) {
+            if (h.first == ":status") {
+                bool ok = false;
+                status = h.second.size() == 3 ? h.second.toInt(&ok) : -1;
+                if (!ok)
+                    status = -1;
+            } else if (!h.first.startsWith(':')) {
+                fields.append(h);
+            }
+        }
+        if (status < 100) {
+            protocolError(QString("Invalid :status"));
+            return;
+        }
+        if (status < 200) { // interim response
+            if (endStream)
+                protocolError(QString("The stream ended with an interim response"));
+            return;
+        }
+        m_status = status;
+        m_reason.clear();
+        m_headers = fields;
+        m_h2Final = true;
+        qint64 total = -1;
+        for (const auto &h : m_headers) {
+            if (sameName(h.first, "Content-Length") && !parseLength(h.second, &total))
+                total = -1;
+        }
+        const bool noBody = m_verb == "HEAD" || m_status == 204 || m_status == 304;
+        m_expected = noBody ? 0 : total;
+        if (followsRedirect()) {
+            redirect();
+            return;
+        }
+        if (m_status == 401 && authenticate())
+            return;
+        QPointer<QNetworkReply> guard(this);
+        metaDataChanged();
+        if (!guard || m_finished)
+            return;
+        if (endStream || noBody)
+            complete();
+    }
+
+    void onHttp2Data(const QByteArray &data, bool endStream) {
+        if (m_finished || m_phase == Done)
+            return;
+        armTimeout();
+        if (!m_h2Final) {
+            protocolError(QString("Data before the response headers"));
+            return;
+        }
+        QPointer<QNetworkReply> guard(this);
+        deliverBytes(data.constData(), data.size());
+        if (guard && !m_finished && endStream)
+            complete();
+    }
+
     void dropSocket() {
+        if (m_h2) {
+            if (m_h2Stream) {
+                m_h2Stream->headersReceived = nullptr;
+                m_h2Stream->dataReceived = nullptr;
+                m_h2Stream->errorOccurred = nullptr;
+                m_h2Stream->dataWritten = nullptr;
+            }
+            m_h2Stream = nullptr;
+            m_h2->connectionClosed = nullptr;
+            m_h2->deleteLater();
+            m_h2 = nullptr;
+        }
         if (!m_socket)
             return;
         QTcpSocket *s = m_socket;
@@ -516,6 +682,8 @@ private:
 
     void onWritten(qint64 n) {
         armTimeout();
+        if (m_h2)
+            return; // HTTP/2 counts the body itself, without the frames around it
         const qint64 forHeaders = qMin(n, m_headerBytesLeft);
         m_headerBytesLeft -= forHeaders;
         const qint64 forBody = n - forHeaders;
@@ -552,6 +720,12 @@ private:
     void onClosed() {
         if (m_finished || m_phase == Done)
             return;
+        if (m_h2) {
+            m_h2->deviceClosed(QString("Connection closed"));
+            if (!m_finished && m_phase != Done)
+                finish(RemoteHostClosedError, QString("Connection closed before the response was complete"));
+            return;
+        }
         if (m_socket)
             m_in += m_socket->readAll();
         parse();
@@ -564,7 +738,7 @@ private:
     }
 
     void onData() {
-        if (m_finished || !m_socket)
+        if (m_finished || !m_socket || m_h2) // an HTTP/2 connection reads the socket itself
             return;
         m_in += m_socket->readAll();
         m_receivedAny = true;
@@ -989,8 +1163,15 @@ private:
     void deliver(qint64 n) {
         if (n <= 0)
             return;
-        m_body.append(m_in.constData() + m_inPos, n);
+        const qint64 at = m_inPos;
         m_inPos += n;
+        deliverBytes(m_in.constData() + at, n);
+    }
+
+    void deliverBytes(const char *data, qint64 n) {
+        if (n <= 0)
+            return;
+        m_body.append(data, qsizetype(n));
         m_downloaded += n;
         QPointer<QNetworkReply> guard(this);
         downloadProgress(m_downloaded, m_expected);
@@ -1042,6 +1223,9 @@ private:
     QByteArray m_upload;
     QList<QHostAddress> m_addresses;
     QTcpSocket *m_socket = nullptr;
+    Http2Connection *m_h2 = nullptr;
+    QPointer<Http2Stream> m_h2Stream;
+    bool m_h2Final = false; // the final response headers arrived
     QTimer m_timer;
     int m_timeoutMs = 0;
     int m_lookup = -1;
@@ -1079,13 +1263,14 @@ private:
     headers and transfer settings.
 
     \differences
-    Attributes are stored and returned, but none of them changes how the
+    Apart from the HTTP/2 attributes, attributes are stored and returned, but none of them changes how the
     request is sent; setRedirectPolicy(),
     setMaximumRedirectsAllowed() and setTransferTimeout() cover the common
     settings. There is no cache, so every request goes to the network whatever
     \c CacheLoadControlAttribute says. Cookie headers are a QByteArray, as Nt has
-    no \c QNetworkCookie. There is no priority or HTTP/2 setting, and no
-    \c UserVerifiedRedirectPolicy.
+    no \c QNetworkCookie. There is no priority setting and no
+    \c UserVerifiedRedirectPolicy. HTTP/2 over plain \c http is used only with \c Http2DirectAttribute: the
+    \c{Upgrade: h2c} of \c Http2CleartextAllowedAttribute is not sent.
     \enddifferences
 
     \sa QNetworkAccessManager, QNetworkReply
@@ -1279,7 +1464,7 @@ void QNetworkRequest::setRawHeader(const QByteArray &headerName, const QByteArra
     \value ConnectionEncryptedAttribute \c true if the reply came over TLS. Reply only.
     \value SourceIsFromCacheAttribute Always \c false, as there is no cache. Reply only.
     \value HttpPipeliningWasUsedAttribute Always \c false. Reply only.
-    \value Http2WasUsedAttribute Always \c false. Reply only.
+    \value Http2WasUsedAttribute \c true if the reply came over HTTP/2. Reply only.
     \value CacheLoadControlAttribute Stored only.
     \value CacheSaveControlAttribute Stored only.
     \value DoNotBufferUploadDataAttribute Stored only.
@@ -1293,14 +1478,17 @@ void QNetworkRequest::setRawHeader(const QByteArray &headerName, const QByteArra
     \value SynchronousRequestAttribute Stored only.
     \value BackgroundRequestAttribute Stored only.
     \value EmitAllUploadProgressSignalsAttribute Stored only.
-    \value Http2AllowedAttribute Stored only.
+    \value Http2AllowedAttribute Whether an \c https request offers HTTP/2 in the TLS handshake (ALPN); the
+    server chooses it or HTTP/1.1. \c true unless set to \c false.
     \value OriginalContentLengthAttribute Stored only.
     \value RedirectPolicyAttribute Stored only; use setRedirectPolicy().
-    \value Http2DirectAttribute Stored only.
+    \value Http2DirectAttribute If \c true, the request is sent with HTTP/2 without asking the server first:
+    over \c http with the connection preface of HTTP/2 (prior knowledge), and over \c https with only HTTP/2
+    offered in the TLS handshake.
     \value ResourceTypeAttribute Stored only.
     \value AutoDeleteReplyOnFinishAttribute Stored only.
     \value ConnectionCacheExpiryTimeoutSecondsAttribute Stored only.
-    \value Http2CleartextAllowedAttribute Stored only.
+    \value Http2CleartextAllowedAttribute Stored only; use \c Http2DirectAttribute for HTTP/2 over \c http.
     \value UseCredentialsAttribute Stored only.
     \value User The first code reserved for applications.
     \value UserMax The last code reserved for applications.
@@ -1437,6 +1625,26 @@ void QNetworkRequest::setSslConfiguration(const QSslConfiguration &configuration
     m_sslConfiguration = configuration;
 }
 #endif
+
+/*!
+    \since 6.5
+
+    Returns the HTTP/2 parameters used if the request is sent with HTTP/2.
+
+    \sa setHttp2Configuration(), QHttp2Configuration
+*/
+QHttp2Configuration QNetworkRequest::http2Configuration() const { return m_http2Configuration; }
+
+/*!
+    \since 6.5
+
+    Sets the HTTP/2 parameters used if the request is sent with HTTP/2 to \a configuration.
+
+    \sa http2Configuration()
+*/
+void QNetworkRequest::setHttp2Configuration(const QHttp2Configuration &configuration) {
+    m_http2Configuration = configuration;
+}
 
 /*!
     \class QNetworkReply
@@ -1583,8 +1791,9 @@ QVariant QNetworkReply::attribute(QNetworkRequest::Attribute code) const {
         return answered ? QVariant(m_url.scheme().compare(QString("https"), Qt::CaseInsensitive) == 0) : QVariant();
     case QNetworkRequest::SourceIsFromCacheAttribute:
     case QNetworkRequest::HttpPipeliningWasUsedAttribute:
-    case QNetworkRequest::Http2WasUsedAttribute:
         return answered ? QVariant(false) : QVariant();
+    case QNetworkRequest::Http2WasUsedAttribute:
+        return answered ? QVariant(m_http2) : QVariant();
     default:
         return m_request.attribute(code);
     }

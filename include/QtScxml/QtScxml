@@ -1,0 +1,8 @@
+#include <QtCore/QtCore>
+#include <QtStateMachine/QtStateMachine>
+#include "qscxmlerror.h"
+#include "qscxmlevent.h"
+#include "qscxmldatamodel.h"
+#include "qscxmlnulldatamodel.h"
+#include "qscxmlecmascriptdatamodel.h"
+#include "qscxmlstatemachine.h"

@@ -1,6 +1,6 @@
 @PACKAGE_INIT@
 
-# Nt 6: provides Nt6::Core, Nt6::Network, Nt6::Gpio, Nt6::SerialPort, Nt6::Sql, Nt6::DBus, Nt6::HttpServer, Nt6::WebSockets, Nt6::Gui, Nt6::Widgets, Nt6::VirtualKeyboard, Nt6::Svg, Nt6::SvgWidgets, Nt6::Pdf, Nt6::PdfWidgets, Nt6::PrintSupport, Nt6::Charts, Nt6::OpenGL, Nt6::OpenGLWidgets, Nt6::Qml, Nt6::Quick, Nt6::FM, Nt6::FMQml, Nt6::Gamepad, Nt6::Gltf, Nt6::Barcode, Nt6::Flags, Nt6::Icons, Nt6::Positioning, Nt6::Location, Nt6::LocationWidgets, Nt6::TextToSpeech, Nt6::Sensors, Nt6::Protobuf, Nt6::ProtobufWellKnownTypes, Nt6::Grpc, Nt6::SerialBus, Nt6::Mqtt, Nt6::Cast, Nt6::Device, Nt6::Twin, Nt6::Comms, Nt6::TwinNetwork, Nt6::Tsn, Nt6::Multimedia, Nt6::MultimediaWidgets, Nt6::Concurrent, Nt6::Xml, Nt6::UiTools, Nt6::Test, and the tools Nt6::moc, Nt6::rcc and Nt6::ndoc.
+# Nt 6: provides Nt6::Core, Nt6::Network, Nt6::Gpio, Nt6::SerialPort, Nt6::Sql, Nt6::DBus, Nt6::HttpServer, Nt6::WebSockets, Nt6::Gui, Nt6::Widgets, Nt6::VirtualKeyboard, Nt6::Svg, Nt6::SvgWidgets, Nt6::Pdf, Nt6::PdfWidgets, Nt6::PrintSupport, Nt6::Charts, Nt6::OpenGL, Nt6::OpenGLWidgets, Nt6::Qml, Nt6::Quick, Nt6::FM, Nt6::FMQml, Nt6::Gamepad, Nt6::Gltf, Nt6::Barcode, Nt6::Flags, Nt6::Icons, Nt6::Positioning, Nt6::Location, Nt6::LocationWidgets, Nt6::TextToSpeech, Nt6::Sensors, Nt6::Protobuf, Nt6::ProtobufWellKnownTypes, Nt6::Grpc, Nt6::SerialBus, Nt6::Mqtt, Nt6::Cast, Nt6::Device, Nt6::Twin, Nt6::Comms, Nt6::TwinNetwork, Nt6::Tsn, Nt6::Multimedia, Nt6::MultimediaWidgets, Nt6::Concurrent, Nt6::Xml, Nt6::StateMachine, Nt6::Scxml, Nt6::UiTools, Nt6::Test, and the tools Nt6::moc, Nt6::rcc and Nt6::ndoc.
 # Nt::Core and friends, and Qt6::Core and friends, are aliases, so code written against a build tree or
 # against Qt 6 works unchanged.
 
@@ -107,7 +107,7 @@ if(CMAKE_CROSSCOMPILING)
     endif()
 endif()
 
-set(_nt_modules Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets VirtualKeyboard Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml Quick FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes Grpc SerialBus Mqtt Cast Installer InstallerGui Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml UiTools UiPlugin Designer Test QuickUltralite MaterialSymbols BrandIcons FontAwesome IconPacks)
+set(_nt_modules Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets VirtualKeyboard Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml Quick FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes Grpc SerialBus Mqtt Cast Installer InstallerGui Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml StateMachine Scxml UiTools UiPlugin Designer Test QuickUltralite MaterialSymbols BrandIcons FontAwesome IconPacks)
 if(TARGET Nt6::WaylandCompositor)
     list(APPEND _nt_modules WaylandCompositor)
 endif()

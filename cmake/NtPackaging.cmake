@@ -322,7 +322,7 @@ if(TARGET ntbinarycreator AND TARGET ntinstallerbase)
     # in none of them is under Additional Libraries. Each tool goes with the library it serves and is not shown.
     set(_nt_kinds Essentials Tools Graphics Icons Connectivity Multimedia Location Embedded Simulation Installer Additional)
     set(_nt_kind_Essentials_name "Essentials")
-    set(_nt_kind_Essentials Core Gui Widgets Network Concurrent Sql Xml UiTools Test)
+    set(_nt_kind_Essentials Core Gui Widgets Network Concurrent Sql Xml StateMachine Scxml UiTools Test)
     # The programs with a window or a workflow of their own: Nt Designer (shown by its library, NtDesigner),
     # Nt Linguist, which has no library: ntlupdate stands for it, and the other two tools go with it; its window,
     # ntlinguist, is shown beside it; the TSN Planner, nttsnplanner; and the Markdown Viewer, ntmarkdown.

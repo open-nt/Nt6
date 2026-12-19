@@ -25,7 +25,7 @@ include(CMakePackageConfigHelpers)
 set(NT_INSTALL_INCLUDEDIR ${CMAKE_INSTALL_INCLUDEDIR}/nt6)
 set(NT_INSTALL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/Nt6)
 
-set(NT_MODULES Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets VirtualKeyboard Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml Quick FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes Grpc SerialBus Mqtt Cast Installer Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml UiTools Designer InstallerGui Test WaylandCompositor QuickUltralite)
+set(NT_MODULES Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets VirtualKeyboard Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml Quick FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes Grpc SerialBus Mqtt Cast Installer Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml StateMachine Scxml UiTools Designer InstallerGui Test WaylandCompositor QuickUltralite)
 set(NT_INSTALL_MODULES)
 foreach(module IN LISTS NT_MODULES)
     # A cross build for Android leaves out some modules (see doc/android.h), and macOS keeps the modules that are not

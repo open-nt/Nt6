@@ -2,12 +2,15 @@
 //
 // Tests for the QML engine of Nt Qml: documents, bindings and their dependencies, ids, declared properties,
 // signals and functions, aliases, enumerations, C++ types, types written in QML, modules, components,
-// Timer, Connections, singletons, contexts and errors, attached properties, value sources and QQmlProperty.
+// Timer, Connections, singletons, contexts and errors, attached properties, value sources, QQmlProperty, the QtCore
+// module (Settings, StandardPaths, permissions) and WorkerScript.
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdir.h>
 #include <QtCore/qeventloop.h>
 #include <QtCore/qfile.h>
 #include <QtCore/qpointer.h>
+#include <QtCore/qsettings.h>
+#include <QtCore/qstandardpaths.h>
 #include <QtCore/qtemporarydir.h>
 #include <QtCore/qtimer.h>
 #include <QtCore/qtranslator.h>
@@ -541,6 +544,115 @@ static void testAttachedAndValueSources() {
     CHECK(bad.errorString().contains("no attached properties"));
 }
 
+// The QtCore module: Settings keeps its declared properties, StandardPaths and the permission types.
+static void testQtCoreModule() {
+    QTemporaryDir dir;
+    const QString file = dir.filePath(QStringLiteral("app.ini"));
+    const QByteArray qml = QStringLiteral(R"(
+import QtCore
+import QtQml
+QtObject {
+    id: root
+    property int zoom: 3
+    property Settings settings: Settings {
+        location: "%1"
+        property alias zoom: root.zoom
+        category: "window"
+        property int width: 640
+        property string title: "Untitled"
+        property bool maximized: false
+    }
+    property url temp: StandardPaths.writableLocation(StandardPaths.TempLocation)
+    property url home: StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
+    property CameraPermission camera: CameraPermission {}
+    property bool granted: camera.status === Qt.Granted
+}
+)")
+                               .arg(QUrl::fromLocalFile(file).toString())
+                               .toUtf8();
+    {
+        QQmlEngine engine;
+        std::unique_ptr<QObject> root(make(engine, qml.constData()));
+        CHECK(root != nullptr);
+        if (!root)
+            return;
+        QObject *settings = prop(root.get(), "settings").value<QObject *>();
+        CHECK(prop(settings, "width").toInt() == 640);
+        settings->setProperty("width", 1024);
+        settings->setProperty("title", QStringLiteral("Report"));
+        settings->setProperty("maximized", true);
+        root->setProperty("zoom", 7);
+        CHECK(prop(settings, "width").toInt() == 1024);
+        QMetaObject::invokeMethod(settings, "setValue", Q_ARG(QString, QStringLiteral("extra")),
+                                  Q_ARG(QVariant, QStringLiteral("kept")));
+        QMetaObject::invokeMethod(settings, "sync");
+        CHECK(prop(root.get(), "temp").toUrl() ==
+              QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::TempLocation)));
+        CHECK(prop(root.get(), "home").toUrl() == QUrl::fromLocalFile(QDir::homePath()));
+        CHECK(prop(root.get(), "granted").toBool());
+    }
+    QSettings ini(file, QSettings::IniFormat);
+    CHECK(ini.value(QStringLiteral("window/width")).toInt() == 1024);
+    CHECK(ini.value(QStringLiteral("window/title")).toString() == QLatin1String("Report"));
+    {
+        // A new engine reads the values back, with the types of the properties.
+        QQmlEngine engine;
+        std::unique_ptr<QObject> root(make(engine, qml.constData()));
+        QObject *settings = root ? prop(root.get(), "settings").value<QObject *>() : nullptr;
+        CHECK(prop(settings, "width").toInt() == 1024);
+        CHECK(prop(settings, "title").toString() == QLatin1String("Report"));
+        CHECK(prop(root.get(), "zoom").toInt() == 7);
+        CHECK(prop(settings, "maximized").metaType().id() == QMetaType::Bool && prop(settings, "maximized").toBool());
+        QVariant extra;
+        if (settings)
+            QMetaObject::invokeMethod(settings, "value", Q_RETURN_ARG(QVariant, extra),
+                                      Q_ARG(QString, QStringLiteral("extra")), Q_ARG(QVariant, QVariant()));
+        CHECK(extra.toString() == QLatin1String("kept"));
+    }
+}
+
+// WorkerScript runs its script in a thread of its own and passes messages both ways.
+static void testWorkerScript() {
+    QTemporaryDir dir;
+    QFile script(dir.filePath(QStringLiteral("sum.js")));
+    CHECK(script.open(QIODevice::WriteOnly));
+    script.write(R"(
+WorkerScript.onMessage = function (message) {
+    var total = 0;
+    for (var i = 0; i < message.values.length; ++i)
+        total += message.values[i];
+    WorkerScript.sendMessage({ total: total, name: message.name });
+}
+)");
+    script.close();
+    const QByteArray qml = QStringLiteral(R"(
+import QtQml
+import QtQml.WorkerScript
+QtObject {
+    property int total: 0
+    property string name
+    property WorkerScript worker: WorkerScript {
+        source: "%1"
+        onMessage: (messageObject) => { total = messageObject.total; name = messageObject.name }
+    }
+    Component.onCompleted: worker.sendMessage({ values: [1, 2, 3, 4], name: "sum" })
+}
+)")
+                               .arg(QUrl::fromLocalFile(script.fileName()).toString())
+                               .toUtf8();
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, qml.constData()));
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    for (int i = 0; i < 100 && prop(root.get(), "total").toInt() == 0; ++i)
+        wait(10);
+    CHECK(prop(root.get(), "total").toInt() == 10);
+    CHECK(prop(root.get(), "name").toString() == QLatin1String("sum"));
+    QObject *worker = prop(root.get(), "worker").value<QObject *>();
+    CHECK(prop(worker, "ready").toBool());
+}
+
 int main(int argc, char *argv[]) {
     QCoreApplication app(argc, argv);
     testBindings();
@@ -553,6 +665,8 @@ int main(int argc, char *argv[]) {
     testReturnedObjectOwnership();
     testContextsAndErrors();
     testAttachedAndValueSources();
+    testQtCoreModule();
+    testWorkerScript();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

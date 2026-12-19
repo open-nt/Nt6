@@ -454,7 +454,7 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::Icons Nt6::BrandIcons Nt6::F
 
 ## Qt 6 modules and their Nt names
 
-The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (for example `Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::Pdf`, `Nt::PdfWidgets`, `Nt::PrintSupport`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Quick`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Location`, `Nt::LocationWidgets`, `Nt::Concurrent`, `Nt::Xml` and `Nt::Test` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
+The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (for example `Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::Pdf`, `Nt::PdfWidgets`, `Nt::PrintSupport`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Quick`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Location`, `Nt::LocationWidgets`, `Nt::Concurrent`, `Nt::Xml`, `Nt::Test` and `Nt::QuickTest` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
 
 ✔ = Nt has a version (partial unless noted). Blank = not started. Module list checked against the Qt 6 module overview.
 
@@ -660,10 +660,12 @@ Nt Qml runs JavaScript and QML documents. The JavaScript engine is Nt's own inte
 | `QQmlApplicationEngine` | loads the main document; `Qt.quit()` and `Qt.exit()` |
 | `qmlRegisterType()` and the rest of `<qqml.h>`, `QQmlListProperty`, `QQmlParserStatus` | C++ types, singletons, uncreatable types, QML files as types, default and list properties |
 | `QtObject`, `Timer`, `Connections`, `Component` | the QtQml module, and the `Qt` object |
+| `Settings`, `StandardPaths`, the permission types | `import QtCore` (`Qt6::QmlCore`): properties kept in QSettings, QStandardPaths as URLs, `CameraPermission` and the others |
+| `WorkerScript` | `import QtQml.WorkerScript` (`Qt6::QmlWorkerScript`): a script run in a thread of its own, with messages both ways |
 
 Guides: [Using Nt Qml](https://open-nt.github.io/Nt6/nt-qml.html) (JavaScript) and [Using Nt QML](https://open-nt.github.io/Nt6/nt-qml-language.html) (documents). The [`js_scripting`](https://github.com/open-nt/nt6-examples/blob/main/qml/scripting.cpp) and [`hello_qml`](https://github.com/open-nt/nt6-examples/blob/main/qml/hello_qml.cpp) examples show both.
 
-Differences from Qt: interpreted, not compiled; no `Binding` or models; no JavaScript modules or `.js` imports; no network URLs; `QML_ELEMENT` macros compile but types are registered with `qmlRegisterType()`.
+Differences from Qt: interpreted, not compiled; no `Binding`; no JavaScript modules or `.js` imports; no network URLs; `QML_ELEMENT` macros compile but types are registered with `qmlRegisterType()`.
 
 ### Nt Quick: QML user interfaces
 
@@ -758,14 +760,14 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt GUI | Nt GUI | ✔ (partial, see Status) |
 | Qt Network | Nt Network | ✔ (partial, see Status) |
 | Qt Qml | Nt Qml | ✔ (partial, see Status) |
-| Qt Qml Core | Nt Qml Core |  |
-| Qt Qml WorkerScript | Nt Qml WorkerScript |  |
+| Qt Qml Core | Nt Qml Core | ✔ (part of Nt Qml: `Settings`, `StandardPaths`, the permission types) |
+| Qt Qml WorkerScript | Nt Qml WorkerScript | ✔ (part of Nt Qml) |
 | Qt Qml Models | Nt Qml Models | ✔ (partial, part of Nt Quick: `ListModel`, `ObjectModel`, `DelegateModel`, `Instantiator`) |
 | Qt Quick | Nt Quick | ✔ (partial, see Status) |
 | Qt Quick Controls | Nt Quick Controls | ✔ (partial, part of Nt Quick) |
 | Qt Quick Dialogs | Nt Quick Dialogs |  |
 | Qt Quick Layouts | Nt Quick Layouts | ✔ (part of Nt Quick) |
-| Qt Quick Test | Nt Quick Test |  |
+| Qt Quick Test | Nt Quick Test | ✔ (`TestCase`, `SignalSpy`, `QUICK_TEST_MAIN`; reports as Nt Test does. Guide: [Using Nt Quick Test](https://open-nt.github.io/Nt6/nt-quicktest.html)) |
 | Qt Test | Nt Test | ✔ |
 | Qt Widgets | Nt Widgets | ✔ (partial, see Status) |
 

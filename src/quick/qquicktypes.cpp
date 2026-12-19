@@ -12,6 +12,7 @@
 #include "qquickitemview_p.h"
 #include "qquickkeys_p.h"
 #include "qqmlmodels_p.h"
+#include "qqmlworkerscript_p.h"
 #include "qquicklistmodel_p.h"
 #include "qquickmousearea_p.h"
 #include "qquickpositioners_p.h"
@@ -85,6 +86,7 @@ void registerQuickTypes() {
         qmlRegisterType<QQmlInstantiator>(uri, 2, 1, "Instantiator");
     }
     qmlRegisterModule("QtQml.Models", 2, 15);
+    qmlRegisterType<QQmlWorkerScript>(quickUri, 2, 0, "WorkerScript");
 
     qmlRegisterType<QQuickState>(quickUri, 2, 0, "State");
     qmlRegisterType<QQuickStateGroup>(quickUri, 2, 0, "StateGroup");

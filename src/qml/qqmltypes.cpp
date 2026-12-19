@@ -4,6 +4,8 @@
 #include <QtQml/qqml.h>
 
 #include "qqmltypes_p.h"
+#include "qqmlcoretypes_p.h"
+#include "qqmlworkerscript_p.h"
 
 #include <QtCore/qhash.h>
 #include <QtCore/qmutex.h>
@@ -45,6 +47,14 @@ TypeRegistry &TypeRegistry::instance() {
         component.create = nullptr;
         component.noCreationReason = QStringLiteral("Component is made from its declaration");
         r->add(component);
+        // The QtQml.WorkerScript module.
+        TypeInfo worker = object;
+        worker.module = QStringLiteral("QtQml.WorkerScript");
+        worker.name = QStringLiteral("WorkerScript");
+        worker.metaObject = &QQmlWorkerScript::staticMetaObject;
+        worker.create = [] { return static_cast<QObject *>(new QQmlWorkerScript); };
+        r->add(worker);
+        registerCoreModule(r);
         return r;
     }();
     return *registry;

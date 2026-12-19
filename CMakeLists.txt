@@ -2158,13 +2158,17 @@ add_library(NtQml
     src/qml/qjsstring.cpp
     src/qml/qjsvalue.cpp
     src/qml/qqmlcomponent.cpp
+    src/qml/qqmlcoretypes.cpp
     src/qml/qqmlcreator.cpp
     src/qml/qqmlengine.cpp
     src/qml/qqmlproperty.cpp
     src/qml/qqmltypes.cpp
+    src/qml/qqmlworkerscript.cpp
 )
 add_library(Nt::Qml ALIAS NtQml)
 add_library(Qt6::Qml ALIAS NtQml)
+add_library(Qt6::QmlCore ALIAS NtQml)
+add_library(Qt6::QmlWorkerScript ALIAS NtQml)
 target_include_directories(NtQml
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQml>
@@ -2741,6 +2745,26 @@ target_include_directories(NtTest
 target_link_libraries(NtTest PUBLIC NtCore)
 nt_set_compile_options(NtTest)
 
+# Nt Quick Test: QML tests (TestCase, SignalSpy, QUICK_TEST_MAIN). TestCase and SignalSpy are written in QML and
+# compiled in as resources.
+if(TARGET NtQuick)
+    add_library(NtQuickTest src/quicktest/quicktest.cpp)
+    add_library(Nt::QuickTest ALIAS NtQuickTest)
+    add_library(Qt6::QuickTest ALIAS NtQuickTest)
+    target_include_directories(NtQuickTest
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuickTest>
+            $<INSTALL_INTERFACE:include/nt6/QtQuickTest>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/test
+    )
+    target_link_libraries(NtQuickTest PUBLIC NtQuick NtTest)
+    nt_set_compile_options(NtQuickTest)
+endif()
+
 endif() # NOT NT_ZEPHYR
 
 # Moc replacement and its CMake helpers. A cross build runs the tools on the build machine, so it
@@ -2913,6 +2937,11 @@ endif()
 add_executable(Nt::rcc ALIAS ntrcc)
 add_executable(Qt6::rcc ALIAS ntrcc)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtRcc.cmake)
+if(TARGET NtQuickTest)
+    nt_moc_library(NtQuickTest include/QtQuickTest src/quicktest)
+    nt_add_resources(NtQuickTest ntquicktest PREFIX /nt/quicktest BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest
+        FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest/TestCase.qml ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest/SignalSpy.qml)
+endif()
 
 # User interface compiler and its CMake helpers. It reads the .ui tree of Nt UI Tools and needs Nt Core only.
 if(NOT CMAKE_CROSSCOMPILING AND NOT NT_ZEPHYR)
@@ -4408,6 +4437,16 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_views_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_views_tests COMMAND nt_quick_views_tests)
     nt_set_compile_options(nt_quick_views_tests)
+
+    # Nt Quick Test: the QML tests of tests/quicktest, run by quick_test_main().
+    if(TARGET NtQuickTest)
+        add_executable(nt_quicktest_tests tests/test_quicktest.cpp)
+        target_link_libraries(nt_quicktest_tests PRIVATE Nt::QuickTest)
+        target_compile_definitions(nt_quicktest_tests PRIVATE
+            NT_QUICK_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/quicktest")
+        add_test(NAME nt_quicktest_tests COMMAND nt_quicktest_tests)
+        nt_set_compile_options(nt_quicktest_tests)
+    endif()
 
     # Qt Quick Controls, driven by mouse and keys on the offscreen platform.
     add_executable(nt_quick_controls_tests tests/test_quick_controls.cpp)

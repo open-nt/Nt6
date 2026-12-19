@@ -122,9 +122,63 @@
     \c{Qt.createQmlObject()}, \c{Qt.resolvedUrl()}, \c{Qt.md5()}, \c{Qt.btoa()}, \c{Qt.atob()},
     \c{Qt.platform.os} and \c{Qt.application}. The JavaScript of documents is that of \l{Using Nt Qml}.
 
+    \section1 The QtCore Module
+
+    \c{import QtCore} gives \c Settings, which keeps the properties declared on it in QSettings and reads
+    them back when the document is loaded again, under its \c category, in the application's settings or
+    in the INI file at its \c location; its \c value(), \c setValue() and \c sync() reach other keys.
+    A changed property is written half a second later, and when the Settings goes:
+
+    \code
+    import QtCore
+    import QtQuick
+
+    Window {
+        id: window
+        width: 640; height: 480
+        Settings {
+            category: "window"
+            property alias width: window.width
+            property alias height: window.height
+        }
+    }
+    \endcode
+
+    \c StandardPaths gives QStandardPaths as URLs: \c{StandardPaths.writableLocation(StandardPaths.DocumentsLocation)},
+    \c standardLocations(), \c locate(), \c locateAll(), \c findExecutable() and \c displayName().
+    \c CameraPermission, \c MicrophonePermission, \c BluetoothPermission, \c LocationPermission,
+    \c CalendarPermission and \c ContactsPermission have the \c status of QCoreApplication::checkPermission()
+    (\c Qt.Granted, \c Qt.Denied or \c Qt.Undetermined) and \c request(). The module is part of Nt Qml
+    (also \c Qt6::QmlCore).
+
+    \section1 WorkerScript
+
+    \c{import QtQml.WorkerScript} (or \c{import QtQuick}) gives \c WorkerScript, which runs a script file
+    in a thread of its own, with a JavaScript engine of its own. Messages, values that JSON could hold, go to
+    it with \c sendMessage() and come back through \c onMessage; \c ready is true once the script has run:
+
+    \code
+    WorkerScript {
+        id: worker
+        source: "sum.js"
+        onMessage: (messageObject) => total = messageObject.total
+        Component.onCompleted: sendMessage({ values: [1, 2, 3] })
+    }
+    \endcode
+
+    \code
+    // sum.js
+    WorkerScript.onMessage = function (message) {
+        WorkerScript.sendMessage({ total: message.values.reduce((a, b) => a + b, 0) })
+    }
+    \endcode
+
+    The module is part of Nt Qml (also \c Qt6::QmlWorkerScript).
+
     \section1 Not Yet Supported
 
-    \c Binding, models and views, JavaScript files imported by documents, required properties being
+    \c Binding, JavaScript files imported by documents, JavaScript modules (\c .mjs) and \c ListModel in a
+    WorkerScript, the \c Settings of Qt.labs.settings, required properties being
     checked, translations, and network URLs. Documents are interpreted, not compiled to C++. The visual
     types, \c Loader, \c Repeater and \c Behavior come with Nt Quick: see \l{Using Nt Quick}.
 

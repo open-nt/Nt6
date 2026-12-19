@@ -1,0 +1,35 @@
+// MIT License - see LICENSE
+// The service of the Nt GRPC tests (tests/test_grpc.cpp): one method of each kind.
+syntax = "proto3";
+
+package nttest.greeter;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "org.opennt.test";
+
+message HelloRequest {
+    string name = 1;
+    int32 count = 2;
+}
+
+message HelloReply {
+    string message = 1;
+    int32 index = 2;
+    google.protobuf.Timestamp when = 3;
+}
+
+service Greeter {
+    option deprecated = false;
+
+    // One request, one reply.
+    rpc SayHello(HelloRequest) returns (HelloReply);
+    // One request, `count` replies.
+    rpc SayHelloStream(HelloRequest) returns (stream HelloReply) {}
+    // Requests until the client is done, then one reply with all the names.
+    rpc CollectHellos(stream HelloRequest) returns (HelloReply);
+    // A reply to each request.
+    rpc Chat(stream .nttest.greeter.HelloRequest) returns (stream HelloReply) {
+        option deprecated = true;
+    };
+}

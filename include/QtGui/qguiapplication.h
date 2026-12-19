@@ -41,6 +41,7 @@ public:
     static QList<QWindow *> allWindows();
     static QList<QWindow *> topLevelWindows();
     static QWindow *focusWindow();
+    static QObject *focusObject();
     static Qt::KeyboardModifiers keyboardModifiers();
     static Qt::MouseButtons mouseButtons();
     static QStyleHints *styleHints();
@@ -81,6 +82,14 @@ signals:
         changes to \a focusWindow.
     */
     void focusWindowChanged(QWindow *focusWindow) { emitSignal(&QGuiApplication::focusWindowChanged, focusWindow); }
+    /*!
+        \since 5.0
+        This signal is emitted when the object that takes the keyboard input changes to \a focusObject, which can
+        be \c nullptr.
+
+        \sa focusObject()
+    */
+    void focusObjectChanged(QObject *focusObject) { emitSignal(&QGuiApplication::focusObjectChanged, focusObject); }
     /*!
         \since 6.0
         This signal is emitted when the layout direction of the application changes to \a direction.

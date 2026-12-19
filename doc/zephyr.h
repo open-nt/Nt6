@@ -7,11 +7,13 @@
     \page nt-zephyr.html
     \title Nt on Zephyr
     \ingroup platforms
-    \brief Cross building Nt Core and Nt Network for a board that runs the Zephyr RTOS.
+    \brief Cross building Nt for a board that runs the Zephyr RTOS.
 
-    Nt Core and Nt Network build as a Zephyr module, for headless devices in the class of the
-    NXP i.MX RT1170: a 32-bit core with megabytes of flash and RAM. The other modules, the
-    tests and the examples for the desktop are left out of such a build.
+    Nt Core and Nt Network build as a Zephyr module, for devices in the class of the
+    NXP i.MX RT1170: a 32-bit core with megabytes of flash and RAM. Nt GUI and Nt Widgets build
+    too, for a board with a display (see \l{Displays and Touch Screens}), and so do the modules
+    named in the sections below. The other modules, the tests and the examples for the desktop are
+    left out of such a build.
 
     The port is at an early stage. With Zephyr 4.5 and the Zephyr SDK 1.0.1, the sample for
     QEMU below runs and passes on the emulated \c mps2/an385 board, and the other sample compiles
@@ -273,6 +275,73 @@
     \c zephyr/sensors in the \l{Nt Examples}{examples repository} lists the sensors and prints a
     reading of each every second.
 
+    \section1 Displays and Touch Screens
+
+    \c CONFIG_NT_GUI builds Nt GUI, and with it Nt Widgets (\c CONFIG_NT_WIDGETS, on by default),
+    linked as \c Nt::Gui and \c Nt::Widgets. It needs \c CONFIG_FPU. QGuiApplication then uses the
+    \c zephyr platform, which draws on the display that the devicetree chooses as
+    \c zephyr,display, through Zephyr's display API, and takes touches, keys and a mouse from
+    Zephyr's input subsystem (\c CONFIG_INPUT). Without a chosen display it falls back to the
+    \c offscreen platform, and says so on the console.
+
+    \code
+    # prj.conf
+    CONFIG_NT=y
+    CONFIG_NT_GUI=y
+    CONFIG_DISPLAY=y
+    CONFIG_INPUT=y
+    CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=16777216
+    CONFIG_MAIN_STACK_SIZE=262144
+    \endcode
+
+    The screen is the whole display. The first window that is shown fills it; a dialog, a sheet or
+    a tool window over it keeps its size, is centered (a sheet sits at the bottom, a drawer at the
+    left) and dims what is below it, as on \l{Nt on Android}{Android}. A tap beside a modal dialog
+    goes nowhere, beside a modal sheet closes it, and beside a dialog that is not modal reaches the
+    window below. Popups, menus and tool tips are drawn where they are placed. Only
+    the part of the screen that changed is written to the display, in bands of up to
+    \c CONFIG_NT_GUI_FLUSH_BUFFER_SIZE bytes of 32-bit pixels, converted to the pixel format of
+    the display: any of the RGB, gray and monochrome formats of Zephyr's display API. A display
+    whose driver copies its whole frame buffer on every write, as the eLCDIF driver of the i.MX
+    RT1170 does, is best given a buffer for the whole display, so that a change is one write.
+
+    \list
+        \li \c CONFIG_NT_GUI_SCALE_PERCENT draws everything larger, for a display with small
+            pixels: at 200, a 720 x 1280 panel is a screen of 360 x 640 with a device pixel ratio of 2.
+        \li \c CONFIG_NT_GUI_NOTO_SANS (on by default) embeds Noto Sans and Noto Sans Bold in the
+            image, as there is no font on the board otherwise; \c CONFIG_NT_GUI_FONTS names more
+            font files to embed, separated by semicolons, and fonts in \c fonts under
+            \c CONFIG_NT_HOME_PATH are found too.
+        \li \c CONFIG_NT_GUI_INPUT_QUEUE_SIZE is the number of input events that can wait for the
+            event loop; more are dropped, and the console says how many.
+    \endlist
+
+    A touch screen whose driver reports \c INPUT_ABS_X, \c INPUT_ABS_Y and \c INPUT_BTN_TOUCH,
+    and \c INPUT_ABS_MT_SLOT for more than one finger, gives touch events, which Nt Widgets turns
+    into mouse events where a widget does not take touches. Its coordinates are taken as pixels of
+    the display. Key codes (\c INPUT_KEY_*) are keys, for a US keyboard layout, and relative motion
+    with \c INPUT_BTN_LEFT, \c INPUT_BTN_RIGHT and \c INPUT_BTN_MIDDLE a mouse, without a pointer
+    drawn on the screen.
+
+    \c CONFIG_NT_VIRTUALKEYBOARD builds \l{Using Nt Virtual Keyboard}{Nt Virtual Keyboard}, linked as
+    \c Nt::VirtualKeyboard, and makes it the input method: a field that takes text shows keys at the
+    bottom of the display, and the window is made shorter above them. Noto Sans has the Latin, Greek
+    and Cyrillic letters; the Korean, Arabic and Hebrew keys need a font with those letters in
+    \c CONFIG_NT_GUI_FONTS.
+
+    \c tests/zephyr/gui in this repository runs in QEMU on the emulated \c mps3/corstone300/an547
+    board, with a display held in RAM: it shows widgets, taps, types and clicks on them through the
+    input subsystem, opens a dialog and checks what the display got, and prints
+    \c{Nt GUI on Zephyr: PASS}. \c tests/zephyr/gui_demo is a few widgets for a board's own
+    display, which report on the console what they were given:
+
+    \code
+    west build -b mimxrt1170_evk/mimxrt1176/cm7 --shield rk055hdmipi4ma0 tests/zephyr/gui_demo
+    \endcode
+
+    It builds for the MIMXRT1170-EVKB with NXP's 720 x 1280 MIPI panel, RK055HDMIPI4MA0, and its
+    GT911 touch controller, but has not been run on the panel yet.
+
     \section1 Audio and Headsets
 
     \c CONFIG_NT_MULTIMEDIA builds the audio part of Nt Multimedia, linked as \c Nt::Multimedia:
@@ -387,6 +456,10 @@
          audio builds for its WM8960, untested, without QAudioHeadset.
     \row \li NXP MIMXRT1170-EVKB, TSN \li Nt Tsn builds for it with gPTP on its ENET controller;
          not yet run on the board.
+    \row \li NXP MIMXRT1170-EVKB, display \li Nt GUI and Nt Widgets build for it with the
+         RK055HDMIPI4MA0 panel and its GT911 touch controller; not yet run on the board.
+    \row \li Arm MPS3 AN547 in QEMU (\c mps3/corstone300/an547) \li Runs the self-checking GUI
+         test on a display held in RAM.
     \row \li Arm MPS2 AN385 in QEMU (\c mps2/an385) \li Runs the self-checking sample, without audio;
          QSerialPort on its second UART, Nt Mqtt over its emulated Ethernet,
          \c CONFIG_NT_STORAGE on a simulated flash partition, QWatchdog resetting a hung event loop
@@ -446,7 +519,9 @@
 
     Nt allocates from the heap of the C library, whose size is
     \c CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE. The event loop of the application runs on the main
-    thread, so \c CONFIG_MAIN_STACK_SIZE has to hold it. The stack of every thread that Nt starts
+    thread, so \c CONFIG_MAIN_STACK_SIZE has to hold it. Painting widgets takes much more stack
+    than the rest of Nt, as a style keeps its options on the stack and FreeType lays out glyphs
+    there: the widgets of \c tests/zephyr/gui overran 64 KB, and run in 256 KB. The stack of every thread that Nt starts
     has \c CONFIG_NT_THREAD_STACK_SIZE bytes, unless QThread::setStackSize() asked for another
     size, and is allocated from the kernel heap, \c CONFIG_HEAP_MEM_POOL_SIZE.
 

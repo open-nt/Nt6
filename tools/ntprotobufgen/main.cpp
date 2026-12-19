@@ -7,6 +7,11 @@
 //
 //   ntprotobufgen [-I <dir>]... [--output-dir <dir>] [--root <dir>] <file.proto>...
 //
+// Built as ntgrpcgen (with NT_GRPCGEN defined), or run with --grpc, it writes instead, for each file, a
+// <name>_client.grpc.qpb.h and .cpp with a client class for each service, in the form of the code of Qt's
+// qtgrpcgen, for Nt GRPC: <package>::<Service>::Client, derived from QGrpcClientBase. The messages that the
+// methods take come from the .qpb.h files that ntprotobufgen writes for the same .proto files.
+//
 // The well-known types (google/protobuf/timestamp.proto and the others, see wellknown.h) are built in: an import of
 // one is answered from there and the generated code includes <QtProtobufWellKnownTypes/<name>.qpb.h>. They are
 // generated only with --well-known-types, which the build of the Nt Protobuf Well-Known Types library passes.
@@ -33,12 +38,18 @@ namespace fs = std::filesystem;
 
 namespace {
 
+#ifdef NT_GRPCGEN
+const char *const kProgram = "ntgrpcgen";
+#else
+const char *const kProgram = "ntprotobufgen";
+#endif
+
 [[noreturn]] void die(const std::string &message) {
-    std::fprintf(stderr, "ntprotobufgen: %s\n", message.c_str());
+    std::fprintf(stderr, "%s: %s\n", kProgram, message.c_str());
     std::exit(1);
 }
 
-void warn(const std::string &message) { std::fprintf(stderr, "ntprotobufgen: warning: %s\n", message.c_str()); }
+void warn(const std::string &message) { std::fprintf(stderr, "%s: warning: %s\n", kProgram, message.c_str()); }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Tokens
@@ -218,6 +229,23 @@ struct Message {
     bool mapEntry = false;
 };
 
+struct Method {
+    std::string name;
+    std::string inputType; // as written
+    std::string outputType;
+    bool clientStreaming = false;
+    bool serverStreaming = false;
+    // Resolved.
+    Message *input = nullptr;
+    Message *output = nullptr;
+};
+
+struct Service {
+    std::string name;
+    std::string fullName; // package.Name
+    std::vector<Method> methods;
+};
+
 struct File {
     fs::path path;
     std::string relative; // under the root, without .proto
@@ -226,6 +254,7 @@ struct File {
     std::vector<std::string> imports;
     std::vector<std::unique_ptr<Message>> messages;
     std::vector<std::unique_ptr<Enum>> enums;
+    std::vector<Service> services;
     std::vector<File *> importFiles;
     bool wellKnown = false; // one of the files of wellknown.h, whose classes are in Nt Protobuf Well-Known Types
     bool proto3() const { return syntax == "proto3"; }
@@ -270,7 +299,10 @@ public:
             } else if (word == "enum") {
                 next();
                 m_file->enums.push_back(parseEnum(nullptr));
-            } else if (word == "service" || word == "extend") {
+            } else if (word == "service") {
+                next();
+                m_file->services.push_back(parseService());
+            } else if (word == "extend") {
                 warn(m_file->path.string() + ": " + word + " is ignored");
                 next();
                 fullIdentifier();
@@ -403,6 +435,57 @@ private:
                 fail("unterminated reserved");
             next();
         }
+    }
+
+    Service parseService() {
+        Service service;
+        service.name = expectIdentifier();
+        service.fullName = (m_file->package.empty() ? "" : m_file->package + ".") + service.name;
+        expect("{");
+        while (!accept("}")) {
+            if (accept(";"))
+                continue;
+            if (peek().text == "option") {
+                skipOption();
+                continue;
+            }
+            if (peek().text != "rpc")
+                fail("expected 'rpc', found '" + peek().text + "'");
+            next();
+            Method method;
+            method.name = expectIdentifier();
+            expect("(");
+            if (peek().text == "stream" && peek(1).text != ")") { // a type named stream ends at once
+                next();
+                method.clientStreaming = true;
+            }
+            method.inputType = fullIdentifier();
+            expect(")");
+            if (expectIdentifier() != "returns")
+                fail("expected 'returns'");
+            expect("(");
+            if (peek().text == "stream" && peek(1).text != ")") { // a type named stream ends at once
+                next();
+                method.serverStreaming = true;
+            }
+            method.outputType = fullIdentifier();
+            expect(")");
+            if (peek().text == "{") {
+                expect("{");
+                while (!accept("}")) {
+                    if (accept(";"))
+                        continue;
+                    if (peek().text != "option")
+                        fail("expected 'option', found '" + peek().text + "'");
+                    skipOption();
+                }
+                accept(";");
+            } else {
+                expect(";");
+            }
+            service.methods.push_back(method);
+        }
+        return service;
     }
 
     std::unique_ptr<Enum> parseEnum(Message *parent) {
@@ -627,6 +710,19 @@ public:
     void resolve(File *file) {
         for (auto &m : file->messages)
             resolveMessage(m.get());
+        for (Service &service : file->services) {
+            for (Method &method : service.methods) {
+                Enum *e = nullptr;
+                lookup(method.inputType, file->package, &method.input, &e);
+                if (!method.input)
+                    die(file->path.string() + ": unknown message type " + method.inputType + " of " + service.name +
+                        "." + method.name);
+                lookup(method.outputType, file->package, &method.output, &e);
+                if (!method.output)
+                    die(file->path.string() + ": unknown message type " + method.outputType + " of " + service.name +
+                        "." + method.name);
+            }
+        }
     }
 
 private:
@@ -1760,6 +1856,85 @@ private:
     std::string m_headerName;
 };
 
+// The client classes of the services of a file, for Nt GRPC.
+class GrpcGenerator {
+public:
+    GrpcGenerator(File *file, std::string headerName) : m_file(file), m_headerName(std::move(headerName)) {}
+
+    std::string header() const {
+        std::ostringstream h;
+        std::string guard;
+        for (char c : m_file->relative + "_CLIENT_GRPC_QPB_H")
+            guard +=
+                std::isalnum(static_cast<unsigned char>(c)) ? char(std::toupper(static_cast<unsigned char>(c))) : '_';
+        h << "// Generated by ntgrpcgen from " << m_file->path.filename().string() << ". Do not edit.\n";
+        h << "#ifndef " << guard << "\n#define " << guard << "\n\n";
+        h << "#include <QtGrpc/qgrpccalloptions.h>\n#include <QtGrpc/qgrpccallreply.h>\n"
+             "#include <QtGrpc/qgrpcclientbase.h>\n#include <QtGrpc/qgrpcstream.h>\n\n";
+        std::set<std::string> includes;
+        for (const Service &service : m_file->services) {
+            for (const Method &method : service.methods) {
+                includes.insert(messageHeader(method.input->file));
+                includes.insert(messageHeader(method.output->file));
+            }
+        }
+        for (const std::string &i : includes)
+            h << "#include " << i << "\n";
+        h << "\n#include <memory>\n\n";
+        const std::string ns = nsOf(m_file->package);
+        for (const Service &service : m_file->services) {
+            h << "namespace " << (ns.empty() ? "" : ns + "::") << service.name << " {\n\n";
+            h << "class Client : public QGrpcClientBase {\npublic:\n";
+            h << "    explicit Client(QObject *parent = nullptr);\n    ~Client() override;\n\n";
+            for (const Method &method : service.methods)
+                h << "    " << declaration(method, "") << ";\n";
+            h << "};\n\n} // namespace " << (ns.empty() ? "" : ns + "::") << service.name << "\n\n";
+        }
+        h << "#endif // " << guard << "\n";
+        return h.str();
+    }
+
+    std::string source() const {
+        std::ostringstream s;
+        s << "// Generated by ntgrpcgen from " << m_file->path.filename().string() << ". Do not edit.\n";
+        s << "#include \"" << m_headerName << "\"\n\n";
+        const std::string ns = nsOf(m_file->package);
+        for (const Service &service : m_file->services) {
+            const std::string cls = (ns.empty() ? "" : ns + "::") + service.name + "::Client";
+            s << cls << "::Client(QObject *parent)\n    : QGrpcClientBase(QLatin1StringView(\"" << service.fullName
+              << "\"), parent) {}\n\n";
+            s << cls << "::~Client() = default;\n\n";
+            for (const Method &method : service.methods) {
+                const char *start = method.clientStreaming ? (method.serverStreaming ? "bidiStream" : "clientStream")
+                                                           : (method.serverStreaming ? "serverStream" : "call");
+                s << declaration(method, cls + "::", false) << " {\n    return " << start << "(QLatin1StringView(\""
+                  << method.name << "\"), " << argument(method) << ", options);\n}\n\n";
+            }
+        }
+        return s.str();
+    }
+
+private:
+    static std::string messageHeader(const File *file) {
+        if (file->wellKnown)
+            return "<QtProtobufWellKnownTypes/" + file->relative + ".qpb.h>";
+        return "\"" + file->relative + ".qpb.h\"";
+    }
+
+    static std::string argument(const Method &method) { return method.clientStreaming ? "initialMessage" : "arg"; }
+
+    static std::string declaration(const Method &method, const std::string &scope, bool defaults = true) {
+        const char *type = method.clientStreaming ? (method.serverStreaming ? "QGrpcBidiStream" : "QGrpcClientStream")
+                                                  : (method.serverStreaming ? "QGrpcServerStream" : "QGrpcCallReply");
+        return std::string("std::unique_ptr<") + type + "> " + scope + method.name + "(const " +
+               qualifiedMessage(method.input) + " &" + argument(method) + ", const QGrpcCallOptions &options" +
+               (defaults ? " = {}" : "") + ")";
+    }
+
+    File *m_file;
+    std::string m_headerName;
+};
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1768,6 +1943,11 @@ int main(int argc, char **argv) {
     fs::path outputDir = ".";
     fs::path root;
     bool wellKnown = false;
+#ifdef NT_GRPCGEN
+    bool grpc = true;
+#else
+    bool grpc = false;
+#endif
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const auto value = [&](const std::string &option) {
@@ -1785,11 +1965,14 @@ int main(int argc, char **argv) {
             root = value(arg);
         else if (arg == "--well-known-types")
             wellKnown = true;
+        else if (arg == "--grpc")
+            grpc = true;
         else if (arg == "--help" || arg == "-h") {
-            std::printf("usage: ntprotobufgen [-I <dir>]... [--output-dir <dir>] [--root <dir>] <file.proto>...\n");
+            std::printf("usage: %s [-I <dir>]... [--output-dir <dir>] [--root <dir>]%s <file.proto>...\n", kProgram,
+                        grpc ? "" : " [--grpc]");
             return 0;
         } else if (arg == "--version") {
-            std::printf("ntprotobufgen %s\n", NT_VERSION_STRING);
+            std::printf("%s %s\n", kProgram, NT_VERSION_STRING);
             return 0;
         } else if (!arg.empty() && arg[0] == '-')
             die("unknown option " + arg);
@@ -1803,14 +1986,13 @@ int main(int argc, char **argv) {
         File *file = loader.load(input, root);
         if (file->wellKnown && !wellKnown) {
             // Its classes are those of the Nt Protobuf Well-Known Types library, which is linked instead.
-            warn(input.string() + " is a well-known type of Nt Protobuf; link Nt::ProtobufWellKnownTypes instead");
+            if (!grpc)
+                warn(input.string() + " is a well-known type of Nt Protobuf; link Nt::ProtobufWellKnownTypes instead");
             continue;
         }
         loader.resolve(file);
         const fs::path base = outputDir / file->relative;
         fs::create_directories(base.parent_path());
-        const std::string headerName = fs::path(file->relative).filename().string() + ".qpb.h";
-        Generator generator(file, headerName);
         const auto write = [](const fs::path &path, const std::string &text) {
             // Unchanged files are left alone, so that what includes them is not rebuilt.
             std::ifstream old(path);
@@ -1825,6 +2007,15 @@ int main(int argc, char **argv) {
                 die("cannot write " + path.string());
             out << text;
         };
+        if (grpc) {
+            const std::string headerName = fs::path(file->relative).filename().string() + "_client.grpc.qpb.h";
+            const GrpcGenerator generator(file, headerName);
+            write(base.string() + "_client.grpc.qpb.h", generator.header());
+            write(base.string() + "_client.grpc.qpb.cpp", generator.source());
+            continue;
+        }
+        const std::string headerName = fs::path(file->relative).filename().string() + ".qpb.h";
+        Generator generator(file, headerName);
         write(base.string() + ".qpb.h", generator.header());
         write(base.string() + ".qpb.cpp", generator.source());
     }

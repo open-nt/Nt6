@@ -1,6 +1,6 @@
 @PACKAGE_INIT@
 
-# Nt 6: provides Nt6::Core, Nt6::Network, Nt6::Gpio, Nt6::SerialPort, Nt6::Sql, Nt6::DBus, Nt6::HttpServer, Nt6::WebSockets, Nt6::Gui, Nt6::Widgets, Nt6::Svg, Nt6::SvgWidgets, Nt6::Pdf, Nt6::PdfWidgets, Nt6::PrintSupport, Nt6::Charts, Nt6::OpenGL, Nt6::OpenGLWidgets, Nt6::Qml, Nt6::FM, Nt6::FMQml, Nt6::Gamepad, Nt6::Gltf, Nt6::Barcode, Nt6::Flags, Nt6::Icons, Nt6::Positioning, Nt6::Location, Nt6::LocationWidgets, Nt6::TextToSpeech, Nt6::Sensors, Nt6::Protobuf, Nt6::ProtobufWellKnownTypes, Nt6::SerialBus, Nt6::Mqtt, Nt6::Cast, Nt6::Device, Nt6::Twin, Nt6::Comms, Nt6::TwinNetwork, Nt6::Tsn, Nt6::Multimedia, Nt6::MultimediaWidgets, Nt6::Concurrent, Nt6::Xml, Nt6::UiTools, Nt6::Test, and the tools Nt6::moc, Nt6::rcc and Nt6::ndoc.
+# Nt 6: provides Nt6::Core, Nt6::Network, Nt6::Gpio, Nt6::SerialPort, Nt6::Sql, Nt6::DBus, Nt6::HttpServer, Nt6::WebSockets, Nt6::Gui, Nt6::Widgets, Nt6::VirtualKeyboard, Nt6::Svg, Nt6::SvgWidgets, Nt6::Pdf, Nt6::PdfWidgets, Nt6::PrintSupport, Nt6::Charts, Nt6::OpenGL, Nt6::OpenGLWidgets, Nt6::Qml, Nt6::Quick, Nt6::FM, Nt6::FMQml, Nt6::Gamepad, Nt6::Gltf, Nt6::Barcode, Nt6::Flags, Nt6::Icons, Nt6::Positioning, Nt6::Location, Nt6::LocationWidgets, Nt6::TextToSpeech, Nt6::Sensors, Nt6::Protobuf, Nt6::ProtobufWellKnownTypes, Nt6::Grpc, Nt6::SerialBus, Nt6::Mqtt, Nt6::Cast, Nt6::Device, Nt6::Twin, Nt6::Comms, Nt6::TwinNetwork, Nt6::Tsn, Nt6::Multimedia, Nt6::MultimediaWidgets, Nt6::Concurrent, Nt6::Xml, Nt6::UiTools, Nt6::Test, and the tools Nt6::moc, Nt6::rcc and Nt6::ndoc.
 # Nt::Core and friends, and Qt6::Core and friends, are aliases, so code written against a build tree or
 # against Qt 6 works unchanged.
 
@@ -96,9 +96,18 @@ if(CMAKE_CROSSCOMPILING)
             set_target_properties(Nt6::protobufgen PROPERTIES IMPORTED_LOCATION "${NT_HOST_ntprotobufgen}")
         endif()
     endif()
+    # So is ntgrpcgen: without it qt_add_grpc() is not there.
+    if(NOT TARGET Nt6::grpcgen)
+        find_program(NT_HOST_ntgrpcgen ntgrpcgen PATHS "${NT_HOST_TOOLS_DIR}" "${NT_HOST_TOOLS_DIR}/bin"
+            NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+        if(NT_HOST_ntgrpcgen)
+            add_executable(Nt6::grpcgen IMPORTED GLOBAL)
+            set_target_properties(Nt6::grpcgen PROPERTIES IMPORTED_LOCATION "${NT_HOST_ntgrpcgen}")
+        endif()
+    endif()
 endif()
 
-set(_nt_modules Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes SerialBus Mqtt Cast Installer InstallerGui Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml UiTools UiPlugin Designer Test QuickUltralite MaterialSymbols BrandIcons FontAwesome IconPacks)
+set(_nt_modules Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets VirtualKeyboard Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml Quick FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes Grpc SerialBus Mqtt Cast Installer InstallerGui Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml UiTools UiPlugin Designer Test QuickUltralite MaterialSymbols BrandIcons FontAwesome IconPacks)
 if(TARGET Nt6::WaylandCompositor)
     list(APPEND _nt_modules WaylandCompositor)
 endif()
@@ -143,6 +152,10 @@ if(NOT TARGET ntprotobufgen AND TARGET Nt6::protobufgen)
     add_executable(ntprotobufgen ALIAS Nt6::protobufgen)
     add_executable(Nt::protobufgen ALIAS Nt6::protobufgen)
 endif()
+if(NOT TARGET ntgrpcgen AND TARGET Nt6::grpcgen)
+    add_executable(ntgrpcgen ALIAS Nt6::grpcgen)
+    add_executable(Nt::grpcgen ALIAS Nt6::grpcgen)
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/NtMoc.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/NtRcc.cmake")
@@ -163,6 +176,16 @@ if(TARGET ntprotobufgen)
     endif()
     if(NOT TARGET Qt6::qtprotobufgen)
         add_executable(Qt6::qtprotobufgen ALIAS Nt6::protobufgen)
+    endif()
+endif()
+if(TARGET ntgrpcgen)
+    include("${CMAKE_CURRENT_LIST_DIR}/NtGrpc.cmake")
+    # The component of Qt that provides qtgrpcgen and qt_add_grpc().
+    if(NOT TARGET Qt6::GrpcTools)
+        add_library(Qt6::GrpcTools INTERFACE IMPORTED)
+    endif()
+    if(NOT TARGET Qt6::qtgrpcgen)
+        add_executable(Qt6::qtgrpcgen ALIAS Nt6::grpcgen)
     endif()
 endif()
 # The Linguist tools, under the names of Qt's LinguistTools package too.

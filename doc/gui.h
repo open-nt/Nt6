@@ -101,7 +101,7 @@
 
     \section1 Platforms
 
-    Nt GUI has three platforms:
+    Nt GUI has these platforms on Linux:
 
     \list
     \li \c xcb talks to an X11 server, including XWayland on a Wayland desktop.
@@ -111,6 +111,9 @@
     \li \c ssd1322 shows the windows on an OLED panel with an SSD1322 controller,
         connected over SPI, through QSsd1322Display. It is built on Linux unless
         \c NT_USE_SSD1322 is off.
+    \li \c linuxfb and \c eglfs run one application full screen on a device with no window system, through the
+        framebuffer or DRM/KMS, with input from the evdev devices, and \c wayland is a client of a Wayland
+        compositor. See \l{Nt GUI on Embedded Linux}.
     \endlist
 
     The \c ssd1322 platform takes its settings as options after the name, separated by colons:
@@ -139,7 +142,10 @@
 
     The platform is the value of the \c{-platform} command line option, or else of
     the \c QT_QPA_PLATFORM environment variable. Without either, Nt GUI uses
-    \c xcb when \c DISPLAY is set, and \c offscreen otherwise, with a message.
+    \c xcb when \c DISPLAY is set, \c wayland when only \c WAYLAND_DISPLAY is set, then the device's own
+    display (\c eglfs, then \c linuxfb), and \c offscreen otherwise, with a message. On Zephyr it uses
+    \c zephyr, the display that the devicetree chooses; see \l{Nt on Zephyr}. As in Qt, the value can list
+    several platforms separated by semicolons, as in \c{"wayland;xcb"}, and the first one that starts is used.
 
     \section1 Painting Without a Window
 
@@ -228,6 +234,28 @@
     needed when Nt is built, or text has fixed metrics and does not draw. Sizes in points
     are converted to pixels at 96 dots per inch.
 
+    \section2 Right-to-Left Text and Complex Scripts
+
+    A line with Hebrew or Arabic in it is put in visual order by the Unicode bidirectional
+    algorithm: a line that starts with a right-to-left letter reads from the right, numbers
+    stay left to right, and brackets are mirrored. Where HarfBuzz is found next to FreeType
+    when Nt is built (\c{libharfbuzz-dev} on Ubuntu; \c{-DNT_USE_HARFBUZZ=OFF} leaves it out),
+    each run of a line is shaped with it, so Arabic letters join, marks sit over their
+    letters, and the Indic scripts, Thai and the other complex scripts form their conjuncts
+    and ligatures. Drawing, QFontMetrics, QPainterPath::addText() and PDF output all use the
+    shaped glyphs.
+
+    \code
+    painter.drawText(QPoint(10, 30), QString::fromUtf16(u"\u0645\u0631\u062d\u0628\u0627 Nt")); // Arabic, then "Nt" on the left
+    \endcode
+
+    Without HarfBuzz, as on Zephyr, Android, Windows, macOS and the web, lines are still put
+    in visual order and Arabic takes the presentation forms of the font, but marks keep
+    their own positions and the Indic scripts are not shaped. Explicit embeddings,
+    overrides and isolates (U+202A to U+202E, U+2066 to U+2069) are not followed, and the
+    text cursor of a line edit moves through right-to-left text in logical order, measured
+    as if the text were left to right.
+
     \section1 Rich Text
 
     A QTextDocument holds text with formats: paragraphs with their alignment and margins, and parts of
@@ -273,8 +301,8 @@
     \section1 What Is Not There Yet
 
     Windows paint in software unless they render with OpenGL, through EGL (see \l{Using Nt OpenGL}), or with
-    Vulkan in a QVulkanWindow (see \l{Using Nt Vulkan}); there is no Metal, Direct3D or QRhi back end. Text is drawn glyph by glyph, upright, without shaping, kerning or font
-    fallback, so complex scripts and emoji do not display. Widgets and layouts are in \l{Using Nt Widgets}{Nt Widgets}. There is no clipboard,
+    Vulkan in a QVulkanWindow (see \l{Using Nt Vulkan}); there is no Metal, Direct3D or QRhi back end. Text is drawn upright, and colour emoji do not display;
+    complex scripts are shaped only where Nt is built with HarfBuzz (see Drawing Text above). Widgets and layouts are in \l{Using Nt Widgets}{Nt Widgets}. There is no clipboard,
     drag and drop or input methods; a QCursor has one of the standard shapes. The \c xcb platform shows one screen,
     the whole X desktop, and copies the window contents to the server with
     \c PutImage. Each class lists its own limits in its \e Differences from Qt

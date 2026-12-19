@@ -231,6 +231,8 @@ private:
     void restore(const Snapshot &snapshot);
     void notifyUndo();
     void didChange(bool textDidChange, int oldPosition, int oldAnchor);
+    void dropPreedit();
+    void drawPreedit(QPainter *painter) const;
     void setModifiedFlag(bool modified);
     void selectionDidChange(); // emits selectionChanged(), and copyAvailable() if there is a selection now or no more
     int wrapLimit() const;     // the width at which lines wrap
@@ -250,6 +252,9 @@ private:
     int m_lastTypingEnd = -1;
     int m_pressClicks = 0;
     bool m_readOnly = false;
+    QString m_preedit;                 // the text an input method is composing, drawn at the cursor
+    int m_preeditCursor = 0;           // where in it the cursor is drawn
+    bool m_inInputMethodEvent = false; // the text changes for an input method, which needs no reset
     LineWrapMode m_wrap = WidgetWidth;
     bool m_tabChangesFocus = false;
     bool m_undoEnabled = true;

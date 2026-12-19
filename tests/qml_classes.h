@@ -1,14 +1,18 @@
 // MIT License - see LICENSE
 //
 // C++ types for the QML tests: a gauge with properties, a signal and a default list property, and a
-// singleton.
+// singleton; an attached type, a value source and a type with point and rectangle properties.
 #pragma once
 
 #include <QtCore/qobject.h>
+#include <QtCore/qpoint.h>
+#include <QtCore/qrect.h>
 #include <QtCore/qstring.h>
 #include <QtQml/qjsengine.h>
 #include <QtQml/qqml.h>
 #include <QtQml/qqmllist.h>
+#include <QtQml/qqmlproperty.h>
+#include <QtQml/qqmlpropertyvaluesource.h>
 
 class Gauge : public QObject, public QQmlParserStatus {
     Q_OBJECT
@@ -55,6 +59,10 @@ public:
     }
 
     Q_INVOKABLE double doubled() const { return m_value * 2; }
+    // Describes the variant it is given, so a test can see what a QVariant parameter receives.
+    Q_INVOKABLE QString describe(const QVariant &v) const {
+        return QString::fromLatin1(v.metaType().name()) + QLatin1Char(':') + v.toString();
+    }
 
     void classBegin() override { ++begun; }
     void componentComplete() override { completedWithValue = m_value; }
@@ -112,4 +120,89 @@ signals:
 
 private:
     QString m_theme = QStringLiteral("light");
+};
+
+// Attached properties: "Tag.label" on any object.
+class TagAttached : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString label READ label WRITE setLabel NOTIFY labelChanged)
+    Q_PROPERTY(int weight READ weight WRITE setWeight NOTIFY weightChanged)
+public:
+    explicit TagAttached(QObject *parent) : QObject(parent) {}
+    QString label() const { return m_label; }
+    void setLabel(const QString &l) {
+        if (l == m_label)
+            return;
+        m_label = l;
+        emit labelChanged();
+    }
+    int weight() const { return m_weight; }
+    void setWeight(int w) {
+        if (w == m_weight)
+            return;
+        m_weight = w;
+        emit weightChanged();
+    }
+
+signals:
+    void labelChanged() { emitSignal(&TagAttached::labelChanged); }
+    void weightChanged() { emitSignal(&TagAttached::weightChanged); }
+    void pinged(int times) { emitSignal(&TagAttached::pinged, times); }
+
+private:
+    QString m_label;
+    int m_weight = 0;
+};
+
+class Tag : public QObject {
+    Q_OBJECT
+public:
+    static TagAttached *qmlAttachedProperties(QObject *object) { return new TagAttached(object); }
+};
+
+// A value source: "Doubler on value {}" writes twice its factor to the property when complete.
+class Doubler : public QObject, public QQmlPropertyValueSource, public QQmlParserStatus {
+    Q_OBJECT
+    Q_PROPERTY(double factor READ factor WRITE setFactor)
+public:
+    double factor() const { return m_factor; }
+    void setFactor(double f) { m_factor = f; }
+    void setTarget(const QQmlProperty &property) override { m_target = property; }
+    void classBegin() override {}
+    void componentComplete() override { m_target.write(m_factor * 2); }
+
+    QQmlProperty m_target;
+
+private:
+    double m_factor = 1;
+};
+
+// A point and a rectangle, for writing their fields from QML.
+class Shape : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QPointF origin READ origin WRITE setOrigin NOTIFY originChanged)
+    Q_PROPERTY(QRectF bounds READ bounds WRITE setBounds NOTIFY boundsChanged)
+public:
+    QPointF origin() const { return m_origin; }
+    void setOrigin(const QPointF &p) {
+        if (p == m_origin)
+            return;
+        m_origin = p;
+        emit originChanged();
+    }
+    QRectF bounds() const { return m_bounds; }
+    void setBounds(const QRectF &r) {
+        if (r == m_bounds)
+            return;
+        m_bounds = r;
+        emit boundsChanged();
+    }
+
+signals:
+    void originChanged() { emitSignal(&Shape::originChanged); }
+    void boundsChanged() { emitSignal(&Shape::boundsChanged); }
+
+private:
+    QPointF m_origin;
+    QRectF m_bounds;
 };

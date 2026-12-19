@@ -207,6 +207,34 @@ private:
     Qt::MouseButtons m_buttons;
 };
 
+class QHoverEvent : public QInputEvent {
+public:
+    QHoverEvent(Type type, const QPointF &pos, const QPointF &globalPos, const QPointF &oldPos,
+                Qt::KeyboardModifiers modifiers = Qt::NoModifier);
+    QHoverEvent(Type type, const QPointF &pos, const QPointF &oldPos, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
+    ~QHoverEvent() override;
+    /*!
+        \reimp
+    */
+    QHoverEvent *clone() const override { return new QHoverEvent(*this); }
+
+    /*! Returns the position of the mouse in the coordinates of the receiver. */
+    QPointF position() const { return m_pos; }
+    /*! Returns the position of the mouse on the screen. */
+    QPointF globalPosition() const { return m_global; }
+    /*! Returns the previous position of the mouse, in the coordinates of the receiver. */
+    QPointF oldPosF() const { return m_oldPos; }
+    /*! Returns the previous position of the mouse, rounded. */
+    QPoint oldPos() const { return m_oldPos.toPoint(); }
+    /*! Returns the position of the mouse, rounded. */
+    QPoint pos() const { return m_pos.toPoint(); }
+
+private:
+    QPointF m_pos;
+    QPointF m_global;
+    QPointF m_oldPos;
+};
+
 class QWheelEvent : public QInputEvent {
 public:
     QWheelEvent(const QPointF &pos, const QPointF &globalPos, const QPoint &pixelDelta, const QPoint &angleDelta,
@@ -347,7 +375,7 @@ private:
 
 class QFocusEvent : public QEvent {
 public:
-    explicit QFocusEvent(Type type) : QEvent(type) {}
+    explicit QFocusEvent(Type type, Qt::FocusReason reason = Qt::OtherFocusReason) : QEvent(type), m_reason(reason) {}
     ~QFocusEvent() override;
     /*!
         \reimp
@@ -356,6 +384,10 @@ public:
 
     bool gotFocus() const { return type() == FocusIn; }
     bool lostFocus() const { return type() == FocusOut; }
+    Qt::FocusReason reason() const { return m_reason; }
+
+private:
+    Qt::FocusReason m_reason = Qt::OtherFocusReason;
 };
 
 class QEnterEvent : public QEvent {
@@ -599,4 +631,23 @@ private:
     QString m_commit;
     int m_replaceFrom = 0;
     int m_replaceLength = 0;
+};
+
+class QInputMethodQueryEvent : public QEvent {
+public:
+    explicit QInputMethodQueryEvent(Qt::InputMethodQueries queries);
+    ~QInputMethodQueryEvent() override;
+
+    /*! Returns the properties that the input method asks for. */
+    Qt::InputMethodQueries queries() const { return m_queries; }
+    void setValue(Qt::InputMethodQuery query, const QVariant &value);
+    QVariant value(Qt::InputMethodQuery query) const;
+
+private:
+    struct Answer {
+        Qt::InputMethodQuery query;
+        QVariant value;
+    };
+    Qt::InputMethodQueries m_queries;
+    QList<Answer> m_values;
 };

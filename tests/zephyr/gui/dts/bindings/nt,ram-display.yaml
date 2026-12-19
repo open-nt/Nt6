@@ -1,0 +1,6 @@
+# MIT License - see LICENSE
+description: A display held in RAM, which the Nt GUI test reads back
+
+compatible: "nt,ram-display"
+
+include: display-controller.yaml

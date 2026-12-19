@@ -241,4 +241,7 @@ private:
     QString m_inputMask;
     std::vector<MaskChar> m_mask;
     QChar m_blank = QLatin1Char(' ');
+    QString m_preedit;                 // the text an input method is composing, shown at the cursor
+    int m_preeditCursor = 0;           // where in it the cursor is drawn
+    bool m_inInputMethodEvent = false; // the text changes for an input method, which needs no reset
 };

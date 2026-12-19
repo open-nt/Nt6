@@ -5,6 +5,7 @@
 #include <QtCore/qlist.h>
 #include <QtCore/qurl.h>
 #include <QtCore/qvariant.h>
+#include <QtNetwork/qhttp2configuration.h>
 #ifndef QT_NO_SSL
 #include <QtNetwork/qsslconfiguration.h>
 #endif
@@ -90,6 +91,8 @@ public:
     void setTransferTimeout(int timeout);
     std::chrono::milliseconds transferTimeoutAsDuration() const;
     void setTransferTimeout(std::chrono::milliseconds duration = DefaultTransferTimeout);
+    QHttp2Configuration http2Configuration() const;
+    void setHttp2Configuration(const QHttp2Configuration &configuration);
 #ifndef QT_NO_SSL
     QSslConfiguration sslConfiguration() const;
     void setSslConfiguration(const QSslConfiguration &configuration);
@@ -107,6 +110,7 @@ private:
     RedirectPolicy m_policy = NoLessSafeRedirectPolicy;
     int m_maxRedirects = 50;
     int m_timeout = 0;
+    QHttp2Configuration m_http2Configuration;
 #ifndef QT_NO_SSL
     QSslConfiguration m_sslConfiguration = QSslConfiguration::defaultConfiguration();
 #endif

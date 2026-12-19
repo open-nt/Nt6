@@ -184,8 +184,10 @@ void MainWindow::createActions() {
     const std::pair<Qt::ColorScheme, QString> schemes[] = {{Qt::ColorScheme::Unknown, QStringLiteral("&System")},
                                                            {Qt::ColorScheme::Light, QStringLiteral("&Light")},
                                                            {Qt::ColorScheme::Dark, QStringLiteral("&Dark")}};
-    for (const auto &[scheme, name] : schemes) {
-        QAction *action = appearance->addAction(name, this, [this, s = scheme] { setColorScheme(s); });
+    for (const auto &entry : schemes) {
+        // A structured binding cannot be captured before C++20, which the Android build checks.
+        const Qt::ColorScheme scheme = entry.first;
+        QAction *action = appearance->addAction(entry.second, this, [this, scheme] { setColorScheme(scheme); });
         action->setCheckable(true);
         action->setData(schemeKey(scheme));
         m_schemes->addAction(action);

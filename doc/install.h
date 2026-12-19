@@ -360,7 +360,8 @@
 
     The libraries are static, so a program that links \c{Nt6::Network} also needs the OpenSSL
     development package, one that links \c{Nt6::Sql} that of SQLite (\c{libsqlite3-dev}) and, if Nt was built with the \c QPSQL driver, of PostgreSQL (\c{libpq-dev}), and one that links \c{Nt6::Gui} or \c{Nt6::Widgets} needs those of
-    FreeType, fontconfig, libjpeg (optional, for JPEG images) and XCB (\c{libssl-dev libfreetype-dev libfontconfig-dev libjpeg-dev libxcb1-dev} on
+    FreeType, fontconfig, HarfBuzz (if Nt was built with it, to shape complex scripts), libjpeg (optional, for JPEG
+    images) and XCB (\c{libssl-dev libfreetype-dev libfontconfig-dev libharfbuzz-dev libjpeg-dev libxcb1-dev} on
     Ubuntu). One that links \c{Nt6::Multimedia} needs FFmpeg's libraries (\c{libavformat-dev libavcodec-dev
     libavutil-dev libswscale-dev libswresample-dev}) if Nt was built with them: Nt plays video and compressed audio
     in QMediaPlayer through FFmpeg when CMake finds them (\c{-DNT_MULTIMEDIA_FFMPEG=AUTO}, the default; \c ON

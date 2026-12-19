@@ -9,6 +9,7 @@
 #include <QtGui/qcolor.h>
 
 class QPlatformBackingStore;
+class QPlatformInputContext;
 
 // How OpenGL reaches the window system of a platform through EGL.
 struct QEglNativePlatform {
@@ -18,6 +19,7 @@ struct QEglNativePlatform {
     bool windowSurfaces = false; // windows get EGL window surfaces; otherwise each renders into a framebuffer object
     unsigned visualId = 0;       // the native visual of the windows, which the EGL config must match; 0 for any
 };
+class QImage;
 class QPlatformClipboard;
 class QPlatformWindow;
 class QPalette;
@@ -101,15 +103,32 @@ public:
     // swap of buffers does. The EGL library can read events from the connection into the platform's own queue,
     // where no socket notifier sees them; the platform makes sure that they are handled.
     virtual void checkQueuedEvents() {}
+    // Called after eglSwapBuffers() on the EGL window surface of `window`, on the thread that swapped: eglfs puts
+    // the new buffer on the screen here.
+    virtual void windowSurfaceSwapped(QWindow *window) { (void)window; }
+    // Whether the platform shows the frames of OpenGL windows that have no EGL window surface and render into a
+    // framebuffer object (see QEglNativePlatform::windowSurfaces). QOpenGLContext::swapBuffers() then reads each frame
+    // back and passes it to presentOpenGLFrame(), on the thread of the context. The default does neither, so a
+    // platform that only keeps frames for tests (offscreen) pays nothing.
+    virtual bool showsOpenGLFrames() const { return false; }
+    // `frame` is the latest frame of `window`, ARGB32 premultiplied, with the device pixel ratio of the window.
+    virtual void presentOpenGLFrame(QWindow *window, const QImage &frame) {
+        (void)window;
+        (void)frame;
+    }
     // The clipboard of the platform: by default one that keeps the data in the process.
     virtual QPlatformClipboard *clipboard() const;
+    // The input method that QInputMethod forwards to. The default is the one that QT_IM_MODULE names, made the first
+    // time it is asked for (see QtPrivate::createPlatformInputContext()); null if there is none.
+    virtual QPlatformInputContext *inputContext() const;
     // Whether the platform has an input panel (an on-screen keyboard), and shows or hides it. A widget that takes
-    // text input asks for it when it gets the focus, and the panel goes away when the focus moves elsewhere.
-    virtual bool hasInputPanel() const { return false; }
-    virtual void setInputPanelVisible(bool visible) { (void)visible; }
+    // text input asks for it when it gets the focus, and the panel goes away when the focus moves elsewhere. The
+    // default is the panel of inputContext(), if it has one.
+    virtual bool hasInputPanel() const;
+    virtual void setInputPanelVisible(bool visible);
     // What the widget with the focus says it takes (digits, an e-mail address, a password), so that the panel can
     // show the keys for it. Told before the panel is shown, and again when it changes.
-    virtual void setInputMethodHints(Qt::InputMethodHints hints) { (void)hints; }
+    virtual void setInputMethodHints(Qt::InputMethodHints hints);
     // The widest that the platform lets a dialog be, in logical pixels, for one that makes its dialogs fit a small
     // screen; 0 for a platform that leaves them as they are.
     virtual int maximumDialogWidth() const { return 0; }
@@ -119,11 +138,7 @@ public:
     // For a panel that covers part of the screen: how short the contents of `window` can be, and where in it, in its
     // coordinates, the item is that takes the text (null when none has the focus). Told when the focus moves, before
     // the panel is shown, and again when the window is resized.
-    virtual void setInputItem(QWindow *window, int minimumHeight, const QRect &item) {
-        (void)window;
-        (void)minimumHeight;
-        (void)item;
-    }
+    virtual void setInputItem(QWindow *window, int minimumHeight, const QRect &item);
     // The instance extension that Vulkan surfaces of the platform's windows need ("VK_KHR_xcb_surface"); null when the
     // platform cannot present with Vulkan.
     virtual const char *vulkanSurfaceExtension() const { return nullptr; }

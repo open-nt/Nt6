@@ -6,20 +6,29 @@
 #include "qcoreapplication_p.h"
 #include "qfont_p.h"
 #include "qicon_p.h"
+#include "qpa/qplatforminputcontext_p.h"
 #include "qpa/qplatformintegration_p.h"
 #include "qpa/qplatformwindow_p.h"
 #include "qpa/qplatformscreen_p.h"
 #include "qwindow_p.h"
 
 #include <QtCore/qdebug.h>
+#include <QtCore/qpointer.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qscreen.h>
 #include <QtGui/qstylehints.h>
 #include <QtGui/qwindow.h>
 
+#include <QtCore/qfileinfo.h>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#if defined(__linux__) && !defined(__ZEPHYR__)
+#include <fcntl.h>
+#include <linux/kd.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#endif
 
 /*!
     \module NtGui
@@ -52,6 +61,9 @@ struct GuiState {
     QList<QCursor> overrideCursors; // the last one is the one that shows
     QString platformName;
     QStyleHints *styleHints = nullptr;
+    std::unique_ptr<QPlatformInputContext> inputContext; // the default one, see GuiAccess::defaultInputContext()
+    bool inputContextMade = false;
+    QPointer<QObject> focusObject; // what GuiAccess::focusObjectChanged() last told
 };
 
 GuiState *g_state = nullptr;
@@ -64,10 +76,29 @@ bool envSet(const char *name) {
     return v && *v;
 }
 
+#if defined(__linux__) && !defined(__ZEPHYR__)
+// True when the foreground virtual console shows text, so that no display server is drawing on the screen and the
+// framebuffer is free to take; false also when the console cannot be read.
+bool consoleIsFree() {
+    const int fd = ::open("/dev/tty0", O_RDONLY | O_CLOEXEC | O_NOCTTY);
+    if (fd < 0)
+        return false;
+    int mode = -1;
+    const bool text = ioctl(fd, KDGETMODE, &mode) == 0 && mode == KD_TEXT;
+    ::close(fd);
+    return text;
+}
+#elif !defined(__ZEPHYR__)
+bool consoleIsFree() { return false; }
+#endif
+
 QString chooseDefaultPlatform() {
     const QStringList names = QtPrivate::availablePlatforms();
     if (names.contains(QString::fromLatin1("android")))
         return QString::fromLatin1("android");
+    // Zephyr: the display of the devicetree, if it chooses one.
+    if (names.contains(QString::fromLatin1("zephyr")))
+        return QString::fromLatin1("zephyr");
     if (names.contains(QString::fromLatin1("windows")))
         return QString::fromLatin1("windows");
     if (names.contains(QString::fromLatin1("cocoa")))
@@ -77,9 +108,27 @@ QString chooseDefaultPlatform() {
     const bool haveDisplay = envSet("DISPLAY");
     if (haveDisplay && names.contains(QString::fromLatin1("xcb")))
         return QString::fromLatin1("xcb");
-    if (!haveDisplay)
-        std::fputs("Nt GUI: no display found (DISPLAY is not set); using the offscreen platform\n", stderr);
+#ifdef __ZEPHYR__
+    std::fputs("Nt GUI: the devicetree chooses no display (zephyr,display); using the offscreen platform\n", stderr);
     return QString::fromLatin1("offscreen");
+#else
+    // A Wayland session without XWayland: wayland, or offscreen if the compositor cannot be reached.
+    if (envSet("WAYLAND_DISPLAY") && names.contains(QString::fromLatin1("wayland")))
+        return QString::fromLatin1("wayland;offscreen");
+    // No window system: the device's own display. eglfs where there is a DRM device (without EGL or GBM it still
+    // shows the windows through DRM, drawn in memory), linuxfb where there is only a framebuffer and its console
+    // shows text (no display server has it), then offscreen. eglfs refuses a DRM device that a display server holds.
+    QString platforms;
+    bool drm = envSet("QT_QPA_EGLFS_KMS_CONFIG");
+    for (int i = 0; i < 8 && !drm; ++i)
+        drm = QFileInfo::exists(QStringLiteral("/dev/dri/card%1").arg(i));
+    if (drm && names.contains(QString::fromLatin1("eglfs")))
+        platforms += QStringLiteral("eglfs;");
+    if (names.contains(QString::fromLatin1("linuxfb")) && QFileInfo::exists(QStringLiteral("/dev/fb0")) &&
+        consoleIsFree())
+        platforms += QStringLiteral("linuxfb;");
+    return platforms + QStringLiteral("offscreen");
+#endif
 }
 
 } // namespace
@@ -104,8 +153,12 @@ QString chooseDefaultPlatform() {
 
     The platform is chosen from the \c{-platform} command line option, then from
     the \c QT_QPA_PLATFORM environment variable, and otherwise it is \c windows on Windows,
-    \c wasm in a browser (see \l{Nt on the Web}), \c xcb if \c DISPLAY is set and \c offscreen if not. An unknown or unavailable platform
-    aborts the program, as in Qt.
+    \c wasm in a browser (see \l{Nt on the Web}), \c xcb if \c DISPLAY is set, \c wayland (then \c offscreen) if only
+    \c WAYLAND_DISPLAY is set. With neither, on Linux it is \c eglfs when there is a DRM device, then \c linuxfb when
+    there is a framebuffer whose console no display server holds, and \c offscreen when neither starts (see
+    \l{Nt GUI on Embedded Linux}). On Zephyr it is \c zephyr when the devicetree chooses a display (see \l{Nt on Zephyr}).
+    A value may list platforms separated by semicolons,
+    tried in turn, as in Qt. An unknown or unavailable platform aborts the program, as in Qt.
 
     The options that QGuiApplication reads are taken out of \c argc and \c argv, and so out of arguments(), as in
     Qt: a program that parses its command line, with QCommandLineParser for one, does not see them. \c{-reverse}
@@ -119,8 +172,9 @@ QString chooseDefaultPlatform() {
     \c{-qwindowgeometry}, \c{-qwindowicon}, \c{-session}, \c{-testability} and \c{-qmljsdebugger=}) are only
     taken out of the command line. Nt also reads \c{-platform=name}, and leaves the arguments after \c{--} alone, where Qt takes its options
     from them too.
-    Platform options after a colon are read by the \c ssd1322 platform and ignored by the others
-    (\c{xcb:foo}). There are no platform plugins:
+    Platform options after a colon are read by the \c ssd1322 and \c linuxfb platforms and ignored by the others
+    (\c{xcb:foo}); \c eglfs takes its settings from environment variables, as in Qt (see
+    \l{Nt GUI on Embedded Linux}). There are no platform plugins:
     the platforms are built in. \c qApp is not redefined by Nt GUI; use \c qGuiApp.
     \enddifferences
 
@@ -154,23 +208,38 @@ QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc
         if (env)
             name = QString::fromLocal8Bit(env);
     }
-    if (name.isEmpty())
+    const bool chosenByDefault = name.isEmpty();
+    if (chosenByDefault)
         name = chooseDefaultPlatform();
-    QString options;
-    const qsizetype colon = name.indexOf(QChar(':'));
-    if (colon >= 0) {
-        options = name.mid(colon + 1);
-        name = name.left(colon);
-    }
-    g_state->platformName = name.toLower();
     g_state->styleHints = new QStyleHints;
-    g_state->integration.reset(QtPrivate::createPlatformIntegration(g_state->platformName, argc, argv, options));
+    // As in Qt, the name may list platforms to try in turn ("wayland;xcb"); each may have options after a colon.
+    const QStringList candidates = name.split(QChar(';'), Qt::SkipEmptyParts);
+    for (const QString &candidate : candidates) {
+        QString key = candidate.trimmed();
+        QString options;
+        const qsizetype colon = key.indexOf(QChar(':'));
+        if (colon >= 0) {
+            options = key.mid(colon + 1);
+            key = key.left(colon);
+        }
+        g_state->platformName = key.toLower();
+        g_state->integration.reset(QtPrivate::createPlatformIntegration(g_state->platformName, argc, argv, options));
+        if (g_state->integration)
+            break;
+    }
     if (!g_state->integration) {
         std::fprintf(stderr, "Nt GUI: could not start the platform \"%s\". Available platforms: %s\n",
                      name.toUtf8().constData(),
                      QtPrivate::availablePlatforms().join(QString::fromLatin1(", ")).toUtf8().constData());
         std::abort();
     }
+#ifndef __ZEPHYR__
+    // On Zephyr, chooseDefaultPlatform() has already said why.
+    if (chosenByDefault && g_state->platformName == QLatin1String("offscreen"))
+        std::fputs("Nt GUI: no display found (no DISPLAY or WAYLAND_DISPLAY, and no display device to take); using the "
+                   "offscreen platform\n",
+                   stderr);
+#endif
     g_state->integration->initialize();
     QtPrivate::GuiAccess::setPlatformColorScheme(g_state->integration->colorScheme());
     QtPrivate::GuiAccess::applyDesktopSettings();
@@ -245,6 +314,19 @@ QList<QWindow *> QGuiApplication::topLevelWindows() {
     Returns the window that has the keyboard focus, or \c nullptr.
 */
 QWindow *QGuiApplication::focusWindow() { return g_state ? g_state->focus : nullptr; }
+
+/*!
+    \since 5.0
+
+    Returns the object that takes the keyboard input, which an input method sends its events to: the
+    QWindow::focusObject() of focusWindow(), such as the widget with the focus. \c nullptr if no window has the focus.
+
+    \sa focusObjectChanged()
+*/
+QObject *QGuiApplication::focusObject() {
+    QWindow *window = focusWindow();
+    return window ? window->focusObject() : nullptr;
+}
 
 /*!
     Returns the modifier keys that were down at the last key or mouse event.
@@ -575,8 +657,10 @@ void GuiAccess::unregisterWindow(QWindow *window) {
     if (!g_state)
         return;
     g_state->windows.removeAll(window);
-    if (g_state->focus == window)
+    if (g_state->focus == window) {
         g_state->focus = nullptr;
+        focusObjectChanged();
+    }
 }
 
 void GuiAccess::maybeQuitOnLastWindowClosed(QWindow *closed) {
@@ -612,6 +696,7 @@ bool GuiAccess::inputWindowActivated(QWindow *window) {
         QCoreApplication::sendEvent(window, &in);
     }
     emit g_app->focusWindowChanged(window);
+    focusObjectChanged();
     return true;
 }
 
@@ -711,7 +796,43 @@ QString withoutMnemonics(const QString &text) {
     return plain;
 }
 
-void GuiAccess::setFocusWindow(QWindow *window) { g_state->focus = window; }
+void GuiAccess::setFocusWindow(QWindow *window) {
+    g_state->focus = window;
+    focusObjectChanged();
+}
+
+QPlatformInputContext *GuiAccess::inputContext() {
+    QPlatformIntegration *platform = integration();
+    return platform ? platform->inputContext() : nullptr;
+}
+
+QPlatformInputContext *GuiAccess::defaultInputContext() {
+    if (!g_state)
+        return nullptr;
+    if (!g_state->inputContextMade) {
+        g_state->inputContextMade = true; // once, even if there is none, and not again while it is being made
+        QString key = qEnvironmentVariable("QT_IM_MODULE");
+#ifdef __ZEPHYR__
+        // A Zephyr device has no environment to set: with Nt Virtual Keyboard linked in, it is the input method.
+        if (!qEnvironmentVariableIsSet("QT_IM_MODULE"))
+            key = QStringLiteral("qtvirtualkeyboard");
+#endif
+        g_state->inputContext.reset(createPlatformInputContext(key));
+    }
+    return g_state->inputContext.get();
+}
+
+void GuiAccess::focusObjectChanged() {
+    if (!g_state || !g_app)
+        return;
+    QObject *now = QGuiApplication::focusObject();
+    if (now == g_state->focusObject)
+        return;
+    g_state->focusObject = now;
+    if (QPlatformInputContext *context = inputContext())
+        context->setFocusObject(now);
+    emit g_app->focusObjectChanged(now);
+}
 
 void GuiAccess::setInput(Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers) {
     g_state->buttons = buttons;
@@ -736,6 +857,8 @@ void GuiAccess::applyCursor(QWindow *window) {
 void GuiAccess::shutdown() {
     if (!g_state)
         return;
+    // The input method goes first: it can have windows of its own, such as the panel of a virtual keyboard.
+    g_state->inputContext.reset();
     const QList<QScreen *> screens = g_state->screens;
     for (QScreen *s : screens)
         removeScreen(s->m_platform);

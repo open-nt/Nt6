@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include "qpa/qplatformbackingstore_p.h"
+#include "qpa/qplatforminputcontext_p.h"
 
 #include "qwindow_p.h"
 #include "qpa/qplatformintegration_p.h"
@@ -12,6 +13,18 @@
 #endif
 #ifdef NT_HAVE_SSD1322
 #include "platforms/ssd1322/qssd1322integration_p.h"
+#endif
+#ifdef NT_HAVE_LINUXFB
+#include "platforms/linuxfb/qlinuxfbintegration_p.h"
+#endif
+#ifdef NT_HAVE_EGLFS
+#include "platforms/eglfs/qeglfsintegration_p.h"
+#endif
+#ifdef NT_HAVE_WAYLAND_CLIENT
+#include "platforms/wayland/qwaylandclientintegration_p.h"
+#endif
+#ifdef NT_HAVE_ZEPHYR_DISPLAY
+#include "platforms/zephyr/qzephyrintegration_p.h"
 #endif
 #ifdef __ANDROID__
 #include "platforms/android/qandroidintegration_p.h"
@@ -41,6 +54,30 @@ QPlatformBackingStore::~QPlatformBackingStore() = default;
 QPlatformIntegration::~QPlatformIntegration() = default;
 
 QPoint QPlatformIntegration::cursorPosition() const { return QtPrivate::GuiAccess::cursorPosition(); }
+
+QPlatformInputContext *QPlatformIntegration::inputContext() const {
+    return QtPrivate::GuiAccess::defaultInputContext();
+}
+
+bool QPlatformIntegration::hasInputPanel() const {
+    const QPlatformInputContext *context = inputContext();
+    return context && context->hasInputPanel();
+}
+
+void QPlatformIntegration::setInputPanelVisible(bool visible) {
+    if (QPlatformInputContext *context = inputContext())
+        visible ? context->showInputPanel() : context->hideInputPanel();
+}
+
+void QPlatformIntegration::setInputMethodHints(Qt::InputMethodHints hints) {
+    if (QPlatformInputContext *context = inputContext())
+        context->setInputMethodHints(hints);
+}
+
+void QPlatformIntegration::setInputItem(QWindow *window, int minimumHeight, const QRect &item) {
+    if (QPlatformInputContext *context = inputContext())
+        context->setInputItem(window, minimumHeight, item);
+}
 
 void QPlatformIntegration::setCursorPosition(const QPoint &pos) { QtPrivate::GuiAccess::setCursorPosition(pos); }
 
@@ -102,8 +139,21 @@ QStringList availablePlatforms() {
 #ifdef NT_HAVE_XCB
     names.append(QString::fromLatin1("xcb"));
 #endif
+#ifdef NT_HAVE_ZEPHYR_DISPLAY
+    if (QZephyrIntegration::hasDisplay())
+        names.append(QString::fromLatin1("zephyr"));
+#endif
 #ifdef __ANDROID__
     names.append(QString::fromLatin1("android"));
+#endif
+#ifdef NT_HAVE_WAYLAND_CLIENT
+    names.append(QString::fromLatin1("wayland"));
+#endif
+#ifdef NT_HAVE_EGLFS
+    names.append(QString::fromLatin1("eglfs"));
+#endif
+#ifdef NT_HAVE_LINUXFB
+    names.append(QString::fromLatin1("linuxfb"));
 #endif
 #ifdef NT_HAVE_SSD1322
     names.append(QString::fromLatin1("ssd1322"));
@@ -134,6 +184,23 @@ QPlatformIntegration *createPlatformIntegration(const QString &name, int &argc, 
 #ifdef NT_HAVE_SSD1322
     if (key == QString::fromLatin1("ssd1322"))
         return QSsd1322Integration::create(options);
+#endif
+#ifdef NT_HAVE_LINUXFB
+    if (key == QString::fromLatin1("linuxfb"))
+        return QLinuxFbIntegration::create(options);
+#endif
+#ifdef NT_HAVE_EGLFS
+    if (key == QString::fromLatin1("eglfs"))
+        return QEglFsIntegration::create(options);
+#endif
+#ifdef NT_HAVE_WAYLAND_CLIENT
+    // Qt's wayland-egl is the same platform: OpenGL there goes through the same windows.
+    if (key == QString::fromLatin1("wayland") || key == QString::fromLatin1("wayland-egl"))
+        return QtWaylandClientPrivate::Integration::create(options.split(QChar(','), Qt::SkipEmptyParts));
+#endif
+#ifdef NT_HAVE_ZEPHYR_DISPLAY
+    if (key == QString::fromLatin1("zephyr"))
+        return QZephyrIntegration::create();
 #endif
 #ifdef __ANDROID__
     if (key == QString::fromLatin1("android"))

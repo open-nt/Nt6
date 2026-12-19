@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include "qpa/qwindowsysteminterface_p.h"
 
+#include "qpa/qplatforminputcontext_p.h"
 #include "qwindow_p.h"
 #include "qshortcut_p.h"
 
@@ -178,10 +179,16 @@ bool QWindowSystemInterface::handleExtendedKeyEvent(QWindow *window, QEvent::Typ
                                                     quint32 nativeVirtualKey, quint32 nativeModifiers,
                                                     const QString &text, bool autorep) {
     QtPrivate::GuiAccess::setInput(QGuiApplication::mouseButtons(), modifiers);
+    QKeyEvent event(type, key, modifiers, nativeScanCode, nativeVirtualKey, nativeModifiers, text, autorep);
+    // An input method that composes text from typed keys (Korean) sees them first, for the object that takes text.
+    if (window && window == QGuiApplication::focusWindow()) {
+        QPlatformInputContext *context = QtPrivate::GuiAccess::inputContext();
+        if (context && context->inputMethodAccepted() && context->filterEvent(&event))
+            return true;
+    }
     // A QShortcut takes the key press before the window sees it.
     if (type == QEvent::KeyPress && QtPrivate::tryShortcut(window, key, modifiers, autorep))
         return true;
-    QKeyEvent event(type, key, modifiers, nativeScanCode, nativeVirtualKey, nativeModifiers, text, autorep);
     // An event filter that keeps the key took it; otherwise the window says whether a widget accepted it.
     const bool delivered = QCoreApplication::sendEvent(window, &event);
     return delivered && event.isAccepted();

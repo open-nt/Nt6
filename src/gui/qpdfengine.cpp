@@ -580,12 +580,17 @@ void PdfEngine::drawAlphaMask(const QPoint &topLeft, const uchar *mask, int widt
     drawImage(QRect(topLeft, QSize(width, height)), image, QRect());
 }
 
-std::string PdfEngine::glyphObject(QFontEngine &font, char32_t codePoint) {
-    const auto key = std::make_pair(static_cast<const QFontEngine *>(&font), codePoint);
+std::string PdfEngine::glyphObject(QFontEngine &font, char32_t codePoint, int index) {
+    // Glyph indices are kept apart from code points, which end at U+10FFFF.
+    const char32_t glyphKey = index >= 0 ? 0x80000000u | static_cast<char32_t>(index) : codePoint;
+    const auto key = std::make_pair(static_cast<const QFontEngine *>(&font), glyphKey);
     auto it = m_glyphs.find(key);
     if (it == m_glyphs.end()) {
         QPainterPath outline;
-        font.addOutline(codePoint, 0.0, 0.0, &outline);
+        if (index >= 0)
+            font.addOutlineByIndex(static_cast<unsigned>(index), 0.0, 0.0, &outline);
+        else
+            font.addOutline(codePoint, 0.0, 0.0, &outline);
         int id = 0;
         if (!outline.isEmpty()) {
             const QRectF box = outline.boundingRect().adjusted(-1, -1, 1, 1);
@@ -605,7 +610,7 @@ void PdfEngine::drawGlyphs(QFontEngine &font, const std::vector<PdfGlyph> &glyph
         return;
     m_content += rgb(color) + " rg\n";
     for (const PdfGlyph &g : glyphs) {
-        const std::string name = glyphObject(font, g.codePoint);
+        const std::string name = glyphObject(g.engine ? *g.engine : font, g.codePoint, g.index);
         if (!name.empty())
             m_content += "q 1 0 0 1 " + num(g.origin.x()) + " " + num(g.origin.y()) + " cm " + name + " Do Q\n";
     }

@@ -10,6 +10,7 @@ struct QOpenGLExtraFunctionsPrivate;
 struct QOpenGLFunctionsPrivate;
 class QPaintDeviceWindow;
 class QPlatformWindow;
+class QPlatformInputContext;
 class QPlatformIntegration;
 class QPlatformScreen;
 
@@ -47,6 +48,13 @@ struct GuiAccess {
     // applicationStateChanged() and an ApplicationStateChange event are sent if it changed.
     static void setApplicationState(Qt::ApplicationState state);
     static void setFocusWindow(QWindow *window);
+    // The input method of the platform (QPlatformIntegration::inputContext()), or null.
+    static QPlatformInputContext *inputContext();
+    // The input method that QT_IM_MODULE names, made the first time that it is asked for; null if there is none.
+    static QPlatformInputContext *defaultInputContext();
+    // Called when the focus window, or the object with the focus in it, may have changed: emits
+    // QGuiApplication::focusObjectChanged() and tells the input method if QGuiApplication::focusObject() did.
+    static void focusObjectChanged();
     static void setInput(Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers);
     // The last position of the mouse that the platform reported, or that was set.
     static void setCursorPosition(const QPoint &pos);

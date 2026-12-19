@@ -7,6 +7,9 @@
 // An object is made, then its declared properties, signals and functions are added, then its children
 // are made. Bindings and values are set when the whole tree exists, so that ids can be used anywhere;
 // then the objects are completed.
+#include <QtQml/qqmlproperty.h>
+#include <QtQml/qqmlpropertyvaluesource.h>
+
 #include "qqmlengine_p.h"
 #include "qqmltypes_p.h"
 
@@ -120,6 +123,10 @@ QString lowerFirst(const QString &s) { return s.isEmpty() ? s : s.at(0).toLower(
 
 bool isHandlerName(const QString &name) {
     return name.size() > 2 && name.startsWith(QLatin1String("on")) && name.at(2).isUpper();
+}
+
+bool isComponentNode(const QmlObjectNode *node) {
+    return node->typeName == QLatin1String("Component") || node->typeName == QLatin1String("QtQml.Component");
 }
 
 } // namespace
@@ -553,17 +560,10 @@ QObject *Creator::instantiate(const QmlObjectNode *node, QQmlContext *context, Q
     QObject *o = nullptr;
     if (type.isComponent) {
         // "Component { Item {} }": a component that makes its one object later, in this context.
-        auto *c = new QQmlComponent(m_engine);
         const QmlObjectNode *body = node->children.empty() ? nullptr : node->children.front();
         if (node->children.size() > 1)
             fail(node->line, QStringLiteral("a Component holds a single object"));
-        c->m_program = m_doc.program;
-        c->m_root = body;
-        c->m_url = m_doc.url;
-        c->m_creationContext = context;
-        c->setStatus(body ? QQmlComponent::Ready : QQmlComponent::Error);
-        o = c;
-        QQmlEngine::setContextForObject(o, context);
+        o = implicitComponent(body, context);
     } else if (type.cpp) {
         if (!type.cpp->create) {
             fail(node->line, QStringLiteral("%1 cannot be made: %2").arg(node->typeName, type.cpp->noCreationReason));
@@ -630,16 +630,46 @@ QObject *Creator::instantiate(const QmlObjectNode *node, QQmlContext *context, Q
     return o;
 }
 
-void Creator::addToDefault(QObject *parent, QObject *child, int line) {
-    Runtime *rt = m_data->rt;
-    ObjectData *d = m_data->objects.value(parent);
+QQmlComponent *Creator::implicitComponent(const QmlObjectNode *node, QQmlContext *context) {
+    auto *c = new QQmlComponent(m_engine);
+    c->m_program = m_doc.program;
+    c->m_root = node;
+    c->m_url = m_doc.url;
+    c->m_creationContext = context;
+    c->setStatus(node ? QQmlComponent::Ready : QQmlComponent::Error);
+    QQmlEngine::setContextForObject(c, context);
+    return c;
+}
+
+QString Creator::defaultPropertyName(QObject *object) const {
+    const ObjectData *d = m_data->objects.value(object);
     QString name = d ? d->defaultProperty : QString();
     if (name.isEmpty()) {
-        const QMetaObject *mo = parent->metaObject();
+        const QMetaObject *mo = object->metaObject();
         const int i = mo->indexOfClassInfo("DefaultProperty");
         if (i >= 0)
             name = QString::fromLatin1(mo->classInfo(i).value());
     }
+    return name;
+}
+
+bool Creator::takesComponent(QObject *object, const QString &name) const {
+    if (name.isEmpty())
+        return false;
+    if (ObjectData *d = m_data->objects.value(object); d && d->property(name))
+        return d->property(name)->type == QLatin1String("Component");
+    const QMetaObject *mo = object->metaObject();
+    const int index = mo->indexOfProperty(name.toUtf8().constData());
+    if (index < 0)
+        return false;
+    const QMetaObject *target = mo->property(index).metaType().metaObject();
+    return target && target->inherits(&QQmlComponent::staticMetaObject);
+}
+
+void Creator::addToDefault(QObject *parent, QObject *child, int line) {
+    Runtime *rt = m_data->rt;
+    ObjectData *d = m_data->objects.value(parent);
+    const QString name = defaultPropertyName(parent);
     if (!child->parent())
         child->setParent(parent);
     if (name.isEmpty())
@@ -750,8 +780,13 @@ void Creator::applyMembers(QObject *o, const QmlObjectNode *node, QQmlContext *c
     }
     if (connections)
         connections->location = location(node->line);
-    for (const QmlObjectNode *child : node->children)
-        instantiate(child, context, o, &root);
+    const bool defaultTakesComponent = !node->children.empty() && takesComponent(o, defaultPropertyName(o));
+    for (const QmlObjectNode *child : node->children) {
+        if (defaultTakesComponent && !isComponentNode(child))
+            addToDefault(o, implicitComponent(child, context), child->line);
+        else
+            instantiate(child, context, o, &root);
+    }
     for (const QmlBinding *b : node->bindings)
         applyBinding(o, b, context, scope, root);
 }
@@ -819,14 +854,15 @@ void Creator::applyBinding(QObject *o, const QmlBinding *b, QQmlContext *context
     }
     const qsizetype dot = name.indexOf(u'.');
     if (dot > 0 && name.at(0).isUpper()) {
-        m_data->warn(location(b->line), QStringLiteral("attached properties are not supported yet: %1").arg(name));
+        applyAttached(o, b, context, scope, root);
         return;
     }
     if (b->onAssignment) {
-        m_data->warn(location(b->line),
-                     QStringLiteral("\"%1 on %2\" is not supported yet; it is ignored").arg(b->object->typeName, name));
+        applyOnAssignment(o, b, context, root);
         return;
     }
+    if (applyCustom(o, b, scope))
+        return;
     const QString last = name.mid(name.lastIndexOf(u'.') + 1);
     if (isHandlerName(last) && !d->property(last) && o->metaObject()->indexOfProperty(last.toUtf8().constData()) < 0) {
         Handler h;
@@ -862,7 +898,9 @@ void Creator::applyBinding(QObject *o, const QmlBinding *b, QQmlContext *context
     }
     QPointer<QObject> target = o;
     if (b->object) {
-        QObject *child = instantiate(b->object, context, nullptr, &root);
+        QObject *child = takesComponent(o, name) && !isComponentNode(b->object)
+                             ? implicitComponent(b->object, context)
+                             : instantiate(b->object, context, nullptr, &root);
         if (!child)
             return;
         if (!child->parent())
@@ -912,6 +950,84 @@ void Creator::applyBinding(QObject *o, const QmlBinding *b, QQmlContext *context
                                     binding->location = where;
                                     m_data->setBinding(target.data(), name, binding);
                                 }});
+}
+
+bool Creator::applyAttached(QObject *o, const QmlBinding *b, QQmlContext *context, Env *scope, QObject *root) {
+    // "Keys.onPressed: ...", "Layout.fillWidth: true": the binding goes to the object that the type attaches.
+    const QString &name = b->name;
+    const qsizetype dot = name.indexOf(u'.');
+    const QString head = name.left(dot);
+    if (!m_imports) {
+        m_imports = std::make_shared<Imports>(m_data, m_doc);
+        m_imports->prepare(&errors);
+    }
+    const Imports::Type t = m_imports->resolve(head);
+    const QMetaObject *mo = t.cpp ? t.cpp->metaObject : nullptr;
+    if (!mo || !hasAttached(mo)) {
+        fail(b->line, QStringLiteral("%1 has no attached properties: %2").arg(head, name));
+        return false;
+    }
+    QObject *attached = QtQmlPrivate::attachedPropertiesObject(o, mo, true);
+    if (!attached) {
+        fail(b->line, QStringLiteral("%1 cannot be attached to %2").arg(head, typeName(o)));
+        return false;
+    }
+    m_attachedBindings.push_back(*b);
+    QmlBinding &copy = m_attachedBindings.back();
+    copy.name = name.mid(dot + 1);
+    applyBinding(attached, &copy, context, scope, root);
+    return true;
+}
+
+void Creator::applyOnAssignment(QObject *o, const QmlBinding *b, QQmlContext *context, QObject *root) {
+    // "NumberAnimation on x {}" sets a value source on the property; "Behavior on x {}" an interceptor.
+    QObject *child = instantiate(b->object, context, nullptr, &root);
+    if (!child)
+        return;
+    if (!child->parent())
+        child->setParent(o);
+    const QQmlProperty property(o, b->name);
+    if (!property.isProperty()) {
+        fail(b->line, QStringLiteral("%1 has no property \"%2\"").arg(typeName(o), b->name));
+        return;
+    }
+    if (auto *interceptor = dynamic_cast<PropertyInterceptor *>(child)) {
+        interceptor->setTarget(property);
+        m_data->addInterceptor(property.object(), property.name(), interceptor);
+        // The engine may go first, so it is looked up when the interceptor goes.
+        QPointer<QQmlEngine> engine = m_engine;
+        QObject::connect(child, &QObject::destroyed, [engine, interceptor] {
+            if (EngineData *data = EngineData::of(engine.data()))
+                data->removeInterceptor(interceptor);
+        });
+        return;
+    }
+    if (auto *source = dynamic_cast<QQmlPropertyValueSource *>(child)) {
+        source->setTarget(property);
+        return;
+    }
+    fail(b->line, QStringLiteral("%1 cannot be put on a property with \"on\"").arg(b->object->typeName));
+}
+
+bool Creator::applyCustom(QObject *o, const QmlBinding *b, Env *scope) {
+    // Types such as PropertyChanges take bindings to names that are not their own properties.
+    auto *custom = dynamic_cast<CustomBindings *>(o);
+    if (!custom || b->object || !b->objects.empty())
+        return false;
+    const QString &name = b->name;
+    const QString head = name.left(name.indexOf(u'.'));
+    ObjectData *d = m_data->data(o, true);
+    if (d->property(head) || o->metaObject()->indexOfProperty(head.toUtf8().constData()) >= 0)
+        return false;
+    Runtime *rt = m_data->rt;
+    Value constant;
+    Function *fn = nullptr;
+    if (!(b->expression && constantValue(b->expression, &constant))) {
+        fn = QtJSPrivate::makeClosure(*rt, b->function, m_doc.program, scope);
+        d->retained.push_back(Value::object(fn));
+    }
+    custom->setCustomBinding(name, constant, fn, location(b->line));
+    return true;
 }
 
 void Creator::complete() {

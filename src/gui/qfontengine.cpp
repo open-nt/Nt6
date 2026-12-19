@@ -3,7 +3,7 @@
 #include "qopentypekerning_p.h"
 
 #ifdef NT_HAVE_FREETYPE
-#if !defined(__ANDROID__) && !defined(_WIN32) && !defined(__EMSCRIPTEN__) && !defined(__APPLE__)
+#if !defined(__ANDROID__) && !defined(_WIN32) && !defined(__EMSCRIPTEN__) && !defined(__APPLE__) && !defined(__ZEPHYR__)
 #define NT_HAVE_FONTCONFIG 1
 #include <fontconfig/fontconfig.h>
 #endif
@@ -12,6 +12,10 @@
 #include FT_OUTLINE_H
 #include FT_TRUETYPE_TABLES_H
 #include FT_TRUETYPE_TAGS_H
+#ifdef NT_HAVE_HARFBUZZ
+#include <hb-ft.h>
+#include <hb.h>
+#endif
 #endif
 
 #include <QtGui/qpainterpath.h>
@@ -19,12 +23,16 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <tuple>
 #include <vector>
 #ifndef NT_HAVE_FONTCONFIG
 #include <dirent.h>
+#endif
+#if defined(__ZEPHYR__) && defined(NT_HAVE_FREETYPE)
+#include "platforms/zephyr/qzephyrfonts_p.h"
 #endif
 
 namespace {
@@ -130,9 +138,30 @@ const AppFont *findAppFont(const QStringList &families, const QFont &font) {
     return nullptr;
 }
 
+#ifdef __ZEPHYR__
+// The fonts that the build embeds (CONFIG_NT_GUI_FONTS) have the paths ":embedded/<number>/<file name>", and are read
+// from the program's memory.
+constexpr char kEmbeddedPrefix[] = ":embedded/";
+#endif
+
+// FT_New_Face(), which also opens the fonts embedded on Zephyr.
+FT_Error newFace(FT_Library lib, const std::string &path, FT_Long index, FT_Face *face) {
+#ifdef __ZEPHYR__
+    if (path.rfind(kEmbeddedPrefix, 0) == 0) {
+        const int number = std::atoi(path.c_str() + sizeof(kEmbeddedPrefix) - 1);
+        if (number < 0 || number >= QtZephyrPrivate::embeddedFontCount)
+            return FT_Err_Cannot_Open_Resource;
+        const QtZephyrPrivate::EmbeddedFont &font = QtZephyrPrivate::embeddedFonts[number];
+        return FT_New_Memory_Face(lib, font.data, static_cast<FT_Long>(font.size), index, face);
+    }
+#endif
+    return FT_New_Face(lib, path.c_str(), index, face);
+}
+
 #ifndef NT_HAVE_FONTCONFIG
-// Without fontconfig (Android, macOS, Windows and the web), the fonts of the system are the files in its font directories. On
-// the web these are the fonts that Nt GUI embeds into the program, at /fonts (see third_party/noto-sans).
+// Without fontconfig (Android, macOS, Windows, Zephyr and the web), the fonts of the system are the files in its font
+// directories. On the web these are the fonts that Nt GUI embeds into the program, at /fonts (see third_party/noto-sans);
+// on Zephyr the fonts that the build embeds, and those in the fonts directory of the home path (CONFIG_NT_HOME_PATH).
 struct SystemFont {
     QString family;
     std::string path;
@@ -170,6 +199,10 @@ const std::vector<SystemFont> &systemFonts() {
             dirs.push_back(std::string(local) + "/Microsoft/Windows/Fonts");
 #elif defined(__EMSCRIPTEN__)
         const std::vector<std::string> dirs = {"/fonts"};
+#elif defined(__ZEPHYR__)
+        std::vector<std::string> dirs = {std::string(CONFIG_NT_HOME_PATH) + "/fonts"};
+        for (int n = 0; n < QtZephyrPrivate::embeddedFontCount; ++n)
+            dirs.push_back(kEmbeddedPrefix + std::to_string(n));
 #elif defined(__APPLE__)
         // The fonts of macOS, those installed for every user, and the user's own.
         std::vector<std::string> dirs = {"/System/Library/Fonts", "/System/Library/Fonts/Supplemental",
@@ -180,7 +213,40 @@ const std::vector<SystemFont> &systemFonts() {
         const std::vector<std::string> dirs = {"/system/fonts", "/system/product/fonts", "/product/fonts",
                                                "/data/fonts/files"};
 #endif
+        // The faces of one font file, with the weight that its name, or that of a style, tells.
+        const auto addFile = [&](const std::string &path, const std::string &file) {
+            FT_Face face = nullptr;
+            if (newFace(lib, path, 0, &face) != 0 || !face)
+                return;
+            const long faces = face->num_faces;
+            for (long i = 0; i < faces; ++i) {
+                FT_Face f = face;
+                if (i > 0 && newFace(lib, path, i, &f) != 0)
+                    continue;
+#if defined(_WIN32) || defined(__APPLE__)
+                // The files of Windows have short names ("segoeuib.ttf"), and those of macOS hold every weight of a
+                // family ("HelveticaNeue.ttc"): the style inside says the weight.
+                const std::string weightName = f->style_name ? f->style_name : "";
+#else
+                const std::string &weightName = file;
+#endif
+                if (f->family_name)
+                    list.push_back({QString::fromUtf8(f->family_name), path, static_cast<int>(i),
+                                    weightFromFileName(weightName), (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0});
+                if (f != face)
+                    FT_Done_Face(f);
+            }
+            FT_Done_Face(face);
+        };
         for (const std::string &dir : dirs) {
+#ifdef __ZEPHYR__
+            if (dir.rfind(kEmbeddedPrefix, 0) == 0) {
+                const int number = std::atoi(dir.c_str() + sizeof(kEmbeddedPrefix) - 1);
+                const char *name = QtZephyrPrivate::embeddedFonts[number].name;
+                addFile(dir + "/" + name, name);
+                continue;
+            }
+#endif
             DIR *d = ::opendir(dir.c_str());
             if (!d)
                 continue;
@@ -194,29 +260,7 @@ const std::vector<SystemFont> &systemFonts() {
                     c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
                 if (ext != ".ttf" && ext != ".otf" && ext != ".ttc")
                     continue;
-                const std::string path = dir + "/" + file;
-                FT_Face face = nullptr;
-                if (FT_New_Face(lib, path.c_str(), 0, &face) != 0 || !face)
-                    continue;
-                const long faces = face->num_faces;
-                for (long i = 0; i < faces; ++i) {
-                    FT_Face f = face;
-                    if (i > 0 && FT_New_Face(lib, path.c_str(), i, &f) != 0)
-                        continue;
-#if defined(_WIN32) || defined(__APPLE__)
-                    // The files of Windows have short names ("segoeuib.ttf"), and those of macOS hold every weight of
-                    // a family ("HelveticaNeue.ttc"): the style inside says the weight.
-                    const std::string weightName = f->style_name ? f->style_name : "";
-#else
-                    const std::string &weightName = file;
-#endif
-                    if (f->family_name)
-                        list.push_back({QString::fromUtf8(f->family_name), path, static_cast<int>(i),
-                                        weightFromFileName(weightName), (f->style_flags & FT_STYLE_FLAG_ITALIC) != 0});
-                    if (f != face)
-                        FT_Done_Face(f);
-                }
-                FT_Done_Face(face);
+                addFile(dir + "/" + file, file);
             }
             ::closedir(d);
         }
@@ -235,6 +279,10 @@ constexpr const char *kMonoFamilies[] = {"consolas", "cascadia mono", "courier n
 constexpr const char *kSansFamilies[] = {"helvetica neue", "helvetica", "arial"};
 constexpr const char *kSerifFamilies[] = {"times", "new york", "georgia"};
 constexpr const char *kMonoFamilies[] = {"menlo", "monaco", "courier new"};
+#elif defined(__ZEPHYR__)
+constexpr const char *kSansFamilies[] = {"noto sans", "dejavu sans", "roboto", "liberation sans"};
+constexpr const char *kSerifFamilies[] = {"noto serif", "dejavu serif", "liberation serif"};
+constexpr const char *kMonoFamilies[] = {"noto sans mono", "dejavu sans mono", "liberation mono"};
 #elif defined(__EMSCRIPTEN__)
 constexpr const char *kSansFamilies[] = {"noto sans"};
 constexpr const char *kSerifFamilies[] = {"noto serif", "noto sans"};
@@ -284,7 +332,7 @@ FT_Face openSystemFace(FT_Library lib, const QStringList &families, const QFont 
             }
         }
         FT_Face face = nullptr;
-        if (best && FT_New_Face(lib, best->path.c_str(), best->index, &face) == 0)
+        if (best && newFace(lib, best->path, best->index, &face) == 0)
             return face;
     }
     // None of those is installed: any font, a plain sans serif one for preference, rather than text that does not
@@ -304,7 +352,7 @@ FT_Face openSystemFace(FT_Library lib, const QStringList &families, const QFont 
         }
     }
     FT_Face face = nullptr;
-    if (best && FT_New_Face(lib, best->path.c_str(), best->index, &face) == 0)
+    if (best && newFace(lib, best->path, best->index, &face) == 0)
         return face;
     return nullptr;
 }
@@ -453,7 +501,7 @@ FaceFile searchFallback(char32_t codePoint, int weight, bool italic, QFont::Styl
                      [&](const SystemFont *a, const SystemFont *b) { return rank(*a) < rank(*b); });
     for (const SystemFont *f : order) {
         FT_Face face = nullptr;
-        if (FT_New_Face(library(), f->path.c_str(), f->index, &face) != 0)
+        if (newFace(library(), f->path, f->index, &face) != 0)
             continue;
         const bool has = FT_IS_SCALABLE(face) && FT_Get_Char_Index(face, codePoint) != 0;
         FT_Done_Face(face);
@@ -480,6 +528,31 @@ bool showsSomething(char32_t c) {
     return c > 0x20 && !(c >= 0x7f && c <= 0xa0) && !(c >= 0x200b && c <= 0x200f) && !(c >= 0x2028 && c <= 0x202e) &&
            !(c >= 0x2060 && c <= 0x206f) && !(c >= 0xfe00 && c <= 0xfe0f) && c != 0xfeff &&
            !(c >= 0xd800 && c <= 0xdfff) && c < 0xe0000;
+}
+
+// Renders the glyph `index` of `face` into `g`, which keeps its advance when the glyph cannot be loaded.
+void renderGlyph(FT_Face face, FT_UInt index, QGlyph &g) {
+    if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP) != 0 ||
+        FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0)
+        return;
+    FT_GlyphSlot slot = face->glyph;
+    // The unhinted advance (16.16 pixels, here in 26.6), so that text is as wide at every size and scale as the
+    // font's design says, rather than rounded to whole pixels by the hinter.
+    g.advance64 = static_cast<int>(slot->linearHoriAdvance >> 10);
+    g.left = slot->bitmap_left;
+    g.top = slot->bitmap_top;
+    g.width = static_cast<int>(slot->bitmap.width);
+    g.height = static_cast<int>(slot->bitmap.rows);
+    g.stride = g.width;
+    if (slot->bitmap.pixel_mode == FT_PIXEL_MODE_GRAY && g.width > 0 && g.height > 0) {
+        g.bitmap.resize(static_cast<std::size_t>(g.stride) * static_cast<std::size_t>(g.height));
+        const int pitch = slot->bitmap.pitch;
+        for (int row = 0; row < g.height; ++row)
+            std::copy_n(slot->bitmap.buffer + static_cast<std::ptrdiff_t>(row) * pitch, g.width,
+                        g.bitmap.begin() + static_cast<std::ptrdiff_t>(row) * g.stride);
+    } else {
+        g.width = g.height = 0;
+    }
 }
 
 // Collects an outline from FreeType into a QPainterPath.
@@ -638,6 +711,10 @@ QFontEngine::~QFontEngine() {
 #ifdef NT_HAVE_FREETYPE
     if (m_face) {
         std::lock_guard<std::mutex> lock(libraryMutex());
+#ifdef NT_HAVE_HARFBUZZ
+        if (m_shaper)
+            hb_font_destroy(static_cast<hb_font_t *>(m_shaper));
+#endif
         FT_Done_Face(static_cast<FT_Face>(m_face));
     }
 #endif
@@ -752,7 +829,7 @@ QFontEngine *QFontEngine::fallbackFor(char32_t codePoint) {
             if (!use && !opened) {
                 const FaceFile file =
                     fallbackFile(codePoint, m_weight, m_italic, static_cast<QFont::StyleHint>(m_styleHint));
-                if (!file.path.empty() && FT_New_Face(library(), file.path.c_str(), file.index, &opened) == 0 &&
+                if (!file.path.empty() && newFace(library(), file.path, file.index, &opened) == 0 &&
                     (FT_Get_Char_Index(opened, codePoint) == 0 ||
                      FT_Set_Char_Size(opened, 0, static_cast<FT_F26Dot6>(std::lround(m_pixelSize * 64.0)), 72, 72) !=
                          0)) {
@@ -796,31 +873,117 @@ const QGlyph &QFontEngine::glyph(char32_t codePoint) {
     if (m_face) {
         std::lock_guard<std::mutex> libLock(libraryMutex());
         auto face = static_cast<FT_Face>(m_face);
-        const FT_UInt index = FT_Get_Char_Index(face, codePoint);
-        if (FT_Load_Glyph(face, index, FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP) == 0 &&
-            FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) == 0) {
-            FT_GlyphSlot slot = face->glyph;
-            // The unhinted advance (16.16 pixels, here in 26.6), so that text is as wide at every size and
-            // scale as the font's design says, rather than rounded to whole pixels by the hinter.
-            g.advance64 = static_cast<int>(slot->linearHoriAdvance >> 10);
-            g.left = slot->bitmap_left;
-            g.top = slot->bitmap_top;
-            g.width = static_cast<int>(slot->bitmap.width);
-            g.height = static_cast<int>(slot->bitmap.rows);
-            g.stride = g.width;
-            if (slot->bitmap.pixel_mode == FT_PIXEL_MODE_GRAY && g.width > 0 && g.height > 0) {
-                g.bitmap.resize(static_cast<std::size_t>(g.stride) * static_cast<std::size_t>(g.height));
-                const int pitch = slot->bitmap.pitch;
-                for (int row = 0; row < g.height; ++row)
-                    std::copy_n(slot->bitmap.buffer + static_cast<std::ptrdiff_t>(row) * pitch, g.width,
-                                g.bitmap.begin() + static_cast<std::ptrdiff_t>(row) * g.stride);
-            } else {
-                g.width = g.height = 0;
-            }
-        }
+        renderGlyph(face, FT_Get_Char_Index(face, codePoint), g);
     }
 #endif
     return m_glyphs.emplace(codePoint, std::move(g)).first->second;
+}
+
+QFontEngine *QFontEngine::engineFor(char32_t codePoint) {
+    QFontEngine *other = fallbackFor(codePoint);
+    return other ? other : this;
+}
+
+const QGlyph &QFontEngine::glyphByIndex(unsigned index) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const auto it = m_indexGlyphs.find(index);
+    if (it != m_indexGlyphs.end())
+        return it->second;
+    QGlyph g;
+#ifdef NT_HAVE_FREETYPE
+    if (m_face) {
+        std::lock_guard<std::mutex> libLock(libraryMutex());
+        renderGlyph(static_cast<FT_Face>(m_face), index, g);
+    }
+#endif
+    return m_indexGlyphs.emplace(index, std::move(g)).first->second;
+}
+
+void QFontEngine::addOutlineByIndex(unsigned index, double originX, double originY, QPainterPath *path) {
+#ifdef NT_HAVE_FREETYPE
+    if (m_face && path) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        std::lock_guard<std::mutex> libLock(libraryMutex());
+        auto face = static_cast<FT_Face>(m_face);
+        if (FT_Load_Glyph(face, index, FT_LOAD_NO_BITMAP | FT_LOAD_NO_HINTING) == 0 &&
+            face->glyph->format == FT_GLYPH_FORMAT_OUTLINE) {
+            OutlineSink sink{path, originX, originY};
+            FT_Outline_Funcs funcs{};
+            funcs.move_to = outlineMoveTo;
+            funcs.line_to = outlineLineTo;
+            funcs.conic_to = outlineConicTo;
+            funcs.cubic_to = outlineCubicTo;
+            FT_Outline_Decompose(&face->glyph->outline, &funcs, &sink);
+            if (sink.open)
+                path->closeSubpath();
+        }
+    }
+#else
+    (void)index;
+    (void)originX;
+    (void)originY;
+    (void)path;
+#endif
+}
+
+bool QFontEngine::canShape() {
+#ifdef NT_HAVE_HARFBUZZ
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool QFontEngine::shape(const QString &text, qsizetype start, qsizetype length, bool rightToLeft,
+                        std::vector<ShapedGlyph> &out) {
+#ifdef NT_HAVE_HARFBUZZ
+    if (!m_face || length <= 0 || start < 0 || start + length > text.size())
+        return false;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::lock_guard<std::mutex> libLock(libraryMutex());
+    auto face = static_cast<FT_Face>(m_face);
+    if (!FT_IS_SCALABLE(face))
+        return false;
+    if (!m_shaper) {
+        // HarfBuzz's own OpenType functions on the font's tables, scaled to 26.6 pixels: advances that match the
+        // unhinted ones glyph() uses.
+        hb_face_t *hbFace = hb_ft_face_create_referenced(face);
+        hb_font_t *font = hb_font_create(hbFace);
+        hb_face_destroy(hbFace);
+        const int scale = static_cast<int>(std::lround(m_pixelSize * 64.0));
+        hb_font_set_scale(font, scale, scale);
+        const auto ppem = static_cast<unsigned>(std::lround(m_pixelSize));
+        hb_font_set_ppem(font, ppem, ppem);
+        m_shaper = font;
+    }
+    hb_buffer_t *buffer = hb_buffer_create();
+    hb_buffer_add_utf16(buffer, reinterpret_cast<const uint16_t *>(text.utf16()), static_cast<int>(text.size()),
+                        static_cast<unsigned>(start), static_cast<int>(length));
+    hb_buffer_set_direction(buffer, rightToLeft ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
+    hb_buffer_guess_segment_properties(buffer);
+    hb_feature_t noKerning{};
+    noKerning.tag = HB_TAG('k', 'e', 'r', 'n');
+    noKerning.value = 0;
+    noKerning.start = HB_FEATURE_GLOBAL_START;
+    noKerning.end = HB_FEATURE_GLOBAL_END;
+    hb_shape(static_cast<hb_font_t *>(m_shaper), buffer, m_kerning ? nullptr : &noKerning, m_kerning ? 0 : 1);
+    unsigned count = 0;
+    const hb_glyph_info_t *infos = hb_buffer_get_glyph_infos(buffer, &count);
+    const hb_glyph_position_t *positions = hb_buffer_get_glyph_positions(buffer, &count);
+    out.reserve(out.size() + count);
+    for (unsigned i = 0; i < count; ++i)
+        out.push_back({infos[i].codepoint, static_cast<qsizetype>(infos[i].cluster), positions[i].x_advance,
+                       positions[i].x_offset, positions[i].y_offset});
+    hb_buffer_destroy(buffer);
+    return true;
+#else
+    (void)text;
+    (void)start;
+    (void)length;
+    (void)rightToLeft;
+    (void)out;
+    return false;
+#endif
 }
 
 QStringList QFontEngine::families() {

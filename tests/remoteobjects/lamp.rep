@@ -1,0 +1,19 @@
+// The interface of the Nt Remote Objects tests (tests/test_remoteobjects.cpp).
+#include <QtCore/QString>
+
+POD Reading(int sensor, double value)
+
+class Lamp
+{
+    ENUM Colour {Red, Green = 4, Blue}
+    PROP(int brightness = 50 READWRITE)
+    PROP(QString label = "lamp")
+    PROP(Colour colour = Green READONLY)
+    PROP(Reading last READONLY)
+    PROP(int maxBrightness = 100 CONSTANT)
+    PROP(bool on PERSISTED)
+    SLOT(void toggle())
+    SLOT(int add(int a, int b))
+    SLOT(QString describe(const QString &prefix))
+    SIGNAL(blinked(int times, const QString &why))
+};

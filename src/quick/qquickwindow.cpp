@@ -395,8 +395,10 @@ QList<QQuickItem *> QQuickWindowPrivate::itemsAt(QQuickItem *item, const QPointF
 }
 
 static QMouseEvent localMouseEvent(QQuickItem *item, QMouseEvent *event, QEvent::Type type) {
-    return QMouseEvent(type, item->mapFromScene(event->position()), event->globalPosition(), event->button(),
-                       event->buttons(), event->modifiers());
+    QMouseEvent local(type, item->mapFromScene(event->position()), event->globalPosition(), event->button(),
+                      event->buttons(), event->modifiers());
+    local.setTimestamp(event->timestamp());
+    return local;
 }
 
 bool QQuickWindowPrivate::sendFilteredEvent(QQuickItem *target, QEvent *event) {

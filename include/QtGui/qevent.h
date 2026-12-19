@@ -26,9 +26,12 @@ public:
 
     Qt::KeyboardModifiers modifiers() const { return m_modifiers; }
     void setModifiers(Qt::KeyboardModifiers modifiers) { m_modifiers = modifiers; }
+    quint64 timestamp() const { return m_timestamp; }
+    virtual void setTimestamp(quint64 timestamp) { m_timestamp = timestamp; }
 
 private:
     Qt::KeyboardModifiers m_modifiers;
+    quint64 m_timestamp = 0;
 };
 
 class QContextMenuEvent : public QInputEvent {

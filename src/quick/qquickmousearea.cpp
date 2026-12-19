@@ -319,6 +319,7 @@ void QQuickMouseArea::mouseDoubleClickEvent(QMouseEvent *event) {
     if (!isPressed()) {
         QMouseEvent press(QEvent::MouseButtonPress, event->position(), event->globalPosition(), event->button(),
                           event->buttons(), event->modifiers());
+        press.setTimestamp(event->timestamp());
         mousePressEvent(&press);
         event->setAccepted(press.isAccepted());
         return;

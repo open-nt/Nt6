@@ -5,10 +5,11 @@
     \class QInputEvent
     \brief The QInputEvent class is the base class for events that describe user input.
 
-    It carries the keyboard modifiers that were down when the input happened.
+    It carries the keyboard modifiers that were down when the input happened and, when its sender gives one, the
+    time at which it happened.
 
     \differences
-    There is no timestamp, device or \c clone().
+    There is no source device.
     \enddifferences
 
     \sa QMouseEvent, QKeyEvent, QWheelEvent
@@ -34,6 +35,27 @@
     Sets the modifiers to \a modifiers.
 
     \sa modifiers()
+*/
+
+/*!
+    \fn quint64 QInputEvent::timestamp() const
+
+    Returns the time at which the event happened, in milliseconds, or 0 when its sender gave none.
+
+    Only the difference between the timestamps of two events means anything: Qt Quick's Flickable uses it to
+    measure how fast a drag moved, and falls back to its own clock for events whose timestamp is 0. Nt's platform
+    plugins do not set it yet, so their events have 0. Tests can set it to make simulated input independent of how
+    fast the machine runs.
+
+    \sa setTimestamp()
+*/
+
+/*!
+    \fn void QInputEvent::setTimestamp(quint64 timestamp)
+
+    Sets the time at which the event happened to \a timestamp, in milliseconds.
+
+    \sa timestamp()
 */
 
 QInputEvent::~QInputEvent() = default;

@@ -11,6 +11,8 @@
 #include <array>
 #include <cstring>
 #include <deque>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <utility>
 
@@ -154,19 +156,21 @@ QByteArray dynamicTypeName(const QByteArray &typeName, bool isEnum) {
 
 const QMetaObject *dynamicMetaObject(const ApiDefinition &def) {
     // The meta-objects live as long as the program: an object or a QMetaMethod may still point at one when its
-    // replica is gone. There is one for each interface.
+    // replica is gone. There is one for each interface, freed when the program exits.
     static std::mutex mutex;
-    static QHash<QByteArray, DynamicMeta *> cache;
+    static std::map<QByteArray, std::unique_ptr<DynamicMeta>> cache;
     QByteArray key = def.typeName.toUtf8() + '\n' + def.signature;
     for (const ApiProperty &p : def.properties)
         key += '\n' + p.name + ' ' + p.typeName + (p.writable ? " w" : "");
     for (const ApiMethod &m : def.methods)
         key += '\n' + m.signature + ' ' + m.returnType;
     std::lock_guard<std::mutex> lock(mutex);
-    if (DynamicMeta *existing = cache.value(key))
-        return &existing->meta;
+    const auto existing = cache.find(key);
+    if (existing != cache.end())
+        return &existing->second->meta;
 
-    auto *dm = new DynamicMeta;
+    auto owned = std::make_unique<DynamicMeta>();
+    DynamicMeta *dm = owned.get();
     std::size_t signalCount = 0;
     dm->methods.reserve(static_cast<std::size_t>(def.methods.size()));
     for (const ApiMethod &m : def.methods) {
@@ -238,7 +242,7 @@ const QMetaObject *dynamicMetaObject(const ApiDefinition &def) {
     dm->meta.d.superdata = &QRemoteObjectDynamicReplica::staticMetaObject;
     dm->meta.d.data = &dm->data;
     dm->meta.d.static_metacall = &dynamicMetacall;
-    cache.insert(key, dm);
+    cache.emplace(key, std::move(owned));
     return &dm->meta;
 }
 

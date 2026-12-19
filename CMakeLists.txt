@@ -2644,6 +2644,53 @@ target_include_directories(NtXml
 target_link_libraries(NtXml PUBLIC NtCore)
 nt_set_compile_options(NtXml)
 
+# Nt State Machine: QStateMachine and its states and transitions, run with the algorithm of the W3C SCXML
+# recommendation (src/statemachine/qstatemachine_p.h). It depends only on Nt Core.
+add_library(NtStateMachine
+    src/statemachine/qabstractstate.cpp
+    src/statemachine/qabstracttransition.cpp
+    src/statemachine/qeventtransition.cpp
+    src/statemachine/qfinalstate.cpp
+    src/statemachine/qhistorystate.cpp
+    src/statemachine/qsignaltransition.cpp
+    src/statemachine/qstate.cpp
+    src/statemachine/qstatemachine.cpp
+)
+add_library(Nt::StateMachine ALIAS NtStateMachine)
+add_library(Qt6::StateMachine ALIAS NtStateMachine)
+target_include_directories(NtStateMachine
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtStateMachine>
+        $<INSTALL_INTERFACE:include/nt6/QtStateMachine>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/statemachine
+)
+target_link_libraries(NtStateMachine PUBLIC NtCore)
+nt_set_compile_options(NtStateMachine)
+
+# Nt SCXML: QScxmlStateMachine, which reads W3C SCXML documents at run time into a tree of Nt State Machine states
+# and runs it with QStateMachine (src/scxml/qscxmlstatemachine_p.h). The ECMAScript data model uses the JavaScript
+# engine of Nt Qml.
+add_library(NtScxml
+    src/scxml/qscxmldatamodel.cpp
+    src/scxml/qscxmlecmascriptdatamodel.cpp
+    src/scxml/qscxmlerror.cpp
+    src/scxml/qscxmlevent.cpp
+    src/scxml/qscxmlstatemachine.cpp
+)
+add_library(Nt::Scxml ALIAS NtScxml)
+add_library(Qt6::Scxml ALIAS NtScxml)
+target_include_directories(NtScxml
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtScxml>
+        $<INSTALL_INTERFACE:include/nt6/QtScxml>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/scxml
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/statemachine
+)
+target_link_libraries(NtScxml PUBLIC NtStateMachine PRIVATE NtQml)
+nt_set_compile_options(NtScxml)
+
 add_library(NtTest
     src/test/qsignalspy.cpp
     src/test/qtestcase.cpp
@@ -2799,6 +2846,10 @@ if(TARGET NtPrintSupport)
 endif()
 nt_moc_library(NtCharts include/QtCharts)
 nt_moc_library(NtQml include/QtQml src/qml)
+if(TARGET NtStateMachine)
+    nt_moc_library(NtStateMachine include/QtStateMachine)
+    nt_moc_library(NtScxml include/QtScxml src/scxml)
+endif()
 nt_moc_library(NtQuick include/QtQuick src/quick)
 nt_moc_library(NtFMQml include/QtFMQml)
 if(NOT NT_ANDROID)
@@ -4250,6 +4301,22 @@ nt_set_compile_options(nt_glassstyle_tests)
     nt_enable_automoc(nt_jsengine_tests)
     add_test(NAME nt_jsengine_tests COMMAND nt_jsengine_tests)
     nt_set_compile_options(nt_jsengine_tests)
+
+    # Nt State Machine: states, transitions, history, errors, properties and animations.
+    if(TARGET NtStateMachine)
+        add_executable(nt_statemachine_tests tests/test_statemachine.cpp tests/statemachine_classes.h)
+        target_link_libraries(nt_statemachine_tests PRIVATE Nt::StateMachine)
+        nt_enable_automoc(nt_statemachine_tests)
+        add_test(NAME nt_statemachine_tests COMMAND nt_statemachine_tests)
+        nt_set_compile_options(nt_statemachine_tests)
+
+        # Nt SCXML: documents read at run time, with the null and ECMAScript data models.
+        add_executable(nt_scxml_tests tests/test_scxml.cpp tests/statemachine_classes.h)
+        target_link_libraries(nt_scxml_tests PRIVATE Nt::Scxml)
+        nt_enable_automoc(nt_scxml_tests)
+        add_test(NAME nt_scxml_tests COMMAND nt_scxml_tests)
+        nt_set_compile_options(nt_scxml_tests)
+    endif()
 
     # The QML engine: documents, bindings, components, modules and the QtQml types.
     add_executable(nt_qml_tests tests/test_qml.cpp tests/qml_classes.h)

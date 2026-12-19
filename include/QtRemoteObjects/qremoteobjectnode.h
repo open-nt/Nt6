@@ -106,6 +106,9 @@ private:
 protected:
     // The node of a host: its private part also holds the sources.
     QRemoteObjectNode(std::unique_ptr<QRemoteObjectNodePrivate> d, QObject *parent);
+    /*!
+        \internal
+    */
     std::unique_ptr<QRemoteObjectNodePrivate> d_ptr;
 };
 

@@ -209,7 +209,7 @@ void testDynamicReplica() {
     CHECK(waitFor([&] { return lamp.brightness() == 44; }));
 
     // Signals with arguments.
-    CHECK(QObject::connect(replica.get(), SIGNAL(blinked(int,QString)), &receiver, SLOT(onBlink(int,QString))));
+    CHECK(QObject::connect(replica.get(), SIGNAL(blinked(int, QString)), &receiver, SLOT(onBlink(int, QString))));
     emit lamp.blinked(2, QStringLiteral("door"));
     CHECK(waitFor([&] { return receiver.lastText == QStringLiteral("door"); }));
     CHECK(receiver.lastInt == 2);
@@ -273,7 +273,8 @@ void testDevices() {
     CHECK(server.listen(QHostAddress::LocalHost, 0));
     QTcpSocket clientSide;
     clientSide.connectToHost(QHostAddress(QHostAddress::LocalHost), server.serverPort());
-    CHECK(waitFor([&] { return server.hasPendingConnections() && clientSide.state() == QAbstractSocket::ConnectedState; }));
+    CHECK(waitFor(
+        [&] { return server.hasPendingConnections() && clientSide.state() == QAbstractSocket::ConnectedState; }));
     std::unique_ptr<QTcpSocket> hostSide(server.nextPendingConnection());
 
     QRemoteObjectHost host;

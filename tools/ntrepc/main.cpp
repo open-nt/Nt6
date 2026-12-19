@@ -205,7 +205,8 @@ public:
             } else if (word == "class") {
                 rep.classes.push_back(parseClass());
             } else if (word == "ENUM" || word == "USE_ENUM" || word == "FLAG") {
-                fail(m_file, line(), word + " at the top level is not supported by ntrepc; declare the enum in a class");
+                fail(m_file, line(),
+                     word + " at the top level is not supported by ntrepc; declare the enum in a class");
             } else if (word.empty()) {
                 fail(m_file, line(), std::string("unexpected '") + m_text[m_pos] + "'");
             } else {
@@ -614,12 +615,11 @@ std::string capitalized(const std::string &s) {
 }
 
 bool passedByValue(const std::string &type, const ClassDef *c) {
-    static const std::set<std::string> plain = {"bool",    "char",     "signed char", "unsigned char", "short",
-                                                "ushort",  "int",      "uint",        "unsigned",      "unsigned int",
-                                                "long",    "ulong",    "long long",   "qint8",         "quint8",
-                                                "qint16",  "quint16",  "qint32",      "quint32",       "qint64",
-                                                "quint64", "qlonglong", "qulonglong", "float",         "double",
-                                                "qreal",   "qsizetype", "uchar"};
+    static const std::set<std::string> plain = {
+        "bool",      "char",       "signed char",  "unsigned char", "short",   "ushort",    "int",
+        "uint",      "unsigned",   "unsigned int", "long",          "ulong",   "long long", "qint8",
+        "quint8",    "qint16",     "quint16",      "qint32",        "quint32", "qint64",    "quint64",
+        "qlonglong", "qulonglong", "float",        "double",        "qreal",   "qsizetype", "uchar"};
     if (plain.count(type) || (!type.empty() && type.back() == '*'))
         return true;
     if (c) {
@@ -682,8 +682,8 @@ void writePods(std::ostream &out, const std::vector<PodDef> &pods) {
         out << "#ifndef NTREPC_POD_" << pod.name << "_DEFINED\n#define NTREPC_POD_" << pod.name << "_DEFINED\n";
         out << "class " << pod.name << " {\n    Q_GADGET\n";
         for (const Param &f : pod.fields)
-            out << "    Q_PROPERTY(" << f.type << ' ' << f.name << " READ " << f.name << " WRITE set" << capitalized(f.name)
-                << ")\n";
+            out << "    Q_PROPERTY(" << f.type << ' ' << f.name << " READ " << f.name << " WRITE set"
+                << capitalized(f.name) << ")\n";
         out << "public:\n    " << pod.name << "() = default;\n";
         if (!pod.fields.empty()) {
             out << "    explicit " << pod.name << '(' << paramList(pod.fields, nullptr) << ")\n        : ";
@@ -711,8 +711,8 @@ void writePods(std::ostream &out, const std::vector<PodDef> &pods) {
         out << ";\n    return ds;\n}\n\n";
         out << "inline QDataStream &operator>>(QDataStream &ds, " << pod.name << " &obj) {\n";
         for (const Param &f : pod.fields) {
-            out << "    {\n        " << f.type << " value{};\n        ds >> value;\n        obj.set" << capitalized(f.name)
-                << "(value);\n    }\n";
+            out << "    {\n        " << f.type << " value{};\n        ds >> value;\n        obj.set"
+                << capitalized(f.name) << "(value);\n    }\n";
         }
         out << "    return ds;\n}\n#endif\n\n";
     }
@@ -748,7 +748,8 @@ void writeSource(std::ostream &out, const ClassDef &c, const std::vector<PodDef>
     for (const Property &p : c.properties) {
         out << "    virtual " << p.type << ' ' << p.name << "() const = 0;\n";
         if (p.mode != Mode::Constant)
-            out << "    virtual void set" << capitalized(p.name) << '(' << paramDecl({p.type, p.name}, &c) << ") = 0;\n";
+            out << "    virtual void set" << capitalized(p.name) << '(' << paramDecl({p.type, p.name}, &c)
+                << ") = 0;\n";
     }
     out << "\nQ_SIGNALS:\n";
     for (const Property &p : c.properties) {
@@ -897,7 +898,8 @@ void writeReplica(std::ostream &out, const ClassDef &c, const std::vector<PodDef
     out << "        setProperties(std::move(properties));\n    }\n\n";
     out << "private:\n";
     out << "    explicit " << replica << "(QRemoteObjectNode *node, const QString &name = QString())\n";
-    out << "        : QRemoteObjectReplica(ConstructWithNode) {\n        initialize();\n        initializeNode(node, name);\n"
+    out << "        : QRemoteObjectReplica(ConstructWithNode) {\n        initialize();\n        initializeNode(node, "
+           "name);\n"
         << "    }\n";
     out << "    friend class QRemoteObjectNode;\n};\n\n";
 }
@@ -955,7 +957,8 @@ int main(int argc, char **argv) {
     out << "#include <QtCore/qvariant.h>\n";
     out << "#include <QtRemoteObjects/qremoteobjectnode.h>\n";
     if (kind != "source")
-        out << "#include <QtRemoteObjects/qremoteobjectpendingcall.h>\n#include <QtRemoteObjects/qremoteobjectreplica.h>\n";
+        out << "#include <QtRemoteObjects/qremoteobjectpendingcall.h>\n#include "
+               "<QtRemoteObjects/qremoteobjectreplica.h>\n";
     out << "#include <QtRemoteObjects/qtremoteobjectglobal.h>\n";
     out << "\n#include <utility>\n\n";
     for (const std::string &line : rep.preprocessor)

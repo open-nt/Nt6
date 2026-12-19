@@ -26,6 +26,9 @@ public:
 
 protected:
     explicit QRemoteObjectPendingCall(std::shared_ptr<QRemoteObjectPendingCallData> data);
+    /*!
+        \internal
+    */
     std::shared_ptr<QRemoteObjectPendingCallData> d;
 
 private:

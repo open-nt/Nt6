@@ -17,6 +17,21 @@
 
 using namespace QtRemoteObjectsPrivate;
 
+/*!
+    \module NtRemoteObjects
+    \title Nt Remote Objects C++ Classes
+    \brief Classes for sharing live objects between programs.
+    \cmaketarget Nt::RemoteObjects
+
+    Nt Remote Objects has the API of Qt Remote Objects. A QRemoteObjectHost shares QObjects as sources; a
+    QRemoteObjectNode acquires replicas of them, which follow their properties, emit their signals and pass their
+    slot calls back. Replica and source classes are generated from \c .rep files by \c ntrepc (with
+    \c qt_add_repc_replicas() and friends), and QRemoteObjectDynamicReplica needs no \c .rep file at all. Nodes find
+    each other by address or through a QRemoteObjectRegistryHost.
+
+    See \l{Using Nt Remote Objects} for a walk through.
+*/
+
 namespace {
 
 // How long a node waits before it opens a lost connection again.
@@ -166,9 +181,7 @@ void QRemoteObjectNodePrivate::attachClient(ClientConnection *client, QIODevice 
     client->connection = std::make_unique<Connection>(device, owns);
     client->ready = false;
     client->pingPending = false;
-    client->connection->onPacket = [this, client](PacketType type, QDataStream &in) {
-        clientPacket(client, type, in);
-    };
+    client->connection->onPacket = [this, client](PacketType type, QDataStream &in) { clientPacket(client, type, in); };
     client->connection->onClosed = [this, client] { clientClosed(client); };
 }
 
@@ -287,7 +300,8 @@ void QRemoteObjectNodePrivate::clientClosed(ClientConnection *client) {
     if (client->connection)
         client->connection.release()->deleteLater();
     if (client->url.isEmpty()) {
-        const auto it = std::find_if(clients.begin(), clients.end(), [client](const auto &c) { return c.get() == client; });
+        const auto it =
+            std::find_if(clients.begin(), clients.end(), [client](const auto &c) { return c.get() == client; });
         if (it != clients.end())
             clients.erase(it);
     } else {
@@ -334,8 +348,8 @@ void QRemoteObjectNodePrivate::subscribe(const QString &objectName) {
         const QRemoteObjectSourceLocations locations = registry->sourceLocations();
         const auto it = locations.constFind(objectName);
         if (it != locations.constEnd()) {
-            const bool known = std::any_of(clients.begin(), clients.end(),
-                                           [&](const auto &c) { return c->url == it->hostUrl; });
+            const bool known =
+                std::any_of(clients.begin(), clients.end(), [&](const auto &c) { return c->url == it->hostUrl; });
             if (!known)
                 connectToUrl(it->hostUrl);
         }
@@ -406,10 +420,12 @@ void QRemoteObjectNodePrivate::registryChanged() {
 
 void QRemoteObjectNodePrivate::heartbeat() {
     std::vector<ClientConnection *> snapshot;
+    snapshot.reserve(clients.size());
     for (const auto &client : clients)
         snapshot.push_back(client.get());
     for (ClientConnection *client : snapshot) {
-        const bool alive = std::any_of(clients.begin(), clients.end(), [client](const auto &c) { return c.get() == client; });
+        const bool alive =
+            std::any_of(clients.begin(), clients.end(), [client](const auto &c) { return c.get() == client; });
         if (!alive || !client->ready || !client->connection)
             continue;
         if (client->pingPending) {
@@ -493,6 +509,10 @@ QRemoteObjectNode::QRemoteObjectNode(const QUrl &registryAddress, QObject *paren
     setRegistryUrl(registryAddress);
 }
 
+/*!
+    \internal
+    Constructs the node of a host, whose private part \a d also holds the sources, with the given \a parent.
+*/
 QRemoteObjectNode::QRemoteObjectNode(std::unique_ptr<QRemoteObjectNodePrivate> d, QObject *parent)
     : QObject(parent), d_ptr(std::move(d)) {
     registerTypes();
@@ -640,11 +660,12 @@ bool QRemoteObjectNode::setRegistryUrl(const QUrl &registryAddress) {
             });
     connect(d->registry, &QRemoteObjectRegistry::remoteObjectRemoved, this,
             [this](const QRemoteObjectSourceLocation &entry) { emit remoteObjectRemoved(entry); });
+    auto *host = dynamic_cast<QRemoteObjectHostBasePrivate *>(d);
     connect(d->registry, &QRemoteObjectReplica::stateChanged, this,
-            [d](QRemoteObjectReplica::State state, QRemoteObjectReplica::State) {
+            [d, host](QRemoteObjectReplica::State state, QRemoteObjectReplica::State) {
                 if (state != QRemoteObjectReplica::Valid)
                     return;
-                if (auto *host = dynamic_cast<QRemoteObjectHostBasePrivate *>(d))
+                if (host)
                     host->registerAll();
                 d->registryChanged();
             });
@@ -833,9 +854,7 @@ void QRemoteObjectHostBasePrivate::acceptConnection(QIODevice *device, bool owns
     servers.push_back(std::make_unique<ServerConnection>());
     ServerConnection *server = servers.back().get();
     server->connection = std::make_unique<Connection>(device, owns);
-    server->connection->onPacket = [this, server](PacketType type, QDataStream &in) {
-        serverPacket(server, type, in);
-    };
+    server->connection->onPacket = [this, server](PacketType type, QDataStream &in) { serverPacket(server, type, in); };
     server->connection->onClosed = [this, server] { serverClosed(server); };
 }
 
@@ -852,7 +871,8 @@ void QRemoteObjectHostBasePrivate::serverPacket(ServerConnection *server, Packet
         server->connection->send(Handshake, handshakePayload());
         QList<ObjectEntry> entries;
         for (auto it = sources.constBegin(); it != sources.constEnd(); ++it)
-            entries.append(ObjectEntry{it.key(), it.value()->api.definition.typeName, it.value()->api.definition.signature});
+            entries.append(
+                ObjectEntry{it.key(), it.value()->api.definition.typeName, it.value()->api.definition.signature});
         server->connection->send(ObjectList, encode([&](QDataStream &out) { out << entries; }));
         break;
     }
@@ -887,9 +907,8 @@ void QRemoteObjectHostBasePrivate::serverPacket(ServerConnection *server, Packet
         const std::shared_ptr<Source> source = sources.value(objectName);
         if (!source) {
             if (serial >= 0) {
-                server->connection->send(InvokeReply, encode([&](QDataStream &out) {
-                                             out << objectName << serial << QVariant() << false;
-                                         }));
+                server->connection->send(
+                    InvokeReply, encode([&](QDataStream &out) { out << objectName << serial << QVariant() << false; }));
             }
             return;
         }
@@ -926,9 +945,8 @@ void QRemoteObjectHostBasePrivate::sendInit(ServerConnection *server, Source *so
     QVariantList values;
     for (int index : source->api.objectProperties)
         values.append(toWire(mo->property(index).read(object)));
-    server->connection->send(InitObject, encode([&](QDataStream &out) {
-                                 out << source->name << source->api.definition << values;
-                             }));
+    server->connection->send(
+        InitObject, encode([&](QDataStream &out) { out << source->name << source->api.definition << values; }));
 }
 
 void QRemoteObjectHostBasePrivate::sourceSignal(Source *source, int apiMethod, void *const *argv) {
@@ -940,9 +958,8 @@ void QRemoteObjectHostBasePrivate::sourceSignal(Source *source, int apiMethod, v
     if (notify != source->notifyToProperties.constEnd()) {
         for (int property : *notify) {
             const QVariant value = toWire(mo->property(source->api.objectProperties.at(property)).read(object));
-            const QByteArray payload = encode([&](QDataStream &out) {
-                out << source->name << static_cast<qint32>(property) << value;
-            });
+            const QByteArray payload =
+                encode([&](QDataStream &out) { out << source->name << static_cast<qint32>(property) << value; });
             for (ServerConnection *server : source->subscribers)
                 server->connection->send(PropertyChange, payload);
         }
@@ -954,9 +971,8 @@ void QRemoteObjectHostBasePrivate::sourceSignal(Source *source, int apiMethod, v
         const QMetaType type = method.parameterMetaType(i);
         args.append(type.isValid() ? toWire(QVariant(type, argv[i])) : QVariant());
     }
-    const QByteArray payload = encode([&](QDataStream &out) {
-        out << source->name << static_cast<qint32>(apiMethod) << args;
-    });
+    const QByteArray payload =
+        encode([&](QDataStream &out) { out << source->name << static_cast<qint32>(apiMethod) << args; });
     for (ServerConnection *server : source->subscribers)
         server->connection->send(SignalEmitted, payload);
 }
@@ -991,7 +1007,8 @@ void QRemoteObjectHostBasePrivate::invokeOnSource(ServerConnection *server, Sour
             argv[0] = result.isValid() ? result.data() : nullptr;
             for (int i = 0; i < count; ++i) {
                 QVariant &v = values[i];
-                argv[i + 1] = method.parameterMetaType(i).id() == QMetaType::QVariant ? static_cast<void *>(&v) : v.data();
+                argv[i + 1] =
+                    method.parameterMetaType(i).id() == QMetaType::QVariant ? static_cast<void *>(&v) : v.data();
             }
             currentInvoker = server;
             method.enclosingMetaObject()->d.static_metacall(object, QMetaObject::InvokeMetaMethod,
@@ -1003,13 +1020,13 @@ void QRemoteObjectHostBasePrivate::invokeOnSource(ServerConnection *server, Sour
     if (serial < 0)
         return;
     // The call may have closed the connection or removed the source.
-    const bool open = std::any_of(servers.begin(), servers.end(), [server](const auto &s) { return s.get() == server; });
+    const bool open =
+        std::any_of(servers.begin(), servers.end(), [server](const auto &s) { return s.get() == server; });
     if (!open || !server->connection)
         return;
     const QString objectName = source->name;
-    server->connection->send(InvokeReply, encode([&](QDataStream &out) {
-                                 out << objectName << serial << toWire(result) << ok;
-                             }));
+    server->connection->send(InvokeReply,
+                             encode([&](QDataStream &out) { out << objectName << serial << toWire(result) << ok; }));
 }
 
 void QRemoteObjectHostBasePrivate::broadcast(PacketType type, const QByteArray &payload) {
@@ -1062,9 +1079,11 @@ bool QRemoteObjectHostBasePrivate::enable(QObject *object, const QMetaObject *ap
     source->connections.push_back(
         QObject::connect(object, &QObject::destroyed, q, [this, object] { disable(object); }));
     sources.insert(objectName, source);
-    broadcast(ObjectAdded, encode([&](QDataStream &out) { out << ObjectEntry{objectName, def.typeName, def.signature}; }));
+    broadcast(ObjectAdded,
+              encode([&](QDataStream &out) { out << ObjectEntry{objectName, def.typeName, def.signature}; }));
     if (objectName != QLatin1String("Registry")) {
-        const QRemoteObjectSourceLocation location(objectName, QRemoteObjectSourceLocationInfo(def.typeName, effectiveHostUrl()));
+        const QRemoteObjectSourceLocation location(objectName,
+                                                   QRemoteObjectSourceLocationInfo(def.typeName, effectiveHostUrl()));
         if (registrySource)
             registrySource->addSource(location);
         else if (registry && registry->isReplicaValid())
@@ -1162,6 +1181,10 @@ QRemoteObjectHostBase::~QRemoteObjectHostBase() {
     d->registrySource = nullptr;
 }
 
+/*!
+    \internal
+    Returns the private part of the host node.
+*/
 QRemoteObjectHostBasePrivate *QRemoteObjectHostBase::hostD() const {
     return static_cast<QRemoteObjectHostBasePrivate *>(d_ptr.get());
 }
@@ -1265,7 +1288,7 @@ QRemoteObjectHost::QRemoteObjectHost(const QUrl &address, const QUrl &registryAd
                                      QObject *parent)
     : QRemoteObjectHostBase(parent) {
     if (!address.isEmpty())
-        setHostUrl(address, allowedSchemas);
+        QRemoteObjectHost::setHostUrl(address, allowedSchemas);
     if (!registryAddress.isEmpty())
         setRegistryUrl(registryAddress);
 }
@@ -1335,7 +1358,7 @@ bool QRemoteObjectHost::setHostUrl(const QUrl &hostAddress, AllowedSchemas allow
 QRemoteObjectRegistryHost::QRemoteObjectRegistryHost(const QUrl &registryAddress, QObject *parent)
     : QRemoteObjectHostBase(parent) {
     if (!registryAddress.isEmpty())
-        setRegistryUrl(registryAddress);
+        QRemoteObjectRegistryHost::setRegistryUrl(registryAddress);
 }
 
 /*!
@@ -1407,5 +1430,5 @@ void QRemoteObjectRegistrySource::removeAddedBy(const void *connection) {
         removeSource(entry);
 }
 
-#include "moc_qremoteobjectnode.cpp"
-#include "moc_qremoteobjectnode_p.cpp"
+#include "moc_qremoteobjectnode.cpp"   // NOLINT(bugprone-suspicious-include): generated by ntmoc
+#include "moc_qremoteobjectnode_p.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

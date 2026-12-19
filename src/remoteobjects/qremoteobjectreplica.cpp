@@ -29,7 +29,8 @@ template <typename Done> bool waitUntil(Done done, int timeout) {
         if (timeout >= 0 && left <= 0)
             return false;
         QEventLoop loop;
-        QTimer::singleShot(static_cast<int>(std::min<qint64>(left > 0 ? left : 10, 10)), &loop, [&loop] { loop.quit(); });
+        QTimer::singleShot(static_cast<int>(std::min<qint64>(left > 0 ? left : 10, 10)), &loop,
+                           [&loop] { loop.quit(); });
         loop.exec();
     }
     return true;
@@ -220,7 +221,8 @@ const QMetaObject *dynamicMetaObject(const ApiDefinition &def) {
         pd.revision = 0;
         dm->properties.push_back(pd);
     }
-    dm->classInfos.push_back(QtPrivate::MetaClassInfoData{QCLASSINFO_REMOTEOBJECT_TYPE, dm->keep(def.typeName.toUtf8())});
+    dm->classInfos.push_back(
+        QtPrivate::MetaClassInfoData{QCLASSINFO_REMOTEOBJECT_TYPE, dm->keep(def.typeName.toUtf8())});
     dm->classInfos.push_back(QtPrivate::MetaClassInfoData{QCLASSINFO_REMOTEOBJECT_SIGNATURE, dm->keep(def.signature)});
     dm->data.className = dm->keep(def.typeName.toUtf8());
     dm->data.methods = dm->methods.data();
@@ -336,16 +338,17 @@ void QRemoteObjectReplicaPrivate::initialize(const ApiDefinition &def, const QVa
                 }
             }
             if (found < 0)
-                problem = QStringLiteral("the source has no %1 %2")
-                              .arg(mm.methodType() == QMetaMethod::Signal ? QStringLiteral("signal")
-                                                                         : QStringLiteral("slot"),
-                                   QString::fromLatin1(mm.methodSignature()));
+                problem =
+                    QStringLiteral("the source has no %1 %2")
+                        .arg(mm.methodType() == QMetaMethod::Signal ? QStringLiteral("signal") : QStringLiteral("slot"),
+                             QString::fromLatin1(mm.methodSignature()));
             methods.append(found);
         }
         if (problem.isEmpty() && def.declaredSignature) {
             const QMetaObject *declaring = classDeclaring(mo, QCLASSINFO_REMOTEOBJECT_SIGNATURE);
             if (declaring) {
-                const QByteArray own = declaring->classInfo(declaring->indexOfClassInfo(QCLASSINFO_REMOTEOBJECT_SIGNATURE)).value();
+                const QByteArray own =
+                    declaring->classInfo(declaring->indexOfClassInfo(QCLASSINFO_REMOTEOBJECT_SIGNATURE)).value();
                 if (own != def.signature)
                     problem = QStringLiteral("its .rep file differs from that of the source");
             }
@@ -450,7 +453,8 @@ void QRemoteObjectReplicaPrivate::dynamicMetacall(QMetaObject::Call call, int in
     }
     case QMetaObject::WriteProperty: {
         const QMetaType type = dynamicMeta->property(dynamicMeta->propertyOffset() + index).metaType();
-        const QVariant value = type.id() == QMetaType::QVariant ? *static_cast<QVariant *>(argv[0]) : QVariant(type, argv[0]);
+        const QVariant value =
+            type.id() == QMetaType::QVariant ? *static_cast<QVariant *>(argv[0]) : QVariant(type, argv[0]);
         if (node)
             node->d_ptr->invoke(this, QMetaObject::WriteProperty, propertyToSource.value(index, -1), {value}, false);
         return;
@@ -464,14 +468,16 @@ void QRemoteObjectReplicaPrivate::dynamicMetacall(QMetaObject::Call call, int in
         QVariantList args;
         for (int i = 0; i < method.parameterCount(); ++i) {
             const QMetaType type = method.parameterMetaType(i);
-            args.append(type.id() == QMetaType::QVariant ? *static_cast<QVariant *>(argv[i + 1]) : QVariant(type, argv[i + 1]));
+            args.append(type.id() == QMetaType::QVariant ? *static_cast<QVariant *>(argv[i + 1])
+                                                         : QVariant(type, argv[i + 1]));
         }
         const bool wantsReply = qstrcmp(method.typeName(), "QRemoteObjectPendingCall") == 0;
         if (!node) {
             qWarning("QRemoteObjectDynamicReplica: the replica has no node; the call is dropped");
             return;
         }
-        auto data = node->d_ptr->invoke(this, QMetaObject::InvokeMetaMethod, methodToSource.value(index, -1), args, wantsReply);
+        auto data =
+            node->d_ptr->invoke(this, QMetaObject::InvokeMetaMethod, methodToSource.value(index, -1), args, wantsReply);
         if (wantsReply && argv[0])
             *static_cast<QRemoteObjectPendingCall *>(argv[0]) = QRemoteObjectPendingCall(data);
         return;
@@ -491,7 +497,8 @@ void QRemoteObjectReplicaPrivate::restorePersisted() {
     const QMetaObject *typed = classDeclaring(mo, QCLASSINFO_REMOTEOBJECT_TYPE);
     if (!typed)
         return;
-    const QString repName = QString::fromLatin1(typed->classInfo(typed->indexOfClassInfo(QCLASSINFO_REMOTEOBJECT_TYPE)).value());
+    const QString repName =
+        QString::fromLatin1(typed->classInfo(typed->indexOfClassInfo(QCLASSINFO_REMOTEOBJECT_TYPE)).value());
     const int sig = typed->indexOfClassInfo(QCLASSINFO_REMOTEOBJECT_SIGNATURE);
     const QByteArray repSig = sig >= 0 ? QByteArray(typed->classInfo(sig).value()) : QByteArray();
     const QVariantList stored = node->persistedStore()->restoreProperties(repName, repSig);
@@ -719,7 +726,8 @@ void QRemoteObjectReplica::send(QMetaObject::Call call, int index, const QVarian
 /*!
     Sends a call as send() does, with \a call, \a index and \a args, and returns the pending result.
 */
-QRemoteObjectPendingCall QRemoteObjectReplica::sendWithReply(QMetaObject::Call call, int index, const QVariantList &args) {
+QRemoteObjectPendingCall QRemoteObjectReplica::sendWithReply(QMetaObject::Call call, int index,
+                                                             const QVariantList &args) {
     if (!d_ptr->node) {
         qWarning("QRemoteObjectReplica: the replica has no node; the call is dropped");
         auto data = std::make_shared<QRemoteObjectPendingCallData>();
@@ -826,7 +834,7 @@ const QMetaObject *QRemoteObjectDynamicReplica::metaObject() const {
 
 QRemoteObjectRegistry::QRemoteObjectRegistry(QRemoteObjectNode *node, const QString &name)
     : QRemoteObjectReplica(ConstructWithNode) {
-    initialize();
+    QRemoteObjectRegistry::initialize();
     initializeNode(node, name.isEmpty() ? QStringLiteral("Registry") : name);
 }
 
@@ -917,6 +925,10 @@ QRemoteObjectPendingCall::QRemoteObjectPendingCall(const QRemoteObjectPendingCal
 */
 QRemoteObjectPendingCall &QRemoteObjectPendingCall::operator=(const QRemoteObjectPendingCall &other) = default;
 
+/*!
+    \internal
+    Constructs a pending call that refers to the state \a data.
+*/
 QRemoteObjectPendingCall::QRemoteObjectPendingCall(std::shared_ptr<QRemoteObjectPendingCallData> data)
     : d(std::move(data)) {}
 
@@ -1093,7 +1105,7 @@ void QRemoteObjectPendingCallWatcher::notify() { emit finished(this); }
     This signal is emitted when the call returns or fails; \a self is the watcher.
 */
 
-#include "moc_qremoteobjectdynamicreplica.cpp"
-#include "moc_qremoteobjectpendingcall.cpp"
-#include "moc_qremoteobjectregistry.cpp"
-#include "moc_qremoteobjectreplica.cpp"
+#include "moc_qremoteobjectdynamicreplica.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc
+#include "moc_qremoteobjectpendingcall.cpp"    // NOLINT(bugprone-suspicious-include): generated by ntmoc
+#include "moc_qremoteobjectregistry.cpp"       // NOLINT(bugprone-suspicious-include): generated by ntmoc
+#include "moc_qremoteobjectreplica.cpp"        // NOLINT(bugprone-suspicious-include): generated by ntmoc

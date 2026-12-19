@@ -4,9 +4,11 @@
 // its Q_PROPERTYs, and whose functions are its slots, invokable methods and signals. Signals can be connected
 // to script functions with signal.connect(f).
 #include "qjsbuiltins_p.h"
+#include "qjsengine_p.h"
 
 #include <QtCore/qdatetime.h>
 #include <QtQml/qjsengine.h>
+#include <QtQml/qjsvalue.h>
 #include <QtCore/qline.h>
 #include <QtCore/qmetaobject.h>
 #include <QtCore/qobject.h>
@@ -43,7 +45,7 @@ QList<QMetaMethod> methodsNamed(const QMetaObject *mo, const QString &name) {
 // How well a value fits a parameter type: higher is better, negative is no fit.
 int fit(const Value &v, QMetaType type) {
     const int id = type.id();
-    if (id == QMetaType::QVariant)
+    if (id == QMetaType::QVariant || type == QMetaType::fromType<QJSValue>())
         return 1;
     switch (v.type()) {
     case Value::Number:
@@ -391,6 +393,8 @@ Value Runtime::fromVariant(const QVariant &variant) {
     const QMetaType type = variant.metaType();
     if (type.flags() & QMetaType::PointerToQObject)
         return wrapQObject(*static_cast<QObject *const *>(variant.constData()));
+    if (type == QMetaType::fromType<QJSValue>())
+        return EngineAccess::value(this, *static_cast<const QJSValue *>(variant.constData()));
     if (type.flags() & QMetaType::IsEnumeration)
         return Value::number(variant.toInt());
     switch (type.id()) {
@@ -494,6 +498,8 @@ QVariant Runtime::toVariant(const Value &value, QMetaType target) {
     const int id = target.isValid() ? target.id() : QMetaType::UnknownType;
     if (id == QMetaType::QVariant)
         return toVariant(value);
+    if (target.isValid() && target == QMetaType::fromType<QJSValue>())
+        return QVariant::fromValue(EngineAccess::make(this, value)); // a script value, functions included
     if (target.isValid() && (target.flags() & QMetaType::PointerToQObject)) {
         QObject *o = unwrapQObject(value);
         if (o && target.metaObject() && !o->metaObject()->inherits(target.metaObject()))

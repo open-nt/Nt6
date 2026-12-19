@@ -689,9 +689,11 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 | `Label`, `Pane`, `Frame`, `GroupBox`, `ToolBar`, `Page`, `TabBar`, `TabButton` | containers with padding, a page's header and footer, tabs |
 | `Popup`, `Dialog`, `StackView`, `ApplicationWindow` | popups with close policies and modality, dialogs with standard buttons, `push()` and `pop()`, a window's menu bar, header and footer |
 
+`import QtQuick.Shapes` gives `Shape` and `ShapePath`, which draw vector paths filled with colours or `LinearGradient`, `RadialGradient` and `ConicalGradient` and stroked with solid or dashed pens, from the path elements of `QtQuick`: `PathLine`, `PathQuad`, `PathCubic`, `PathArc`, `PathAngleArc`, `PathCurve`, `PathSvg`, `PathPolyline`, `PathMultiline`, `PathRectangle`, `PathText` and `PathMove`. `Canvas` draws with the HTML canvas API: paths, arcs, transformations, gradients and patterns, text, images, image data, shadows, clipping and compositing. They suit gauges, compass roses and symbols on vehicle displays, and are part of `Nt::Quick` (also `Qt6::QuickShapes`).
+
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
 
-Differences from Qt: no Flickable or views (`ListView`, `GridView`), no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `Menu`, `Drawer`, `ToolTip`, `ScrollView`, `ScrollBar`, `SwipeView`, `Dial`, `RangeSlider`, `Tumbler`, `TextArea` or `SplitView`; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
+Differences from Qt: no Flickable or views (`ListView`, `GridView`), no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `Menu`, `Drawer`, `ToolTip`, `ScrollView`, `ScrollBar`, `SwipeView`, `Dial`, `RangeSlider`, `Tumbler`, `TextArea` or `SplitView`; no `TextEdit` or rich text; no shader effects, layers or particles, and no WebGL in `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt FM: FM synthesis for game audio
 

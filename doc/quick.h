@@ -178,6 +178,91 @@
          \li a window with a menu bar, a header and a footer around its content
     \endtable
 
+    \section1 Shapes and Canvas
+
+    \c{import QtQuick.Shapes} gives \c Shape, which draws vector paths: lines, arcs and curves filled with
+    colours or gradients and stroked with pens. Each \c ShapePath is one path with its own fill and stroke,
+    built from the path elements of \c QtQuick:
+
+    \code
+    import QtQuick
+    import QtQuick.Shapes
+
+    Shape {
+        width: 200; height: 200
+        antialiasing: true
+        ShapePath {
+            strokeColor: "#ff6b3d"; strokeWidth: 8; capStyle: ShapePath.RoundCap
+            fillColor: "transparent"
+            PathAngleArc { centerX: 100; centerY: 100; radiusX: 80; radiusY: 80; startAngle: 135; sweepAngle: 200 }
+        }
+        ShapePath {
+            fillGradient: LinearGradient {
+                x1: 60; y1: 0; x2: 140; y2: 0
+                GradientStop { position: 0; color: "steelblue" }
+                GradientStop { position: 1; color: "navy" }
+            }
+            PathSvg { path: "M 100 40 L 140 160 L 100 130 L 60 160 Z" }
+        }
+    }
+    \endcode
+
+    \table
+    \header \li Types \li Notes
+    \row \li \c Shape
+         \li \c ShapePath children, \c boundingRect, \c containsMode (\c FillContains tests the fill),
+             \c fillMode with \c horizontalAlignment and \c verticalAlignment to fit the paths to the item,
+             \c status
+    \row \li \c ShapePath
+         \li \c fillColor, \c fillGradient, \c fillRule, \c strokeColor, \c strokeWidth (negative for no
+             stroke), \c strokeStyle with \c dashPattern and \c dashOffset, \c capStyle, \c joinStyle,
+             \c miterLimit, \c scale
+    \row \li \c LinearGradient, \c RadialGradient, \c ConicalGradient
+         \li gradients in the coordinates of the shape, with \c GradientStop children and \c spread
+    \row \li \c Path, \c PathMove, \c PathLine, \c PathQuad, \c PathCubic, \c PathArc, \c PathAngleArc,
+             \c PathCurve, \c PathSvg, \c PathPolyline, \c PathMultiline, \c PathRectangle, \c PathText,
+             \c PathAttribute, \c PathPercent (\c QtQuick)
+         \li absolute and relative coordinates; elliptical arcs with \c direction, \c useLargeArc and
+             \c xAxisRotation; Catmull-Rom splines through \c PathCurve points; SVG path data with every
+             command; rounded and bevelled rectangles; text outlines; \c Path.pointAtPercent()
+    \endtable
+
+    \c Canvas draws with the HTML canvas API from scripts, typically in its \c onPaint handler. What it draws
+    stays until it is cleared, so a scale or a background can be painted once and left; \c requestPaint()
+    paints again:
+
+    \code
+    Canvas {
+        width: 200; height: 200
+        onPaint: {
+            var ctx = getContext("2d")
+            ctx.translate(width / 2, height / 2)
+            ctx.strokeStyle = "white"
+            for (var i = 0; i < 12; ++i) {
+                ctx.rotate(Math.PI / 6)
+                ctx.beginPath(); ctx.moveTo(70, 0); ctx.lineTo(90, 0); ctx.stroke()
+            }
+        }
+    }
+    \endcode
+
+    The context has the state stack (\c save(), \c restore(), \c reset()), transformations, paths with
+    \c arc(), \c arcTo(), \c bezierCurveTo(), \c quadraticCurveTo(), \c rect(), \c roundedRect(),
+    \c ellipse() and \c text(), \c fill(), \c stroke(), \c clip() and \c isPointInPath(), rectangles,
+    \c fillText(), \c strokeText() and \c measureText() with \c font, \c textAlign and \c textBaseline,
+    linear, radial and conical gradients, image patterns, line dashes, \c globalAlpha,
+    \c globalCompositeOperation, shadows with blur, \c drawImage() from URLs, \c Image items and other
+    canvases, and \c getImageData(), \c putImageData() and \c createImageData(). The canvas has
+    \c loadImage(), \c toDataURL(), \c save() and \c requestAnimationFrame().
+
+    Differences from Qt: shapes are drawn with QPainter whatever \c preferredRendererType asks, and \c rendererType is
+    \c Shape.SoftwareRenderer; they are smooth when the item's \c antialiasing is set or the curve renderer is
+    asked for. \c asynchronous, \c pathHints and \c fillItem are accepted and ignored. A radial gradient's
+    focal radius is drawn by moving the stops out to it. A canvas draws into an image whatever its
+    \c renderTarget and \c renderStrategy; \c loadImage() reads files and resources at once; image data is an
+    object with \c width, \c height and a \c data array; a pattern of a colour and a brush style fills with the
+    plain colour; composite operations apply where the shape is drawn, as with QPainter.
+
     \section1 Items in C++
 
     Subclass QQuickPaintedItem to draw an item with QPainter, or QQuickItem to give the scene graph nodes
@@ -197,8 +282,8 @@
 
     Flickable, ListView, GridView, PathView and the models of QtQml.Models; styles of Qt Quick Controls other than its built-in look, and the controls \c Menu, \c Drawer,
     \c ToolTip, \c ScrollView, \c ScrollBar, \c SwipeView, \c Dial, \c RangeSlider, \c Tumbler, \c TextArea
-    and \c SplitView; \c LayoutMirroring; TextEdit and rich text; shader effects, layers, particles, shapes and
-    \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded
+    and \c SplitView; \c LayoutMirroring; TextEdit and rich text; shader effects, layers and particles; the WebGL
+    contexts of \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded
     render loop and Vulkan, Metal or Direct3D; \c Image loading from the network; transitions animating
     the positioners' \c add, \c move and \c populate. The renderer does not batch geometry: it draws
     node by node.

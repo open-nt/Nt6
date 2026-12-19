@@ -1,8 +1,12 @@
 // MIT License - see LICENSE
 // Registers the QtQuick.Controls module, and QtQuick.Controls.Basic beside it, with every QML engine.
 #include "qqmlengine_p.h"
+#include "qquickcontainer_p.h"
 #include "qquickcontrol_p.h"
+#include "qquickdelegates_p.h"
+#include "qquickmenu_p.h"
 #include "qquickpopup_p.h"
+#include "qquickscrollbar_p.h"
 
 #include <QtQml/qqml.h>
 
@@ -39,6 +43,33 @@ void registerControls(const char *uri) {
     qmlRegisterType<QQuickComboBox>(uri, 2, 0, "ComboBox");
     qmlRegisterType<QQuickStackView>(uri, 2, 0, "StackView");
     qmlRegisterType<QQuickApplicationWindow>(uri, 2, 0, "ApplicationWindow");
+    qmlRegisterType<QQuickAction>(uri, 2, 3, "Action");
+    qmlRegisterType<QQuickActionGroup>(uri, 2, 3, "ActionGroup");
+    qmlRegisterType<QQuickScrollIndicator>(uri, 2, 0, "ScrollIndicator");
+    qmlRegisterType<QQuickScrollBar>(uri, 2, 0, "ScrollBar");
+    qmlRegisterType<QQuickScrollView>(uri, 2, 2, "ScrollView");
+    qmlRegisterType<QQuickItemDelegate>(uri, 2, 0, "ItemDelegate");
+    qmlRegisterType<QQuickCheckDelegate>(uri, 2, 0, "CheckDelegate");
+    qmlRegisterType<QQuickRadioDelegate>(uri, 2, 0, "RadioDelegate");
+    qmlRegisterType<QQuickSwitchDelegate>(uri, 2, 0, "SwitchDelegate");
+    qmlRegisterType<QQuickDelayButton>(uri, 2, 2, "DelayButton");
+    qmlRegisterType<QQuickToolSeparator>(uri, 2, 1, "ToolSeparator");
+    qmlRegisterType<QQuickMenuSeparator>(uri, 2, 1, "MenuSeparator");
+    qmlRegisterAnonymousType<QQuickRangeSliderNode>(uri, 2);
+    qmlRegisterType<QQuickRangeSlider>(uri, 2, 0, "RangeSlider");
+    qmlRegisterType<QQuickDial>(uri, 2, 0, "Dial");
+    qmlRegisterType<QQuickTumbler>(uri, 2, 1, "Tumbler");
+    qmlRegisterType<QQuickContainer>(uri, 2, 0, "Container");
+    qmlRegisterType<QQuickSwipeView>(uri, 2, 0, "SwipeView");
+    qmlRegisterType<QQuickPageIndicator>(uri, 2, 0, "PageIndicator");
+    qmlRegisterType<QQuickDialogButtonBox>(uri, 2, 1, "DialogButtonBox");
+    qmlRegisterType<QQuickSplitView>(uri, 2, 13, "SplitView");
+    qmlRegisterType<QQuickMenuItem>(uri, 2, 0, "MenuItem");
+    qmlRegisterType<QQuickMenu>(uri, 2, 0, "Menu");
+    qmlRegisterType<QQuickMenuBarItem>(uri, 2, 3, "MenuBarItem");
+    qmlRegisterType<QQuickMenuBar>(uri, 2, 3, "MenuBar");
+    qmlRegisterType<QQuickToolTip>(uri, 2, 0, "ToolTip");
+    qmlRegisterType<QQuickDrawer>(uri, 2, 0, "Drawer");
 }
 
 struct Installer {

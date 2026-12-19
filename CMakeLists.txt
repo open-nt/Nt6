@@ -2178,8 +2178,10 @@ add_library(NtQuick
     src/quick/qquickanchors.cpp
     src/quick/qquickanimation.cpp
     src/quick/qquickbuttons.cpp
+    src/quick/qquickcontainer.cpp
     src/quick/qquickcontrol.cpp
     src/quick/qquickcontrolsmodule.cpp
+    src/quick/qquickdelegates.cpp
     src/quick/qquickflickable.cpp
     src/quick/qquickimage.cpp
     src/quick/qquickitem.cpp
@@ -2188,6 +2190,7 @@ add_library(NtQuick
     src/quick/qquicklayouts.cpp
     src/quick/qquicklayoutsmodule.cpp
     src/quick/qquicklistmodel.cpp
+    src/quick/qquickmenu.cpp
     src/quick/qquickmousearea.cpp
     src/quick/qquickpainteditem.cpp
     src/quick/qquickpopup.cpp
@@ -2195,6 +2198,7 @@ add_library(NtQuick
     src/quick/qquickrangecontrols.cpp
     src/quick/qquickrectangle.cpp
     src/quick/qquickrepeater.cpp
+    src/quick/qquickscrollbar.cpp
     src/quick/qquickstate.cpp
     src/quick/qquicktext.cpp
     src/quick/qquicktypes.cpp
@@ -4291,6 +4295,11 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_controls_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_controls_tests COMMAND nt_quick_controls_tests)
     nt_set_compile_options(nt_quick_controls_tests)
+
+    add_executable(nt_quick_controls2_tests tests/test_quick_controls2.cpp)
+    target_link_libraries(nt_quick_controls2_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_controls2_tests COMMAND nt_quick_controls2_tests)
+    nt_set_compile_options(nt_quick_controls2_tests)
 
     # The QML types of Nt FM, through documents run offline.
     add_executable(nt_fmqml_tests tests/test_fmqml.cpp)

@@ -483,14 +483,14 @@ void QQuickPopup::componentComplete() {
     }
 }
 
-QQuickDialogButtonBox::QQuickDialogButtonBox(QQuickItem *parent) : QQuickItem(parent) {}
+QQuickDialogButtonRow::QQuickDialogButtonRow(QQuickItem *parent) : QQuickItem(parent) {}
 
-QQuickDialogButtonBox::~QQuickDialogButtonBox() {
+QQuickDialogButtonRow::~QQuickDialogButtonRow() {
     for (QQuickButton *button : m_buttons)
         QQuickItemPrivate::get(button)->removeChangeListener(this, -1);
 }
 
-void QQuickDialogButtonBox::setButtons(const QList<QQuickButton *> &buttons) {
+void QQuickDialogButtonRow::setButtons(const QList<QQuickButton *> &buttons) {
     constexpr int types = QQuickItemChangeListener::ImplicitWidth | QQuickItemChangeListener::ImplicitHeight;
     for (QQuickButton *button : m_buttons)
         QQuickItemPrivate::get(button)->removeChangeListener(this, types);
@@ -502,7 +502,7 @@ void QQuickDialogButtonBox::setButtons(const QList<QQuickButton *> &buttons) {
     relayout();
 }
 
-void QQuickDialogButtonBox::relayout() {
+void QQuickDialogButtonRow::relayout() {
     constexpr qreal padding = 12;
     constexpr qreal spacing = 6;
     qreal total = 0;
@@ -522,18 +522,18 @@ void QQuickDialogButtonBox::relayout() {
     }
 }
 
-void QQuickDialogButtonBox::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) {
+void QQuickDialogButtonRow::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
     if (!qFuzzyCompare(newGeometry.width(), oldGeometry.width()))
         relayout();
 }
 
-void QQuickDialogButtonBox::itemImplicitWidthChanged(QQuickItem *item) {
+void QQuickDialogButtonRow::itemImplicitWidthChanged(QQuickItem *item) {
     Q_UNUSED(item);
     relayout();
 }
 
-void QQuickDialogButtonBox::itemImplicitHeightChanged(QQuickItem *item) {
+void QQuickDialogButtonRow::itemImplicitHeightChanged(QQuickItem *item) {
     Q_UNUSED(item);
     relayout();
 }
@@ -579,7 +579,7 @@ QQuickDialog::QQuickDialog(QObject *parent) : QQuickPopup(parent) {
     title->setVisible(false);
     m_titleLabel = title;
     m_item->setHeader(title);
-    auto *box = new QQuickDialogButtonBox(m_item);
+    auto *box = new QQuickDialogButtonRow(m_item);
     box->setVisible(false);
     m_buttonBox = box;
     m_item->setFooter(box);

@@ -14,13 +14,287 @@ constexpr int repeatDelay = 300;
 constexpr int repeatInterval = 100;
 constexpr int indicatorTypes = QQuickItemChangeListener::ImplicitWidth | QQuickItemChangeListener::ImplicitHeight;
 
-QColor dimmed(QColor color, bool enabled) {
+using QQuickControlPaint::dimmed;
+
+} // namespace
+
+QColor QQuickControlPaint::dimmed(QColor color, bool enabled) {
     if (!enabled)
         color.setAlphaF(color.alphaF() * 0.5);
     return color;
 }
 
-} // namespace
+void QQuickControlPaint::checkIndicator(QPainter *painter, const QSizeF &size, Qt::CheckState state, bool down,
+                                        bool focus, bool enabled) {
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QRectF rect = QRectF(QPointF(), size).adjusted(0.5, 0.5, -0.5, -0.5);
+    painter->setPen(
+        QPen(focus ? QQuickControlColors::accent() : dimmed(QQuickControlColors::border(), enabled), focus ? 2 : 1));
+    painter->setBrush(down ? QQuickControlColors::buttonDown() : QQuickControlColors::base());
+    painter->drawRoundedRect(rect, 2, 2);
+    const QColor mark = dimmed(QQuickControlColors::accent(), enabled);
+    if (state == Qt::Checked) {
+        QPainterPath path;
+        path.moveTo(size.width() * 0.22, size.height() * 0.52);
+        path.lineTo(size.width() * 0.42, size.height() * 0.72);
+        path.lineTo(size.width() * 0.78, size.height() * 0.30);
+        painter->setPen(QPen(mark, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPath(path);
+    } else if (state == Qt::PartiallyChecked) {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(mark);
+        painter->drawRect(QRectF(size.width() * 0.25, size.height() * 0.42, size.width() * 0.5, size.height() * 0.16));
+    }
+}
+
+void QQuickControlPaint::radioIndicator(QPainter *painter, const QSizeF &size, bool checked, bool down, bool focus,
+                                        bool enabled) {
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QRectF rect = QRectF(QPointF(), size).adjusted(0.5, 0.5, -0.5, -0.5);
+    painter->setPen(
+        QPen(focus ? QQuickControlColors::accent() : dimmed(QQuickControlColors::border(), enabled), focus ? 2 : 1));
+    painter->setBrush(down ? QQuickControlColors::buttonDown() : QQuickControlColors::base());
+    painter->drawEllipse(rect);
+    if (checked) {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(dimmed(QQuickControlColors::accent(), enabled));
+        const qreal inset = size.width() * 0.27;
+        painter->drawEllipse(rect.adjusted(inset, inset, -inset, -inset));
+    }
+}
+
+void QQuickControlPaint::switchIndicator(QPainter *painter, const QSizeF &size, qreal position, bool down, bool focus,
+                                         bool enabled) {
+    painter->setRenderHint(QPainter::Antialiasing);
+    const QRectF rect = QRectF(QPointF(), size).adjusted(0.5, 0.5, -0.5, -0.5);
+    const qreal radius = rect.height() / 2;
+    const QColor on = dimmed(QQuickControlColors::accent(), enabled);
+    const QColor off = dimmed(QQuickControlColors::mid(), enabled);
+    painter->setPen(focus ? QPen(QQuickControlColors::accent(), 2) : QPen(Qt::NoPen));
+    painter->setBrush(position > 0.5 ? on : off);
+    painter->drawRoundedRect(rect, radius, radius);
+    const qreal knob = rect.height() - 4;
+    const qreal x = rect.left() + 2 + (rect.width() - knob - 4) * position;
+    painter->setPen(QPen(dimmed(QQuickControlColors::border(), enabled), 1));
+    painter->setBrush(down ? QQuickControlColors::buttonDown() : QQuickControlColors::base());
+    painter->drawEllipse(QRectF(x, rect.top() + 2, knob, knob));
+}
+
+QQuickAction::QQuickAction(QObject *parent) : QObject(parent) {}
+
+QQuickAction::~QQuickAction() {
+    if (auto *group = qobject_cast<QQuickActionGroup *>(m_group.data()))
+        group->removeAction(this);
+}
+
+void QQuickAction::setText(const QString &text) {
+    if (m_text == text)
+        return;
+    m_text = text;
+    emit textChanged(text);
+}
+
+bool QQuickAction::isEnabled() const {
+    auto *group = qobject_cast<QQuickActionGroup *>(m_group.data());
+    if (group && !group->isEnabled())
+        return false;
+    return m_enabled != 0;
+}
+
+void QQuickAction::setEnabled(bool enabled) {
+    const bool was = isEnabled();
+    m_enabled = enabled ? 1 : 0;
+    if (was != isEnabled())
+        emit enabledChanged(isEnabled());
+}
+
+void QQuickAction::resetEnabled() {
+    const bool was = isEnabled();
+    m_enabled = -1;
+    if (was != isEnabled())
+        emit enabledChanged(isEnabled());
+}
+
+void QQuickAction::setCheckable(bool checkable) {
+    if (m_checkable == checkable)
+        return;
+    m_checkable = checkable;
+    emit checkableChanged(checkable);
+}
+
+void QQuickAction::setChecked(bool checked) {
+    if (m_checked == checked)
+        return;
+    m_checked = checked;
+    if (auto *group = qobject_cast<QQuickActionGroup *>(m_group.data()))
+        group->actionToggled(this);
+    emit checkedChanged(checked);
+}
+
+void QQuickAction::setShortcut(const QVariant &shortcut) {
+    if (m_shortcut == shortcut)
+        return;
+    m_shortcut = shortcut;
+    emit shortcutChanged(shortcut);
+}
+
+void QQuickAction::setActionGroup(QObject *group) {
+    if (m_group == group)
+        return;
+    const bool was = isEnabled();
+    m_group = group;
+    if (was != isEnabled())
+        emit enabledChanged(isEnabled());
+}
+
+void QQuickAction::toggle(QObject *source) {
+    if (!isEnabled())
+        return;
+    auto *group = qobject_cast<QQuickActionGroup *>(m_group.data());
+    if (m_checked && group && group->isExclusive())
+        return;
+    if (!m_checkable)
+        return;
+    setChecked(!m_checked);
+    emit toggled(source);
+}
+
+void QQuickAction::trigger(QObject *source) {
+    if (!isEnabled())
+        return;
+    toggle(source);
+    emit triggered(source);
+    if (auto *group = qobject_cast<QQuickActionGroup *>(m_group.data()))
+        emit group->triggered(this);
+}
+
+QQuickActionGroupAttached::QQuickActionGroupAttached(QObject *parent) : QObject(parent) {}
+
+void QQuickActionGroupAttached::setGroup(QQuickActionGroup *group) {
+    if (m_group == group)
+        return;
+    auto *action = qobject_cast<QQuickAction *>(parent());
+    if (m_group && action)
+        m_group->removeAction(action);
+    m_group = group;
+    if (group && action)
+        group->addAction(action);
+    emit groupChanged();
+}
+
+QQuickActionGroup::QQuickActionGroup(QObject *parent) : QObject(parent) {}
+
+QQuickActionGroup::~QQuickActionGroup() {
+    const QList<QQuickAction *> actions = m_actions;
+    m_actions.clear();
+    for (QQuickAction *action : actions)
+        if (action->actionGroup() == this)
+            action->setActionGroup(nullptr);
+}
+
+QQuickActionGroupAttached *QQuickActionGroup::qmlAttachedProperties(QObject *object) {
+    return new QQuickActionGroupAttached(object);
+}
+
+void QQuickActionGroup::setCheckedAction(QQuickAction *action) {
+    if (m_checkedAction == action)
+        return;
+    if (action) {
+        action->setChecked(true);
+        return;
+    }
+    QQuickAction *old = m_checkedAction;
+    m_checkedAction = nullptr;
+    if (old)
+        old->setChecked(false);
+    emit checkedActionChanged();
+}
+
+void QQuickActionGroup::setExclusive(bool exclusive) {
+    if (m_exclusive == exclusive)
+        return;
+    m_exclusive = exclusive;
+    emit exclusiveChanged();
+}
+
+void QQuickActionGroup::setEnabled(bool enabled) {
+    if (m_enabled == enabled)
+        return;
+    QList<bool> before;
+    for (QQuickAction *action : std::as_const(m_actions))
+        before.append(action->isEnabled());
+    m_enabled = enabled;
+    for (qsizetype i = 0; i < m_actions.size(); ++i)
+        if (before.at(i) != m_actions.at(i)->isEnabled())
+            emit m_actions.at(i)->enabledChanged(m_actions.at(i)->isEnabled());
+    emit enabledChanged();
+}
+
+void QQuickActionGroup::addAction(QQuickAction *action) {
+    if (!action || m_actions.contains(action))
+        return;
+    m_actions.append(action);
+    action->setActionGroup(this);
+    if (m_exclusive && !action->isCheckable())
+        action->setCheckable(true);
+    if (action->isChecked())
+        actionToggled(action);
+    emit actionsChanged();
+}
+
+void QQuickActionGroup::removeAction(QQuickAction *action) {
+    if (!m_actions.removeOne(action))
+        return;
+    if (action->actionGroup() == this)
+        action->setActionGroup(nullptr);
+    if (m_checkedAction == action) {
+        m_checkedAction = nullptr;
+        emit checkedActionChanged();
+    }
+    emit actionsChanged();
+}
+
+void QQuickActionGroup::actionToggled(QQuickAction *action) {
+    if (action->isChecked()) {
+        if (m_exclusive) {
+            const QList<QQuickAction *> actions = m_actions;
+            for (QQuickAction *other : actions)
+                if (other != action)
+                    other->setChecked(false);
+        }
+        if (m_checkedAction != action) {
+            m_checkedAction = action;
+            emit checkedActionChanged();
+        }
+    } else if (m_checkedAction == action) {
+        m_checkedAction = nullptr;
+        emit checkedActionChanged();
+    }
+}
+
+QQmlListProperty<QQuickAction> QQuickActionGroup::actions() {
+    return QQmlListProperty<QQuickAction>(this, nullptr, actionsAppend, actionsCount, actionsAt, actionsClear);
+}
+
+void QQuickActionGroup::actionsAppend(QQmlListProperty<QQuickAction> *prop, QQuickAction *action) {
+    static_cast<QQuickActionGroup *>(prop->object)->addAction(action);
+}
+
+qsizetype QQuickActionGroup::actionsCount(QQmlListProperty<QQuickAction> *prop) {
+    return static_cast<QQuickActionGroup *>(prop->object)->m_actions.size();
+}
+
+QQuickAction *QQuickActionGroup::actionsAt(QQmlListProperty<QQuickAction> *prop, qsizetype index) {
+    return static_cast<QQuickActionGroup *>(prop->object)->m_actions.value(index);
+}
+
+void QQuickActionGroup::actionsClear(QQmlListProperty<QQuickAction> *prop) {
+    auto *group = static_cast<QQuickActionGroup *>(prop->object);
+    const QList<QQuickAction *> actions = group->m_actions;
+    for (QQuickAction *action : actions)
+        group->removeAction(action);
+}
 
 QQuickButtonGroupAttached::QQuickButtonGroupAttached(QObject *parent) : QObject(parent) {}
 
@@ -279,6 +553,9 @@ void QQuickAbstractButton::toggle() { setChecked(!m_checked); }
 void QQuickAbstractButton::nextCheckState() {
     if (!m_checkable)
         return;
+    // A checkable action toggles itself when it is triggered, and the button follows it.
+    if (m_action && m_action->isCheckable())
+        return;
     const bool exclusive = m_autoExclusive || (m_group && m_group->isExclusive());
     if (m_checked && exclusive)
         return;
@@ -297,6 +574,41 @@ void QQuickAbstractButton::click() {
     emit clicked();
     if (m_group)
         m_group->buttonClicked(this);
+    clickDone();
+}
+
+void QQuickAbstractButton::clickDone() {
+    if (m_action)
+        m_action->trigger(this);
+}
+
+void QQuickAbstractButton::setAction(QQuickAction *action) {
+    if (m_action == action)
+        return;
+    if (m_action)
+        disconnect(m_action, nullptr, this, nullptr);
+    m_action = action;
+    if (action) {
+        const auto sync = [this] {
+            if (!m_action)
+                return;
+            setText(m_action->text());
+            setEnabled(m_action->isEnabled());
+            setCheckable(m_action->isCheckable());
+            if (m_action->isCheckable())
+                setChecked(m_action->isChecked());
+        };
+        connect(action, &QQuickAction::textChanged, this, sync);
+        connect(action, &QQuickAction::enabledChanged, this, sync);
+        connect(action, &QQuickAction::checkableChanged, this, sync);
+        connect(action, &QQuickAction::checkedChanged, this, [this, sync] {
+            sync();
+            emit toggled();
+        });
+        connect(action, &QObject::destroyed, this, [this] { m_action = nullptr; });
+        sync();
+    }
+    emit actionChanged();
 }
 
 void QQuickAbstractButton::animateClick() { click(); }
@@ -338,6 +650,8 @@ void QQuickAbstractButton::finishPress(bool inside) {
         emit clicked();
     if (m_group)
         m_group->buttonClicked(this);
+    if (!m_autoRepeat)
+        clickDone();
 }
 
 void QQuickAbstractButton::mousePressEvent(QMouseEvent *event) {
@@ -580,28 +894,7 @@ QQuickCheckBox::QQuickCheckBox(QQuickItem *parent) : QQuickAbstractButton(parent
     setSpacing(6);
     QQuickControlVisual *box = makeVisual(
         [this](QPainter *painter, const QSizeF &size) {
-            painter->setRenderHint(QPainter::Antialiasing);
-            const QRectF rect = QRectF(QPointF(), size).adjusted(0.5, 0.5, -0.5, -0.5);
-            painter->setPen(QPen(hasVisualFocus() ? QQuickControlColors::accent()
-                                                  : dimmed(QQuickControlColors::border(), isEnabled()),
-                                 hasVisualFocus() ? 2 : 1));
-            painter->setBrush(isDown() ? QQuickControlColors::buttonDown() : QQuickControlColors::base());
-            painter->drawRoundedRect(rect, 2, 2);
-            const QColor mark = dimmed(QQuickControlColors::accent(), isEnabled());
-            if (m_checkState == Qt::Checked) {
-                QPainterPath path;
-                path.moveTo(size.width() * 0.22, size.height() * 0.52);
-                path.lineTo(size.width() * 0.42, size.height() * 0.72);
-                path.lineTo(size.width() * 0.78, size.height() * 0.30);
-                painter->setPen(QPen(mark, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                painter->setBrush(Qt::NoBrush);
-                painter->drawPath(path);
-            } else if (m_checkState == Qt::PartiallyChecked) {
-                painter->setPen(Qt::NoPen);
-                painter->setBrush(mark);
-                painter->drawRect(
-                    QRectF(size.width() * 0.25, size.height() * 0.42, size.width() * 0.5, size.height() * 0.16));
-            }
+            QQuickControlPaint::checkIndicator(painter, size, m_checkState, isDown(), hasVisualFocus(), isEnabled());
         },
         20, 20);
     setIndicator(box);
@@ -656,19 +949,7 @@ QQuickRadioButton::QQuickRadioButton(QQuickItem *parent) : QQuickAbstractButton(
     setSpacing(6);
     QQuickControlVisual *dot = makeVisual(
         [this](QPainter *painter, const QSizeF &size) {
-            painter->setRenderHint(QPainter::Antialiasing);
-            const QRectF rect = QRectF(QPointF(), size).adjusted(0.5, 0.5, -0.5, -0.5);
-            painter->setPen(QPen(hasVisualFocus() ? QQuickControlColors::accent()
-                                                  : dimmed(QQuickControlColors::border(), isEnabled()),
-                                 hasVisualFocus() ? 2 : 1));
-            painter->setBrush(isDown() ? QQuickControlColors::buttonDown() : QQuickControlColors::base());
-            painter->drawEllipse(rect);
-            if (isChecked()) {
-                painter->setPen(Qt::NoPen);
-                painter->setBrush(dimmed(QQuickControlColors::accent(), isEnabled()));
-                const qreal inset = size.width() * 0.27;
-                painter->drawEllipse(rect.adjusted(inset, inset, -inset, -inset));
-            }
+            QQuickControlPaint::radioIndicator(painter, size, isChecked(), isDown(), hasVisualFocus(), isEnabled());
         },
         20, 20);
     setIndicator(dot);
@@ -682,19 +963,8 @@ QQuickSwitch::QQuickSwitch(QQuickItem *parent) : QQuickAbstractButton(parent) {
     setSpacing(6);
     QQuickControlVisual *track = makeVisual(
         [this](QPainter *painter, const QSizeF &size) {
-            painter->setRenderHint(QPainter::Antialiasing);
-            const QRectF rect = QRectF(QPointF(), size).adjusted(0.5, 0.5, -0.5, -0.5);
-            const qreal radius = rect.height() / 2;
-            const QColor on = dimmed(QQuickControlColors::accent(), isEnabled());
-            const QColor off = dimmed(QQuickControlColors::mid(), isEnabled());
-            painter->setPen(hasVisualFocus() ? QPen(QQuickControlColors::accent(), 2) : QPen(Qt::NoPen));
-            painter->setBrush(m_position > 0.5 ? on : off);
-            painter->drawRoundedRect(rect, radius, radius);
-            const qreal knob = rect.height() - 4;
-            const qreal x = rect.left() + 2 + (rect.width() - knob - 4) * visualPosition();
-            painter->setPen(QPen(dimmed(QQuickControlColors::border(), isEnabled()), 1));
-            painter->setBrush(isDown() ? QQuickControlColors::buttonDown() : QQuickControlColors::base());
-            painter->drawEllipse(QRectF(x, rect.top() + 2, knob, knob));
+            QQuickControlPaint::switchIndicator(painter, size, visualPosition(), isDown(), hasVisualFocus(),
+                                                isEnabled());
         },
         44, 24);
     setIndicator(track);

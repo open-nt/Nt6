@@ -689,10 +689,16 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 | `ComboBox` | models of numbers, string lists, arrays of objects with `textRole` and `valueRole`, `find()`, keys and wheel |
 | `Label`, `Pane`, `Frame`, `GroupBox`, `ToolBar`, `Page`, `TabBar`, `TabButton` | containers with padding, a page's header and footer, tabs |
 | `Popup`, `Dialog`, `StackView`, `ApplicationWindow` | popups with close policies and modality, dialogs with standard buttons, `push()` and `pop()`, a window's menu bar, header and footer |
+| `Menu`, `MenuItem`, `MenuSeparator`, `MenuBar`, `MenuBarItem`, `Action`, `ActionGroup` | menus of items, actions and cascading sub-menus with keys, `popup()` at a point; a window's menu bar; actions shared by buttons and menus, exclusive groups |
+| `ScrollBar`, `ScrollIndicator`, `ScrollView` | bars attached to any `Flickable` (`ScrollBar.vertical`) that follow it and drag it; a pane that scrolls its content, or the `ListView` inside it |
+| `ItemDelegate`, `CheckDelegate`, `RadioDelegate`, `SwitchDelegate` | rows for views, with the indicator at the right-hand end |
+| `RangeSlider`, `Dial`, `Tumbler`, `DelayButton`, `ToolSeparator` | two handles that keep their order; a knob turned round or dragged; a wheel of entries; a button held down to act |
+| `ToolTip`, `Drawer` | tool tips for any item (`ToolTip.text`, `ToolTip.visible`) with a delay and a timeout; a panel from an edge of the window, dragged open from that edge |
+| `Container`, `SwipeView`, `PageIndicator`, `DialogButtonBox`, `SplitView` | pages changed by swiping, with `SwipeView.isCurrentItem`; dots for the pages; a row of standard buttons with roles; items with handles that resize them, with the `SplitView` attached sizes |
 
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
 
-Differences from Qt: no `PathView`, `ObjectModel` or `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `Menu`, `Drawer`, `ToolTip`, `ScrollView`, `ScrollBar`, `SwipeView`, `Dial`, `RangeSlider`, `Tumbler`, `TextArea` or `SplitView`; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
+Differences from Qt: no `PathView`, `ObjectModel` or `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate`, calendar types, `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt FM: FM synthesis for game audio
 

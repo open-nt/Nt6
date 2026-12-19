@@ -4265,7 +4265,7 @@ nt_set_compile_options(nt_glassstyle_tests)
     endif()
     add_test(NAME nt_fm_tests COMMAND nt_fm_tests)
 
-    # The QML types of Nt FM, through documents run offline.
+    # Nt Quick: items, the QtQuick types, input and drawing, on the offscreen platform.
     add_executable(nt_quick_tests tests/test_quick.cpp)
     target_link_libraries(nt_quick_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_tests COMMAND nt_quick_tests)
@@ -4277,11 +4277,13 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_quick_layouts_tests COMMAND nt_quick_layouts_tests)
     nt_set_compile_options(nt_quick_layouts_tests)
 
+    # Qt Quick Controls, driven by mouse and keys on the offscreen platform.
     add_executable(nt_quick_controls_tests tests/test_quick_controls.cpp)
     target_link_libraries(nt_quick_controls_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_controls_tests COMMAND nt_quick_controls_tests)
     nt_set_compile_options(nt_quick_controls_tests)
 
+    # The QML types of Nt FM, through documents run offline.
     add_executable(nt_fmqml_tests tests/test_fmqml.cpp)
     target_link_libraries(nt_fmqml_tests PRIVATE Nt::FMQml)
     add_test(NAME nt_fmqml_tests COMMAND nt_fmqml_tests)

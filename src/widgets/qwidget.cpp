@@ -343,6 +343,7 @@ static void notifyFocusChange() {
     last = now;
     if (auto *app = QApplication::instance())
         emit app->focusChanged(old, now);
+    QtPrivate::GuiAccess::focusObjectChanged();
     // A platform with an on-screen keyboard shows it for the widgets that take text.
     if (QPlatformIntegration *integration = QtPrivate::GuiAccess::integration();
         integration && integration->hasInputPanel()) {
@@ -2847,8 +2848,20 @@ bool QWidget::event(QEvent *e) {
     case QEvent::InputMethod:
         inputMethodEvent(static_cast<QInputMethodEvent *>(e));
         return true;
-    case QEvent::InputMethodQuery:
+    case QEvent::InputMethodQuery: {
+        auto *query = static_cast<QInputMethodQueryEvent *>(e);
+        const auto queries = static_cast<unsigned>(query->queries());
+        for (unsigned bit = 0; bit < 32; ++bit) {
+            const unsigned one = queries & (1U << bit);
+            if (one == 0)
+                continue;
+            const auto q = static_cast<Qt::InputMethodQuery>(one);
+            // A disabled widget takes no text, whatever it says.
+            query->setValue(q, q == Qt::ImEnabled && !isEnabled() ? QVariant(false) : inputMethodQuery(q));
+        }
+        query->accept();
         return true;
+    }
     case QEvent::FocusIn:
         focusInEvent(static_cast<QFocusEvent *>(e));
         update();

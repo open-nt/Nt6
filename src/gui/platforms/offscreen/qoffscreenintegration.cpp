@@ -66,9 +66,9 @@ void QOffscreenWindow::setVisible(bool visible) {
     m_visible = visible;
     const QRegion region = visible ? QRegion(QRect(QPoint(0, 0), window()->size())) : QRegion();
     QWindowSystemInterface::handleExposeEvent(window(), region);
-    if (visible)
+    if (visible && !window()->flags().testFlag(Qt::WindowDoesNotAcceptFocus))
         QWindowSystemInterface::handleWindowActivated(window());
-    else if (QGuiApplication::focusWindow() == window())
+    else if (!visible && QGuiApplication::focusWindow() == window())
         QWindowSystemInterface::handleWindowActivated(nullptr);
 }
 

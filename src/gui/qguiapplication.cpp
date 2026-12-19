@@ -6,12 +6,14 @@
 #include "qcoreapplication_p.h"
 #include "qfont_p.h"
 #include "qicon_p.h"
+#include "qpa/qplatforminputcontext_p.h"
 #include "qpa/qplatformintegration_p.h"
 #include "qpa/qplatformwindow_p.h"
 #include "qpa/qplatformscreen_p.h"
 #include "qwindow_p.h"
 
 #include <QtCore/qdebug.h>
+#include <QtCore/qpointer.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qscreen.h>
 #include <QtGui/qstylehints.h>
@@ -59,6 +61,9 @@ struct GuiState {
     QList<QCursor> overrideCursors; // the last one is the one that shows
     QString platformName;
     QStyleHints *styleHints = nullptr;
+    std::unique_ptr<QPlatformInputContext> inputContext; // the default one, see GuiAccess::defaultInputContext()
+    bool inputContextMade = false;
+    QPointer<QObject> focusObject; // what GuiAccess::focusObjectChanged() last told
 };
 
 GuiState *g_state = nullptr;
@@ -309,6 +314,19 @@ QList<QWindow *> QGuiApplication::topLevelWindows() {
     Returns the window that has the keyboard focus, or \c nullptr.
 */
 QWindow *QGuiApplication::focusWindow() { return g_state ? g_state->focus : nullptr; }
+
+/*!
+    \since 5.0
+
+    Returns the object that takes the keyboard input, which an input method sends its events to: the
+    QWindow::focusObject() of focusWindow(), such as the widget with the focus. \c nullptr if no window has the focus.
+
+    \sa focusObjectChanged()
+*/
+QObject *QGuiApplication::focusObject() {
+    QWindow *window = focusWindow();
+    return window ? window->focusObject() : nullptr;
+}
 
 /*!
     Returns the modifier keys that were down at the last key or mouse event.
@@ -639,8 +657,10 @@ void GuiAccess::unregisterWindow(QWindow *window) {
     if (!g_state)
         return;
     g_state->windows.removeAll(window);
-    if (g_state->focus == window)
+    if (g_state->focus == window) {
         g_state->focus = nullptr;
+        focusObjectChanged();
+    }
 }
 
 void GuiAccess::maybeQuitOnLastWindowClosed(QWindow *closed) {
@@ -676,6 +696,7 @@ bool GuiAccess::inputWindowActivated(QWindow *window) {
         QCoreApplication::sendEvent(window, &in);
     }
     emit g_app->focusWindowChanged(window);
+    focusObjectChanged();
     return true;
 }
 
@@ -775,7 +796,43 @@ QString withoutMnemonics(const QString &text) {
     return plain;
 }
 
-void GuiAccess::setFocusWindow(QWindow *window) { g_state->focus = window; }
+void GuiAccess::setFocusWindow(QWindow *window) {
+    g_state->focus = window;
+    focusObjectChanged();
+}
+
+QPlatformInputContext *GuiAccess::inputContext() {
+    QPlatformIntegration *platform = integration();
+    return platform ? platform->inputContext() : nullptr;
+}
+
+QPlatformInputContext *GuiAccess::defaultInputContext() {
+    if (!g_state)
+        return nullptr;
+    if (!g_state->inputContextMade) {
+        g_state->inputContextMade = true; // once, even if there is none, and not again while it is being made
+        QString key = qEnvironmentVariable("QT_IM_MODULE");
+#ifdef __ZEPHYR__
+        // A Zephyr device has no environment to set: with Nt Virtual Keyboard linked in, it is the input method.
+        if (!qEnvironmentVariableIsSet("QT_IM_MODULE"))
+            key = QStringLiteral("qtvirtualkeyboard");
+#endif
+        g_state->inputContext.reset(createPlatformInputContext(key));
+    }
+    return g_state->inputContext.get();
+}
+
+void GuiAccess::focusObjectChanged() {
+    if (!g_state || !g_app)
+        return;
+    QObject *now = QGuiApplication::focusObject();
+    if (now == g_state->focusObject)
+        return;
+    g_state->focusObject = now;
+    if (QPlatformInputContext *context = inputContext())
+        context->setFocusObject(now);
+    emit g_app->focusObjectChanged(now);
+}
 
 void GuiAccess::setInput(Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers) {
     g_state->buttons = buttons;
@@ -800,6 +857,8 @@ void GuiAccess::applyCursor(QWindow *window) {
 void GuiAccess::shutdown() {
     if (!g_state)
         return;
+    // The input method goes first: it can have windows of its own, such as the panel of a virtual keyboard.
+    g_state->inputContext.reset();
     const QList<QScreen *> screens = g_state->screens;
     for (QScreen *s : screens)
         removeScreen(s->m_platform);

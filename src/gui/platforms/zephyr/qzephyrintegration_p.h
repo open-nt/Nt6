@@ -66,8 +66,11 @@ public:
 
     // A dialog over a window that fills the screen; drawn over what is below, which is dimmed.
     bool isOverlay() const;
-    // A popup or a tooltip: it keeps the place that it is given, over what is below.
+    // A popup, a tooltip or a panel: it keeps the place that it is given, over what is below.
     bool isFloating() const;
+    // A window that does not take the focus (Qt::WindowDoesNotAcceptFocus), as an on-screen keyboard: it keeps its
+    // place, and a touch beside it goes to the window below.
+    bool isPanel() const;
     // The layer that the screen draws the window as, with its image.
     QtZephyrPrivate::Layer layer(const QImage *image) const;
     // Whether the dimming or the place of the window changed since it was last drawn; remembers them.

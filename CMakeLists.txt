@@ -377,6 +377,9 @@ add_library(NtNetwork
     src/network/qauthenticator.cpp
     src/network/qhostaddress.cpp
     src/network/qhostinfo.cpp
+    src/network/qhpack.cpp
+    src/network/qhttp2configuration.cpp
+    src/network/qhttp2connection.cpp
     src/network/qhttpheaders.cpp
     src/network/qnetworkaccessmanager.cpp
     src/network/qnetworkinterface.cpp
@@ -1179,6 +1182,7 @@ add_library(NtGui
     src/gui/qpixmap.cpp
     src/gui/qquaternion.cpp
     src/gui/qplatform.cpp
+    src/gui/qplatforminputcontext.cpp
     src/gui/qrasterizer.cpp
     src/gui/qrasterpaintengine.cpp
     src/gui/qrasterwindow.cpp
@@ -1198,6 +1202,7 @@ add_library(NtGui
     src/gui/qmathtex.cpp
     src/gui/qsvgbob.cpp
     src/gui/qtextlayout.cpp
+    src/gui/qtextshaping.cpp
     src/gui/qtextlayout_api.cpp
     src/gui/qtransform.cpp
     src/gui/qundogroup.cpp
@@ -1361,6 +1366,24 @@ if(NT_HAVE_FREETYPE)
         target_include_directories(NtGui SYSTEM PRIVATE ${NT_FT_INCLUDE_DIRS})
         target_link_directories(NtGui PRIVATE ${NT_FT_LIBRARY_DIRS})
         target_link_libraries(NtGui PRIVATE ${NT_FT_LIBRARIES})
+    endif()
+endif()
+
+# Complex scripts (Arabic, the Indic scripts, Thai and others) are shaped with HarfBuzz where it is found next to
+# FreeType. Without it, text is still put in bidirectional order and Arabic takes its presentation forms, but marks
+# are not placed and Indic conjuncts are not formed.
+option(NT_USE_HARFBUZZ "Shape complex scripts in Nt GUI with HarfBuzz" ON)
+set(NT_HAVE_HARFBUZZ OFF)
+if(NT_USE_HARFBUZZ AND NT_FT_FOUND)
+    pkg_check_modules(NT_HB QUIET harfbuzz)
+    if(NT_HB_FOUND)
+        set(NT_HAVE_HARFBUZZ ON)
+        target_compile_definitions(NtGui PRIVATE NT_HAVE_HARFBUZZ)
+        target_include_directories(NtGui SYSTEM PRIVATE ${NT_HB_INCLUDE_DIRS})
+        target_link_directories(NtGui PRIVATE ${NT_HB_LIBRARY_DIRS})
+        target_link_libraries(NtGui PRIVATE ${NT_HB_LIBRARIES})
+    else()
+        message(STATUS "HarfBuzz was not found: complex scripts are drawn without shaping")
     endif()
 endif()
 
@@ -1653,6 +1676,48 @@ target_compile_definitions(NtWidgets PUBLIC QT_WIDGETS_LIB)
 nt_set_compile_options(NtWidgets)
 
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_WIDGETS
+
+# Nt Virtual Keyboard: Qt Virtual Keyboard's C++ classes and an on-screen keyboard, with input methods for Korean and
+# the keys of Arabic, Hebrew, Greek and Russian, for touch screens on embedded Linux and on Zephyr. QT_IM_MODULE=
+# qtvirtualkeyboard picks it; linking it is enough. See doc/virtualkeyboard.h.
+if(NOT NT_ZEPHYR OR CONFIG_NT_VIRTUALKEYBOARD)
+add_library(NtVirtualKeyboard
+    src/virtualkeyboard/qvirtualkeyboardabstractinputmethod.cpp
+    src/virtualkeyboard/qvirtualkeyboardinputcontext.cpp
+    src/virtualkeyboard/qvirtualkeyboardinputengine.cpp
+    src/virtualkeyboard/qvirtualkeyboardinputmethods.cpp
+    src/virtualkeyboard/qvirtualkeyboardlayouts.cpp
+    src/virtualkeyboard/qvirtualkeyboardpanel.cpp
+    src/virtualkeyboard/qvirtualkeyboardplatforminputcontext.cpp
+    src/virtualkeyboard/qvirtualkeyboardselectionlistmodel.cpp
+)
+add_library(Nt::VirtualKeyboard ALIAS NtVirtualKeyboard)
+add_library(Qt6::VirtualKeyboard ALIAS NtVirtualKeyboard)
+target_include_directories(NtVirtualKeyboard
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtVirtualKeyboard>
+        $<INSTALL_INTERFACE:include/nt6/QtVirtualKeyboard>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/virtualkeyboard
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/gui
+)
+target_link_libraries(NtVirtualKeyboard PUBLIC NtGui)
+if(NT_ZEPHYR)
+    target_compile_options(NtVirtualKeyboard PRIVATE ${NT_ZEPHYR_PRIVATE_OPTIONS})
+endif()
+target_compile_definitions(NtVirtualKeyboard PUBLIC QT_VIRTUALKEYBOARD_LIB)
+# The input method registers itself from a file that nothing else refers to: keep it in a static link.
+if(NOT BUILD_SHARED_LIBS)
+    if(MSVC)
+        target_link_options(NtVirtualKeyboard INTERFACE "LINKER:/INCLUDE:nt_virtualkeyboard_register")
+    elseif(APPLE)
+        target_link_options(NtVirtualKeyboard INTERFACE "LINKER:-u,_nt_virtualkeyboard_register")
+    else()
+        target_link_options(NtVirtualKeyboard INTERFACE "LINKER:--undefined=nt_virtualkeyboard_register")
+    endif()
+endif()
+nt_set_compile_options(NtVirtualKeyboard)
+endif() # NOT NT_ZEPHYR OR CONFIG_NT_VIRTUALKEYBOARD
 
 if(NOT NT_ZEPHYR)
 
@@ -2300,6 +2365,31 @@ target_include_directories(NtProtobuf
 target_link_libraries(NtProtobuf PUBLIC NtCore)
 nt_set_compile_options(NtProtobuf)
 
+# Nt GRPC: the client of Qt GRPC, over the HTTP/2 connection of Nt Network (src/network/qhttp2connection_p.h).
+# The client classes are generated from the services of .proto files by ntgrpcgen (with qt_add_grpc()).
+if(NOT NT_ZEPHYR)
+add_library(NtGrpc
+    src/grpc/qabstractgrpcchannel.cpp
+    src/grpc/qgrpcclientbase.cpp
+    src/grpc/qgrpchttp2channel.cpp
+    src/grpc/qgrpcoperation.cpp
+    src/grpc/qgrpcoperationcontext.cpp
+    src/grpc/qgrpcoptions.cpp
+    src/grpc/qgrpcstatus.cpp)
+add_library(Nt::Grpc ALIAS NtGrpc)
+add_library(Qt6::Grpc ALIAS NtGrpc)
+target_include_directories(NtGrpc
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtGrpc>
+        $<INSTALL_INTERFACE:include/nt6/QtGrpc>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/network
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtGrpc PUBLIC NtNetwork NtProtobuf)
+nt_set_compile_options(NtGrpc)
+endif()
+
 # Nt Twin: the world model of a digital twin (geodetic positions, local frames, map projections). It
 # depends only on Nt Core and Nt Positioning, so it runs headless.
 add_library(NtTwin
@@ -2543,6 +2633,13 @@ endif()
 nt_moc_library(NtMqtt include/QtMqtt)
 set(NT_MOC_DEFINES)
 endif()
+if(TARGET NtGrpc)
+if(NOT NT_HAVE_TLS)
+    set(NT_MOC_DEFINES -DQT_NO_SSL)
+endif()
+nt_moc_library(NtGrpc include/QtGrpc)
+set(NT_MOC_DEFINES)
+endif()
 if(TARGET NtCast)
 nt_moc_library(NtCast include/QtCast)
 endif()
@@ -2579,6 +2676,9 @@ endif()
 endif()
 if(NOT NT_ZEPHYR OR CONFIG_NT_WIDGETS)
 nt_moc_library(NtWidgets include/QtWidgets)
+endif()
+if(NOT NT_ZEPHYR OR CONFIG_NT_VIRTUALKEYBOARD)
+nt_moc_library(NtVirtualKeyboard include/QtVirtualKeyboard)
 endif()
 if(NOT NT_ZEPHYR)
 nt_moc_library(NtSvg include/QtSvg)
@@ -2949,9 +3049,18 @@ if(NOT NT_ZEPHYR AND NOT CMAKE_CROSSCOMPILING)
     nt_set_compile_options(ntprotobufgen)
     add_executable(Nt::protobufgen ALIAS ntprotobufgen)
     add_executable(Qt6::qtprotobufgen ALIAS ntprotobufgen)
+    # ntgrpcgen: the services of .proto files to the client classes of Nt GRPC (qt_add_grpc()), from the same code.
+    add_executable(ntgrpcgen tools/ntgrpcgen/main.cpp)
+    target_compile_definitions(ntgrpcgen PRIVATE NT_VERSION_STRING="${NT_VERSION}")
+    nt_set_compile_options(ntgrpcgen)
+    add_executable(Nt::grpcgen ALIAS ntgrpcgen)
+    add_executable(Qt6::qtgrpcgen ALIAS ntgrpcgen)
 endif()
 if(TARGET ntprotobufgen) # built here, or a host tool of a cross build (cmake/NtHostTools.cmake)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtProtobuf.cmake)
+endif()
+if(TARGET ntgrpcgen)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtGrpc.cmake)
 endif()
 
 # Nt Protobuf Well-Known Types: the classes of google/protobuf/*.proto, generated by ntprotobufgen from the definitions
@@ -3251,6 +3360,17 @@ if(NT_BUILD_TESTS)
     add_executable(nt_network_tests tests/test_network.cpp)
     target_link_libraries(nt_network_tests PRIVATE Nt::Network)
     add_test(NAME nt_network_tests COMMAND nt_network_tests)
+
+    # HTTP/2: HPACK, the connection of src/network (whose private headers the test includes) and
+    # QNetworkAccessManager over it.
+    add_executable(nt_http2_tests tests/test_http2.cpp)
+    target_include_directories(nt_http2_tests PRIVATE tests src/network)
+    target_link_libraries(nt_http2_tests PRIVATE Nt::Network)
+    if(NT_HAVE_OPENSSL)
+        target_link_libraries(nt_http2_tests PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    endif()
+    add_test(NAME nt_http2_tests COMMAND nt_http2_tests)
+    nt_set_compile_options(nt_http2_tests)
 
     add_executable(nt_sql_tests tests/test_sql.cpp)
     target_link_libraries(nt_sql_tests PRIVATE Nt::Sql)
@@ -3798,6 +3918,14 @@ nt_set_compile_options(nt_glassstyle_tests)
     set_tests_properties(nt_gui_additions_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_gui_additions_tests)
 
+    add_executable(nt_textshaping_tests tests/test_textshaping.cpp)
+    target_include_directories(nt_textshaping_tests PRIVATE src/gui)
+    target_link_libraries(nt_textshaping_tests PRIVATE Nt::Test Nt::Gui)
+    nt_enable_automoc(nt_textshaping_tests)
+    add_test(NAME nt_textshaping_tests COMMAND nt_textshaping_tests)
+    set_tests_properties(nt_textshaping_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_textshaping_tests)
+
     add_executable(nt_test_widgets_tests tests/test_qtest_widgets.cpp)
     target_link_libraries(nt_test_widgets_tests PRIVATE Nt::Test Nt::Widgets)
     nt_enable_automoc(nt_test_widgets_tests)
@@ -3878,6 +4006,17 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_widgets_input_tests COMMAND nt_widgets_input_tests)
     set_tests_properties(nt_widgets_input_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_widgets_input_tests)
+
+    # Nt Virtual Keyboard: its input context, its Korean composer and its keys, pressed by touch, on the offscreen
+    # platform.
+    if(TARGET NtVirtualKeyboard)
+        add_executable(nt_virtualkeyboard_tests tests/test_virtualkeyboard.cpp)
+        target_include_directories(nt_virtualkeyboard_tests PRIVATE src/gui src/widgets src/virtualkeyboard)
+        target_link_libraries(nt_virtualkeyboard_tests PRIVATE Nt::Widgets Nt::VirtualKeyboard)
+        add_test(NAME nt_virtualkeyboard_tests COMMAND nt_virtualkeyboard_tests)
+        set_tests_properties(nt_virtualkeyboard_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_virtualkeyboard_tests)
+    endif()
 
     # Frames, scroll bars, scroll areas and tables on the offscreen platform.
     add_executable(nt_widgets_scroll_tests tests/test_widgets_scroll.cpp)
@@ -4134,6 +4273,28 @@ nt_set_compile_options(nt_glassstyle_tests)
     endif()
     add_test(NAME nt_protobuf_tests COMMAND nt_protobuf_tests)
     nt_set_compile_options(nt_protobuf_tests)
+
+    # Nt GRPC: the messages and the client of tests/grpc/nttest/greeter.proto, generated by ntprotobufgen and
+    # ntgrpcgen, against a server of the test's own on the HTTP/2 connection of src/network.
+    if(TARGET NtGrpc)
+        nt_add_protobuf(nt_grpc_test_client
+            PROTO_FILES tests/grpc/nttest/greeter.proto
+            PROTO_INCLUDES tests/grpc
+            OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/grpc-test)
+        nt_add_grpc(nt_grpc_test_client CLIENT
+            PROTO_FILES tests/grpc/nttest/greeter.proto
+            PROTO_INCLUDES tests/grpc
+            OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/grpc-test)
+        nt_set_compile_options(nt_grpc_test_client)
+        add_executable(nt_grpc_tests tests/test_grpc.cpp)
+        target_include_directories(nt_grpc_tests PRIVATE tests src/network)
+        target_link_libraries(nt_grpc_tests PRIVATE nt_grpc_test_client)
+        if(NT_HAVE_OPENSSL)
+            target_link_libraries(nt_grpc_tests PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+        endif()
+        add_test(NAME nt_grpc_tests COMMAND nt_grpc_tests)
+        nt_set_compile_options(nt_grpc_tests)
+    endif()
 
     # Nt SerialBus: frames, the virtual bus between devices, and SocketCAN on vcan0: that of the machine if it has one,
     # and one in a network namespace of the test's own (tests/serialbus_vcan.sh) where the machine allows it.

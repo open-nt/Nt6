@@ -149,7 +149,8 @@
     \section1 What Is Not There Yet
 
     \list
-    \li Keyboard layouts other than US, and input methods; the keymap a Wayland compositor sends is not read.
+    \li Keyboard layouts other than US; the keymap a Wayland compositor sends is not read. A touch screen
+        has keys on the screen with \l{Using Nt Virtual Keyboard}{Nt Virtual Keyboard}.
     \li Switching virtual terminals with Ctrl+Alt+F keys while \c linuxfb or \c eglfs runs.
     \li On \c wayland: the clipboard, drag and drop, decorations drawn by the client, fractional scaling, and
         OpenGL without a read back (\c wayland-egl buffers).

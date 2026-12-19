@@ -1,0 +1,14 @@
+#include <QtNetwork/QtNetwork>
+#include <QtProtobuf/QtProtobuf>
+#include "qtgrpcnamespace.h"
+#include "qgrpcstatus.h"
+#include "qgrpccalloptions.h"
+#include "qgrpcchanneloptions.h"
+#include "qgrpcserializationformat.h"
+#include "qgrpcoperationcontext.h"
+#include "qabstractgrpcchannel.h"
+#include "qgrpcoperation.h"
+#include "qgrpccallreply.h"
+#include "qgrpcstream.h"
+#include "qgrpcclientbase.h"
+#include "qgrpchttp2channel.h"

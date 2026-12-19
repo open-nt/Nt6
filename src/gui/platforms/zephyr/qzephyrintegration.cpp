@@ -194,7 +194,8 @@ QZephyrWindow *QZephyrWindow::touchTarget(const QPointF &at, bool *dismiss) {
         // Nt Widgets says whether a dialog is modal (QWidget::windowModality()); a popup takes every touch, so that a
         // touch beside it closes it, as a click beside a menu does.
         const QVariant modal = w->window()->property("_nt_modal");
-        layer.modal = w->isFloating() || !modal.isValid() || modal.toBool();
+        // A panel, as an on-screen keyboard, lets a touch beside it through to the window below.
+        layer.modal = !w->isPanel() && (w->isFloating() || !modal.isValid() || modal.toBool());
         layer.sheet = !w->window()->property("_nt_sheet").toString().isEmpty();
         const auto type = w->window()->flags() & Qt::WindowType_Mask;
         layer.transparent = w->window()->flags().testFlag(Qt::WindowTransparentForInput) || type == Qt::ToolTip;
@@ -229,7 +230,20 @@ bool QZephyrWindow::isDialog() const {
 
 bool QZephyrWindow::isFloating() const {
     const auto type = window()->flags() & Qt::WindowType_Mask;
-    return m_topLevel && (type == Qt::Popup || type == Qt::ToolTip || type == Qt::SplashScreen);
+    return m_topLevel && (type == Qt::Popup || type == Qt::ToolTip || type == Qt::SplashScreen || isPanel());
+}
+
+bool QZephyrWindow::isPanel() const {
+    const auto type = window()->flags() & Qt::WindowType_Mask;
+    return m_topLevel && window()->flags().testFlag(Qt::WindowDoesNotAcceptFocus) && type != Qt::Popup &&
+           type != Qt::ToolTip;
+}
+
+// The windows that stay on top (Qt::WindowStaysOnTopHint), as an on-screen keyboard does, are kept above the others.
+static void keepOnTop(std::vector<QZephyrWindow *> &s) {
+    std::stable_partition(s.begin(), s.end(), [](const QZephyrWindow *w) {
+        return !w->window()->flags().testFlag(Qt::WindowStaysOnTopHint);
+    });
 }
 
 bool QZephyrWindow::isOverlay() const {
@@ -255,8 +269,11 @@ QRect QZephyrWindow::placedGeometry(const QRect &wanted) const {
         const int y = std::clamp(wanted.y(), screen.top(), screen.bottom() + 1 - height);
         return QRect(x, y, width, height);
     }
-    if (!isOverlay())
-        return screen;
+    if (!isOverlay()) {
+        // Shorter, or slid up, while an on-screen keyboard (Nt Virtual Keyboard) shows below it.
+        const QRect fitted = window()->property("_nt_inputPanelGeometry").toRect();
+        return fitted.isValid() ? fitted : screen;
+    }
     // As the android platform places them (QMaterialStyle asks for sheets with _nt_sheet).
     const QString sheet = window()->property("_nt_sheet").toString();
     const int away = std::max(0, window()->property("_nt_sheetOffset").toInt());
@@ -348,6 +365,7 @@ void QZephyrWindow::setVisible(bool visible) {
     s.erase(std::remove(s.begin(), s.end(), this), s.end());
     if (visible) {
         s.push_back(this);
+        keepOnTop(s);
         setGeometry(window()->geometry());
         m_screen->invalidate();
         QWindowSystemInterface::handleExposeEvent(window(), QRegion(QRect(QPoint(0, 0), geometry().size())));
@@ -380,6 +398,7 @@ void QZephyrWindow::raise() {
         return;
     s.erase(it);
     s.push_back(this);
+    keepOnTop(s);
     setGeometry(window()->geometry());
     showStack();
 }
@@ -391,6 +410,7 @@ void QZephyrWindow::lower() {
         return;
     s.erase(it);
     s.insert(s.begin(), this);
+    keepOnTop(s);
     showStack();
 }
 
@@ -717,7 +737,8 @@ void QZephyrIntegration::pointerReport() {
         if (press && m_reportedButtons == button) {
             m_pointerWindow = window;
             QZephyrWindow *top = QZephyrWindow::top();
-            if (QGuiApplication::focusWindow() != window && top && !top->isFloating())
+            if (QGuiApplication::focusWindow() != window && top && (!top->isFloating() || top->isPanel()) &&
+                !window->flags().testFlag(Qt::WindowDoesNotAcceptFocus))
                 QWindowSystemInterface::handleWindowActivated(window);
         }
         QWindowSystemInterface::handleMouseEvent(window, local, m_cursor, m_reportedButtons, button,

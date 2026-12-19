@@ -64,3 +64,10 @@ if(NT_HOST_ntprotobufgen)
     add_executable(ntprotobufgen IMPORTED GLOBAL)
     set_target_properties(ntprotobufgen PROPERTIES IMPORTED_LOCATION "${NT_HOST_ntprotobufgen}")
 endif()
+# So is ntgrpcgen.
+find_program(NT_HOST_ntgrpcgen ntgrpcgen PATHS "${_nt_host_dir}" "${_nt_host_dir}/bin"
+    NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+if(NT_HOST_ntgrpcgen)
+    add_executable(ntgrpcgen IMPORTED GLOBAL)
+    set_target_properties(ntgrpcgen PROPERTIES IMPORTED_LOCATION "${NT_HOST_ntgrpcgen}")
+endif()

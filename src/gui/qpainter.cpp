@@ -7,6 +7,7 @@
 #include "qfontengine_p.h"
 #include "qpdfengine_p.h"
 #include "qtextlayout_p.h"
+#include "qtextshaping_p.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1244,8 +1245,41 @@ void drawDecorations(QPaintEngine *engine, const QFont &qfont, const QFontEngine
         line(baseline - font.ascent() / 3);
 }
 
+// Draws a line that needsShaping(): its glyphs in visual order, as shapeLine() places them.
+void drawShapedLine(QPaintEngine *engine, QFontEngine &font, const QtPrivate::PlacedLine &line, const QPoint &offset,
+                    const QFont *decorations) {
+    const QtPrivate::ShapedLine shaped = QtPrivate::shapeLine(font, line.text);
+    if (engine->type() == QPaintEngine::Pdf) {
+        std::vector<QtPrivate::PdfGlyph> glyphs;
+        glyphs.reserve(shaped.glyphs.size());
+        for (const QtPrivate::LineGlyph &g : shaped.glyphs)
+            glyphs.push_back({g.codePoint,
+                              QPointF(offset.x() + line.x + static_cast<double>(g.x64) / 64.0,
+                                      offset.y() + line.baseline - g.y64 / 64.0),
+                              g.engine, g.index});
+        static_cast<QtPrivate::PdfEngine *>(engine)->drawGlyphs(font, glyphs);
+        return;
+    }
+    for (const QtPrivate::LineGlyph &g : shaped.glyphs) {
+        const QGlyph &glyph =
+            g.index >= 0 ? g.engine->glyphByIndex(static_cast<unsigned>(g.index)) : g.engine->glyph(g.codePoint);
+        if (glyph.width <= 0 || glyph.height <= 0)
+            continue;
+        const QPoint topLeft(line.x + static_cast<int>((g.x64 + 32) >> 6) + glyph.left,
+                             line.baseline - ((g.y64 + 32) >> 6) - glyph.top);
+        engine->drawAlphaMask(topLeft + offset, glyph.bitmap.data(), glyph.width, glyph.height, glyph.stride);
+    }
+    if (decorations)
+        drawDecorations(engine, *decorations, font, line.x, line.baseline, static_cast<int>((shaped.width64 + 32) >> 6),
+                        offset);
+}
+
 void drawLineOfText(QPaintEngine *engine, QFontEngine &font, const QtPrivate::PlacedLine &line, const QPoint &offset,
                     const QFont *decorations = nullptr) {
+    if (QtPrivate::needsShaping(line.text)) {
+        drawShapedLine(engine, font, line, offset, decorations);
+        return;
+    }
     int pen64 = 0;
     char32_t previous = 0;
     if (engine->type() == QPaintEngine::Pdf) {

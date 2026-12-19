@@ -281,6 +281,7 @@ void QTextEdit::paintEvent(QPaintEvent *event) {
     painter.translate(-dx, -dy);
     m_document->drawContents(&painter, QRectF(dx, dy, all.width(), all.height()));
     painter.translate(dx, dy);
+    drawPreedit(&painter);
     // The label of a Material text field, where it lies over the text.
     if (const auto *material = QtPrivate::materialStyle(style()))
         material->drawEditorLabel(&painter, this);

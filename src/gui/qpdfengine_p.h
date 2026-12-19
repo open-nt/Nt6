@@ -31,10 +31,13 @@ struct PdfSettings {
     QPagedPaintDevice::PdfVersion version = QPagedPaintDevice::PdfVersion_1_4;
 };
 
-// One glyph of a line of text: its code point and its pen position on the baseline, in device pixels.
+// One glyph of a line of text: its code point and its pen position on the baseline, in device pixels. A shaped glyph
+// has instead its index in the font of `engine`.
 struct PdfGlyph {
     char32_t codePoint;
     QPointF origin;
+    QFontEngine *engine = nullptr;
+    int index = -1;
 };
 
 // The paint engine of QPdfWriter. It keeps the document in memory and writes it when the painter ends. Device
@@ -77,7 +80,7 @@ private:
     void close() { m_content += "Q\n"; }
     std::string alphaState(double fillAlpha, double strokeAlpha);
     std::string imageObject(const QImage &image);
-    std::string glyphObject(QFontEngine &font, char32_t codePoint);
+    std::string glyphObject(QFontEngine &font, char32_t codePoint, int index = -1);
     std::string gradientPattern(const QBrush &brush, const QTransform &userToDevice);
     void writeStroke(const QPen &pen, double width);
     static std::string pathOperators(const QPainterPath &path);

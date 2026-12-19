@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include "qpa/qplatformbackingstore_p.h"
+#include "qpa/qplatforminputcontext_p.h"
 
 #include "qwindow_p.h"
 #include "qpa/qplatformintegration_p.h"
@@ -53,6 +54,30 @@ QPlatformBackingStore::~QPlatformBackingStore() = default;
 QPlatformIntegration::~QPlatformIntegration() = default;
 
 QPoint QPlatformIntegration::cursorPosition() const { return QtPrivate::GuiAccess::cursorPosition(); }
+
+QPlatformInputContext *QPlatformIntegration::inputContext() const {
+    return QtPrivate::GuiAccess::defaultInputContext();
+}
+
+bool QPlatformIntegration::hasInputPanel() const {
+    const QPlatformInputContext *context = inputContext();
+    return context && context->hasInputPanel();
+}
+
+void QPlatformIntegration::setInputPanelVisible(bool visible) {
+    if (QPlatformInputContext *context = inputContext())
+        visible ? context->showInputPanel() : context->hideInputPanel();
+}
+
+void QPlatformIntegration::setInputMethodHints(Qt::InputMethodHints hints) {
+    if (QPlatformInputContext *context = inputContext())
+        context->setInputMethodHints(hints);
+}
+
+void QPlatformIntegration::setInputItem(QWindow *window, int minimumHeight, const QRect &item) {
+    if (QPlatformInputContext *context = inputContext())
+        context->setInputItem(window, minimumHeight, item);
+}
 
 void QPlatformIntegration::setCursorPosition(const QPoint &pos) { QtPrivate::GuiAccess::setCursorPosition(pos); }
 

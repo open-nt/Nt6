@@ -9,6 +9,7 @@
 #include <QtGui/qclipboard.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qguiapplication.h>
+#include <QtGui/qinputmethod.h>
 #include <QtGui/qpagedpaintdevice.h>
 #include <QtGui/qpainter.h>
 #include <QtWidgets/qmaterialstyle.h>
@@ -56,7 +57,8 @@ bool isWordChar(QChar c) { return c.isLetterOrNumber() || c == QChar('_'); }
     its start, a new line counting as one. There is no drag and drop, and the cursor does not blink and is not drawn
     as a block in overwrite mode. A selection that has several lines returns them separated by a new line from
     QTextCursor::selectedText(), where Qt uses the paragraph separator. centerOnScroll() and backgroundVisible() are
-    only kept. The document of setDocument() cannot be replaced.
+    only kept. The document of setDocument() cannot be replaced. The text that an input method composes is drawn
+    underlined over the text at the cursor, which shows again when it is committed.
     \enddifferences
 
     \sa QTextEdit, QTextCursor, QLineEdit
@@ -917,14 +919,47 @@ void QPlainTextEdit::notifyUndo() {
     }
 }
 
+// Ends what the input method composes when the text changes otherwise than through it.
+void QPlainTextEdit::dropPreedit() {
+    if (m_inInputMethodEvent || m_preedit.isEmpty())
+        return;
+    m_preedit.clear();
+    viewport()->update();
+    if (hasFocus())
+        QGuiApplication::inputMethod()->reset();
+}
+
+// Draws the text that the input method composes over the text at the cursor, underlined, with its own cursor.
+void QPlainTextEdit::drawPreedit(QPainter *painter) const {
+    if (m_preedit.isEmpty() || !hasFocus())
+        return;
+    const QRect caret = cursorRect();
+    const QFontMetrics fm = fontMetrics();
+    const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
+    const QRect box(caret.x(), caret.y(), fm.horizontalAdvance(m_preedit) + cursorWidth(), caret.height());
+    painter->fillRect(box, palette().color(group, QPalette::Base));
+    painter->setPen(palette().color(group, QPalette::Text));
+    painter->drawText(box, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine | Qt::TextDontClip, m_preedit);
+    const int baseline = box.top() + (box.height() - fm.height()) / 2 + fm.ascent();
+    painter->fillRect(QRect(box.left(), baseline + 1, box.width() - cursorWidth(), 1),
+                      palette().color(group, QPalette::Text));
+    painter->fillRect(QRect(box.left() + fm.horizontalAdvance(m_preedit.left(m_preeditCursor)), caret.y(),
+                            cursorWidth(), caret.height()),
+                      palette().color(group, QPalette::Text));
+}
+
 // Tells what changed: the signals, and the view.
 void QPlainTextEdit::didChange(bool textDidChange, int oldPosition, int oldAnchor) {
+    if (textDidChange)
+        dropPreedit();
     if (textDidChange) {
         emit textChanged();
         emit blockCountChanged(m_blocks);
     }
-    if (m_position != oldPosition)
+    if (m_position != oldPosition) {
         emit cursorPositionChanged();
+        updateMicroFocus();
+    }
     if (std::min(m_position, m_anchor) != std::min(oldPosition, oldAnchor) ||
         std::max(m_position, m_anchor) != std::max(oldPosition, oldAnchor))
         selectionDidChange();
@@ -940,6 +975,7 @@ void QPlainTextEdit::applyEdit(int from, int to, const QString &text, bool typin
         std::swap(from, to);
     if (from == to && text.isEmpty())
         return;
+    dropPreedit();
     const int oldPosition = m_position, oldAnchor = m_anchor;
     const int oldBlocks = m_blocks;
     const bool coalesce = typing && m_lastTypingEnd == from && !m_undo.empty();
@@ -971,8 +1007,10 @@ void QPlainTextEdit::applyEdit(int from, int to, const QString &text, bool typin
     emit textChanged();
     if (m_blocks != oldBlocks)
         emit blockCountChanged(m_blocks);
-    if (m_position != oldPosition)
+    if (m_position != oldPosition) {
         emit cursorPositionChanged();
+        updateMicroFocus();
+    }
     if (std::min(m_position, m_anchor) != std::min(oldPosition, oldAnchor) ||
         std::max(m_position, m_anchor) != std::max(oldPosition, oldAnchor))
         selectionDidChange();
@@ -1021,8 +1059,10 @@ void QPlainTextEdit::restore(const Snapshot &snapshot) {
         if (m_blocks != oldBlocks)
             emit blockCountChanged(m_blocks);
     }
-    if (m_position != oldPosition)
+    if (m_position != oldPosition) {
         emit cursorPositionChanged();
+        updateMicroFocus();
+    }
     if (std::min(m_position, m_anchor) != std::min(oldPosition, oldAnchor) ||
         std::max(m_position, m_anchor) != std::max(oldPosition, oldAnchor))
         selectionDidChange();
@@ -1284,6 +1324,7 @@ void QPlainTextEdit::paintEvent(QPaintEvent *event) {
         painter.fillRect(QRect(caret.x(), caret.y(), cursorWidth(), caret.height()),
                          material ? material->caretColor(this) : pal.color(group, QPalette::Text));
     }
+    drawPreedit(&painter);
     // The label of a Material text field, where it lies over the text.
     if (material)
         material->drawEditorLabel(&painter, this);
@@ -1310,6 +1351,9 @@ void QPlainTextEdit::mousePressEvent(QMouseEvent *event) {
         event->ignore();
         return;
     }
+    // A click ends what the input method composes: it goes into the text before the cursor moves.
+    if (!m_preedit.isEmpty())
+        QGuiApplication::inputMethod()->commit();
     m_goalX = -1;
     setCursor(positionAt(event->pos()), event->modifiers() & Qt::ShiftModifier);
     m_selecting = true;
@@ -2135,6 +2179,14 @@ QVariant QPlainTextEdit::inputMethodQuery(Qt::InputMethodQuery property) const {
         return QVariant(m_text.mid(start, blockEnd(block) - start));
     case Qt::ImCurrentSelection:
         return QVariant(selectedText());
+    case Qt::ImTextBeforeCursor:
+        return QVariant(m_text.mid(start, m_position - start));
+    case Qt::ImTextAfterCursor:
+        return QVariant(m_text.mid(m_position, blockEnd(block) - m_position));
+    case Qt::ImReadOnly:
+        return QVariant(m_readOnly);
+    case Qt::ImHints:
+        return QVariant(static_cast<int>(inputMethodHints().toInt()) | Qt::ImhMultiLine);
     default:
         return QAbstractScrollArea::inputMethodQuery(property);
     }
@@ -2174,7 +2226,7 @@ void QPlainTextEdit::print(QPagedPaintDevice *printer) const {
     \reimp
 
     Inserts the commit string of \a event at the cursor, in the place of the selection or of the characters the
-    event replaces. The preedit string is not shown.
+    event replaces, and shows its preedit string at the cursor.
 */
 void QPlainTextEdit::inputMethodEvent(QInputMethodEvent *event) {
     if (m_readOnly) {
@@ -2187,8 +2239,19 @@ void QPlainTextEdit::inputMethodEvent(QInputMethodEvent *event) {
         to = std::clamp(from + event->replacementLength(), 0, static_cast<int>(m_text.size()));
     }
     const QString text = event->commitString();
-    if (!text.isEmpty() || from != to)
+    // Composing replaces the selection, as typing does.
+    m_inInputMethodEvent = true;
+    if (!text.isEmpty() || (from != to && (event->replacementLength() > 0 || !event->preeditString().isEmpty())))
         applyEdit(from, to, text, true, from + static_cast<int>(text.size()));
+    m_inInputMethodEvent = false;
+    m_preedit = event->preeditString();
+    m_preeditCursor = static_cast<int>(m_preedit.size());
+    for (const QInputMethodEvent::Attribute &attribute : event->attributes()) {
+        if (attribute.type == QInputMethodEvent::Cursor)
+            m_preeditCursor = std::clamp(attribute.start, 0, static_cast<int>(m_preedit.size()));
+    }
+    viewport()->update();
+    updateMicroFocus();
     event->accept();
 }
 

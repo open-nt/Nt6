@@ -23,6 +23,11 @@ public:
     bool setModel(const QVariant &model);
     const QVariant &model() const { return m_model; }
     QAbstractItemModel *itemModel() const { return m_itemModel; }
+    // The index of an item model whose children are the entries; invalid for the top level.
+    QModelIndex rootIndex() const;
+    bool setRootIndex(const QModelIndex &root);
+    // True if `parent`, the parent of rows that changed, is the root: the change is to the entries.
+    bool isRoot(const QModelIndex &parent) const { return parent == rootIndex(); }
     int count() const;
     // The context properties of the delegate of entry `index`: index, model, modelData and the roles.
     QVariantMap entry(int index) const;
@@ -30,6 +35,7 @@ public:
 private:
     QVariant m_model;
     QPointer<QAbstractItemModel> m_itemModel;
+    QPersistentModelIndex m_root;
 };
 
 } // namespace QtQuickPrivate
@@ -98,6 +104,7 @@ class QQmlDelegateModel : public QObject, public QQmlParserStatus {
     Q_PROPERTY(QVariant model READ model WRITE setModel NOTIFY modelChanged)
     Q_PROPERTY(QQmlComponent *delegate READ delegate WRITE setDelegate NOTIFY delegateChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(QVariant rootIndex READ rootIndex WRITE setRootIndex NOTIFY rootIndexChanged)
     Q_CLASSINFO("DefaultProperty", "delegate")
 
 public:
@@ -109,11 +116,20 @@ public:
     QQmlComponent *delegate() const { return m_delegate; }
     void setDelegate(QQmlComponent *delegate);
     int count() const { return m_count; }
+    QVariant rootIndex() const { return QVariant::fromValue(m_adaptor.rootIndex()); }
+    void setRootIndex(const QVariant &root);
+    QModelIndex rootModelIndex() const { return m_adaptor.rootIndex(); }
+
+    // The index of the model's item at `index` under the root.
+    Q_INVOKABLE QVariant modelIndex(int index) const;
+    // The parent of the root, to go one level up.
+    Q_INVOKABLE QVariant parentModelIndex() const;
 
     void classBegin() override {}
     void componentComplete() override { updateCount(); }
 
 signals:
+    void rootIndexChanged() { emitSignal(&QQmlDelegateModel::rootIndexChanged); }
     void modelChanged() { emitSignal(&QQmlDelegateModel::modelChanged); }
     void delegateChanged() { emitSignal(&QQmlDelegateModel::delegateChanged); }
     void countChanged() { emitSignal(&QQmlDelegateModel::countChanged); }

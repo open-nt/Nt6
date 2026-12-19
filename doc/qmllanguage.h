@@ -96,6 +96,16 @@
     make singletons, used by type name. qmlRegisterUncreatableType() makes a type that documents use but
     cannot make.
 
+    Item models are used from scripts as in Qt. A QAbstractItemModel offers \c index(), \c parent(),
+    \c rowCount(), \c data(), \c setData() and the other functions Qt makes invokable, and a QModelIndex is an
+    object with \c row, \c column, \c parent, \c valid, \c model and \c internalId, which goes back to C++
+    as it came. A QModelIndexList is an array of them:
+
+    \code
+    var fruit = tree.index(0, 0)
+    console.log(tree.data(fruit), tree.rowCount(fruit), tree.index(1, 0, fruit).parent.row)
+    \endcode
+
     The \c QML_ELEMENT macros compile but do nothing, as Nt has no build step that reads them: register
     the types with these functions instead.
 

@@ -3,14 +3,17 @@
 // Tests for the scrolling types of Nt Quick on the offscreen platform: Flickable (dragging, flicking, the
 // bounds and the wheel), ListModel and ListElement, ObjectModel, DelegateModel and Instantiator, ListView
 // (delegates made only for the visible part, model changes, the current item, the highlight, the header and
-// footer, positioning and keys) and GridView.
+// footer, positioning and keys), GridView, and model indexes in scripts with DelegateModel.rootIndex and
+// ItemSelectionModel.
 #include <QtCore/qabstractitemmodel.h>
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qeventloop.h>
+#include <QtCore/qitemselectionmodel.h>
 #include <QtCore/qtimer.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qimage.h>
+#include <QtGui/qstandarditemmodel.h>
 #include <QtQml/QtQml>
 #include <QtQuick/qquickitem.h>
 #include <QtQuick/qquickview.h>
@@ -750,6 +753,131 @@ ListView {
     }
 }
 
+// Model indexes in scripts: the functions of an item model, the properties of an index, DelegateModel.rootIndex
+// and ItemSelectionModel.
+static void testModelIndexes() {
+    QStandardItemModel tree;
+    auto *fruit = new QStandardItem(QStringLiteral("Fruit"));
+    fruit->appendRow(new QStandardItem(QStringLiteral("Apple")));
+    fruit->appendRow(new QStandardItem(QStringLiteral("Pear")));
+    auto *veg = new QStandardItem(QStringLiteral("Veg"));
+    veg->appendRow(new QStandardItem(QStringLiteral("Leek")));
+    tree.appendRow(fruit);
+    tree.appendRow(veg);
+
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("tree"), &tree);
+    std::unique_ptr<QObject> root(make(engine, R"(
+import QtQuick
+import QtQml.Models
+Item {
+    width: 200; height: 200
+    property int rows: tree.rowCount()
+    property int row: -1
+    property bool valid: false
+    property string text
+    property int kids: 0
+    property string childText
+    property int childParentRow: -1
+    property bool sameModel: false
+    property bool topParentInvalid: false
+    property string asText
+    property int currentRow: -1
+    property int previousRow: -2
+    property int selectedCount: 0
+    property bool rowSelected: false
+    property bool written: false
+    Component.onCompleted: {
+        var fruit = tree.index(0, 0)
+        row = fruit.row
+        valid = fruit.valid
+        text = tree.data(fruit)
+        kids = tree.rowCount(fruit)
+        var pear = tree.index(1, 0, fruit)
+        childText = tree.data(pear, Qt.DisplayRole)
+        childParentRow = pear.parent.row
+        sameModel = pear.model === tree
+        topParentInvalid = !fruit.parent.valid && !tree.index(5, 0).valid
+        asText = String(pear)
+        written = tree.setData(tree.index(1, 0), "Vegetables")
+    }
+    DelegateModel {
+        id: dm
+        objectName: "dm"
+        model: tree
+        delegate: Text { width: 100; height: 20; text: display; property bool more: hasModelChildren }
+    }
+    ListView { objectName: "list"; width: 100; height: 200; model: dm }
+    ItemSelectionModel {
+        id: selection
+        objectName: "selection"
+        model: tree
+        onCurrentChanged: (current, previous) => { currentRow = current.row; previousRow = previous.row }
+    }
+    function enterVeg() { dm.rootIndex = dm.modelIndex(1) }
+    function goUp() { dm.rootIndex = dm.parentModelIndex() }
+    function selectFirst() {
+        selection.select(tree.index(0, 0), ItemSelectionModel.Select | ItemSelectionModel.Rows)
+        selection.setCurrentIndex(tree.index(1, 0), ItemSelectionModel.NoUpdate)
+        selectedCount = selection.selectedIndexes.length
+        rowSelected = selection.isRowSelected(0) && selection.isSelected(selection.selectedIndexes[0])
+    }
+}
+)"));
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QObject *o = root.get();
+    CHECK(prop(o, "rows").toInt() == 2);
+    CHECK(prop(o, "row").toInt() == 0);
+    CHECK(prop(o, "valid").toBool());
+    CHECK(prop(o, "text").toString() == QStringLiteral("Fruit"));
+    CHECK(prop(o, "kids").toInt() == 2);
+    CHECK(prop(o, "childText").toString() == QStringLiteral("Pear"));
+    CHECK(prop(o, "childParentRow").toInt() == 0);
+    CHECK(prop(o, "sameModel").toBool());
+    CHECK(prop(o, "topParentInvalid").toBool());
+    CHECK(prop(o, "asText").toString() == QStringLiteral("QModelIndex(1,0)"));
+    CHECK(prop(o, "written").toBool());
+    CHECK(veg->text() == QStringLiteral("Vegetables"));
+
+    // DelegateModel.rootIndex: the view shows the children of the root.
+    auto *dm = o->findChild<QObject *>(QStringLiteral("dm"));
+    auto *list = o->findChild<QQuickItem *>(QStringLiteral("list"));
+    CHECK(prop(dm, "count").toInt() == 2);
+    QQuickItem *first = itemAtIndex(list, 0);
+    CHECK(first && first->property("text").toString() == QStringLiteral("Fruit"));
+    CHECK(first && first->property("more").toBool());
+    QJSValue self = engine.newQObject(o);
+    self.property("enterVeg").call();
+    CHECK(prop(dm, "count").toInt() == 1);
+    CHECK(prop(list, "count").toInt() == 1);
+    first = itemAtIndex(list, 0);
+    CHECK(first && first->property("text").toString() == QStringLiteral("Leek"));
+    CHECK(first && !first->property("more").toBool());
+    CHECK(prop(dm, "rootIndex").value<QModelIndex>() == tree.index(1, 0));
+    // Rows added under the root reach the view; rows elsewhere do not.
+    veg->appendRow(new QStandardItem(QStringLiteral("Onion")));
+    CHECK(prop(list, "count").toInt() == 2);
+    fruit->appendRow(new QStandardItem(QStringLiteral("Plum")));
+    CHECK(prop(list, "count").toInt() == 2);
+    self.property("goUp").call();
+    CHECK(prop(dm, "count").toInt() == 2);
+    CHECK(!prop(dm, "rootIndex").value<QModelIndex>().isValid());
+
+    // ItemSelectionModel.
+    auto *selection = qobject_cast<QItemSelectionModel *>(o->findChild<QObject *>(QStringLiteral("selection")));
+    CHECK(selection && selection->model() == &tree);
+    self.property("selectFirst").call();
+    CHECK(selection && selection->isSelected(tree.index(0, 0)));
+    CHECK(prop(o, "selectedCount").toInt() == 1);
+    CHECK(prop(o, "rowSelected").toBool());
+    CHECK(prop(o, "currentRow").toInt() == 1);
+    CHECK(prop(o, "previousRow").toInt() == -1);
+    CHECK(prop(selection, "hasSelection").toBool());
+    CHECK(prop(selection, "currentIndex").value<QModelIndex>() == tree.index(1, 0));
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     QGuiApplication app(argc, argv);
@@ -763,6 +891,7 @@ int main(int argc, char **argv) {
     testListViewCurrentAndHighlight();
     testListViewModels();
     testQmlModels();
+    testModelIndexes();
     testGridView();
     testRendering();
     if (g_failures)

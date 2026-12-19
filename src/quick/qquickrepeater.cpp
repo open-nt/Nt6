@@ -30,6 +30,9 @@ void QQuickRepeater::setModel(const QVariant &model) {
         m_wrapperConnections << connect(m_delegateModel, &QQmlDelegateModel::modelChanged, this, [this] {
             connectItemModel();
             regenerate();
+        }) << connect(m_delegateModel, &QQmlDelegateModel::rootIndexChanged, this, [this] {
+            connectItemModel();
+            regenerate();
         }) << connect(m_delegateModel, &QQmlDelegateModel::delegateChanged, this, rebuild);
     connectItemModel();
     emit modelChanged();
@@ -46,6 +49,7 @@ void QQuickRepeater::connectItemModel() {
         m_adaptor.setModel(m_delegateModel->model());
     else
         m_adaptor.setModel(m_model);
+    m_adaptor.setRootIndex(m_delegateModel ? m_delegateModel->rootModelIndex() : QModelIndex());
     if (QAbstractItemModel *im = m_adaptor.itemModel()) {
         auto rebuild = [this] { regenerate(); };
         m_modelConnections << connect(im, &QAbstractItemModel::rowsInserted, this, rebuild)
@@ -55,7 +59,8 @@ void QQuickRepeater::connectItemModel() {
                            << connect(im, &QAbstractItemModel::layoutChanged, this, rebuild)
                            << connect(im, &QAbstractItemModel::dataChanged, this,
                                       [this](const QModelIndex &topLeft, const QModelIndex &bottomRight) {
-                                          updateRows(topLeft.row(), bottomRight.row());
+                                          if (m_adaptor.isRoot(topLeft.parent()))
+                                              updateRows(topLeft.row(), bottomRight.row());
                                       });
     }
 }

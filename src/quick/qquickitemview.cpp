@@ -99,6 +99,9 @@ void QQuickItemView::setModel(const QVariant &model) {
         m_wrapperConnections << connect(m_delegateModel, &QQmlDelegateModel::modelChanged, this, [this] {
             connectItemModel();
             onReset();
+        }) << connect(m_delegateModel, &QQmlDelegateModel::rootIndexChanged, this, [this] {
+            connectItemModel();
+            onReset();
         }) << connect(m_delegateModel, &QQmlDelegateModel::delegateChanged, this, [this] { onReset(); });
     connectItemModel();
     emit modelChanged();
@@ -132,15 +135,16 @@ void QQuickItemView::connectItemModel() {
         m_adaptor.setModel(m_delegateModel->model());
     else
         m_adaptor.setModel(m_model);
+    m_adaptor.setRootIndex(m_delegateModel ? m_delegateModel->rootModelIndex() : QModelIndex());
     if (QAbstractItemModel *im = m_adaptor.itemModel()) {
         m_modelConnections << connect(im, &QAbstractItemModel::rowsInserted, this,
                                       [this](const QModelIndex &parent, int first, int last) {
-                                          if (!parent.isValid())
+                                          if (m_adaptor.isRoot(parent))
                                               onRowsInserted(first, last);
                                       })
                            << connect(im, &QAbstractItemModel::rowsRemoved, this,
                                       [this](const QModelIndex &parent, int first, int last) {
-                                          if (!parent.isValid())
+                                          if (m_adaptor.isRoot(parent))
                                               onRowsRemoved(first, last);
                                       })
                            << connect(im, &QAbstractItemModel::rowsMoved, this, [this] { onReset(); })
@@ -148,7 +152,8 @@ void QQuickItemView::connectItemModel() {
                            << connect(im, &QAbstractItemModel::layoutChanged, this, [this] { onReset(); })
                            << connect(im, &QAbstractItemModel::dataChanged, this,
                                       [this](const QModelIndex &topLeft, const QModelIndex &bottomRight) {
-                                          onDataChanged(topLeft.row(), bottomRight.row());
+                                          if (m_adaptor.isRoot(topLeft.parent()))
+                                              onDataChanged(topLeft.row(), bottomRight.row());
                                       });
     }
 }

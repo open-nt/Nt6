@@ -12,6 +12,8 @@
 #include "qquickitemview_p.h"
 #include "qquickkeys_p.h"
 #include "qqmlmodels_p.h"
+
+#include <QtCore/qitemselectionmodel.h>
 #include "qqmlworkerscript_p.h"
 #include "qquicklistmodel_p.h"
 #include "qquickmousearea_p.h"
@@ -84,6 +86,7 @@ void registerQuickTypes() {
         qmlRegisterType<QQmlObjectModel>(uri, 2, 1, "ObjectModel");
         qmlRegisterType<QQmlDelegateModel>(uri, 2, 1, "DelegateModel");
         qmlRegisterType<QQmlInstantiator>(uri, 2, 1, "Instantiator");
+        qmlRegisterType<QItemSelectionModel>(uri, 2, 2, "ItemSelectionModel");
     }
     qmlRegisterModule("QtQml.Models", 2, 15);
     qmlRegisterType<QQmlWorkerScript>(quickUri, 2, 0, "WorkerScript");

@@ -22,9 +22,21 @@ bool ModelAdaptor::setModel(const QVariant &model) {
     return true;
 }
 
+QModelIndex ModelAdaptor::rootIndex() const {
+    // A root of another model, or one that was removed, is the top level.
+    return m_itemModel && m_root.isValid() && m_root.model() == m_itemModel ? QModelIndex(m_root) : QModelIndex();
+}
+
+bool ModelAdaptor::setRootIndex(const QModelIndex &root) {
+    if (QModelIndex(m_root) == root)
+        return false;
+    m_root = root;
+    return true;
+}
+
 int ModelAdaptor::count() const {
     if (m_itemModel)
-        return m_itemModel->rowCount();
+        return m_itemModel->rowCount(rootIndex());
     switch (m_model.metaType().id()) {
     case QMetaType::UnknownType:
         return 0;
@@ -56,10 +68,11 @@ QVariantMap ModelAdaptor::entry(int index) const {
         model.insert(name, value);
     };
     if (m_itemModel) {
-        const QModelIndex mi = m_itemModel->index(index, 0);
+        const QModelIndex mi = m_itemModel->index(index, 0, rootIndex());
         const QHash<int, QByteArray> roles = m_itemModel->roleNames();
         for (auto it = roles.cbegin(); it != roles.cend(); ++it)
             add(QString::fromUtf8(it.value()), m_itemModel->data(mi, it.key()));
+        add(QStringLiteral("hasModelChildren"), m_itemModel->hasChildren(mi));
         if (roles.size() == 1)
             props.insert(QStringLiteral("modelData"), m_itemModel->data(mi, roles.cbegin().key()));
     } else if (m_model.metaType().id() == QMetaType::QVariantList) {
@@ -258,9 +271,8 @@ void QQmlObjectModel::childClear(QQmlListProperty<QObject> *prop) {
     \endcode
 
     \differences
-    There are no groups (\c items, \c persistedItems, \c groups, \c filterOnGroup), no \c rootIndex,
-    \c modelIndex() or \c parentModelIndex() and no \c Package delegates: the entries are the model's rows,
-    in its order.
+    There are no groups (\c items, \c persistedItems, \c groups, \c filterOnGroup) and no \c Package
+    delegates: the entries are the rows under \c rootIndex, in the model's order.
     \enddifferences
 */
 
@@ -276,6 +288,25 @@ void QQmlDelegateModel::setModel(const QVariant &model) {
     emit modelChanged();
     updateCount();
 }
+
+void QQmlDelegateModel::setRootIndex(const QVariant &root) {
+    QModelIndex index;
+    if (root.metaType() == QMetaType::fromType<QModelIndex>())
+        index = root.value<QModelIndex>();
+    else if (root.metaType() == QMetaType::fromType<QPersistentModelIndex>())
+        index = root.value<QPersistentModelIndex>();
+    if (!m_adaptor.setRootIndex(index))
+        return;
+    emit rootIndexChanged();
+    updateCount();
+}
+
+QVariant QQmlDelegateModel::modelIndex(int index) const {
+    QAbstractItemModel *model = m_adaptor.itemModel();
+    return QVariant::fromValue(model ? model->index(index, 0, m_adaptor.rootIndex()) : QModelIndex());
+}
+
+QVariant QQmlDelegateModel::parentModelIndex() const { return QVariant::fromValue(m_adaptor.rootIndex().parent()); }
 
 void QQmlDelegateModel::setDelegate(QQmlComponent *delegate) {
     if (m_delegate == delegate)
@@ -345,8 +376,13 @@ void QQmlInstantiator::setModel(const QVariant &model) {
     if (auto *delegateModel = qobject_cast<QQmlDelegateModel *>(object)) {
         // The delegate model's model and delegate, followed as they change.
         m_adaptor.setModel(delegateModel->model());
+        m_adaptor.setRootIndex(delegateModel->rootModelIndex());
         m_connections << connect(delegateModel, &QQmlDelegateModel::modelChanged, this, [this, delegateModel] {
             m_adaptor.setModel(delegateModel->model());
+            m_adaptor.setRootIndex(delegateModel->rootModelIndex());
+            regenerate();
+        }) << connect(delegateModel, &QQmlDelegateModel::rootIndexChanged, this, [this, delegateModel] {
+            m_adaptor.setRootIndex(delegateModel->rootModelIndex());
             regenerate();
         }) << connect(delegateModel, &QQmlDelegateModel::delegateChanged, this, [this] { regenerate(); });
     } else {

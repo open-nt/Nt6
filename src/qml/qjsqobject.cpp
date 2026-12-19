@@ -5,7 +5,9 @@
 // to script functions with signal.connect(f).
 #include "qjsbuiltins_p.h"
 
+#include <QtCore/qabstractitemmodel.h>
 #include <QtCore/qdatetime.h>
+#include <QtCore/qitemselectionmodel.h>
 #include <QtQml/qjsengine.h>
 #include <QtCore/qline.h>
 #include <QtCore/qmetaobject.h>
@@ -61,6 +63,8 @@ int fit(const Value &v, QMetaType type) {
     case Value::ObjectType:
         if (type.flags() & QMetaType::PointerToQObject)
             return 2;
+        if (v.asObject()->cls == Object::Class::Host && v.asObject()->variant.isValid())
+            return v.asObject()->variant.metaType() == type ? 3 : 0;
         return id == QMetaType::QVariantList || id == QMetaType::QVariantMap || id == QMetaType::QStringList ? 2 : 0;
     default:
         return 0;
@@ -112,9 +116,15 @@ Value invokeMethod(Runtime &runtime, QObject *object, const QList<QMetaMethod> &
     }
     const QMetaType returnType = m.returnMetaType();
     QVariant result;
+    // A QVariant result is written into a QVariant of its own: a QVariant made with the QVariant type holds
+    // nothing to write into.
+    QVariant variantResult;
     QGenericReturnArgument r;
     QByteArray returnName;
-    if (returnType.isValid() && returnType.id() != QMetaType::Void) {
+    if (returnType.id() == QMetaType::QVariant) {
+        returnName = m.typeName();
+        r = QGenericReturnArgument(returnName.constData(), &variantResult);
+    } else if (returnType.isValid() && returnType.id() != QMetaType::Void) {
         result = QVariant(returnType);
         returnName = m.typeName();
         r = QGenericReturnArgument(returnName.constData(), result.data());
@@ -128,6 +138,8 @@ Value invokeMethod(Runtime &runtime, QObject *object, const QList<QMetaMethod> &
         runtime.pendingError = Value();
         throw Throw{error};
     }
+    if (returnType.id() == QMetaType::QVariant)
+        return runtime.fromVariant(variantResult);
     if (!result.isValid())
         return Value();
     if (returnType.flags() & QMetaType::PointerToQObject) {
@@ -140,8 +152,6 @@ Value invokeMethod(Runtime &runtime, QObject *object, const QList<QMetaMethod> &
                 runtime.scriptOwned.insert(o, true);
         }
     }
-    if (returnType.id() == QMetaType::QVariant)
-        return runtime.fromVariant(*static_cast<const QVariant *>(result.constData()));
     return runtime.fromVariant(result);
 }
 
@@ -380,6 +390,69 @@ QObject *Runtime::unwrapQObject(const Value &value) const {
     return w ? w->object.data() : nullptr;
 }
 
+namespace {
+
+// The index a value holds: a model index from C++, a persistent one, or an invalid index for null and undefined.
+bool modelIndexOf(const Value &value, QModelIndex *out) {
+    if (value.isUndefined() || value.isNull()) {
+        *out = QModelIndex();
+        return true;
+    }
+    if (!value.isObject() || value.asObject()->cls != Object::Class::Host)
+        return false;
+    const QVariant &v = value.asObject()->variant;
+    if (v.metaType() == QMetaType::fromType<QModelIndex>()) {
+        *out = v.value<QModelIndex>();
+        return true;
+    }
+    if (v.metaType() == QMetaType::fromType<QPersistentModelIndex>()) {
+        *out = v.value<QPersistentModelIndex>();
+        return true;
+    }
+    return false;
+}
+
+QModelIndex modelIndexOfThis(const Value &self) {
+    QModelIndex index;
+    modelIndexOf(self, &index);
+    return index;
+}
+
+} // namespace
+
+// The prototype of model indexes: row, column, parent, valid, model and internalId, read from the index that
+// each object carries, as Qt's QModelIndex gadget gives them.
+Object *Runtime::modelIndexPrototype() {
+    if (modelIndexProto)
+        return modelIndexProto;
+    modelIndexProto = newObject();
+    const auto accessor = [this](const char *name, std::function<Value(Runtime &, const QModelIndex &)> fn) {
+        Function *getter = newNative(QLatin1String(name), 0, [fn](Runtime &rt, const Value &self, const Values &, Object *) {
+            return fn(rt, modelIndexOfThis(self));
+        });
+        Property &p = modelIndexProto->defineOwn(QLatin1String(name));
+        p.accessor = true;
+        p.getter = getter;
+        p.enumerable = false;
+    };
+    accessor("row", [](Runtime &, const QModelIndex &i) { return Value::number(i.row()); });
+    accessor("column", [](Runtime &, const QModelIndex &i) { return Value::number(i.column()); });
+    accessor("valid", [](Runtime &, const QModelIndex &i) { return Value::boolean(i.isValid()); });
+    accessor("internalId", [](Runtime &, const QModelIndex &i) { return Value::number(static_cast<double>(i.internalId())); });
+    accessor("parent", [](Runtime &rt, const QModelIndex &i) { return rt.fromVariant(QVariant::fromValue(i.parent())); });
+    accessor("model", [](Runtime &rt, const QModelIndex &i) {
+        return i.model() ? rt.wrapQObject(const_cast<QAbstractItemModel *>(i.model())) // NOLINT(cppcoreguidelines-pro-type-const-cast): scripts see models as QObjects
+                         : Value::null();
+    });
+    addMethod(*this, modelIndexProto, QStringLiteral("toString"), 0,
+              [](Runtime &, const Value &self, const Values &, Object *) {
+                  const QModelIndex i = modelIndexOfThis(self);
+                  return Value::string(i.isValid() ? QStringLiteral("QModelIndex(%1,%2)").arg(i.row()).arg(i.column())
+                                                   : QStringLiteral("QModelIndex()"));
+              });
+    return modelIndexProto;
+}
+
 Value Runtime::fromVariant(const QVariant &variant) {
     if (!variant.isValid())
         return Value();
@@ -393,7 +466,19 @@ Value Runtime::fromVariant(const QVariant &variant) {
         return wrapQObject(*static_cast<QObject *const *>(variant.constData()));
     if (type.flags() & QMetaType::IsEnumeration)
         return Value::number(variant.toInt());
+    if (type == QMetaType::fromType<QModelIndexList>()) {
+        Values items;
+        for (const QModelIndex &index : variant.value<QModelIndexList>())
+            items.push_back(fromVariant(QVariant::fromValue(index)));
+        return Value::object(newArray(items));
+    }
     switch (type.id()) {
+    case QMetaType::QModelIndex:
+    case QMetaType::QPersistentModelIndex: {
+        Object *o = heap.make<Object>(modelIndexPrototype(), Object::Class::Host);
+        o->variant = variant;
+        return Value::object(o);
+    }
     case QMetaType::Nullptr:
         return Value::null();
     case QMetaType::Bool:
@@ -494,6 +579,23 @@ QVariant Runtime::toVariant(const Value &value, QMetaType target) {
     const int id = target.isValid() ? target.id() : QMetaType::UnknownType;
     if (id == QMetaType::QVariant)
         return toVariant(value);
+    if (id == QMetaType::QModelIndex || id == QMetaType::QPersistentModelIndex) {
+        QModelIndex index;
+        modelIndexOf(value, &index);
+        return id == QMetaType::QModelIndex ? QVariant::fromValue(index)
+                                            : QVariant::fromValue(QPersistentModelIndex(index));
+    }
+    if (target.isValid() && target == QMetaType::fromType<QModelIndexList>()) {
+        QModelIndexList list;
+        if (value.isObject() && value.asObject()->cls == Object::Class::Array) {
+            for (const Value &e : value.asObject()->elements) {
+                QModelIndex index;
+                if (modelIndexOf(e, &index))
+                    list.append(index);
+            }
+        }
+        return QVariant::fromValue(list);
+    }
     if (target.isValid() && (target.flags() & QMetaType::PointerToQObject)) {
         QObject *o = unwrapQObject(value);
         if (o && target.metaObject() && !o->metaObject()->inherits(target.metaObject()))

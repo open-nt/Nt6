@@ -286,6 +286,9 @@ public:
     Object *errorProto = nullptr;
     Object *errorProtos[7] = {};
     Object *qobjectProto = nullptr;
+    // The prototype of model indexes, made when the first one is seen (modelIndexPrototype()).
+    Object *modelIndexProto = nullptr;
+    Object *modelIndexPrototype();
     // How deep the interpreter is: in calls, and in nested evaluations of the tree.
     int depth = 0;
     int callDepth = 0;

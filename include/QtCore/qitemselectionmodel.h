@@ -180,6 +180,11 @@ public:
 */
 class QItemSelectionModel : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QAbstractItemModel *model READ model WRITE setModel NOTIFY modelChanged)
+    Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged STORED false)
+    Q_PROPERTY(QModelIndex currentIndex READ currentIndex NOTIFY currentChanged STORED false)
+    Q_PROPERTY(QItemSelection selection READ selection NOTIFY selectionChanged STORED false)
+    Q_PROPERTY(QModelIndexList selectedIndexes READ selectedIndexes NOTIFY selectionChanged STORED false)
 public:
     /*!
         \enum QItemSelectionModel::SelectionFlag
@@ -211,21 +216,22 @@ public:
         ClearAndSelect = Clear | Select
     };
     Q_DECLARE_FLAGS(SelectionFlags, SelectionFlag)
+    Q_FLAG(SelectionFlags)
 
     explicit QItemSelectionModel(QAbstractItemModel *model = nullptr);
     explicit QItemSelectionModel(QAbstractItemModel *model, QObject *parent);
     ~QItemSelectionModel() override;
 
     QModelIndex currentIndex() const;
-    bool isSelected(const QModelIndex &index) const;
-    bool isRowSelected(int row, const QModelIndex &parent = QModelIndex()) const;
-    bool isColumnSelected(int column, const QModelIndex &parent = QModelIndex()) const;
-    bool rowIntersectsSelection(int row, const QModelIndex &parent = QModelIndex()) const;
-    bool columnIntersectsSelection(int column, const QModelIndex &parent = QModelIndex()) const;
+    Q_INVOKABLE bool isSelected(const QModelIndex &index) const;
+    Q_INVOKABLE bool isRowSelected(int row, const QModelIndex &parent = QModelIndex()) const;
+    Q_INVOKABLE bool isColumnSelected(int column, const QModelIndex &parent = QModelIndex()) const;
+    Q_INVOKABLE bool rowIntersectsSelection(int row, const QModelIndex &parent = QModelIndex()) const;
+    Q_INVOKABLE bool columnIntersectsSelection(int column, const QModelIndex &parent = QModelIndex()) const;
     bool hasSelection() const;
     QModelIndexList selectedIndexes() const;
-    QModelIndexList selectedRows(int column = 0) const;
-    QModelIndexList selectedColumns(int row = 0) const;
+    Q_INVOKABLE QModelIndexList selectedRows(int column = 0) const;
+    Q_INVOKABLE QModelIndexList selectedColumns(int row = 0) const;
     const QItemSelection selection() const;
     QAbstractItemModel *model();
     const QAbstractItemModel *model() const;

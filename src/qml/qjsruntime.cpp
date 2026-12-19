@@ -802,6 +802,8 @@ void Runtime::collect() {
                                  numberProto, booleanProto, dateProto,   regexpProto,   errorProto, qobjectProto};
     for (Object *p : errorProtos)
         roots.push_back(p);
+    if (modelIndexProto)
+        roots.push_back(modelIndexProto);
     for (auto it = persistent.cbegin(); it != persistent.cend(); ++it)
         roots.push_back(it.key());
     for (const auto &provider : rootProviders)

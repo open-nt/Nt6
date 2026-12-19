@@ -358,8 +358,8 @@
 
     \section1 Not Yet Supported
 
-    PathView; the groups, \c rootIndex, \c modelIndex() and \c Package delegates of \c DelegateModel,
-    \c ItemSelectionModel and objects made asynchronously by \c Instantiator; the \c section, \c snapMode,
+    PathView; the groups and \c Package delegates of \c DelegateModel and objects made asynchronously by
+    \c Instantiator; the \c section, \c snapMode,
     \c highlightRangeMode and \c add, \c remove and \c displaced transitions of the views, delegate reuse,
     nested lists in \c ListElement, writing back through \c{model.role} in a delegate and objects from
     \c ListModel.get() that write back; styles of Qt Quick Controls other than its built-in look, native dialogs of QtQuick.Dialogs, the controls \c TextArea,

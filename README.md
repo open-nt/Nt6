@@ -678,6 +678,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 | `Column`, `Row`, `Grid`, `Flow`, `Repeater`, `Loader`, `Window` | positioners, delegates, components loaded on demand, windows declared in QML |
 | `State`, `Transition`, `PropertyChanges`, the animations, `Behavior` | states, transitions and animations, also as value sources (`NumberAnimation on x`) |
 | `Flickable`, `ListView`, `GridView`, `ListModel`, `ListElement` | dragging, flicking and the wheel with bounds that overshoot and come back; views that make delegates only for the entries in view, with a current item, a highlight, a header and footer, keys and `positionViewAtIndex()`; list models written in QML or filled from scripts |
+| `ObjectModel`, `DelegateModel`, `Instantiator` (also `import QtQml.Models`, `Qt6::QmlModels`) | items that a view or a `Repeater` shows as they are, with `ObjectModel.index`; a model and its delegate as one object; objects made from a delegate for each entry of a model, without a visual parent |
 
 `import QtQuick.Layouts` gives `RowLayout`, `ColumnLayout`, `GridLayout` and `StackLayout`, with the `Layout` attached properties: minimum, preferred and maximum sizes, `fillWidth` and `fillHeight`, `alignment`, margins, stretch factors, and the cell, row and column spans of a grid. They are part of `Nt::Quick` (also `Qt6::QuickLayouts`).
 
@@ -699,7 +700,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
 
-Differences from Qt: no `PathView`, `ObjectModel` or `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate`, calendar types, `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
+Differences from Qt: no `PathView`, `ItemSelectionModel` or the groups and `rootIndex` of `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate`, calendar types, `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt FM: FM synthesis for game audio
 
@@ -759,7 +760,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Qml | Nt Qml | ✔ (partial, see Status) |
 | Qt Qml Core | Nt Qml Core |  |
 | Qt Qml WorkerScript | Nt Qml WorkerScript |  |
-| Qt Qml Models | Nt Qml Models |  |
+| Qt Qml Models | Nt Qml Models | ✔ (partial, part of Nt Quick: `ListModel`, `ObjectModel`, `DelegateModel`, `Instantiator`) |
 | Qt Quick | Nt Quick | ✔ (partial, see Status) |
 | Qt Quick Controls | Nt Quick Controls | ✔ (partial, part of Nt Quick) |
 | Qt Quick Dialogs | Nt Quick Dialogs |  |

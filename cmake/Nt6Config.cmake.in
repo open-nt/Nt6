@@ -135,6 +135,14 @@ foreach(module IN LISTS _nt_modules)
         add_library(Qt6::${module} ALIAS Nt6::${module})
     endif()
 endforeach()
+# Qt modules whose types are part of Nt Quick.
+if(TARGET Nt6::Quick)
+    foreach(_nt_part QmlModels QuickLayouts QuickControls2)
+        if(NOT TARGET Qt6::${_nt_part})
+            add_library(Qt6::${_nt_part} ALIAS Nt6::Quick)
+        endif()
+    endforeach()
+endif()
 
 # NtMoc.cmake, NtRcc.cmake and NtDoc.cmake refer to the tools by their build-tree names.
 foreach(tool moc rcc ndoc uic)

@@ -84,34 +84,23 @@ void QQuickItemView::setModel(const QVariant &model) {
     QVariant value = model;
     if (value.metaType().id() == QMetaType::QVariant)
         value = *static_cast<const QVariant *>(value.constData());
-    if (m_model == value)
+    if (m_model == value && m_model.metaType() == value.metaType())
         return;
-    for (const QMetaObject::Connection &c : std::as_const(m_modelConnections))
+    for (const QMetaObject::Connection &c : std::as_const(m_wrapperConnections))
         disconnect(c);
-    m_modelConnections.clear();
+    m_wrapperConnections.clear();
     m_model = value;
-    m_itemModel = nullptr;
-    if (value.metaType().flags() & QMetaType::PointerToQObject)
-        m_itemModel = qobject_cast<QAbstractItemModel *>(value.value<QObject *>());
-    if (QAbstractItemModel *im = m_itemModel) {
-        m_modelConnections << connect(im, &QAbstractItemModel::rowsInserted, this,
-                                      [this](const QModelIndex &parent, int first, int last) {
-                                          if (!parent.isValid())
-                                              onRowsInserted(first, last);
-                                      })
-                           << connect(im, &QAbstractItemModel::rowsRemoved, this,
-                                      [this](const QModelIndex &parent, int first, int last) {
-                                          if (!parent.isValid())
-                                              onRowsRemoved(first, last);
-                                      })
-                           << connect(im, &QAbstractItemModel::rowsMoved, this, [this] { onReset(); })
-                           << connect(im, &QAbstractItemModel::modelReset, this, [this] { onReset(); })
-                           << connect(im, &QAbstractItemModel::layoutChanged, this, [this] { onReset(); })
-                           << connect(im, &QAbstractItemModel::dataChanged, this,
-                                      [this](const QModelIndex &topLeft, const QModelIndex &bottomRight) {
-                                          onDataChanged(topLeft.row(), bottomRight.row());
-                                      });
-    }
+    QObject *object = (value.metaType().flags() & QMetaType::PointerToQObject) ? value.value<QObject *>() : nullptr;
+    m_objectModel = qobject_cast<QQmlObjectModel *>(object);
+    m_delegateModel = qobject_cast<QQmlDelegateModel *>(object);
+    if (m_objectModel)
+        m_wrapperConnections << connect(m_objectModel, &QQmlObjectModel::childrenChanged, this, [this] { onReset(); });
+    if (m_delegateModel)
+        m_wrapperConnections << connect(m_delegateModel, &QQmlDelegateModel::modelChanged, this, [this] {
+            connectItemModel();
+            onReset();
+        }) << connect(m_delegateModel, &QQmlDelegateModel::delegateChanged, this, [this] { onReset(); });
+    connectItemModel();
     emit modelChanged();
     if (!isComponentComplete())
         return;
@@ -132,6 +121,45 @@ void QQuickItemView::setModel(const QVariant &model) {
     layout();
     updateHighlight(true);
 }
+
+void QQuickItemView::connectItemModel() {
+    for (const QMetaObject::Connection &c : std::as_const(m_modelConnections))
+        disconnect(c);
+    m_modelConnections.clear();
+    if (m_objectModel)
+        m_adaptor.setModel(QVariant());
+    else if (m_delegateModel)
+        m_adaptor.setModel(m_delegateModel->model());
+    else
+        m_adaptor.setModel(m_model);
+    if (QAbstractItemModel *im = m_adaptor.itemModel()) {
+        m_modelConnections << connect(im, &QAbstractItemModel::rowsInserted, this,
+                                      [this](const QModelIndex &parent, int first, int last) {
+                                          if (!parent.isValid())
+                                              onRowsInserted(first, last);
+                                      })
+                           << connect(im, &QAbstractItemModel::rowsRemoved, this,
+                                      [this](const QModelIndex &parent, int first, int last) {
+                                          if (!parent.isValid())
+                                              onRowsRemoved(first, last);
+                                      })
+                           << connect(im, &QAbstractItemModel::rowsMoved, this, [this] { onReset(); })
+                           << connect(im, &QAbstractItemModel::modelReset, this, [this] { onReset(); })
+                           << connect(im, &QAbstractItemModel::layoutChanged, this, [this] { onReset(); })
+                           << connect(im, &QAbstractItemModel::dataChanged, this,
+                                      [this](const QModelIndex &topLeft, const QModelIndex &bottomRight) {
+                                          onDataChanged(topLeft.row(), bottomRight.row());
+                                      });
+    }
+}
+
+QQmlComponent *QQuickItemView::effectiveDelegate() const {
+    if (m_delegateModel)
+        return m_delegateModel->delegate();
+    return m_delegate;
+}
+
+bool QQuickItemView::hasDelegate() const { return m_objectModel || effectiveDelegate(); }
 
 void QQuickItemView::setDelegate(QQmlComponent *delegate) {
     if (m_delegate == delegate)
@@ -338,64 +366,9 @@ void QQuickItemView::shiftItemsBy(qreal delta) {
     shiftContent(scrollsVertically() ? 0 : delta, scrollsVertically() ? delta : 0);
 }
 
-int QQuickItemView::modelCount() const {
-    if (m_itemModel)
-        return m_itemModel->rowCount();
-    switch (m_model.metaType().id()) {
-    case QMetaType::UnknownType:
-        return 0;
-    case QMetaType::Int:
-    case QMetaType::UInt:
-    case QMetaType::LongLong:
-    case QMetaType::Double:
-    case QMetaType::Float:
-        return std::max(0, m_model.toInt());
-    case QMetaType::QVariantList:
-        return static_cast<int>(m_model.toList().size());
-    case QMetaType::QStringList:
-        return static_cast<int>(m_model.toStringList().size());
-    default:
-        break;
-    }
-    if (m_model.metaType().flags() & QMetaType::PointerToQObject)
-        return m_model.value<QObject *>() ? 1 : 0;
-    return 0;
-}
+int QQuickItemView::modelCount() const { return m_objectModel ? m_objectModel->count() : m_adaptor.count(); }
 
-QVariantMap QQuickItemView::entry(int index) const {
-    QVariantMap props;
-    props.insert(QStringLiteral("index"), index);
-    QVariantMap model;
-    model.insert(QStringLiteral("index"), index);
-    const auto add = [&](const QString &name, const QVariant &value) {
-        props.insert(name, value);
-        model.insert(name, value);
-    };
-    if (m_itemModel) {
-        const QModelIndex mi = m_itemModel->index(index, 0);
-        const QHash<int, QByteArray> roles = m_itemModel->roleNames();
-        for (auto it = roles.cbegin(); it != roles.cend(); ++it)
-            add(QString::fromUtf8(it.value()), m_itemModel->data(mi, it.key()));
-        if (roles.size() == 1)
-            props.insert(QStringLiteral("modelData"), m_itemModel->data(mi, roles.cbegin().key()));
-    } else if (m_model.metaType().id() == QMetaType::QVariantList) {
-        const QVariant data = m_model.toList().value(index);
-        add(QStringLiteral("modelData"), data);
-        if (data.metaType().id() == QMetaType::QVariantMap) {
-            const QVariantMap map = data.toMap();
-            for (auto it = map.cbegin(); it != map.cend(); ++it)
-                add(it.key(), it.value());
-        }
-    } else if (m_model.metaType().id() == QMetaType::QStringList) {
-        add(QStringLiteral("modelData"), m_model.toStringList().value(index));
-    } else if (m_model.metaType().flags() & QMetaType::PointerToQObject) {
-        add(QStringLiteral("modelData"), m_model);
-    } else {
-        add(QStringLiteral("modelData"), index);
-    }
-    props.insert(QStringLiteral("model"), model);
-    return props;
-}
+QVariantMap QQuickItemView::entry(int index) const { return m_adaptor.entry(index); }
 
 void QQuickItemView::setEntry(FxItem *fx) {
     if (!fx || !fx->item || !fx->context)
@@ -404,14 +377,15 @@ void QQuickItemView::setEntry(FxItem *fx) {
     for (auto it = props.cbegin(); it != props.cend(); ++it)
         fx->context->setContextProperty(it.key(), it.value());
     const QStringList required = requiredProperties(fx->item);
-    if (required.isEmpty() || !m_delegate)
+    QQmlComponent *delegate = effectiveDelegate();
+    if (required.isEmpty() || !delegate)
         return;
     QVariantMap values;
     for (const QString &name : required)
         if (props.contains(name))
             values.insert(name, props.value(name));
     if (!values.isEmpty())
-        m_delegate->setInitialProperties(fx->item, values);
+        delegate->setInitialProperties(fx->item, values);
 }
 
 void QQuickItemView::refreshCount() {
@@ -430,7 +404,27 @@ QQuickItemView::FxItem *QQuickItemView::itemFor(int index, bool create) {
     }
     if (!create || index < 0 || index >= m_count)
         return nullptr;
-    QQmlComponent *delegate = m_delegate;
+    if (m_objectModel) {
+        // The model's own item, shown as it is.
+        auto *item = qobject_cast<QQuickItem *>(m_objectModel->get(index));
+        if (!item)
+            return nullptr;
+        if (QQuickItemViewAttached *attached = attachedFor(item)) {
+            attached->setView(this);
+            attached->setIsCurrentItem(index == m_currentIndex);
+        }
+        item->setZ(1);
+        item->setParentItem(contentItem());
+        item->setVisible(true);
+        auto *fx = new FxItem;
+        fx->item = item;
+        fx->index = index;
+        fx->owned = false;
+        m_items.insert(index, fx);
+        watchSize(item);
+        return fx;
+    }
+    QQmlComponent *delegate = effectiveDelegate();
     if (!delegate)
         return nullptr;
     QQmlContext *outer = delegate->creationContext() ? delegate->creationContext() : qmlContext(this);
@@ -487,6 +481,15 @@ void QQuickItemView::releaseItem(int index) {
     FxItem *fx = m_items.take(index);
     if (!fx)
         return;
+    if (!fx->owned) {
+        // An ObjectModel's item goes back to the model, out of the scene.
+        if (fx->item) {
+            disconnect(fx->item, nullptr, this, nullptr);
+            fx->item->setParentItem(nullptr);
+        }
+        delete fx;
+        return;
+    }
     disposeItem(fx->item);
     delete fx;
 }
@@ -872,7 +875,7 @@ void QQuickListView::layout() {
 void QQuickListView::layoutOnce() {
     const int n = count();
     const qreal h = headerSize();
-    if (!delegate() || n == 0) {
+    if (!hasDelegate() || n == 0) {
         releaseAllItems();
         m_anchorIndex = -1;
         m_firstIndex = m_lastIndex = -1;
@@ -1136,7 +1139,7 @@ void QQuickGridView::layout() {
         const int n = count();
         const qreal h = headerSize();
         const qreal line = lineSize();
-        if (!delegate() || n == 0 || line <= 0) {
+        if (!hasDelegate() || n == 0 || line <= 0) {
             releaseAllItems();
             setMajorPos(headerItem(), -h);
             setMajorPos(footerItem(), 0);

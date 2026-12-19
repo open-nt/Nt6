@@ -7,6 +7,7 @@
 #include <QtQml/qqmlcomponent.h>
 #include <QtQml/qqmlcontext.h>
 
+#include "qqmlmodels_p.h"
 #include "qquickflickable_p.h"
 
 class QAbstractItemModel;
@@ -136,6 +137,7 @@ protected:
         QPointer<QQmlContext> context;
         int index = -1;
         qreal pos = 0; // along the direction the view scrolls, in the content
+        bool owned = true; // false for the items of an ObjectModel, which the view gives back rather than deletes
     };
 
     void componentComplete() override;
@@ -179,6 +181,9 @@ protected:
     // Takes an item out of the view; it is deleted at the next layout or with the view.
     void disposeItem(QQuickItem *item);
     void flushDisposed();
+    // True if the view can make its items: it has a delegate, its DelegateModel has one, or the model is an
+    // ObjectModel, whose items need none.
+    bool hasDelegate() const;
 
     QMap<int, FxItem *> m_items;
     bool m_inLayout = false;
@@ -187,6 +192,10 @@ protected:
 private:
     int modelCount() const;
     QVariantMap entry(int index) const;
+    // Reads the model through the adaptor: the model itself, or that of a DelegateModel; follows its rows.
+    void connectItemModel();
+    // The view's delegate, or that of its DelegateModel.
+    QQmlComponent *effectiveDelegate() const;
     void setEntry(FxItem *fx);
     void refreshCount();
     void onRowsInserted(int first, int last);
@@ -201,8 +210,11 @@ private:
 
     QVariant m_model;
     QPointer<QQmlComponent> m_delegate;
-    QPointer<QAbstractItemModel> m_itemModel;
+    QtQuickPrivate::ModelAdaptor m_adaptor;
+    QPointer<QQmlObjectModel> m_objectModel;
+    QPointer<QQmlDelegateModel> m_delegateModel;
     QList<QMetaObject::Connection> m_modelConnections;
+    QList<QMetaObject::Connection> m_wrapperConnections;
     QPointer<QQmlComponent> m_header;
     QPointer<QQmlComponent> m_footer;
     QPointer<QQmlComponent> m_highlight;

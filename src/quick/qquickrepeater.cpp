@@ -14,16 +14,39 @@ void QQuickRepeater::setModel(const QVariant &model) {
     QVariant value = model;
     if (value.metaType().id() == QMetaType::QVariant)
         value = *static_cast<const QVariant *>(value.constData());
-    if (m_model == value)
+    if (m_model == value && m_model.metaType() == value.metaType())
         return;
+    for (const QMetaObject::Connection &c : std::as_const(m_wrapperConnections))
+        disconnect(c);
+    m_wrapperConnections.clear();
+    m_model = value;
+    QObject *object = (value.metaType().flags() & QMetaType::PointerToQObject) ? value.value<QObject *>() : nullptr;
+    m_objectModel = qobject_cast<QQmlObjectModel *>(object);
+    m_delegateModel = qobject_cast<QQmlDelegateModel *>(object);
+    auto rebuild = [this] { regenerate(); };
+    if (m_objectModel)
+        m_wrapperConnections << connect(m_objectModel, &QQmlObjectModel::childrenChanged, this, rebuild);
+    if (m_delegateModel)
+        m_wrapperConnections << connect(m_delegateModel, &QQmlDelegateModel::modelChanged, this, [this] {
+            connectItemModel();
+            regenerate();
+        }) << connect(m_delegateModel, &QQmlDelegateModel::delegateChanged, this, rebuild);
+    connectItemModel();
+    emit modelChanged();
+    regenerate();
+}
+
+void QQuickRepeater::connectItemModel() {
     for (const QMetaObject::Connection &c : std::as_const(m_modelConnections))
         disconnect(c);
     m_modelConnections.clear();
-    m_model = value;
-    m_itemModel = nullptr;
-    if (value.metaType().flags() & QMetaType::PointerToQObject)
-        m_itemModel = qobject_cast<QAbstractItemModel *>(value.value<QObject *>());
-    if (QAbstractItemModel *im = m_itemModel) {
+    if (m_objectModel)
+        m_adaptor.setModel(QVariant());
+    else if (m_delegateModel)
+        m_adaptor.setModel(m_delegateModel->model());
+    else
+        m_adaptor.setModel(m_model);
+    if (QAbstractItemModel *im = m_adaptor.itemModel()) {
         auto rebuild = [this] { regenerate(); };
         m_modelConnections << connect(im, &QAbstractItemModel::rowsInserted, this, rebuild)
                            << connect(im, &QAbstractItemModel::rowsRemoved, this, rebuild)
@@ -35,8 +58,6 @@ void QQuickRepeater::setModel(const QVariant &model) {
                                           updateRows(topLeft.row(), bottomRight.row());
                                       });
     }
-    emit modelChanged();
-    regenerate();
 }
 
 void QQuickRepeater::setDelegate(QQmlComponent *delegate) {
@@ -65,71 +86,9 @@ void QQuickRepeater::itemChange(ItemChange change, const ItemChangeData &value) 
     }
 }
 
-int QQuickRepeater::modelCount() const {
-    if (m_itemModel)
-        return m_itemModel->rowCount();
-    switch (m_model.metaType().id()) {
-    case QMetaType::UnknownType:
-        return 0;
-    case QMetaType::Int:
-    case QMetaType::UInt:
-    case QMetaType::LongLong:
-    case QMetaType::Double:
-    case QMetaType::Float:
-        return std::max(0, m_model.toInt());
-    case QMetaType::QVariantList:
-        return static_cast<int>(m_model.toList().size());
-    case QMetaType::QStringList:
-        return static_cast<int>(m_model.toStringList().size());
-    default:
-        break;
-    }
-    if (m_model.metaType().flags() & QMetaType::PointerToQObject)
-        return m_model.value<QObject *>() ? 1 : 0;
-    return 0;
-}
+int QQuickRepeater::modelCount() const { return m_objectModel ? m_objectModel->count() : m_adaptor.count(); }
 
-QVariantMap QQuickRepeater::entry(int index) const {
-    QVariantMap props;
-    props.insert(QStringLiteral("index"), index);
-    QVariantMap model;
-    model.insert(QStringLiteral("index"), index);
-    if (m_itemModel) {
-        const QModelIndex mi = m_itemModel->index(index, 0);
-        const QHash<int, QByteArray> roles = m_itemModel->roleNames();
-        for (auto it = roles.cbegin(); it != roles.cend(); ++it) {
-            const QString name = QString::fromUtf8(it.value());
-            const QVariant data = m_itemModel->data(mi, it.key());
-            props.insert(name, data);
-            model.insert(name, data);
-        }
-        if (roles.size() == 1)
-            props.insert(QStringLiteral("modelData"), m_itemModel->data(mi, roles.cbegin().key()));
-    } else if (m_model.metaType().id() == QMetaType::QVariantList) {
-        const QVariant data = m_model.toList().value(index);
-        props.insert(QStringLiteral("modelData"), data);
-        model.insert(QStringLiteral("modelData"), data);
-        if (data.metaType().id() == QMetaType::QVariantMap) {
-            const QVariantMap map = data.toMap();
-            for (auto it = map.cbegin(); it != map.cend(); ++it) {
-                props.insert(it.key(), it.value());
-                model.insert(it.key(), it.value());
-            }
-        }
-    } else if (m_model.metaType().id() == QMetaType::QStringList) {
-        const QString data = m_model.toStringList().value(index);
-        props.insert(QStringLiteral("modelData"), data);
-        model.insert(QStringLiteral("modelData"), data);
-    } else if (m_model.metaType().flags() & QMetaType::PointerToQObject) {
-        props.insert(QStringLiteral("modelData"), m_model);
-        model.insert(QStringLiteral("modelData"), m_model);
-    } else {
-        props.insert(QStringLiteral("modelData"), index);
-        model.insert(QStringLiteral("modelData"), index);
-    }
-    props.insert(QStringLiteral("model"), model);
-    return props;
-}
+QVariantMap QQuickRepeater::entry(int index) const { return m_adaptor.entry(index); }
 
 void QQuickRepeater::clear() {
     const QList<QPointer<QQuickItem>> items = m_items;
@@ -142,7 +101,8 @@ void QQuickRepeater::clear() {
             continue;
         emit itemRemoved(static_cast<int>(i), item);
         item->setParentItem(nullptr);
-        delete item;
+        if (m_ownsItems)
+            delete item;
     }
     for (const QPointer<QQmlContext> &c : contexts)
         delete c.data();
@@ -154,9 +114,28 @@ void QQuickRepeater::regenerate() {
     const int oldCount = count();
     clear();
     QQuickItem *parent = parentItem();
-    QQmlComponent *delegate = m_delegate;
-    const int n = delegate && parent ? modelCount() : 0;
     QQuickItem *previous = this;
+    m_ownsItems = !m_objectModel;
+    if (m_objectModel) {
+        // The model's own items, placed as they are.
+        const int n = parent ? m_objectModel->count() : 0;
+        for (int i = 0; i < n; ++i) {
+            auto *item = qobject_cast<QQuickItem *>(m_objectModel->get(i));
+            if (!item)
+                continue;
+            item->setParentItem(parent);
+            item->stackAfter(previous);
+            previous = item;
+            m_items.append(item);
+            m_contexts.append(nullptr);
+            emit itemAdded(i, item);
+        }
+        if (count() != oldCount)
+            emit countChanged();
+        return;
+    }
+    QQmlComponent *delegate = m_delegateModel ? m_delegateModel->delegate() : m_delegate.data();
+    const int n = delegate && parent ? modelCount() : 0;
     for (int i = 0; i < n; ++i) {
         QQmlContext *outer = delegate->creationContext() ? delegate->creationContext() : qmlContext(this);
         if (!outer)

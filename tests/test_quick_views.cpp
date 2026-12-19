@@ -1,8 +1,9 @@
 // MIT License - see LICENSE
 //
 // Tests for the scrolling types of Nt Quick on the offscreen platform: Flickable (dragging, flicking, the
-// bounds and the wheel), ListModel and ListElement, ListView (delegates made only for the visible part, model
-// changes, the current item, the highlight, the header and footer, positioning and keys) and GridView.
+// bounds and the wheel), ListModel and ListElement, ObjectModel, DelegateModel and Instantiator, ListView
+// (delegates made only for the visible part, model changes, the current item, the highlight, the header and
+// footer, positioning and keys) and GridView.
 #include <QtCore/qabstractitemmodel.h>
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qeventloop.h>
@@ -581,6 +582,97 @@ Item {
     CHECK(prop(horizontal, "flickableDirection").toInt() == 1); // Flickable.HorizontalFlick
 }
 
+// ObjectModel, DelegateModel and Instantiator, the other types of QtQml.Models.
+static void testQmlModels() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"(
+import QtQuick
+import QtQml.Models
+Item {
+    width: 300; height: 100
+    property string added
+    ObjectModel {
+        id: objectModel
+        objectName: "objectModel"
+        Rectangle { objectName: "red"; width: 50; height: 20; property int place: ObjectModel.index }
+        Rectangle { objectName: "green"; width: 50; height: 30; property int place: ObjectModel.index }
+    }
+    ListView { objectName: "list"; width: 100; height: 100; model: objectModel }
+    DelegateModel {
+        id: dm
+        objectName: "delegateModel"
+        model: ListModel { objectName: "fruitModel"; ListElement { name: "Apple" } ListElement { name: "Orange" } }
+        delegate: Text { width: 100; height: 20; text: index + " " + name }
+    }
+    ListView { objectName: "fruit"; x: 100; width: 100; height: 100; model: dm }
+    Column {
+        objectName: "column"; x: 200
+        Repeater { objectName: "repeater"; model: dm }
+    }
+    Instantiator {
+        id: inst
+        objectName: "instantiator"
+        model: ["alpha", "bravo", "charlie"]
+        delegate: QtObject { property string name: modelData; property int place: index }
+        onObjectAdded: (index, object) => added += index + object.name + " "
+    }
+}
+)"));
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    auto *objects = root->findChild<QObject *>(QStringLiteral("objectModel"));
+    auto *list = root->findChild<QQuickItem *>(QStringLiteral("list"));
+    auto *red = root->findChild<QQuickItem *>(QStringLiteral("red"));
+    auto *green = root->findChild<QQuickItem *>(QStringLiteral("green"));
+    CHECK(prop(objects, "count").toInt() == 2);
+    CHECK(prop(list, "count").toInt() == 2);
+    CHECK(itemAtIndex(list, 0) == red && itemAtIndex(list, 1) == green);
+    CHECK(green && near(green->y(), 20));
+    CHECK(prop(red, "place").toInt() == 0 && prop(green, "place").toInt() == 1);
+    // Moving the items in the model moves them in the view and changes their index.
+    QMetaObject::invokeMethod(objects, "move", Q_ARG(int, 0), Q_ARG(int, 1), Q_ARG(int, 1));
+    CHECK(prop(red, "place").toInt() == 1 && prop(green, "place").toInt() == 0);
+    CHECK(itemAtIndex(list, 0) == green && itemAtIndex(list, 1) == red);
+    // Removed from the model, the item leaves the view but is not deleted.
+    QMetaObject::invokeMethod(objects, "remove", Q_ARG(int, 0), Q_ARG(int, 1));
+    CHECK(prop(list, "count").toInt() == 1);
+    CHECK(green != nullptr && green->parentItem() == nullptr && prop(green, "place").toInt() == -1);
+
+    // A DelegateModel gives the views its model and delegate.
+    auto *dm = root->findChild<QObject *>(QStringLiteral("delegateModel"));
+    auto *fruit = root->findChild<QQuickItem *>(QStringLiteral("fruit"));
+    auto *repeater = root->findChild<QQuickItem *>(QStringLiteral("repeater"));
+    CHECK(prop(dm, "count").toInt() == 2);
+    CHECK(prop(itemAtIndex(fruit, 1), "text").toString() == QLatin1String("1 Orange"));
+    CHECK(prop(repeater, "count").toInt() == 2);
+    QObject *fruitModel = root->findChild<QObject *>(QStringLiteral("fruitModel"));
+    CHECK(fruitModel != nullptr);
+    QMetaObject::invokeMethod(fruitModel, "append",
+                              Q_ARG(QVariant, QVariantMap({{QStringLiteral("name"), QStringLiteral("Pear")}})));
+    CHECK(prop(dm, "count").toInt() == 3);
+    CHECK(prop(fruit, "count").toInt() == 3);
+    CHECK(prop(itemAtIndex(fruit, 2), "text").toString() == QLatin1String("2 Pear"));
+    CHECK(prop(repeater, "count").toInt() == 3);
+
+    // An Instantiator makes one object for each entry.
+    auto *inst = root->findChild<QObject *>(QStringLiteral("instantiator"));
+    CHECK(inst != nullptr);
+    if (!inst)
+        return;
+    CHECK(prop(inst, "count").toInt() == 3);
+    QObject *second = nullptr;
+    QMetaObject::invokeMethod(inst, "objectAt", Q_RETURN_ARG(QObject *, second), Q_ARG(int, 1));
+    CHECK(prop(second, "name").toString() == QLatin1String("bravo") && prop(second, "place").toInt() == 1);
+    CHECK(prop(prop(inst, "object").value<QObject *>(), "name").toString() == QLatin1String("alpha"));
+    CHECK(prop(root.get(), "added").toString() == QLatin1String("0alpha 1bravo 2charlie "));
+    inst->setProperty("active", false);
+    CHECK(prop(inst, "count").toInt() == 0 && prop(inst, "object").value<QObject *>() == nullptr);
+    inst->setProperty("model", 2);
+    inst->setProperty("active", true);
+    CHECK(prop(inst, "count").toInt() == 2);
+}
+
 static void testGridView() {
     QQmlEngine engine;
     QQuickItem *root = nullptr;
@@ -670,6 +762,7 @@ int main(int argc, char **argv) {
     testListViewModelChanges();
     testListViewCurrentAndHighlight();
     testListViewModels();
+    testQmlModels();
     testGridView();
     testRendering();
     if (g_failures)

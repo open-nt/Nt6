@@ -8,6 +8,8 @@
 #include <QtQml/qqmlcontext.h>
 #include <QtQuick/qquickitem.h>
 
+#include "qqmlmodels_p.h"
+
 class QAbstractItemModel;
 
 // Repeater: makes one item from its delegate for each entry of its model, as siblings of itself.
@@ -45,15 +47,21 @@ private:
     int modelCount() const;
     // The context properties of entry `index`: index, modelData, model and the roles of an item model.
     QVariantMap entry(int index) const;
+    // Reads the model through the adaptor: the model itself, or that of a DelegateModel; follows its rows.
+    void connectItemModel();
     void regenerate();
     void clear();
     void updateRows(int first, int last);
 
     QVariant m_model;
     QPointer<QQmlComponent> m_delegate;
-    QPointer<QAbstractItemModel> m_itemModel;
+    QtQuickPrivate::ModelAdaptor m_adaptor;
+    QPointer<QQmlObjectModel> m_objectModel;
+    QPointer<QQmlDelegateModel> m_delegateModel;
     QList<QMetaObject::Connection> m_modelConnections;
+    QList<QMetaObject::Connection> m_wrapperConnections;
     QList<QPointer<QQuickItem>> m_items;
+    bool m_ownsItems = true; // false when the items are those of an ObjectModel
     QList<QPointer<QQmlContext>> m_contexts;
 };
 

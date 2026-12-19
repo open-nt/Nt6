@@ -11,6 +11,7 @@
 #include "qquickitem_p.h"
 #include "qquickitemview_p.h"
 #include "qquickkeys_p.h"
+#include "qqmlmodels_p.h"
 #include "qquicklistmodel_p.h"
 #include "qquickmousearea_p.h"
 #include "qquickpositioners_p.h"
@@ -79,6 +80,9 @@ void registerQuickTypes() {
     for (const char *uri : {quickUri, "QtQml.Models"}) {
         qmlRegisterType<QQuickListModel>(uri, 2, 0, "ListModel");
         qmlRegisterType<QQuickListElement>(uri, 2, 0, "ListElement");
+        qmlRegisterType<QQmlObjectModel>(uri, 2, 1, "ObjectModel");
+        qmlRegisterType<QQmlDelegateModel>(uri, 2, 1, "DelegateModel");
+        qmlRegisterType<QQmlInstantiator>(uri, 2, 1, "Instantiator");
     }
     qmlRegisterModule("QtQml.Models", 2, 15);
 

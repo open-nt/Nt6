@@ -101,6 +101,13 @@
          \li a list model written in QML, or filled from scripts with \c append(), \c insert(), \c set(),
              \c setProperty(), \c remove(), \c move(), \c clear() and \c get(); views update the entries
              that change
+    \row \li \c ObjectModel, \c DelegateModel, \c Instantiator (also from \c QtQml.Models)
+         \li a list of items that a view, a \c Repeater or an \c Instantiator shows as they are, with no
+             delegate, each knowing its place in \c ObjectModel.index, and \c append(), \c insert(),
+             \c move(), \c remove(), \c clear() and \c get(); a model and its delegate given to a view as
+             one object, with \c count; objects made from a delegate for each entry of a model, without a
+             visual parent, with \c active, \c count, \c object, \c objectAt(), \c objectAdded and
+             \c objectRemoved
     \row \li \c Window (\c QtQuick.Window)
          \li a top-level window declared in QML, with \c onClosing
     \row \li \c IntValidator, \c DoubleValidator, \c RegularExpressionValidator
@@ -298,7 +305,8 @@
 
     \section1 Not Yet Supported
 
-    PathView, \c ObjectModel, \c DelegateModel and the other models of QtQml.Models, the \c section, \c snapMode,
+    PathView; the groups, \c rootIndex, \c modelIndex() and \c Package delegates of \c DelegateModel,
+    \c ItemSelectionModel and objects made asynchronously by \c Instantiator; the \c section, \c snapMode,
     \c highlightRangeMode and \c add, \c remove and \c displaced transitions of the views, delegate reuse,
     nested lists in \c ListElement, writing back through \c{model.role} in a delegate and objects from
     \c ListModel.get() that write back; styles of Qt Quick Controls other than its built-in look, the controls \c TextArea,

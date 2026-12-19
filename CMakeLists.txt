@@ -2178,6 +2178,7 @@ nt_set_compile_options(NtQml)
 # Nt Quick: QQuickItem, QQuickWindow and QQuickView, a scene graph drawn with OpenGL or in software, and the
 # QtQuick QML module (Item, Rectangle, Text, Image, MouseArea, positioners, states and animations).
 add_library(NtQuick
+    src/quick/qqmlmodels.cpp
     src/quick/qquickanchors.cpp
     src/quick/qquickanimation.cpp
     src/quick/qquickbuttons.cpp
@@ -2215,6 +2216,7 @@ add_library(Nt::Quick ALIAS NtQuick)
 add_library(Qt6::Quick ALIAS NtQuick)
 add_library(Qt6::QuickLayouts ALIAS NtQuick)
 add_library(Qt6::QuickControls2 ALIAS NtQuick)
+add_library(Qt6::QmlModels ALIAS NtQuick)
 target_include_directories(NtQuick
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>

@@ -676,6 +676,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 | `Item`, `Rectangle`, `Text`, `TextInput`, `Image`, `MouseArea`, `Keys`, `KeyNavigation`, `FocusScope` | the visual types, their input and focus |
 | `Column`, `Row`, `Grid`, `Flow`, `Repeater`, `Loader`, `Window` | positioners, delegates, components loaded on demand, windows declared in QML |
 | `State`, `Transition`, `PropertyChanges`, the animations, `Behavior` | states, transitions and animations, also as value sources (`NumberAnimation on x`) |
+| `Flickable`, `ListView`, `GridView`, `ListModel`, `ListElement` | dragging, flicking and the wheel with bounds that overshoot and come back; views that make delegates only for the entries in view, with a current item, a highlight, a header and footer, keys and `positionViewAtIndex()`; list models written in QML or filled from scripts |
 
 `import QtQuick.Layouts` gives `RowLayout`, `ColumnLayout`, `GridLayout` and `StackLayout`, with the `Layout` attached properties: minimum, preferred and maximum sizes, `fillWidth` and `fillHeight`, `alignment`, margins, stretch factors, and the cell, row and column spans of a grid. They are part of `Nt::Quick` (also `Qt6::QuickLayouts`).
 
@@ -691,7 +692,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
 
-Differences from Qt: no Flickable or views (`ListView`, `GridView`), no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `Menu`, `Drawer`, `ToolTip`, `ScrollView`, `ScrollBar`, `SwipeView`, `Dial`, `RangeSlider`, `Tumbler`, `TextArea` or `SplitView`; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
+Differences from Qt: no `PathView`, `ObjectModel` or `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `Menu`, `Drawer`, `ToolTip`, `ScrollView`, `ScrollBar`, `SwipeView`, `Dial`, `RangeSlider`, `Tumbler`, `TextArea` or `SplitView`; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt FM: FM synthesis for game audio
 

@@ -605,8 +605,9 @@ void QStateMachinePrivate::addDescendantStatesToEnter(QAbstractState *state, QLi
     } else if (s && isParallel(s)) {
         for (QAbstractState *child : childStates(s)) {
             const bool covered =
-                std::any_of(statesToEnter.cbegin(), statesToEnter.cend(),
-                            [this, child](QAbstractState *entered) { return entered == child || isDescendant(entered, child); });
+                std::any_of(statesToEnter.cbegin(), statesToEnter.cend(), [this, child](QAbstractState *entered) {
+                    return entered == child || isDescendant(entered, child);
+                });
             if (!covered)
                 addDescendantStatesToEnter(child, statesToEnter, statesForDefaultEntry);
         }
@@ -622,8 +623,9 @@ void QStateMachinePrivate::addAncestorStatesToEnter(QAbstractState *state, QStat
         if (isParallel(anc)) {
             for (QAbstractState *child : childStates(anc)) {
                 const bool covered =
-                    std::any_of(statesToEnter.cbegin(), statesToEnter.cend(),
-                                [this, child](QAbstractState *entered) { return entered == child || isDescendant(entered, child); });
+                    std::any_of(statesToEnter.cbegin(), statesToEnter.cend(), [this, child](QAbstractState *entered) {
+                        return entered == child || isDescendant(entered, child);
+                    });
                 if (!covered)
                     addDescendantStatesToEnter(child, statesToEnter, statesForDefaultEntry);
             }

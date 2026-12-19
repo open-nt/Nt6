@@ -488,7 +488,9 @@ void QQuickPane::contentItemChange(QQuickItem *newItem, QQuickItem *oldItem) {
 }
 
 void QQuickPane::pickWatchedChild() {
-    QQuickItem *container = contentContainer();
+    // From the constructor this reaches QQuickPane's own container, which is the one that exists then; subclasses
+    // that move the content elsewhere call this again once they are built.
+    QQuickItem *container = contentContainer(); // NOLINT(clang-analyzer-optin.cplusplus.VirtualCall)
     QQuickItem *child = nullptr;
     if (container != this) {
         const QList<QQuickItem *> children = container->childItems();

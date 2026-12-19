@@ -288,6 +288,59 @@
     }
     \endcode
 
+    \section1 Dialogs
+
+    \c{import QtQuick.Dialogs} gives the standard dialogs. Each is a plain object, declared anywhere in a window's
+    items; \c open() shows it above the window as a modal Dialog of the controls, and \c accepted or \c rejected
+    tells what the user chose. \c parentWindow names another window to open in.
+
+    \code
+    import QtQuick
+    import QtQuick.Controls
+    import QtQuick.Dialogs
+
+    ApplicationWindow {
+        width: 640; height: 480; visible: true
+        Button { text: "Open..."; onClicked: openDialog.open() }
+        FileDialog {
+            id: openDialog
+            title: "Open a route"
+            nameFilters: ["Routes (*.gpx *.kml)", "All files (*)"]
+            onAccepted: console.log("chose", selectedFile)
+        }
+        MessageDialog {
+            id: unsaved
+            text: "The route has been modified."
+            informativeText: "Do you want to save your changes?"
+            buttons: MessageDialog.Save | MessageDialog.Discard | MessageDialog.Cancel
+            onButtonClicked: (button, role) => console.log(button, role)
+        }
+    }
+    \endcode
+
+    \table
+    \header \li Type \li Notes
+    \row \li \c MessageDialog
+         \li \c text, \c informativeText, \c detailedText and \c buttons, the standard buttons; \c buttonClicked
+             with the button and its role. Buttons of the accept and yes roles accept, those of the reject and no
+             roles reject, and help, apply and reset leave the dialog open
+    \row \li \c ColorDialog
+         \li \c selectedColor, chosen with hue, saturation and value sliders or typed as text; with
+             \c{ColorDialog.ShowAlphaChannel} in \c options, also the alpha
+    \row \li \c FontDialog
+         \li \c selectedFont, from the families of QFontDatabase, a size and bold and italic; \c currentFont
+             while the dialog is open
+    \row \li \c FileDialog
+         \li \c fileMode \c OpenFile, \c OpenFiles or \c SaveFile; \c currentFolder, \c nameFilters,
+             \c defaultSuffix, \c acceptLabel and \c rejectLabel; \c selectedFile and \c selectedFiles
+    \row \li \c FolderDialog
+         \li \c currentFolder and \c selectedFolder
+    \endtable
+
+    The dialogs are drawn with the controls, in the window: there are no native dialogs, and \c flags and
+    \c modality other than modal or not have no effect. A file dialog lists local folders only, without
+    previews, sidebars or the \c selectedNameFilter object.
+
     \section1 Items in C++
 
     Subclass QQuickPaintedItem to draw an item with QPainter, or QQuickItem to give the scene graph nodes
@@ -309,7 +362,7 @@
     \c ItemSelectionModel and objects made asynchronously by \c Instantiator; the \c section, \c snapMode,
     \c highlightRangeMode and \c add, \c remove and \c displaced transitions of the views, delegate reuse,
     nested lists in \c ListElement, writing back through \c{model.role} in a delegate and objects from
-    \c ListModel.get() that write back; styles of Qt Quick Controls other than its built-in look, the controls \c TextArea,
+    \c ListModel.get() that write back; styles of Qt Quick Controls other than its built-in look, native dialogs of QtQuick.Dialogs, the controls \c TextArea,
     \c SwipeDelegate, \c HeaderView, \c MonthGrid, \c DayOfWeekRow and \c WeekNumberColumn and the table and tree
     delegates, delegates of \c Menu and \c Tumbler (a tumbler shows the text of its entries), the \c handle and
     \c saveState() of \c SplitView, \c contentModel of \c Container, animated openings of drawers, swipe views and

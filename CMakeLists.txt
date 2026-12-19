@@ -2189,6 +2189,8 @@ add_library(NtQuick
     src/quick/qquickcontainer.cpp
     src/quick/qquickcontrol.cpp
     src/quick/qquickcontrolsmodule.cpp
+    src/quick/qquickdialogs.cpp
+    src/quick/qquickdialogsmodule.cpp
     src/quick/qquickdelegates.cpp
     src/quick/qquickflickable.cpp
     src/quick/qquickimage.cpp
@@ -2221,6 +2223,7 @@ add_library(Qt6::Quick ALIAS NtQuick)
 add_library(Qt6::QuickLayouts ALIAS NtQuick)
 add_library(Qt6::QuickControls2 ALIAS NtQuick)
 add_library(Qt6::QmlModels ALIAS NtQuick)
+add_library(Qt6::QuickDialogs2 ALIAS NtQuick)
 target_include_directories(NtQuick
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>
@@ -2238,7 +2241,8 @@ nt_set_compile_options(NtQuick)
 if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
     target_link_options(NtQuick INTERFACE "LINKER:--undefined=nt_quick_qml_types"
                                           "LINKER:--undefined=nt_quick_layouts_qml_types"
-                                          "LINKER:--undefined=nt_quick_controls_qml_types")
+                                          "LINKER:--undefined=nt_quick_controls_qml_types"
+                                          "LINKER:--undefined=nt_quick_dialogs_qml_types")
 endif()
 
 # The QML compiler of Nt Quick Ultralite. It reads QML with the parser of Nt Qml, and bakes fonts and images with Nt GUI.
@@ -2937,6 +2941,14 @@ endif()
 add_executable(Nt::rcc ALIAS ntrcc)
 add_executable(Qt6::rcc ALIAS ntrcc)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtRcc.cmake)
+if(TARGET NtQuick)
+    # The user interfaces of QtQuick.Dialogs, QML documents built from Nt Quick Controls.
+    set(_nt_quick_dialogs MessageDialogImpl ColorDialogImpl FontDialogImpl FileDialogImpl FolderDialogImpl)
+    list(TRANSFORM _nt_quick_dialogs PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/src/quick/dialogs/)
+    list(TRANSFORM _nt_quick_dialogs APPEND .qml)
+    nt_add_resources(NtQuick ntquickdialogs PREFIX /nt/quickdialogs BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick/dialogs
+        FILES ${_nt_quick_dialogs})
+endif()
 if(TARGET NtQuickTest)
     nt_moc_library(NtQuickTest include/QtQuickTest src/quicktest)
     nt_add_resources(NtQuickTest ntquicktest PREFIX /nt/quicktest BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest
@@ -4453,6 +4465,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_controls_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_controls_tests COMMAND nt_quick_controls_tests)
     nt_set_compile_options(nt_quick_controls_tests)
+
+    # QtQuick.Dialogs, answered through their user interfaces.
+    add_executable(nt_quick_dialogs_tests tests/test_quick_dialogs.cpp)
+    target_link_libraries(nt_quick_dialogs_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_dialogs_tests COMMAND nt_quick_dialogs_tests)
+    nt_set_compile_options(nt_quick_dialogs_tests)
 
     add_executable(nt_quick_controls2_tests tests/test_quick_controls2.cpp)
     target_link_libraries(nt_quick_controls2_tests PRIVATE Nt::Quick)

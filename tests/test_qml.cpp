@@ -160,6 +160,11 @@ static void testSignalsAndHandlers() {
             property int value: 1
             onPing: (count, who) => { root.pings += count; root.last = who }
             onValueChanged: changes++
+            // Statements as handlers, as Qt allows.
+            property int fnPings: 0
+            property int kind: 0
+            onLastChanged: if (last === "fn") fnPings++; else fnPings += 100
+            onPingsChanged: switch (pings) { case 5: kind = 5; break; default: break }
             property var log: []
             Component.onCompleted: log.push("completed " + value)
             function fire() { ping(2, "fn") }
@@ -174,6 +179,8 @@ static void testSignalsAndHandlers() {
     CHECK(prop(o, "pings").toInt() == 3 && prop(o, "last").toString() == "cpp");
     self.property("fire").call();
     CHECK(prop(o, "pings").toInt() == 5 && prop(o, "last").toString() == "fn");
+    CHECK(prop(o, "fnPings").toInt() == 101);
+    CHECK(prop(o, "kind").toInt() == 5);
     self.setProperty("value", 4);
     self.setProperty("value", 4);
     self.setProperty("value", 5);

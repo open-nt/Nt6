@@ -1843,9 +1843,21 @@ QmlBinding *Parser::qmlBindingValue(const QString &name, int line) {
     enterFunction(f);
     std::vector<QStringList *> saved;
     saved.swap(m_blocks);
+    static const QStringList statementWords = {
+        QStringLiteral("if"),     QStringLiteral("for"),   QStringLiteral("while"), QStringLiteral("do"),
+        QStringLiteral("switch"), QStringLiteral("try"),   QStringLiteral("throw"), QStringLiteral("var"),
+        QStringLiteral("const"),  QStringLiteral("return")};
     if (isPunct("{")) {
         b->block = block();
         f->body = b->block;
+    } else if (m_tok.type == Token::Identifier && !m_tok.escaped && statementWords.contains(m_tok.text)) {
+        // A statement other than an expression, as in "onClicked: if (enabled) count++": a block of that statement.
+        Node *n = make(Node::Kind::Block, m_tok.line);
+        m_blocks.push_back(&n->names);
+        n->list.push_back(statement());
+        m_blocks.pop_back();
+        b->block = n;
+        f->body = n;
     } else {
         b->expression = expression();
         f->exprBody = b->expression;

@@ -757,12 +757,10 @@ void QQuickPage::layoutBars() {
     if (m_header) {
         m_header->setPosition(QPointF());
         m_header->setWidth(width());
-        if (!QQuickItemPrivate::get(m_header)->heightValidFlag)
-            m_header->setHeight(m_header->implicitHeight());
     }
+    // A bar whose height was not set follows its implicit height by itself: setting it here would fix it at the
+    // implicit height of the moment, before the bar has its contents.
     if (m_footer) {
-        if (!QQuickItemPrivate::get(m_footer)->heightValidFlag)
-            m_footer->setHeight(m_footer->implicitHeight());
         m_footer->setPosition(QPointF(0, height() - m_footer->height()));
         m_footer->setWidth(width());
     }

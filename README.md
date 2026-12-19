@@ -698,6 +698,8 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 | `ItemDelegate`, `CheckDelegate`, `RadioDelegate`, `SwitchDelegate` | rows for views, with the indicator at the right-hand end |
 | `RangeSlider`, `Dial`, `Tumbler`, `DelayButton`, `ToolSeparator` | two handles that keep their order; a knob turned round or dragged; a wheel of entries; a button held down to act |
 | `ToolTip`, `Drawer` | tool tips for any item (`ToolTip.text`, `ToolTip.visible`) with a delay and a timeout; a panel from an edge of the window, dragged open from that edge |
+
+`import QtQuick.Dialogs` gives `MessageDialog`, `ColorDialog`, `FontDialog`, `FileDialog` (open one or several files, or save one, with name filters and a default suffix) and `FolderDialog`. They open in the window they belong to, drawn with the controls; there are no native dialogs. They are part of `Nt::Quick` (also `Qt6::QuickDialogs2`).
 | `Container`, `SwipeView`, `PageIndicator`, `DialogButtonBox`, `SplitView` | pages changed by swiping, with `SwipeView.isCurrentItem`; dots for the pages; a row of standard buttons with roles; items with handles that resize them, with the `SplitView` attached sizes |
 
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
@@ -765,7 +767,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Qml Models | Nt Qml Models | ✔ (partial, part of Nt Quick: `ListModel`, `ObjectModel`, `DelegateModel`, `Instantiator`) |
 | Qt Quick | Nt Quick | ✔ (partial, see Status) |
 | Qt Quick Controls | Nt Quick Controls | ✔ (partial, part of Nt Quick) |
-| Qt Quick Dialogs | Nt Quick Dialogs |  |
+| Qt Quick Dialogs | Nt Quick Dialogs | ✔ (part of Nt Quick: `MessageDialog`, `ColorDialog`, `FontDialog`, `FileDialog`, `FolderDialog`, drawn with Nt Quick Controls, not native) |
 | Qt Quick Layouts | Nt Quick Layouts | ✔ (part of Nt Quick) |
 | Qt Quick Test | Nt Quick Test | ✔ (`TestCase`, `SignalSpy`, `QUICK_TEST_MAIN`; reports as Nt Test does. Guide: [Using Nt Quick Test](https://open-nt.github.io/Nt6/nt-quicktest.html)) |
 | Qt Test | Nt Test | ✔ |

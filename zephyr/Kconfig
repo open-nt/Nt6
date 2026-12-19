@@ -361,6 +361,8 @@ config NT_QUL
 	bool "Nt Quick Ultralite, compatible with Qt for MCUs"
 	depends on CPP
 	select REQUIRES_FULL_LIBCPP
+	# The engine draws, animates and lays out in floating point, as Nt GUI does.
+	imply FPU
 	imply DISPLAY
 	imply INPUT
 	help
@@ -371,7 +373,8 @@ config NT_QUL
 
 	  It does not need CONFIG_NT: it uses no exceptions, run-time type information, threads or
 	  POSIX, and draws on the display that the devicetree chooses as zephyr,display, with touch
-	  from the input device chosen as zephyr,touch. See doc/quickultralite.h.
+	  from the input device chosen as zephyr,touch, or from every input device when none is
+	  chosen. See doc/quickultralite.h.
 
 if NT_QUL
 

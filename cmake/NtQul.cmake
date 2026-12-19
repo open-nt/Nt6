@@ -6,17 +6,28 @@
 #   qul_add_target(<target> [<source>...]
 #                  [QML_PROJECT <file.qmlproject>] [QML_FILES <file.qml>...]
 #                  [INTERFACE_FILES <file.h>...] [IMAGE_FILES <name>...]
-#                  [IMPORT_PATHS <dir>...] [DEFAULT_FONT_FAMILY <family>] [DEFAULT_FONT_SIZE <pixels>]
+#                  [IMPORT_PATHS <dir>...] [FONT_FILES <file.ttf>...]
+#                  [DEFAULT_FONT_FAMILY <family>] [DEFAULT_FONT_SIZE <pixels>]
 #                  [GENERATE_ENTRYPOINT [<component>]])
 #
 # The target is created as an executable unless it exists already. It links with Nt::QuickUltralite, which brings the
 # platform of the build. GENERATE_ENTRYPOINT writes main() for the component, by default the base
 # name of the project's main file or of the first QML file, as Qt for MCUs' generated entry point does.
 #
+# Text is baked from the fonts of FONT_FILES and of the project's FontFiles, and text that names no family takes the
+# first of them. Without these or DEFAULT_FONT_FAMILY, a build in Nt's source tree bakes it from the Noto Sans of
+# third_party/noto-sans, the font that Nt GUI embeds on Zephyr, so that the glyphs are the same on every build machine;
+# elsewhere it comes from the fonts of the build machine.
+#
 # A native build runs the ntqmltocpp it builds. A cross build, such as a Zephyr application, runs the one that
 # NT_QMLTOCPP names, or the one in NT_HOST_TOOLS_DIR, or one on the PATH.
 
 set(NT_QMLTOCPP "" CACHE FILEPATH "ntqmltocpp for the build machine, for a cross build")
+get_filename_component(_NT_QUL_NOTO_SANS "${CMAKE_CURRENT_LIST_DIR}/../third_party/noto-sans/NotoSans-Regular.ttf"
+    ABSOLUTE)
+if(NOT EXISTS "${_NT_QUL_NOTO_SANS}")
+    set(_NT_QUL_NOTO_SANS "")
+endif()
 
 function(_nt_qmltocpp_command out)
     if(TARGET ntqmltocpp)
@@ -38,7 +49,7 @@ endfunction()
 
 function(qul_add_target target)
     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "QML_PROJECT;DEFAULT_FONT_FAMILY;DEFAULT_FONT_SIZE"
-        "QML_FILES;INTERFACE_FILES;IMAGE_FILES;IMPORT_PATHS;GENERATE_ENTRYPOINT")
+        "QML_FILES;INTERFACE_FILES;IMAGE_FILES;IMPORT_PATHS;FONT_FILES;GENERATE_ENTRYPOINT")
     # GENERATE_ENTRYPOINT may stand alone or name the component.
     set(_entry "")
     set(_want_entry FALSE)
@@ -67,7 +78,8 @@ function(qul_add_target target)
         list(APPEND _inputs ${_project})
         get_filename_component(_project_dir ${_project} DIRECTORY)
         file(GLOB_RECURSE _project_files CONFIGURE_DEPENDS
-            ${_project_dir}/*.qml ${_project_dir}/*.png ${_project_dir}/*.jpg ${_project_dir}/*.h)
+            ${_project_dir}/*.qml ${_project_dir}/*.png ${_project_dir}/*.jpg ${_project_dir}/*.h
+            ${_project_dir}/*.ttf ${_project_dir}/*.otf)
         list(APPEND _depends ${_project} ${_project_files})
         if(_want_entry AND NOT _entry)
             # The main file of the project names the component.
@@ -101,6 +113,16 @@ function(qul_add_target target)
         file(GLOB _dir_files CONFIGURE_DEPENDS ${_dir}/*.qml ${_dir}/*.png ${_dir}/*.jpg)
         list(APPEND _depends ${_dir_files})
     endforeach()
+    foreach(_font IN LISTS ARG_FONT_FILES)
+        get_filename_component(_font ${_font} ABSOLUTE)
+        list(APPEND _args --font-file ${_font})
+        list(APPEND _depends ${_font})
+    endforeach()
+    if(_NT_QUL_NOTO_SANS)
+        # Used only when neither the fonts nor the default family are given.
+        list(APPEND _args --default-font-file ${_NT_QUL_NOTO_SANS})
+        list(APPEND _depends ${_NT_QUL_NOTO_SANS})
+    endif()
     if(ARG_DEFAULT_FONT_FAMILY)
         list(APPEND _args --default-font-family ${ARG_DEFAULT_FONT_FAMILY})
     endif()

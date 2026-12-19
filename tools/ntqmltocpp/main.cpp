@@ -16,6 +16,7 @@
 #include <QtCore/qfile.h>
 #include <QtCore/qfileinfo.h>
 #include <QtGui/qfont.h>
+#include <QtGui/qfontdatabase.h>
 #include <QtGui/qimage.h>
 
 #include <algorithm>
@@ -3432,6 +3433,10 @@ struct FontKey {
 std::set<FontKey> g_fonts;
 int g_defaultFontSize = 16;
 std::string g_defaultFamily;
+// Font files to bake text from, from --font-file and the project's FontFiles, and the one that --default-font-file
+// names, which gives the default family when neither these nor --default-font-family do.
+std::vector<std::string> g_fontFiles;
+std::string g_defaultFontFile;
 std::vector<std::string> g_extraImages;
 
 bool constantOf(Node *n, double &num, std::string &s, bool &isNum) {
@@ -3625,7 +3630,7 @@ bool writeResources() {
 
 // A .qmlproject file: which documents, images, interfaces and fonts make up the application.
 struct Project {
-    std::vector<std::string> qml, images, interfaces, imports;
+    std::vector<std::string> qml, images, interfaces, imports, fonts;
     std::string mainFile;
 };
 
@@ -3677,6 +3682,8 @@ void readProject(const std::string &path, Project &project) {
                     project.images.push_back(f);
                 else if (type == "InterfaceFiles")
                     project.interfaces.push_back(resolve(f));
+                else if (type == "FontFiles")
+                    project.fonts.push_back(resolve(f));
             }
         }
     }
@@ -3695,7 +3702,31 @@ void usage() {
                          "  --image <name>              an image to bake, as QML names it\n"
                          "  --default-font-family <f>   the family of text that names none\n"
                          "  --default-font-size <px>    the pixel size of text that names none (16)\n"
+                         "  --font-file <file>          a TrueType or OpenType font to bake text from\n"
+                         "  --default-font-file <file>  the font of text that names none, unless a font file\n"
+                         "                              or the default family is given\n"
                          "  --entrypoint <Name>         write main() for the component Name\n");
+}
+
+// Adds the font files to the fonts that text is baked from. Text that names no family takes the first family of the
+// first file, or, with no files and no --default-font-family, of the --default-font-file, as Qt for MCUs takes the
+// default font from the project's fonts.
+bool loadFontFiles() {
+    std::vector<std::string> files = g_fontFiles;
+    const bool fallback = files.empty() && g_defaultFamily.empty() && !g_defaultFontFile.empty();
+    if (fallback)
+        files.push_back(g_defaultFontFile);
+    for (const std::string &f : files) {
+        const int id = QFontDatabase::addApplicationFont(QString::fromStdString(f));
+        if (id < 0) {
+            std::fprintf(stderr, "ntqmltocpp: cannot read the font %s\n", f.c_str());
+            return false;
+        }
+        const QStringList families = QFontDatabase::applicationFontFamilies(id);
+        if (g_defaultFamily.empty() && !families.isEmpty())
+            g_defaultFamily = families.first().toStdString();
+    }
+    return true;
 }
 
 } // namespace
@@ -3725,6 +3756,10 @@ int main(int argc, char **argv) {
             g_defaultFamily = next();
         else if (a == "--default-font-size")
             g_defaultFontSize = std::atoi(next().c_str());
+        else if (a == "--font-file")
+            g_fontFiles.push_back(next());
+        else if (a == "--default-font-file")
+            g_defaultFontFile = next();
         else if (a == "--entrypoint")
             entrypoint = next();
         else if (a == "-h" || a == "--help") {
@@ -3752,6 +3787,7 @@ int main(int argc, char **argv) {
                 interfaces.insert(interfaces.end(), project.interfaces.begin(), project.interfaces.end());
                 g_extraImages.insert(g_extraImages.end(), project.images.begin(), project.images.end());
                 g_importPaths.insert(g_importPaths.end(), project.imports.begin(), project.imports.end());
+                g_fontFiles.insert(g_fontFiles.end(), project.fonts.begin(), project.fonts.end());
             } else {
                 documents.push_back(QFileInfo(QString::fromStdString(in)).absoluteFilePath().toStdString());
             }
@@ -3771,6 +3807,8 @@ int main(int argc, char **argv) {
             const std::string name = QFileInfo(QString::fromStdString(d)).completeBaseName().toStdString();
             processDoc(g_docs[name]);
         }
+        if (!loadFontFiles())
+            return 1;
         for (Doc *d : g_order)
             collectFonts(d->cls.get());
         if (!writeResources())

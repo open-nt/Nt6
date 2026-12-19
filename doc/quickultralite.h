@@ -16,8 +16,15 @@
     \c qul_add_target(), and the same platform interface, Qul::Platform::PlatformContext.
 
     Two platforms come with Nt. The Zephyr platform draws on the display that the devicetree names as
-    \c zephyr,display and reads touch from its \c zephyr,touch input device. The headless platform draws into memory,
-    for tests and for screenshots of an application on the host.
+    \c zephyr,display and reads touch from its \c zephyr,touch input device, or from every input device when the
+    devicetree chooses none, as Nt GUI on Zephyr does. The headless platform draws into memory, for tests and for
+    screenshots of an application on the host.
+
+    Nt has two other ways to show a user interface on the same hardware. \l{Using Nt Quick}{Nt Quick} is the full Qt
+    Quick, with the JavaScript engine of Nt Qml and Qt Quick Controls, for processors that run Linux. Nt GUI with Nt
+    Widgets also runs on Zephyr (\c CONFIG_NT_GUI, see \l{Nt on Zephyr}), on the same display and touch screen as
+    Nt Quick Ultralite, but it needs Nt Core and several megabytes of memory for a large panel. Nt Quick Ultralite is
+    the one that fits in the internal memory of a microcontroller.
 
     \section1 A First Application
 
@@ -99,14 +106,32 @@
     driver keeps no frame buffers of its own beside the engine's:
 
     \badcode
-    west build -b mimxrt1170_evk@B/mimxrt1176/cm7 tests/qul/zephyr -- -DSHIELD=rk055hdmipi4ma0
+    west build -b mimxrt1170_evk@B/mimxrt1176/cm7 --shield rk055hdmipi4ma0 tests/qul/zephyr -d build-qul
     \endcode
 
-    The same test application runs in emulation on \c native_sim, on a dummy display:
+    The same test application runs on the emulated Cortex-M55 board of QEMU, where it draws on a display of the
+    panel's size held in RAM, is touched through the input subsystem and checks what the display got, as the test of
+    Nt GUI on Zephyr does:
 
     \badcode
-    west build -b native_sim/native/64 tests/qul/zephyr && ./build/zephyr/zephyr.exe
+    west build -b mps3/corstone300/an547 tests/qul/zephyr -d build-qul
+    tests/zephyr/gui/run.sh build-qul 120 "Nt Quick Ultralite on Zephyr"
     \endcode
+
+    \section2 Fonts
+
+    Text is drawn from glyphs that \c ntqmltocpp bakes into the program, at the sizes that the QML gives. They come
+    from the fonts that \c qul_add_target() names with \c FONT_FILES and from the project's \c FontFiles, and text
+    that names no family takes the first of them, as in Qt for MCUs:
+
+    \badcode
+    qul_add_target(app QML_FILES main.qml FONT_FILES fonts/Inter-Regular.ttf GENERATE_ENTRYPOINT)
+    \endcode
+
+    Without fonts or \c DEFAULT_FONT_FAMILY, an application built in Nt's source tree, such as one for Zephyr with Nt
+    as its module, is baked from the Noto Sans of \c third_party/noto-sans, which Nt GUI also embeds on Zephyr, so
+    the program is the same on every build machine. An application built against an installed Nt takes the font of
+    the build machine.
 
     \section1 QML
 

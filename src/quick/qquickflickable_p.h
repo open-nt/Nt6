@@ -254,12 +254,13 @@ private:
     void updateContentItemGeometry();
     void updateAtBounds();
     void updateMovingState();
-    void handlePress(const QPointF &pos);
-    bool handleMove(const QPointF &pos);
-    void handleRelease(const QPointF &pos);
+    qint64 eventTime(const QInputEvent *event) const;
+    void handlePress(const QMouseEvent *event);
+    bool handleMove(const QMouseEvent *event);
+    void handleRelease(const QMouseEvent *event);
     void endDrag(bool cancelled);
     qreal dragTo(const Axis &axis, qreal delta, qreal min, qreal max) const;
-    qreal releaseVelocity(const Axis &axis) const;
+    qreal releaseVelocity(const Axis &axis, qint64 now) const;
     void startFlick(Axis &axis, qreal velocity);
     void startRebound(Axis &axis, qreal min, qreal max);
     void ensureTicker();

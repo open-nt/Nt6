@@ -971,6 +971,10 @@ static void testEvents() {
     CHECK(m.pos() == QPoint(1, 3) && m.globalPos() == QPoint(11, 12) && m.x() == 1 && m.y() == 3);
     m.setModifiers(Qt::NoModifier);
     CHECK(m.modifiers() == Qt::NoModifier);
+    // An event has no timestamp until its sender sets one, and a copy keeps it.
+    CHECK(m.timestamp() == 0);
+    m.setTimestamp(123456);
+    CHECK(m.timestamp() == 123456 && std::unique_ptr<QMouseEvent>(m.clone())->timestamp() == 123456);
 
     QWheelEvent w(QPointF(3, 4), QPointF(5, 6), QPoint(0, 2), QPoint(0, 120), Qt::NoButton, Qt::ShiftModifier);
     CHECK(w.type() == QEvent::Wheel && w.angleDelta() == QPoint(0, 120) && w.pixelDelta() == QPoint(0, 2));

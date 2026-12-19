@@ -80,20 +80,43 @@ static void wait(int ms) {
     loop.exec();
 }
 
+// Runs the event loop until `done` returns true or `timeoutMs` have passed, so that a check of an animation does
+// not depend on how busy the machine is.
+template <typename Done> static bool waitUntil(Done done, int timeoutMs = 3000) {
+    for (int waited = 0; !done() && waited < timeoutMs; waited += 10)
+        wait(10);
+    return done();
+}
+
+// The time the simulated mouse events carry, in milliseconds. Flickable measures the speed of a drag from the
+// events' timestamps, so a simulated drag moves at the same speed however busy the machine is.
+static quint64 g_eventTime = 1000;
+
+static void advance(quint64 ms) { g_eventTime += ms; }
+
 static void mouse(QWindow *window, QEvent::Type type, QPointF pos) {
     const Qt::MouseButton button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
     const Qt::MouseButtons buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
     QMouseEvent event(type, pos, pos, button, buttons, Qt::NoModifier);
+    event.setTimestamp(g_eventTime);
     QCoreApplication::sendEvent(window, &event);
 }
 
-// Drags from `from` to `to` in a few steps, all at once, so that the release does not flick.
-static void drag(QWindow *window, QPointF from, QPointF to, bool release = true) {
+// Drags from `from` to `to` in four steps of `stepMs` milliseconds. Unless `release` is false the finger then
+// holds still for `holdMs` before it lifts; a hold longer than the last 100 ms that Flickable measures a flick's
+// speed over means that the release does not flick.
+static void drag(QWindow *window, QPointF from, QPointF to, bool release = true, quint64 stepMs = 16,
+                 quint64 holdMs = 200) {
     mouse(window, QEvent::MouseButtonPress, from);
-    for (int i = 1; i <= 4; ++i)
+    for (int i = 1; i <= 4; ++i) {
+        advance(stepMs);
         mouse(window, QEvent::MouseMove, from + (to - from) * (i / 4.0));
-    if (release)
+    }
+    if (release) {
+        advance(holdMs);
         mouse(window, QEvent::MouseButtonRelease, to);
+    }
+    advance(stepMs);
 }
 
 static std::unique_ptr<QQuickView> show(QQmlEngine &engine, const char *qml, QQuickItem **root) {
@@ -169,7 +192,9 @@ Flickable {
 
     // A click on a child is a click.
     mouse(window, QEvent::MouseButtonPress, QPointF(50, 50));
+    advance(50);
     mouse(window, QEvent::MouseButtonRelease, QPointF(50, 50));
+    advance(50);
     CHECK(prop(root, "clicks").toInt() == 1);
 
     // A drag moves the content and is not a click.
@@ -187,9 +212,8 @@ Flickable {
     CHECK(prop(root, "dragging").toBool());
     mouse(window, QEvent::MouseButtonRelease, QPointF(50, 90));
     CHECK(!prop(root, "dragging").toBool());
-    wait(450);
+    CHECK(waitUntil([&] { return !prop(root, "moving").toBool(); }));
     CHECK(near(real(root, "contentY"), 0));
-    CHECK(!prop(root, "moving").toBool());
 
     // StopAtBounds keeps the content inside.
     root->setProperty("boundsBehavior", 0);
@@ -215,6 +239,40 @@ Flickable {
     root->setProperty("interactive", false);
     drag(window, QPointF(50, 80), QPointF(50, 20));
     CHECK(near(real(root, "contentY"), 0));
+}
+
+static void testDragFlick() {
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    auto view = show(engine, R"(
+import QtQuick
+Flickable {
+    width: 100; height: 100
+    contentHeight: 2000
+    property int flickStarts: 0
+    onFlickStarted: flickStarts++
+}
+)",
+                     &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QQuickWindow *window = view.get();
+
+    // A finger that moves up 60 pixels in 40 ms and lifts at once flicks the content on at 1500 pixels a second.
+    drag(window, QPointF(50, 90), QPointF(50, 30), true, 10, 0);
+    CHECK(prop(root, "flicking").toBool());
+    CHECK(prop(root, "flickStarts").toInt() == 1);
+    // The flick's first step, taken as it starts, may already have slowed it by up to 50 ms of deceleration.
+    CHECK(real(root, "verticalVelocity") >= 1400 && real(root, "verticalVelocity") <= 1500);
+    call(root, "cancelFlick");
+
+    // The same drag held still before the finger lifts leaves the content where the finger left it.
+    root->setProperty("contentY", 0);
+    drag(window, QPointF(50, 90), QPointF(50, 30), true, 10, 200);
+    CHECK(!prop(root, "flicking").toBool());
+    CHECK(prop(root, "flickStarts").toInt() == 1);
+    CHECK(real(root, "contentY") > 40 && real(root, "contentY") <= 60);
 }
 
 static void testFlick() {
@@ -663,6 +721,7 @@ int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     testFlickableBasics();
     testFlickableDrag();
+    testDragFlick();
     testFlick();
     testListModel();
     testListViewVirtual();

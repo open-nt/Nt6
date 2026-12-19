@@ -1061,6 +1061,7 @@ bool QQuickSplitView::childMouseEventFilter(QQuickItem *item, QEvent *event) {
         return false;
     QMouseEvent local(QEvent::MouseButtonPress, pos, mouse->globalPosition(), mouse->button(), mouse->buttons(),
                       mouse->modifiers());
+    local.setTimestamp(mouse->timestamp());
     mousePressEvent(&local);
     grabMouse();
     return true;

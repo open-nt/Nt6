@@ -444,9 +444,18 @@ QQuickItem *QQuickFlickable::childrenAt(QQmlListProperty<QQuickItem> *prop, qsiz
 
 // Dragging
 
-void QQuickFlickable::handlePress(const QPointF &pos) {
+// The time of an event, in milliseconds: its own timestamp when its sender gave one, else the flickable's clock.
+// Measuring a drag's speed from the timestamps keeps it right when the events are handled late, and lets tests
+// simulate a drag at a known speed.
+qint64 QQuickFlickable::eventTime(const QInputEvent *event) const {
+    const quint64 timestamp = event->timestamp();
+    return timestamp != 0 ? static_cast<qint64>(timestamp) : m_clock.elapsed();
+}
+
+void QQuickFlickable::handlePress(const QMouseEvent *event) {
     m_pressed = true;
-    const qint64 now = m_clock.elapsed();
+    const QPointF pos = event->position();
+    const qint64 now = eventTime(event);
     m_x.pressPos = pos.x();
     m_y.pressPos = pos.y();
     m_x.samples = {{pos.x(), now}};
@@ -465,10 +474,11 @@ qreal QQuickFlickable::dragTo(const Axis &axis, qreal delta, qreal min, qreal ma
     return raw;
 }
 
-bool QQuickFlickable::handleMove(const QPointF &pos) {
+bool QQuickFlickable::handleMove(const QMouseEvent *event) {
     if (!m_pressed || !m_interactive)
         return isDragging();
-    const qint64 now = m_clock.elapsed();
+    const QPointF pos = event->position();
+    const qint64 now = eventTime(event);
     const int threshold = QGuiApplication::styleHints() ? QGuiApplication::styleHints()->startDragDistance() : 10;
     const auto track = [&](Axis &axis, bool horizontal, qreal p, bool allowed) {
         axis.samples.append({p, now});
@@ -496,8 +506,7 @@ bool QQuickFlickable::handleMove(const QPointF &pos) {
     return isDragging();
 }
 
-qreal QQuickFlickable::releaseVelocity(const Axis &axis) const {
-    const qint64 now = m_clock.elapsed();
+qreal QQuickFlickable::releaseVelocity(const Axis &axis, qint64 now) const {
     if (axis.samples.size() < 2 || now - axis.samples.last().time > kVelocityWindowMs)
         return 0;
     const Axis::Sample last = axis.samples.last();
@@ -515,16 +524,17 @@ qreal QQuickFlickable::releaseVelocity(const Axis &axis) const {
     return std::clamp(v, -m_maximumFlickVelocity, m_maximumFlickVelocity);
 }
 
-void QQuickFlickable::handleRelease(const QPointF &pos) {
-    handleMove(pos);
+void QQuickFlickable::handleRelease(const QMouseEvent *event) {
+    handleMove(event);
     m_pressed = false;
+    const qint64 now = eventTime(event);
     const auto finish = [&](Axis &axis, bool horizontal) {
         if (!axis.dragging)
             return;
         axis.dragging = false;
         const qreal min = horizontal ? minXExtent() : minYExtent();
         const qreal max = horizontal ? maxXExtent() : maxYExtent();
-        const qreal v = releaseVelocity(axis);
+        const qreal v = releaseVelocity(axis, now);
         if (axis.pos < min || axis.pos > max)
             startRebound(axis, min, max);
         else if (std::abs(v) >= kMinimumFlickVelocity)
@@ -554,7 +564,7 @@ void QQuickFlickable::mousePressEvent(QMouseEvent *event) {
         return;
     }
     cancelFlick();
-    handlePress(event->position());
+    handlePress(event);
     event->accept();
 }
 
@@ -563,7 +573,7 @@ void QQuickFlickable::mouseMoveEvent(QMouseEvent *event) {
         event->ignore();
         return;
     }
-    handleMove(event->position());
+    handleMove(event);
     event->accept();
 }
 
@@ -572,7 +582,7 @@ void QQuickFlickable::mouseReleaseEvent(QMouseEvent *event) {
         event->ignore();
         return;
     }
-    handleRelease(event->position());
+    handleRelease(event);
     event->accept();
 }
 
@@ -590,7 +600,7 @@ bool QQuickFlickable::childMouseEventFilter(QQuickItem *item, QEvent *event) {
         // A press while the content moves stops it, and is not a click on what was under the finger.
         const bool wasMoving = m_x.phase != Axis::Idle || m_y.phase != Axis::Idle;
         cancelFlick();
-        handlePress(mouse->position());
+        handlePress(mouse);
         if (wasMoving) {
             grabMouse();
             return true;
@@ -603,7 +613,7 @@ bool QQuickFlickable::childMouseEventFilter(QQuickItem *item, QEvent *event) {
         QQuickItem *grabber = window() ? window()->mouseGrabberItem() : nullptr;
         if (grabber && grabber != this && grabber->keepMouseGrab() && !isDragging())
             return false;
-        if (handleMove(static_cast<QMouseEvent *>(event)->position())) {
+        if (handleMove(static_cast<QMouseEvent *>(event))) {
             if (grabber != this)
                 grabMouse();
             return true;
@@ -612,7 +622,7 @@ bool QQuickFlickable::childMouseEventFilter(QQuickItem *item, QEvent *event) {
     }
     case QEvent::MouseButtonRelease:
         if (isDragging()) {
-            handleRelease(static_cast<QMouseEvent *>(event)->position());
+            handleRelease(static_cast<QMouseEvent *>(event));
             return true;
         }
         m_pressed = false;

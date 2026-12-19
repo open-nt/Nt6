@@ -87,7 +87,8 @@
              and flicked past its bounds and comes back), \c flickableDirection, \c interactive, \c moving,
              \c flicking, \c dragging and their signals, \c atYBeginning and the other ends, \c visibleArea,
              \c flick(), \c cancelFlick() and \c returnToBounds(); a drag that starts on a \c MouseArea is taken
-             over and is not a click
+             over and is not a click; the speed of a flick comes from the mouse events' timestamps
+             (QInputEvent::timestamp()) when they have them, as in Qt
     \row \li \c ListView, \c GridView
          \li views of a model that make delegates only for the entries in or near view (\c cacheBuffer), so a
              list of thousands of entries costs only what it shows; vertical and horizontal lists with

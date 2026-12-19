@@ -2117,11 +2117,14 @@ add_library(NtQuick
     src/quick/qquickbuttons.cpp
     src/quick/qquickcontrol.cpp
     src/quick/qquickcontrolsmodule.cpp
+    src/quick/qquickflickable.cpp
     src/quick/qquickimage.cpp
     src/quick/qquickitem.cpp
+    src/quick/qquickitemview.cpp
     src/quick/qquickkeys.cpp
     src/quick/qquicklayouts.cpp
     src/quick/qquicklayoutsmodule.cpp
+    src/quick/qquicklistmodel.cpp
     src/quick/qquickmousearea.cpp
     src/quick/qquickpainteditem.cpp
     src/quick/qquickpopup.cpp
@@ -4184,6 +4187,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_layouts_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_layouts_tests COMMAND nt_quick_layouts_tests)
     nt_set_compile_options(nt_quick_layouts_tests)
+
+    # Flickable, ListView, GridView and ListModel.
+    add_executable(nt_quick_views_tests tests/test_quick_views.cpp)
+    target_link_libraries(nt_quick_views_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_views_tests COMMAND nt_quick_views_tests)
+    nt_set_compile_options(nt_quick_views_tests)
 
     # Qt Quick Controls, driven by mouse and keys on the offscreen platform.
     add_executable(nt_quick_controls_tests tests/test_quick_controls.cpp)

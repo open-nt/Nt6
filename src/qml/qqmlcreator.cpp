@@ -160,6 +160,8 @@ struct Imports {
     QHash<QString, std::pair<QUrl, bool>> localQmldir; // the qmldir of the document's own directory
     QHash<QString, const QmlObjectNode *> inlineComponents;
     bool prepared = false;
+    // The C++ types of the document that attach objects, by name; null for names that do not.
+    mutable QHash<QString, const QMetaObject *> attaching;
 };
 
 namespace {
@@ -442,6 +444,103 @@ public:
     QSet<QString> misses;
 };
 
+// "ListView.isCurrentItem" read in an expression: the enumerations of the type, then the properties of the
+// object the type attaches to the object whose scope the expression is in.
+class AttachedType : public Object {
+public:
+    AttachedType(const QMetaObject *m, QObject *o) : Object(nullptr, Class::Host), mo(m), object(o) {}
+
+    bool enumValue(const QString &key, Value *out) const {
+        const QByteArray k = key.toUtf8();
+        for (int i = 0; i < mo->enumeratorCount(); ++i) {
+            bool ok = false;
+            const int value = mo->enumerator(i).keyToValue(k.constData(), &ok);
+            if (ok) {
+                *out = Value::number(value);
+                return true;
+            }
+        }
+        return false;
+    }
+    Object *attached(Runtime &rt) const {
+        QObject *a = object ? QtQmlPrivate::attachedPropertiesObject(object.data(), mo, true) : nullptr;
+        return a ? rt.wrapQObject(a).asObject() : nullptr;
+    }
+    bool getOwn(Runtime &rt, const QString &key, const Value &, Value *out) override {
+        if (enumValue(key, out))
+            return true;
+        Object *a = attached(rt);
+        if (!a || !a->hasOwn(rt, key))
+            return false;
+        *out = rt.getFromObject(a, key, Value::object(a));
+        return true;
+    }
+    bool hasOwn(Runtime &rt, const QString &key) override {
+        Value v;
+        if (enumValue(key, &v))
+            return true;
+        Object *a = attached(rt);
+        return a && a->hasOwn(rt, key);
+    }
+    bool setOwn(Runtime &rt, const QString &key, const Value &value, const Value &) override {
+        Object *a = attached(rt);
+        if (!a || !a->hasOwn(rt, key))
+            rt.throwTypeError(QStringLiteral("cannot assign to '%1'").arg(key));
+        return a->setOwn(rt, key, value, Value::object(a));
+    }
+
+    const QMetaObject *mo;
+    QPointer<QObject> object;
+};
+
+// The names of the types that attach objects, in the scope of one object made from QML.
+class AttachedScope : public Object {
+public:
+    AttachedScope(std::shared_ptr<Imports> i, QObject *o)
+        : Object(nullptr, Class::Host), imports(std::move(i)), object(o) {}
+
+    bool lookup(Runtime &rt, const QString &name, Value *out) {
+        if (name.isEmpty() || !name.at(0).isUpper())
+            return false;
+        if (const auto it = cache.constFind(name); it != cache.cend()) {
+            *out = it.value();
+            return true;
+        }
+        const QMetaObject *mo = nullptr;
+        if (const auto it = imports->attaching.constFind(name); it != imports->attaching.cend()) {
+            mo = it.value();
+        } else {
+            const Imports::Type t = imports->resolve(name);
+            if (t.cpp && !t.singleton && t.cpp->metaObject && QtQmlPrivate::hasAttached(t.cpp->metaObject))
+                mo = t.cpp->metaObject;
+            imports->attaching.insert(name, mo);
+        }
+        if (!mo)
+            return false;
+        const Value v = Value::object(rt.heap.make<AttachedType>(mo, object.data()));
+        cache.insert(name, v);
+        *out = v;
+        return true;
+    }
+    bool getOwn(Runtime &rt, const QString &key, const Value &, Value *out) override { return lookup(rt, key, out); }
+    bool hasOwn(Runtime &rt, const QString &key) override {
+        Value v;
+        return lookup(rt, key, &v);
+    }
+    bool setOwn(Runtime &rt, const QString &key, const Value &, const Value &) override {
+        rt.throwTypeError(QStringLiteral("cannot assign to the type '%1'").arg(key));
+    }
+    void markChildren(std::vector<QtJSPrivate::Cell *> *stack) const override {
+        Object::markChildren(stack);
+        for (const Value &v : cache)
+            v.mark(stack);
+    }
+
+    std::shared_ptr<Imports> imports;
+    QPointer<QObject> object;
+    QHash<QString, Value> cache;
+};
+
 } // namespace
 
 // ----------------------------------------------------------------------------------------------------------------
@@ -605,7 +704,10 @@ QObject *Creator::instantiate(const QmlObjectNode *node, QQmlContext *context, Q
     Env *ctxEnv = m_data->contextEnv(context);
     if (*root == o)
         ctxEnv = contextScopeEnv(context, o);
-    Env *scope = rt->heap.make<Env>(ctxEnv);
+    // Between the object's own names and its context: the types that attach objects to it.
+    Env *attachedEnv = rt->heap.make<Env>(ctxEnv);
+    attachedEnv->object = rt->heap.make<AttachedScope>(m_imports, o);
+    Env *scope = rt->heap.make<Env>(attachedEnv);
     scope->object = rt->wrapQObject(o).asObject();
     ObjectData *d = m_data->data(o, true);
     if (!d->context)
@@ -722,6 +824,7 @@ void Creator::applyMembers(QObject *o, const QmlObjectNode *node, QQmlContext *c
         p.name = decl->name;
         p.type = decl->type;
         p.readonly = decl->readonly;
+        p.required = decl->required;
         p.alias = decl->alias;
         p.value = defaultValue(*rt, decl->type);
         if (o->metaObject()->indexOfProperty(decl->name.toUtf8().constData()) >= 0) {

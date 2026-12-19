@@ -6,9 +6,12 @@
 #include "qqmlengine_p.h"
 #include "qquickanchors_p.h"
 #include "qquickanimation_p.h"
+#include "qquickflickable_p.h"
 #include "qquickimage_p.h"
 #include "qquickitem_p.h"
+#include "qquickitemview_p.h"
 #include "qquickkeys_p.h"
+#include "qquicklistmodel_p.h"
 #include "qquickmousearea_p.h"
 #include "qquickpositioners_p.h"
 #include "qquickrectangle_p.h"
@@ -65,6 +68,19 @@ void registerQuickTypes() {
     qmlRegisterType<QQuickRepeater>(quickUri, 2, 0, "Repeater");
     qmlRegisterType<QQuickLoader>(quickUri, 2, 0, "Loader");
     qmlRegisterAnonymousType<QQuickAnchors>(quickUri, 2);
+    qmlRegisterType<QQuickFlickable>(quickUri, 2, 0, "Flickable");
+    qmlRegisterAnonymousType<QQuickFlickableVisibleArea>(quickUri, 2);
+    qmlRegisterUncreatableType<QQuickItemView>(quickUri, 2, 0, "ItemView",
+                                               QStringLiteral("ItemView is the base of ListView and GridView"));
+    qmlRegisterAnonymousType<QQuickItemViewAttached>(quickUri, 2);
+    qmlRegisterType<QQuickListView>(quickUri, 2, 0, "ListView");
+    qmlRegisterType<QQuickGridView>(quickUri, 2, 0, "GridView");
+    // ListModel and ListElement belong to QtQml.Models, which QtQuick brings along.
+    for (const char *uri : {quickUri, "QtQml.Models"}) {
+        qmlRegisterType<QQuickListModel>(uri, 2, 0, "ListModel");
+        qmlRegisterType<QQuickListElement>(uri, 2, 0, "ListElement");
+    }
+    qmlRegisterModule("QtQml.Models", 2, 15);
 
     qmlRegisterType<QQuickState>(quickUri, 2, 0, "State");
     qmlRegisterType<QQuickStateGroup>(quickUri, 2, 0, "StateGroup");

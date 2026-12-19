@@ -81,6 +81,26 @@
              \c SequentialAnimation, \c ParallelAnimation, \c ScriptAction, \c PropertyAction, \c Behavior,
              \c Easing
          \li animations as values sources (\c{NumberAnimation on x}), in transitions and on their own
+    \row \li \c Flickable
+         \li a surface larger than the item, moved by dragging, flicking and the wheel: \c contentWidth,
+             \c contentHeight, \c contentX, \c contentY, the margins, \c boundsBehavior (it can be dragged
+             and flicked past its bounds and comes back), \c flickableDirection, \c interactive, \c moving,
+             \c flicking, \c dragging and their signals, \c atYBeginning and the other ends, \c visibleArea,
+             \c flick(), \c cancelFlick() and \c returnToBounds(); a drag that starts on a \c MouseArea is taken
+             over and is not a click
+    \row \li \c ListView, \c GridView
+         \li views of a model that make delegates only for the entries in or near view (\c cacheBuffer), so a
+             list of thousands of entries costs only what it shows; vertical and horizontal lists with
+             \c spacing and delegates of any height, grids of \c cellWidth by \c cellHeight that flow left to
+             right or top to bottom; \c currentIndex and \c currentItem, \c highlight that follows it, key
+             navigation with \c keyNavigationWraps, \c header and \c footer, \c positionViewAtIndex(),
+             \c positionViewAtBeginning(), \c positionViewAtEnd(), \c indexAt(), \c itemAtIndex(); the
+             attached \c ListView.view, \c ListView.isCurrentItem, \c GridView.view and
+             \c GridView.isCurrentItem
+    \row \li \c ListModel, \c ListElement (also from \c QtQml.Models)
+         \li a list model written in QML, or filled from scripts with \c append(), \c insert(), \c set(),
+             \c setProperty(), \c remove(), \c move(), \c clear() and \c get(); views update the entries
+             that change
     \row \li \c Window (\c QtQuick.Window)
          \li a top-level window declared in QML, with \c onClosing
     \row \li \c IntValidator, \c DoubleValidator, \c RegularExpressionValidator
@@ -91,6 +111,41 @@
     \c Qt.alpha(), \c Qt.tint(), \c Qt.colorEqual() and \c Qt.font(); colors read in scripts have their
     \c r, \c g, \c b and \c a, and fonts their fields. Every engine also has the enumerations of the
     \c Qt namespace, such as \c Qt.AlignHCenter and \c Qt.Key_Return.
+
+    \section1 Lists
+
+    A \c ListView shows the entries of a model through a delegate. Delegates see the entry's \c index, its
+    roles by name, \c modelData and \c model; a delegate that declares \c{required property} names gets
+    them set instead. The model can be a number, an array, a string list, a \c ListModel or a
+    QAbstractItemModel from C++:
+
+    \code
+    import QtQuick
+
+    ListView {
+        width: 320; height: 240
+        clip: true
+        focus: true
+        model: ListModel {
+            ListElement { name: "Coolant temperature"; level: "Warning" }
+            ListElement { name: "Hydraulic pressure"; level: "Caution" }
+        }
+        highlight: Rectangle { color: "lightsteelblue" }
+        delegate: Text {
+            required property string name
+            required property string level
+            width: ListView.view.width; height: 32
+            text: level + ": " + name
+            font.bold: ListView.isCurrentItem
+        }
+    }
+    \endcode
+
+    Entries added to or removed from the model appear and go at once; rows inserted above the part in view
+    do not move what is shown, except at the top, where new entries show. Setting \c currentIndex scrolls
+    the view so that the current item is visible while the highlight follows it. Rows that have not been
+    made yet are counted at the average size of those that have, so \c contentHeight is an estimate while
+    delegates differ in size.
 
     \section1 Layouts
 
@@ -195,7 +250,10 @@
 
     \section1 Not Yet Supported
 
-    Flickable, ListView, GridView, PathView and the models of QtQml.Models; styles of Qt Quick Controls other than its built-in look, and the controls \c Menu, \c Drawer,
+    PathView, \c ObjectModel, \c DelegateModel and the other models of QtQml.Models, the \c section, \c snapMode,
+    \c highlightRangeMode and \c add, \c remove and \c displaced transitions of the views, delegate reuse,
+    nested lists in \c ListElement, writing back through \c{model.role} in a delegate and objects from
+    \c ListModel.get() that write back; styles of Qt Quick Controls other than its built-in look, and the controls \c Menu, \c Drawer,
     \c ToolTip, \c ScrollView, \c ScrollBar, \c SwipeView, \c Dial, \c RangeSlider, \c Tumbler, \c TextArea
     and \c SplitView; \c LayoutMirroring; TextEdit and rich text; shader effects, layers, particles, shapes and
     \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded

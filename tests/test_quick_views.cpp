@@ -1,0 +1,680 @@
+// MIT License - see LICENSE
+//
+// Tests for the scrolling types of Nt Quick on the offscreen platform: Flickable (dragging, flicking, the
+// bounds and the wheel), ListModel and ListElement, ListView (delegates made only for the visible part, model
+// changes, the current item, the highlight, the header and footer, positioning and keys) and GridView.
+#include <QtCore/qabstractitemmodel.h>
+#include <QtCore/qcoreapplication.h>
+#include <QtCore/qeventloop.h>
+#include <QtCore/qtimer.h>
+#include <QtGui/qevent.h>
+#include <QtGui/qguiapplication.h>
+#include <QtGui/qimage.h>
+#include <QtQml/QtQml>
+#include <QtQuick/qquickitem.h>
+#include <QtQuick/qquickview.h>
+#include <QtQuick/qquickwindow.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+
+static int g_failures = 0;
+#define CHECK(cond)                                                                                                    \
+    do {                                                                                                               \
+        if (!(cond)) {                                                                                                 \
+            std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);                                                \
+            ++g_failures;                                                                                              \
+        }                                                                                                              \
+    } while (0)
+
+static QObject *make(QQmlEngine &engine, const char *qml) {
+    QQmlComponent component(&engine);
+    component.setData(QByteArray(qml), QUrl(QStringLiteral("file:///test.qml")));
+    QObject *o = component.create();
+    if (!o)
+        std::printf("  %s\n", component.errorString().toUtf8().constData());
+    return o;
+}
+
+static QVariant prop(const QObject *o, const char *name) { return o ? o->property(name) : QVariant(); }
+
+static qreal real(const QObject *o, const char *name) { return prop(o, name).toReal(); }
+
+static QQuickItem *itemProp(const QObject *o, const char *name) { return prop(o, name).value<QQuickItem *>(); }
+
+static QQuickItem *itemAtIndex(QObject *view, int index) {
+    QQuickItem *item = nullptr;
+    if (view)
+        QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, index));
+    return item;
+}
+
+static void call(QObject *o, const char *method) {
+    if (o)
+        QMetaObject::invokeMethod(o, method);
+}
+
+static void positionAt(QObject *view, int index, int mode) {
+    if (view)
+        QMetaObject::invokeMethod(view, "positionViewAtIndex", Q_ARG(int, index), Q_ARG(int, mode));
+}
+
+static bool near(qreal a, qreal b, qreal tolerance = 0.5) { return std::abs(a - b) <= tolerance; }
+
+// The delegates a view has made that are still shown.
+static int liveDelegates(QQuickItem *view) {
+    QQuickItem *content = itemProp(view, "contentItem");
+    int n = 0;
+    if (content)
+        for (QQuickItem *child : content->childItems())
+            if (child->isVisible() && child->objectName().startsWith(QLatin1String("row")))
+                ++n;
+    return n;
+}
+
+static void wait(int ms) {
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+}
+
+static void mouse(QWindow *window, QEvent::Type type, QPointF pos) {
+    const Qt::MouseButton button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+    const Qt::MouseButtons buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+    QMouseEvent event(type, pos, pos, button, buttons, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &event);
+}
+
+// Drags from `from` to `to` in a few steps, all at once, so that the release does not flick.
+static void drag(QWindow *window, QPointF from, QPointF to, bool release = true) {
+    mouse(window, QEvent::MouseButtonPress, from);
+    for (int i = 1; i <= 4; ++i)
+        mouse(window, QEvent::MouseMove, from + (to - from) * (i / 4.0));
+    if (release)
+        mouse(window, QEvent::MouseButtonRelease, to);
+}
+
+static std::unique_ptr<QQuickView> show(QQmlEngine &engine, const char *qml, QQuickItem **root) {
+    auto view = std::make_unique<QQuickView>(&engine, nullptr);
+    QQmlComponent component(&engine);
+    component.setData(QByteArray(qml), QUrl(QStringLiteral("file:///view.qml")));
+    *root = qobject_cast<QQuickItem *>(component.create());
+    if (!*root) {
+        std::printf("  %s\n", component.errorString().toUtf8().constData());
+        return view;
+    }
+    (*root)->setParentItem(view->contentItem());
+    (*root)->setParent(view->contentItem()); // deleted with the view
+    view->resize(static_cast<int>((*root)->width()), static_cast<int>((*root)->height()));
+    view->show();
+    return view;
+}
+
+static void testFlickableBasics() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"(
+import QtQuick
+Flickable {
+    width: 100; height: 100
+    contentWidth: 100; contentHeight: 400
+    Rectangle { objectName: "inner"; width: 100; height: 400 }
+}
+)"));
+    CHECK(root != nullptr);
+    QQuickItem *content = itemProp(root.get(), "contentItem");
+    QQuickItem *inner = root ? root->findChild<QQuickItem *>(QStringLiteral("inner")) : nullptr;
+    CHECK(content != nullptr);
+    CHECK(inner && inner->parentItem() == content);
+    CHECK(prop(root.get(), "atYBeginning").toBool());
+    CHECK(!prop(root.get(), "atYEnd").toBool());
+    QObject *area = prop(root.get(), "visibleArea").value<QObject *>();
+    CHECK(area && near(real(area, "heightRatio"), 0.25, 0.001));
+    CHECK(area && near(real(area, "yPosition"), 0.0, 0.001));
+
+    root->setProperty("contentY", 300);
+    CHECK(content && near(content->y(), -300));
+    CHECK(prop(root.get(), "atYEnd").toBool());
+    CHECK(!prop(root.get(), "atYBeginning").toBool());
+    CHECK(area && near(real(area, "yPosition"), 0.75, 0.001));
+    // As high as the view, the content does not move sideways.
+    CHECK(prop(root.get(), "atXBeginning").toBool() && prop(root.get(), "atXEnd").toBool());
+}
+
+static void testFlickableDrag() {
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    auto view = show(engine, R"(
+import QtQuick
+Flickable {
+    width: 100; height: 100
+    contentHeight: 400
+    property int clicks: 0
+    property int starts: 0
+    property int ends: 0
+    onMovementStarted: starts++
+    onMovementEnded: ends++
+    Rectangle {
+        width: 100; height: 400; color: "white"
+        MouseArea { anchors.fill: parent; onClicked: clicks++ }
+    }
+}
+)",
+                     &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QQuickWindow *window = view.get();
+
+    // A click on a child is a click.
+    mouse(window, QEvent::MouseButtonPress, QPointF(50, 50));
+    mouse(window, QEvent::MouseButtonRelease, QPointF(50, 50));
+    CHECK(prop(root, "clicks").toInt() == 1);
+
+    // A drag moves the content and is not a click.
+    drag(window, QPointF(50, 80), QPointF(50, 20));
+    CHECK(prop(root, "clicks").toInt() == 1);
+    CHECK(real(root, "contentY") > 40 && real(root, "contentY") < 70);
+    CHECK(prop(root, "starts").toInt() == 1);
+    CHECK(prop(root, "ends").toInt() == 1);
+    CHECK(!prop(root, "moving").toBool());
+
+    // Dragging past the top goes over the bounds at half speed, then comes back.
+    root->setProperty("contentY", 0);
+    drag(window, QPointF(50, 10), QPointF(50, 90), false);
+    CHECK(real(root, "contentY") < -10);
+    CHECK(prop(root, "dragging").toBool());
+    mouse(window, QEvent::MouseButtonRelease, QPointF(50, 90));
+    CHECK(!prop(root, "dragging").toBool());
+    wait(450);
+    CHECK(near(real(root, "contentY"), 0));
+    CHECK(!prop(root, "moving").toBool());
+
+    // StopAtBounds keeps the content inside.
+    root->setProperty("boundsBehavior", 0);
+    drag(window, QPointF(50, 10), QPointF(50, 90));
+    CHECK(near(real(root, "contentY"), 0));
+    for (int i = 0; i < 6; ++i)
+        drag(window, QPointF(50, 90), QPointF(50, 10));
+    CHECK(near(real(root, "contentY"), 300));
+    CHECK(prop(root, "atYEnd").toBool());
+
+    // The wheel scrolls without going past the bounds.
+    root->setProperty("contentY", 0);
+    QWheelEvent wheel(QPointF(50, 50), QPointF(50, 50), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(window, &wheel);
+    CHECK(near(real(root, "contentY"), 60));
+    QWheelEvent up(QPointF(50, 50), QPointF(50, 50), QPoint(), QPoint(0, 600), Qt::NoButton, Qt::NoModifier,
+                   Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(window, &up);
+    CHECK(near(real(root, "contentY"), 0));
+
+    // A non-interactive Flickable leaves the drag to its children.
+    root->setProperty("interactive", false);
+    drag(window, QPointF(50, 80), QPointF(50, 20));
+    CHECK(near(real(root, "contentY"), 0));
+}
+
+static void testFlick() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"(
+import QtQuick
+Flickable {
+    width: 100; height: 100
+    contentHeight: 2000
+    property int flickStarts: 0
+    property int flickEnds: 0
+    onFlickStarted: flickStarts++
+    onFlickEnded: flickEnds++
+}
+)"));
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    // A negative velocity moves the content towards its end, as a finger moving up does.
+    QMetaObject::invokeMethod(root.get(), "flick", Q_ARG(qreal, 0), Q_ARG(qreal, -1500));
+    CHECK(prop(root.get(), "flicking").toBool());
+    CHECK(prop(root.get(), "flickStarts").toInt() == 1);
+    wait(150);
+    CHECK(real(root.get(), "contentY") > 50);
+    CHECK(real(root.get(), "verticalVelocity") > 0);
+    wait(1300);
+    // v^2 / (2 * deceleration) = 1500^2 / 3000 = 750 pixels.
+    CHECK(!prop(root.get(), "flicking").toBool());
+    CHECK(prop(root.get(), "flickEnds").toInt() == 1);
+    CHECK(real(root.get(), "contentY") > 650 && real(root.get(), "contentY") < 800);
+
+    // A flick that runs into the end overshoots and comes back to it.
+    root->setProperty("contentY", 1850);
+    QMetaObject::invokeMethod(root.get(), "flick", Q_ARG(qreal, 0), Q_ARG(qreal, -2500));
+    wait(1500);
+    CHECK(near(real(root.get(), "contentY"), 1900));
+    CHECK(!prop(root.get(), "moving").toBool());
+
+    // cancelFlick() stops it where it is.
+    root->setProperty("contentY", 0);
+    QMetaObject::invokeMethod(root.get(), "flick", Q_ARG(qreal, 0), Q_ARG(qreal, -2000));
+    wait(100);
+    call(root.get(), "cancelFlick");
+    const qreal stopped = real(root.get(), "contentY");
+    wait(100);
+    CHECK(stopped > 0 && near(real(root.get(), "contentY"), stopped));
+}
+
+static void testListModel() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"(
+import QtQuick
+Item {
+    property string log: ""
+    ListModel {
+        id: fruit
+        ListElement { name: "Apple"; cost: 2.45 }
+        ListElement { name: "Orange"; cost: 3.25 }
+        ListElement { name: "Banana"; cost: 1.95 }
+    }
+    Component.onCompleted: {
+        log += fruit.count + ":" + fruit.get(1).name;
+        fruit.append({ name: "Cherry", cost: 5 });
+        fruit.insert(0, { name: "Kiwi", cost: 1 });
+        fruit.setProperty(1, "cost", 9);
+        fruit.set(2, { name: "Lemon" });
+        fruit.remove(4);
+        fruit.move(0, 2, 1);
+        log += "," + fruit.count;
+        for (var i = 0; i < fruit.count; ++i)
+            log += "," + fruit.get(i).name + "=" + fruit.get(i).cost;
+    }
+}
+)"));
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    // Kiwi Apple Orange Banana Cherry; Apple costs 9, Orange becomes Lemon, Cherry goes, Kiwi moves to 2.
+    CHECK(prop(root.get(), "log").toString() == QLatin1String("3:Orange,4,Apple=9,Lemon=3.25,Kiwi=1,Banana=1.95"));
+    auto *model = root->findChild<QAbstractItemModel *>();
+    CHECK(model != nullptr);
+    if (!model)
+        return;
+    CHECK(model->rowCount() == 4);
+    const QHash<int, QByteArray> roles = model->roleNames();
+    CHECK(roles.size() == 2);
+    const int nameRole = roles.key("name", -1);
+    const int costRole = roles.key("cost", -1);
+    CHECK(nameRole >= Qt::UserRole && costRole >= Qt::UserRole);
+    CHECK(model->data(model->index(3, 0), nameRole).toString() == QLatin1String("Banana"));
+    CHECK(near(model->data(model->index(0, 0), costRole).toReal(), 9, 0.001));
+
+    int inserted = 0;
+    QObject::connect(model, &QAbstractItemModel::rowsInserted, [&] { ++inserted; });
+    QVariantMap row;
+    row.insert(QStringLiteral("name"), QStringLiteral("Mango"));
+    QMetaObject::invokeMethod(model, "append", Q_ARG(QVariant, QVariant(row)));
+    CHECK(inserted == 1);
+    CHECK(model->rowCount() == 5);
+    QMetaObject::invokeMethod(model, "clear");
+    CHECK(model->rowCount() == 0);
+}
+
+static void testListViewVirtual() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"(
+import QtQuick
+ListView {
+    width: 100; height: 100
+    cacheBuffer: 0
+    model: 1000
+    delegate: Rectangle { objectName: "row" + index; width: ListView.view.width; height: 20 }
+}
+)"));
+    CHECK(root != nullptr);
+    auto *view = qobject_cast<QQuickItem *>(root.get());
+    if (!view)
+        return;
+    CHECK(prop(view, "count").toInt() == 1000);
+    CHECK(near(real(view, "contentHeight"), 20000));
+    // Only the rows in view are made.
+    CHECK(liveDelegates(view) == 5);
+    view->setProperty("currentIndex", -1); // the current item is kept even out of view
+    QQuickItem *third = itemAtIndex(view, 3);
+    CHECK(third && near(third->y(), 60) && near(third->width(), 100));
+    CHECK(itemAtIndex(view, 50) == nullptr);
+
+    view->setProperty("contentY", 205);
+    CHECK(itemAtIndex(view, 0) == nullptr);
+    QQuickItem *row10 = itemAtIndex(view, 10);
+    CHECK(row10 && near(row10->y(), 200));
+    CHECK(liveDelegates(view) == 6);
+
+    positionAt(view, 500, 0); // ListView.Beginning
+    CHECK(near(real(view, "contentY"), 10000));
+    QQuickItem *row500 = itemAtIndex(view, 500);
+    CHECK(row500 && near(row500->y(), 10000));
+    positionAt(view, 600, 1); // ListView.Center
+    QQuickItem *row600 = itemAtIndex(view, 600);
+    CHECK(row600 && near(row600->y() + 10, real(view, "contentY") + 50));
+
+    call(view, "positionViewAtEnd");
+    CHECK(near(real(view, "contentY"), 19900));
+    CHECK(prop(view, "atYEnd").toBool());
+    QQuickItem *last = itemAtIndex(view, 999);
+    CHECK(last && near(last->y(), 19980));
+    call(view, "positionViewAtBeginning");
+    CHECK(near(real(view, "contentY"), 0));
+
+    int index = -1;
+    QMetaObject::invokeMethod(view, "indexAt", Q_RETURN_ARG(int, index), Q_ARG(qreal, 10), Q_ARG(qreal, 45));
+    CHECK(index == 2);
+}
+
+static void testListViewVariableSizes() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"(
+import QtQuick
+ListView {
+    width: 100; height: 100
+    spacing: 5
+    model: 100
+    delegate: Rectangle { objectName: "row" + index; width: 100; height: index % 2 ? 30 : 10 }
+}
+)"));
+    auto *view = qobject_cast<QQuickItem *>(root.get());
+    CHECK(view != nullptr);
+    if (!view)
+        return;
+    QQuickItem *row1 = itemAtIndex(view, 1);
+    QQuickItem *row2 = itemAtIndex(view, 2);
+    CHECK(row1 && near(row1->y(), 15));
+    CHECK(row2 && near(row2->y(), 50));
+    call(view, "positionViewAtEnd");
+    // 50 rows of 10 and 50 of 30, with 99 gaps of 5: the rows not made are estimated.
+    CHECK(near(real(view, "contentHeight"), 2495, 100));
+    QQuickItem *last = itemAtIndex(view, 99);
+    CHECK(last && near(last->y() + last->height(), real(view, "contentY") + 100, 1));
+    // Back at the top, the first row starts the content again.
+    call(view, "positionViewAtBeginning");
+    QQuickItem *first = itemAtIndex(view, 0);
+    CHECK(first && near(first->y(), 0));
+    CHECK(near(real(view, "contentY"), 0));
+}
+
+static QVariant named(const QString &name) {
+    QVariantMap map;
+    map.insert(QStringLiteral("name"), name);
+    return map;
+}
+
+static void testListViewModelChanges() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"(
+import QtQuick
+ListView {
+    width: 100; height: 100
+    model: ListModel {
+        ListElement { name: "Hydraulic pressure" }
+        ListElement { name: "Coolant temperature" }
+        ListElement { name: "Door open" }
+    }
+    delegate: Text { objectName: "row" + index; width: 100; height: 20; text: name }
+}
+)"));
+    auto *view = qobject_cast<QQuickItem *>(root.get());
+    CHECK(view != nullptr);
+    if (!view)
+        return;
+    QObject *model = prop(view, "model").value<QObject *>();
+    CHECK(model != nullptr);
+    const auto text = [&](int i) { return prop(itemAtIndex(view, i), "text").toString(); };
+    CHECK(prop(view, "count").toInt() == 3);
+    CHECK(text(1) == QLatin1String("Coolant temperature"));
+
+    view->setProperty("currentIndex", 0);
+    QMetaObject::invokeMethod(model, "insert", Q_ARG(int, 0), Q_ARG(QVariant, named(QStringLiteral("Low fuel"))));
+    CHECK(prop(view, "count").toInt() == 4);
+    CHECK(text(0) == QLatin1String("Low fuel"));
+    QQuickItem *row0 = itemAtIndex(view, 0);
+    CHECK(row0 && near(row0->y(), 0));
+    QQuickItem *row1 = itemAtIndex(view, 1);
+    CHECK(row1 && near(row1->y(), 20) && text(1) == QLatin1String("Hydraulic pressure"));
+    CHECK(prop(view, "currentIndex").toInt() == 1); // the current entry moved down with its row
+
+    QMetaObject::invokeMethod(model, "remove", Q_ARG(int, 0), Q_ARG(int, 1));
+    CHECK(prop(view, "count").toInt() == 3);
+    CHECK(text(0) == QLatin1String("Hydraulic pressure"));
+    QQuickItem *row2 = itemAtIndex(view, 2);
+    CHECK(row2 && near(row2->y(), 40));
+
+    QMetaObject::invokeMethod(model, "setProperty", Q_ARG(int, 2), Q_ARG(QString, QStringLiteral("name")),
+                              Q_ARG(QVariant, QStringLiteral("Door closed")));
+    CHECK(text(2) == QLatin1String("Door closed"));
+    QMetaObject::invokeMethod(model, "append", Q_ARG(QVariant, named(QStringLiteral("GPS lost"))));
+    CHECK(text(3) == QLatin1String("GPS lost"));
+    CHECK(near(real(view, "contentHeight"), 80));
+}
+
+static void testListViewCurrentAndHighlight() {
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    auto window = show(engine, R"(
+import QtQuick
+ListView {
+    width: 100; height: 100
+    focus: true
+    model: 20
+    highlightMoveDuration: 0
+    header: Rectangle { objectName: "header"; width: 100; height: 30 }
+    footer: Rectangle { objectName: "footer"; width: 100; height: 10 }
+    highlight: Rectangle { objectName: "highlight"; color: "yellow" }
+    delegate: Rectangle {
+        objectName: "row" + index
+        width: 100; height: 20
+        property bool current: ListView.isCurrentItem
+    }
+}
+)",
+                       &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    // The header comes first, above the first row.
+    CHECK(near(real(root, "originY"), -30));
+    CHECK(near(real(root, "contentY"), -30));
+    CHECK(near(real(root, "contentHeight"), 30 + 400 + 10));
+    QQuickItem *header = itemProp(root, "headerItem");
+    CHECK(header && near(header->y(), -30));
+    QQuickItem *row0 = itemAtIndex(root, 0);
+    CHECK(row0 && near(row0->y(), 0));
+
+    CHECK(prop(root, "currentIndex").toInt() == 0);
+    CHECK(itemProp(root, "currentItem") == row0);
+    CHECK(prop(row0, "current").toBool());
+    QQuickItem *highlight = itemProp(root, "highlightItem");
+    CHECK(highlight && near(highlight->y(), 0) && near(highlight->height(), 20) && near(highlight->width(), 100));
+    CHECK(highlight && row0 && highlight->z() < row0->z());
+
+    root->forceActiveFocus();
+    QKeyEvent down(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+    QCoreApplication::sendEvent(window.get(), &down);
+    QCoreApplication::sendEvent(window.get(), &down);
+    CHECK(prop(root, "currentIndex").toInt() == 2);
+    CHECK(!prop(row0, "current").toBool());
+    CHECK(prop(itemAtIndex(root, 2), "current").toBool());
+    CHECK(highlight && near(highlight->y(), 40));
+
+    // The view follows the current item.
+    root->setProperty("currentIndex", 15);
+    QQuickItem *row15 = itemAtIndex(root, 15);
+    CHECK(row15 && row15->y() + 20 <= real(root, "contentY") + 100 + 0.5);
+    CHECK(row15 && row15->y() >= real(root, "contentY") - 0.5);
+    CHECK(highlight && near(highlight->y(), 300));
+
+    // At the end the index stops, unless it wraps.
+    root->setProperty("currentIndex", 19);
+    call(root, "incrementCurrentIndex");
+    CHECK(prop(root, "currentIndex").toInt() == 19);
+    root->setProperty("keyNavigationWraps", true);
+    call(root, "incrementCurrentIndex");
+    CHECK(prop(root, "currentIndex").toInt() == 0);
+
+    call(root, "positionViewAtEnd");
+    QQuickItem *footer = itemProp(root, "footerItem");
+    CHECK(footer && near(footer->y(), 400));
+    CHECK(near(real(root, "contentY"), 410 - 100));
+
+    // A drag moves the list and makes the rows that come into view.
+    call(root, "positionViewAtBeginning");
+    drag(window.get(), QPointF(50, 90), QPointF(50, 10));
+    CHECK(real(root, "contentY") > 20);
+    CHECK(itemAtIndex(root, 4) != nullptr);
+}
+
+static void testListViewModels() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"(
+import QtQuick
+Item {
+    width: 200; height: 100
+    ListView {
+        objectName: "objects"; width: 100; height: 100
+        model: [ { label: "Speed", value: 42 }, { label: "Heading", value: 270 } ]
+        delegate: Text { width: 100; height: 20; text: label + " " + modelData.value }
+    }
+    ListView {
+        objectName: "strings"; x: 100; width: 100; height: 100
+        model: ["north", "east"]
+        delegate: Text { width: 100; height: 20; text: index + ":" + modelData }
+    }
+    ListView {
+        objectName: "required"; width: 100; height: 100
+        model: ListModel { ListElement { callsign: "Bravo" } ListElement { callsign: "Charlie" } }
+        delegate: Text {
+            required property string callsign
+            required property int index
+            width: 100; height: 20
+            text: index + " " + callsign
+        }
+    }
+    ListView {
+        objectName: "horizontal"; width: 100; height: 20
+        orientation: ListView.Horizontal
+        spacing: 2
+        model: 10
+        delegate: Rectangle { width: 30; height: 20 }
+    }
+}
+)"));
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    auto *objects = root->findChild<QQuickItem *>(QStringLiteral("objects"));
+    auto *strings = root->findChild<QQuickItem *>(QStringLiteral("strings"));
+    auto *required = root->findChild<QQuickItem *>(QStringLiteral("required"));
+    auto *horizontal = root->findChild<QQuickItem *>(QStringLiteral("horizontal"));
+    CHECK(prop(itemAtIndex(objects, 1), "text").toString() == QLatin1String("Heading 270"));
+    CHECK(prop(itemAtIndex(strings, 1), "text").toString() == QLatin1String("1:east"));
+    CHECK(prop(itemAtIndex(required, 1), "text").toString() == QLatin1String("1 Charlie"));
+    QQuickItem *h3 = itemAtIndex(horizontal, 3);
+    CHECK(h3 && near(h3->x(), 96) && near(h3->y(), 0));
+    CHECK(near(real(horizontal, "contentWidth"), 10 * 30 + 9 * 2));
+    CHECK(prop(horizontal, "flickableDirection").toInt() == 1); // Flickable.HorizontalFlick
+}
+
+static void testGridView() {
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    auto window = show(engine, R"(
+import QtQuick
+GridView {
+    width: 200; height: 100
+    cellWidth: 50; cellHeight: 50
+    cacheBuffer: 0
+    focus: true
+    model: 100
+    highlight: Rectangle { color: "yellow" }
+    highlightMoveDuration: 0
+    delegate: Rectangle { objectName: "row" + index; width: 40; height: 40; property bool current: GridView.isCurrentItem }
+}
+)",
+                       &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    CHECK(near(real(root, "contentHeight"), 25 * 50));
+    CHECK(liveDelegates(root) == 8);
+    QQuickItem *five = itemAtIndex(root, 5);
+    CHECK(five && near(five->x(), 50) && near(five->y(), 50));
+
+    root->forceActiveFocus();
+    QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+    QKeyEvent down(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+    QCoreApplication::sendEvent(window.get(), &right);
+    QCoreApplication::sendEvent(window.get(), &down);
+    CHECK(prop(root, "currentIndex").toInt() == 5);
+    CHECK(prop(five, "current").toBool());
+    QQuickItem *highlight = itemProp(root, "highlightItem");
+    CHECK(highlight && near(highlight->x(), 50) && near(highlight->y(), 50) && near(highlight->width(), 50));
+
+    positionAt(root, 99, 2); // GridView.End
+    CHECK(near(real(root, "contentY"), 1250 - 100));
+    QQuickItem *last = itemAtIndex(root, 99);
+    CHECK(last && near(last->x(), 150) && near(last->y(), 1200));
+
+    // A wider grid has more columns.
+    root->setWidth(250);
+    QQuickItem *row99 = itemAtIndex(root, 99);
+    CHECK(near(real(root, "contentHeight"), 20 * 50));
+    CHECK(row99 && near(row99->x(), 200));
+}
+
+static void testRendering() {
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    auto window = show(engine, R"(
+import QtQuick
+ListView {
+    width: 40; height: 40
+    clip: true
+    model: ["#ff0000", "#00ff00", "#0000ff", "#ffffff"]
+    delegate: Rectangle { width: 40; height: 20; color: modelData }
+}
+)",
+                       &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QImage image = window->grabWindow();
+    CHECK(!image.isNull());
+    if (!image.isNull()) {
+        CHECK(image.pixelColor(20, 10) == QColor(255, 0, 0));
+        CHECK(image.pixelColor(20, 30) == QColor(0, 255, 0));
+    }
+    root->setProperty("contentY", 20);
+    image = window->grabWindow();
+    if (!image.isNull()) {
+        CHECK(image.pixelColor(20, 10) == QColor(0, 255, 0));
+        CHECK(image.pixelColor(20, 30) == QColor(0, 0, 255));
+    }
+}
+
+int main(int argc, char **argv) {
+    ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
+    QGuiApplication app(argc, argv);
+    testFlickableBasics();
+    testFlickableDrag();
+    testFlick();
+    testListModel();
+    testListViewVirtual();
+    testListViewVariableSizes();
+    testListViewModelChanges();
+    testListViewCurrentAndHighlight();
+    testListViewModels();
+    testGridView();
+    testRendering();
+    if (g_failures)
+        std::printf("%d failure(s)\n", g_failures);
+    else
+        std::printf("all Nt Quick view tests passed\n");
+    return g_failures ? 1 : 0;
+}

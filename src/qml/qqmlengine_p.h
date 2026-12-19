@@ -74,6 +74,7 @@ struct DeclaredProperty {
     QString type;
     Value value;
     bool readonly = false;
+    bool required = false; // "required property": a view sets it from its model
     // An alias reads and writes another property, or is another object.
     bool alias = false;
     QPointer<QObject> aliasObject;

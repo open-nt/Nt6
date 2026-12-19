@@ -1328,8 +1328,11 @@ elseif(NT_USE_FREETYPE AND (NT_ANDROID OR WIN32 OR NT_MACOS OR NT_ZEPHYR))
     if(NT_FREETYPE_SOURCE_DIR)
         FetchContent_Declare(nt_freetype SOURCE_DIR "${NT_FREETYPE_SOURCE_DIR}")
     else()
+        # The second address, FreeType's own mirror on SourceForge, is tried only when savannah fails; the hash
+        # pins the same file from either.
         FetchContent_Declare(nt_freetype
             URL https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz
+                https://downloads.sourceforge.net/project/freetype/freetype2/2.13.3/freetype-2.13.3.tar.xz
             URL_HASH SHA256=0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289)
     endif()
     if(NT_ZEPHYR)

@@ -145,6 +145,7 @@ private:
     QList<std::pair<QByteArray, QByteArray>> m_headers;
     QByteArray m_body;
     qint64 m_bodyPos = 0;
+    bool m_http2 = false;
 #ifndef QT_NO_SSL
     QSslConfiguration m_sslConfiguration;
 #endif

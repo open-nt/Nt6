@@ -428,17 +428,29 @@ private:
         static_assert(N != static_cast<std::size_t>(-1),
                       "slot arguments are not compatible with the signal");
 
-        auto invoke = [f = F(std::forward<Func>(slot)), receiver](void *const *argv) mutable {
-            QtPrivate::invokePrefix<Args>([&](auto &...a) { QtPrivate::callSlot(f, receiver, a...); }, argv,
-                                          std::make_index_sequence<N>{});
-        };
-        if constexpr (std::is_member_function_pointer_v<F>) {
-            const QtPrivate::SignalId slotId = QtPrivate::SignalId::of(slot);
-            return connectImpl(sender, QtPrivate::SignalId::of(signal), receiver,
-                               std::function<void(void *const *)>(std::move(invoke)), type, &slotId);
-        } else {
+        if constexpr (!std::is_copy_constructible_v<F>) {
+            // A move-only functor, such as a lambda that owns a std::unique_ptr: std::function needs a copyable
+            // one, so the connection shares it.
+            auto holder = std::make_shared<F>(std::forward<Func>(slot));
+            auto invoke = [holder, receiver](void *const *argv) {
+                QtPrivate::invokePrefix<Args>([&](auto &...a) { QtPrivate::callSlot(*holder, receiver, a...); }, argv,
+                                              std::make_index_sequence<N>{});
+            };
             return connectImpl(sender, QtPrivate::SignalId::of(signal), receiver,
                                std::function<void(void *const *)>(std::move(invoke)), type);
+        } else {
+            auto invoke = [f = F(std::forward<Func>(slot)), receiver](void *const *argv) mutable {
+                QtPrivate::invokePrefix<Args>([&](auto &...a) { QtPrivate::callSlot(f, receiver, a...); }, argv,
+                                              std::make_index_sequence<N>{});
+            };
+            if constexpr (std::is_member_function_pointer_v<F>) {
+                const QtPrivate::SignalId slotId = QtPrivate::SignalId::of(slot);
+                return connectImpl(sender, QtPrivate::SignalId::of(signal), receiver,
+                                   std::function<void(void *const *)>(std::move(invoke)), type, &slotId);
+            } else {
+                return connectImpl(sender, QtPrivate::SignalId::of(signal), receiver,
+                                   std::function<void(void *const *)>(std::move(invoke)), type);
+            }
         }
     }
 

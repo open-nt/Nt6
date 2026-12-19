@@ -25,7 +25,7 @@ include(CMakePackageConfigHelpers)
 set(NT_INSTALL_INCLUDEDIR ${CMAKE_INSTALL_INCLUDEDIR}/nt6)
 set(NT_INSTALL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/Nt6)
 
-set(NT_MODULES Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets VirtualKeyboard Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml Quick FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes Grpc SerialBus Mqtt Cast Installer Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml StateMachine Scxml UiTools Designer InstallerGui Test WaylandCompositor QuickUltralite)
+set(NT_MODULES Core Network Gpio SerialPort Sql DBus HttpServer WebSockets Gui Widgets VirtualKeyboard Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml Quick FM FMQml Gamepad Gltf Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes Grpc RemoteObjects SerialBus Mqtt Cast Installer Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets Concurrent Xml StateMachine Scxml UiTools Designer InstallerGui Test WaylandCompositor QuickUltralite)
 set(NT_INSTALL_MODULES)
 foreach(module IN LISTS NT_MODULES)
     # A cross build for Android leaves out some modules (see doc/android.h), and macOS keeps the modules that are not
@@ -123,7 +123,7 @@ endif()
 set(NT_TOOL_COMPONENTS)
 set(NT_TOOL_EXPORTS)
 if(NOT CMAKE_CROSSCOMPILING)
-    foreach(_nt_tool ntmoc ntrcc ndoc ntpaths ntprotobufgen ntgrpcgen ntuic ntlupdate ntlrelease ntlconvert ntlinguist ntdesigner ntdisplayemu ntcast ntinstallerbase ntbinarycreator ntarchivegen ntgltfview ntsb nttsnplanner ntmarkdown ntmacdeployqt ntqmltocpp)
+    foreach(_nt_tool ntmoc ntrcc ndoc ntpaths ntprotobufgen ntgrpcgen ntrepc ntuic ntlupdate ntlrelease ntlconvert ntlinguist ntdesigner ntdisplayemu ntcast ntinstallerbase ntbinarycreator ntarchivegen ntgltfview ntsb nttsnplanner ntmarkdown ntmacdeployqt ntqmltocpp)
         if(NOT TARGET ${_nt_tool})
             continue()
         endif()
@@ -133,7 +133,7 @@ if(NOT CMAKE_CROSSCOMPILING)
         endif()
         # Tool_<name>: component names do not tell case apart, and ntcast is not NtCast.
         list(APPEND NT_TOOL_COMPONENTS Tool_${_nt_tool})
-        if(_nt_tool MATCHES "^(ntmoc|ntrcc|ndoc|ntprotobufgen|ntgrpcgen|ntuic|ntlupdate|ntlrelease|ntlconvert|ntqmltocpp)$")
+        if(_nt_tool MATCHES "^(ntmoc|ntrcc|ndoc|ntprotobufgen|ntgrpcgen|ntrepc|ntuic|ntlupdate|ntlrelease|ntlconvert|ntqmltocpp)$")
             string(REGEX REPLACE "^nt(.)" "\\1" _nt_export "${_nt_tool}")
             set_target_properties(${_nt_tool} PROPERTIES EXPORT_NAME ${_nt_export})
             install(TARGETS ${_nt_tool}
@@ -397,6 +397,7 @@ install(FILES
     cmake/NtQul.cmake
     cmake/NtProtobuf.cmake
     cmake/NtGrpc.cmake
+    cmake/NtRemoteObjects.cmake
     cmake/NtLinguist.cmake
     cmake/NtLinguistProject.cmake
     cmake/NtDoc.cmake

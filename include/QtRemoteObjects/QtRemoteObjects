@@ -1,0 +1,8 @@
+#include <QtCore/QtCore>
+#include <QtNetwork/QtNetwork>
+#include "qtremoteobjectglobal.h"
+#include "qremoteobjectdynamicreplica.h"
+#include "qremoteobjectnode.h"
+#include "qremoteobjectpendingcall.h"
+#include "qremoteobjectregistry.h"
+#include "qremoteobjectreplica.h"

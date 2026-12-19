@@ -357,6 +357,50 @@ endif # NT_GUI
 
 endif # NT
 
+config NT_QUL
+	bool "Nt Quick Ultralite, compatible with Qt for MCUs"
+	depends on CPP
+	select REQUIRES_FULL_LIBCPP
+	# The engine draws, animates and lays out in floating point, as Nt GUI does.
+	imply FPU
+	imply DISPLAY
+	imply INPUT
+	help
+	  Builds Nt Quick Ultralite: the C++ API of Qt Quick Ultralite (Qt for MCUs), its runtime and
+	  a software renderer, with the Zephyr platform. The application's QML is compiled to C++ on
+	  the host by ntqmltocpp, which qul_add_target() runs. Link the application with
+	  Nt::QuickUltralite.
+
+	  It does not need CONFIG_NT: it uses no exceptions, run-time type information, threads or
+	  POSIX, and draws on the display that the devicetree chooses as zephyr,display, with touch
+	  from the input device chosen as zephyr,touch, or from every input device when none is
+	  chosen. See doc/quickultralite.h.
+
+if NT_QUL
+
+config NT_QUL_FRAMEBUFFERS
+	int "Whole framebuffers (0 draws the screen in strips)"
+	range 0 2
+	default 2 if SOC_SERIES_IMXRT11XX || SOC_SERIES_IMXRT10XX
+	default 0
+	help
+	  With 2, frames are drawn into two framebuffers in turn and the display driver is given
+	  the whole of each; drivers with framebuffers of their own, such as the eLCDIF of the
+	  i.MX RT, then show it without copying it. With 1, there is one framebuffer. With 0, the
+	  screen is drawn in strips of NT_QUL_PARTIAL_BUFFER_PIXELS pixels that are written to the
+	  display in turn, which suits displays with memory of their own, such as SPI panels.
+	  Framebuffers are allocated from the C library's heap.
+
+config NT_QUL_PARTIAL_BUFFER_PIXELS
+	int "Pixels in the strip buffer"
+	default 16384
+	depends on NT_QUL_FRAMEBUFFERS = 0
+	help
+	  The size of the buffer that a strip of the screen is drawn into, in pixels. A strip is as
+	  wide as the area that changed and as many rows high as fit.
+
+endif # NT_QUL
+
 # The event loop of a thread waits in one poll() for all of its sockets. Zephyr counts what poll() waits for (a
 # connected TCP socket takes two events, one for reading and one for writing) and fails above this limit, whose default
 # of 3 is used up by a single connection. Nt copes with any limit of 3 or more, by polling in groups, but each group

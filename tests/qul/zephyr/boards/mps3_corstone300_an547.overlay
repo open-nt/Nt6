@@ -1,0 +1,31 @@
+/* MIT License - see LICENSE */
+
+/* As in the Nt GUI test (tests/zephyr/gui), the program runs from the DDR that QEMU gives the AN547, which
+ * tests/zephyr/gui/run.sh starts it from, and draws on a display held in RAM: here one of the size of the RK055 panel
+ * of the i.MX RT1170 kit.
+ */
+/ {
+	chosen {
+		zephyr,flash = &nt_code;
+		zephyr,sram = &nt_ram;
+		zephyr,display = &ram_display;
+	};
+
+	nt_code: memory@60000000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x60000000 DT_SIZE_M(16)>;
+		zephyr,memory-region = "NT_CODE";
+	};
+
+	nt_ram: memory@61000000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x61000000 DT_SIZE_M(64)>;
+		zephyr,memory-region = "NT_RAM";
+	};
+
+	ram_display: display {
+		compatible = "nt,ram-display";
+		width = <720>;
+		height = <1280>;
+	};
+};

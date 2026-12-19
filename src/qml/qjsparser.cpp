@@ -989,6 +989,8 @@ void Parser::parameters(FunctionNode *f) {
         if (isPunct("[") || isPunct("{"))
             fail(QStringLiteral("destructuring is not supported"));
         p.name = expectIdentifier();
+        if (eat(":"))
+            p.type = typeAnnotation();
         if (!p.rest && eat("="))
             p.defaultValue = assignment();
         f->params.push_back(p);
@@ -998,6 +1000,23 @@ void Parser::parameters(FunctionNode *f) {
             break;
     }
     expect(")");
+    if (!f->arrow && eat(":"))
+        f->returnType = typeAnnotation();
+}
+
+QString Parser::typeAnnotation() {
+    // A type may be a keyword, `void` or `var`, so any name is accepted.
+    QString type;
+    for (;;) {
+        if (m_tok.type != Token::Identifier)
+            fail(QStringLiteral("expected a type name"));
+        type += m_tok.text;
+        advance();
+        if (!eat("."))
+            break;
+        type += QLatin1Char('.');
+    }
+    return type;
 }
 
 void Parser::functionBody(FunctionNode *f) {

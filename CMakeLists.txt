@@ -57,6 +57,69 @@ endif()
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtCompilerOptions.cmake)
 
+# Nt Quick Ultralite: the Qt Quick Ultralite API of Qt for MCUs. ntqmltocpp compiles QML to C++ classes that run on
+# this runtime, which needs only the C++ library: no Nt Core, no threads and no JavaScript engine. A Zephyr application
+# can build it alone, with CONFIG_NT_QUL and without CONFIG_NT. See doc/quickultralite.h.
+if(NT_ZEPHYR)
+    # Kconfig decides, on every configuration.
+    if(CONFIG_NT_QUL)
+        set(NT_BUILD_QUICKULTRALITE ON)
+    else()
+        set(NT_BUILD_QUICKULTRALITE OFF)
+    endif()
+else()
+    option(NT_BUILD_QUICKULTRALITE "Build Nt Quick Ultralite, the Qt for MCUs API" ON)
+endif()
+if(NT_BUILD_QUICKULTRALITE)
+    add_library(NtQuickUltralite STATIC
+        src/qul/qulanimation.cpp
+        src/qul/qulbinding.cpp
+        src/qul/qulengine.cpp
+        src/qul/qulgenerated.cpp
+        src/qul/qulitems.cpp
+        src/qul/qulsoftwareengine.cpp
+    )
+    add_library(Nt::QuickUltralite ALIAS NtQuickUltralite)
+    target_include_directories(NtQuickUltralite
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuickUltralite>
+            $<INSTALL_INTERFACE:include/nt6/QtQuickUltralite>
+    )
+    nt_set_compile_options(NtQuickUltralite)
+    if(NT_ZEPHYR)
+        target_link_libraries(NtQuickUltralite PUBLIC zephyr_interface)
+        add_dependencies(NtQuickUltralite zephyr_generated_headers)
+        # The platform: the display of the devicetree's zephyr,display, and touch from its input device.
+        add_library(NtQuickUltraliteZephyr STATIC src/qul/platforms/zephyr/qulzephyr.cpp)
+        # The input subsystem's callback is registered from C, without Nt's C++ warning flags.
+        add_library(NtQuickUltraliteZephyrInput STATIC src/qul/platforms/zephyr/qulzephyrinput.c)
+        target_link_libraries(NtQuickUltraliteZephyrInput PRIVATE zephyr_interface)
+        add_dependencies(NtQuickUltraliteZephyrInput zephyr_generated_headers)
+        # kernel comes after the platform on the link line, so that the kernel objects it alone uses (k_msgq) are
+        # linked.
+        target_link_libraries(NtQuickUltraliteZephyr PUBLIC NtQuickUltralite NtQuickUltraliteZephyrInput kernel)
+        nt_set_compile_options(NtQuickUltraliteZephyr)
+        # The devicetree and kernel macros pass empty variadic arguments, which -Wpedantic warns about while
+        # preprocessing, where #pragma GCC diagnostic has no effect.
+        target_compile_options(NtQuickUltraliteZephyr PRIVATE -Wno-pedantic)
+        add_library(Nt::QuickUltralitePlatform ALIAS NtQuickUltraliteZephyr)
+    else()
+        # The headless platform draws into memory, for tests and for screenshots of an application on the host.
+        add_library(NtQuickUltraliteHeadless STATIC src/qul/platforms/headless/qulheadless.cpp)
+        target_link_libraries(NtQuickUltraliteHeadless PUBLIC NtQuickUltralite)
+        nt_set_compile_options(NtQuickUltraliteHeadless)
+        add_library(Nt::QuickUltralitePlatform ALIAS NtQuickUltraliteHeadless)
+    endif()
+    # The runtime calls the platform, and the platform the runtime: each static library lists the other, so that a
+    # program links with Nt::QuickUltralite alone.
+    target_link_libraries(NtQuickUltralite INTERFACE Nt::QuickUltralitePlatform)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtQul.cmake)
+endif()
+# Zephyr builds only Nt Quick Ultralite when CONFIG_NT_QUL is set and CONFIG_NT is not.
+if(NT_ZEPHYR AND NOT CONFIG_NT)
+    return()
+endif()
+
 if(NOT NT_ZEPHYR)
     find_package(Threads REQUIRED)
 endif()
@@ -2117,11 +2180,14 @@ add_library(NtQuick
     src/quick/qquickbuttons.cpp
     src/quick/qquickcontrol.cpp
     src/quick/qquickcontrolsmodule.cpp
+    src/quick/qquickflickable.cpp
     src/quick/qquickimage.cpp
     src/quick/qquickitem.cpp
+    src/quick/qquickitemview.cpp
     src/quick/qquickkeys.cpp
     src/quick/qquicklayouts.cpp
     src/quick/qquicklayoutsmodule.cpp
+    src/quick/qquicklistmodel.cpp
     src/quick/qquickmousearea.cpp
     src/quick/qquickpainteditem.cpp
     src/quick/qquickpopup.cpp
@@ -2160,6 +2226,21 @@ if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
     target_link_options(NtQuick INTERFACE "LINKER:--undefined=nt_quick_qml_types"
                                           "LINKER:--undefined=nt_quick_layouts_qml_types"
                                           "LINKER:--undefined=nt_quick_controls_qml_types")
+endif()
+
+# The QML compiler of Nt Quick Ultralite. It reads QML with the parser of Nt Qml, and bakes fonts and images with Nt GUI.
+# A cross build, such as one for Zephyr, runs the one of a native build (NT_QMLTOCPP, see cmake/NtQul.cmake).
+if(NOT CMAKE_CROSSCOMPILING AND TARGET NtGui AND NT_BUILD_QUICKULTRALITE)
+    add_executable(ntqmltocpp tools/ntqmltocpp/main.cpp)
+    target_include_directories(ntqmltocpp PRIVATE src/qml src/gui)
+    target_link_libraries(ntqmltocpp PRIVATE NtQml NtGui NtQuickUltralite)
+    nt_set_compile_options(ntqmltocpp)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # GCC 15 under the sanitizers reports -Wmaybe-uninitialized inside libstdc++'s <regex> (std::function in
+        # _NFA::_M_insert_repeat), a false positive in the standard library that -Werror would turn into an error.
+        target_compile_options(ntqmltocpp PRIVATE -Wno-maybe-uninitialized)
+    endif()
+    add_executable(Nt::qmltocpp ALIAS ntqmltocpp)
 endif()
 
 # Nt FM: an FM synthesiser for game sound effects. The default sound output on Linux loads ALSA at run time,
@@ -3461,6 +3542,20 @@ if(NT_BUILD_TESTS)
         add_test(NAME nt_hwemulator_tests COMMAND nt_hwemulator_tests)
         nt_set_compile_options(nt_hwemulator_tests)
     endif()
+    if(NT_BUILD_QUICKULTRALITE)
+        add_executable(nt_qul_tests tests/test_qul.cpp)
+        target_link_libraries(nt_qul_tests PRIVATE Nt::QuickUltralite)
+        add_test(NAME nt_qul_tests COMMAND nt_qul_tests)
+        nt_set_compile_options(nt_qul_tests)
+        if(TARGET ntqmltocpp)
+            # The end to end test: ntqmltocpp compiles the QML, and the program runs it on the headless platform.
+            qul_add_target(nt_qul_app_tests tests/test_qul_app.cpp
+                QML_FILES tests/qul/app/AppScreen.qml
+                INTERFACE_FILES tests/qul/app/counter.h)
+            add_test(NAME nt_qul_app_tests COMMAND nt_qul_app_tests)
+            nt_set_compile_options(nt_qul_app_tests)
+        endif()
+    endif()
     # The HD44780 and SSD1322 drivers against fake I2C, SPI and GPIO backends.
     add_executable(nt_display_tests tests/test_displays.cpp)
     target_include_directories(nt_display_tests PRIVATE src/gpio)
@@ -4251,6 +4346,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_layouts_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_layouts_tests COMMAND nt_quick_layouts_tests)
     nt_set_compile_options(nt_quick_layouts_tests)
+
+    # Flickable, ListView, GridView and ListModel.
+    add_executable(nt_quick_views_tests tests/test_quick_views.cpp)
+    target_link_libraries(nt_quick_views_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_views_tests COMMAND nt_quick_views_tests)
+    nt_set_compile_options(nt_quick_views_tests)
 
     # Qt Quick Controls, driven by mouse and keys on the offscreen platform.
     add_executable(nt_quick_controls_tests tests/test_quick_controls.cpp)

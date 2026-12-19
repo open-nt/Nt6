@@ -51,6 +51,8 @@ syntaxError:src/zephyr/qserialportengine_zephyr.cpp
 syntaxError:src/zephyr/qstorage_zephyr.cpp
 syntaxError:src/zephyr/qdevicebackend_zephyr.cpp
 syntaxError:src/gui/platforms/zephyr/qzephyrintegration.cpp
+syntaxError:src/qul/platforms/zephyr/qulzephyr.cpp
+syntaxError:src/qul/platforms/zephyr/qulzephyrinput.c
 // MAP_FAILED is -1 as a pointer, as mmap() of POSIX returns it, which the Windows implementation of mmap() keeps.
 intToPointerCast:src/windows/ntposix_windows.cpp
 // The WebAssembly platform embeds JavaScript in EM_JS() macros (arrow functions, object literals), which cppcheck

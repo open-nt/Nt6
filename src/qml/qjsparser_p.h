@@ -136,10 +136,12 @@ struct FunctionNode {
         QString name;
         Node *defaultValue = nullptr;
         bool rest = false;
+        QString type; // a QML type annotation, `a: int`; empty when there is none
     };
 
     QString name;
     std::vector<Param> params;
+    QString returnType;       // a QML return type annotation, `function f(): int`
     Node *body = nullptr;     // a Block
     Node *exprBody = nullptr; // the expression of an arrow function without braces
     bool arrow = false;
@@ -335,6 +337,7 @@ private:
     Node *functionDeclaration();
     void functionBody(FunctionNode *f);
     void parameters(FunctionNode *f);
+    QString typeAnnotation();
 
     // Expressions.
     Node *expression(bool noIn = false);

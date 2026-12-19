@@ -107,6 +107,8 @@ public:
         \value Polish A widget was polished by its style, before it is shown for the first time.
         \value PolishRequest A widget should be polished.
         \value ChildRemoved An object lost a child; delivered as a QChildEvent.
+        \value StateMachineSignal A signal that a QSignalTransition watches was emitted; a QStateMachine::SignalEvent.
+        \value StateMachineWrapped An event that a QEventTransition watches; a QStateMachine::WrappedEvent.
         \value Gesture A gesture was recognized; delivered as a QGestureEvent.
         \value GrabMouse A graphics item grabbed the mouse; sent to the item with sceneEvent().
         \value UngrabMouse A graphics item let go of the mouse.
@@ -210,6 +212,8 @@ public:
         ChildAdded = 68,
         ChildPolished = 69,
         ChildRemoved = 71,
+        StateMachineSignal = 192,
+        StateMachineWrapped = 193,
         User = 1000,
         MaxUser = 65535
     };

@@ -3710,7 +3710,7 @@ void usage() {
 
 // Adds the font files to the fonts that text is baked from. Text that names no family takes the first family of the
 // first file, or, with no files and no --default-font-family, of the --default-font-file, as Qt for MCUs takes the
-// default font from the project's fonts.
+// default font from the project's fonts. A default font file that cannot be read is skipped.
 bool loadFontFiles() {
     std::vector<std::string> files = g_fontFiles;
     const bool fallback = files.empty() && g_defaultFamily.empty() && !g_defaultFontFile.empty();
@@ -3719,7 +3719,12 @@ bool loadFontFiles() {
     for (const std::string &f : files) {
         const int id = QFontDatabase::addApplicationFont(QString::fromStdString(f));
         if (id < 0) {
-            std::fprintf(stderr, "ntqmltocpp: cannot read the font %s\n", f.c_str());
+            // Nt GUI reads font files with FreeType. Without it the default font file is skipped, and text is baked
+            // from the font that Nt GUI draws without one; a font that the application names is an error.
+            if (fallback)
+                return true;
+            std::fprintf(stderr, "ntqmltocpp: cannot read the font %s (Nt GUI reads font files with FreeType)\n",
+                         f.c_str());
             return false;
         }
         const QStringList families = QFontDatabase::applicationFontFamilies(id);

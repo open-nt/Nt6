@@ -131,7 +131,8 @@
     Without fonts or \c DEFAULT_FONT_FAMILY, an application built in Nt's source tree, such as one for Zephyr with Nt
     as its module, is baked from the Noto Sans of \c third_party/noto-sans, which Nt GUI also embeds on Zephyr, so
     the program is the same on every build machine. An application built against an installed Nt takes the font of
-    the build machine.
+    the build machine. Font files are read with FreeType: where the Nt that runs \c ntqmltocpp was built without it,
+    text is baked from the font that Nt GUI draws without FreeType, and \c FONT_FILES cannot be used.
 
     \section1 QML
 

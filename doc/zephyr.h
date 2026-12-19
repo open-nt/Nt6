@@ -454,8 +454,9 @@
          not yet run on the board.
     \row \li NXP MIMXRT1170-EVK (\c mimxrt1170_evk@A/mimxrt1176/cm7, revision A) \li Nt Multimedia
          audio builds for its WM8960, untested, without QAudioHeadset.
-    \row \li NXP MIMXRT1170-EVKB, TSN \li Nt Tsn builds for it with gPTP on its ENET controller;
-         not yet run on the board.
+    \row \li NXP MIMXRT1170-EVKB, TSN \li Nt Tsn runs on its ENET controller with gPTP, following
+         ptp4l or as grandmaster, with a 1 ms cycle timer and a talker; \c zephyr/tsn-probe serves
+         Nt TSN Planner's Diagnostics tab. Launch times are refused, as the driver has no offload.
     \row \li NXP MIMXRT1170-EVKB, display \li Nt GUI and Nt Widgets build for it with the
          RK055HDMIPI4MA0 panel and its GT911 touch controller; not yet run on the board.
     \row \li Arm MPS3 AN547 in QEMU (\c mps3/corstone300/an547) \li Runs the self-checking GUI

@@ -39,8 +39,10 @@
     \row \li \b{NXP i.MX RT1170}: MIMXRT1170-EVKB (i.MX RT1176, revision B; \c mimxrt1170_evk/mimxrt1176/cm7)
          \li The primary embedded target. Nt GPIO (the user LEDs and button) and Nt Multimedia audio (headphones and
              a headset microphone on its WM8962, with QAudioHeadset) run on it; Nt Core and Nt Network build for it.
-             Nt Tsn builds with gPTP on its ENET controller, and the schedule is kept by the real-time thread, as
-             Zephyr's driver offloads none of 802.1Qbv, 802.1Qav or launch time; it has not yet run on the board.
+             Nt Tsn runs on its ENET controller with gPTP, following ptp4l or as grandmaster; on a direct link a
+             1 ms cycle timer wakes within 36 us in 99.9% of cycles. The real-time thread keeps the schedule, as
+             Zephyr's driver offloads none of 802.1Qbv, 802.1Qav or launch time. The \c zephyr/tsn-probe sample
+             of the examples lets \l{Using Nt TSN Planner}{Nt TSN Planner} test it over the network.
     \row \li NXP MIMXRT1170-EVK (revision A; \c{mimxrt1170_evk@A/mimxrt1176/cm7})
          \li Nt Multimedia audio builds for its WM8960, untested, without QAudioHeadset.
     \row \li Arm MPS2 AN385 in QEMU (\c mps2/an385)

@@ -2,7 +2,9 @@
 # Cortex-M55 board in QEMU, where it draws on a display held in RAM and is touched, typed on and clicked through
 # Zephyr's input subsystem, runs its keyboard test (keyboard.conf), which taps the keys of Nt Virtual Keyboard there,
 # and builds the widgets demo (tests/zephyr/gui_demo) for the i.MX RT1170 evaluation kit with NXP's MIPI panel, which
-# no runner can show.
+# no runner can show. It does the same for Nt Quick Ultralite, the Qt for MCUs API (tests/qul/zephyr), whose QML the
+# ntqmltocpp of a host build compiles: it runs on the same emulated board and display, and is touched there, and it is
+# built for the MIMXRT1170-EVKB with the panel.
 name: Zephyr
 
 on:
@@ -21,7 +23,7 @@ env:
 
 jobs:
   zephyr:
-    name: GUI on Zephyr (${{ matrix.name }})
+    name: ${{ matrix.qul && 'Quick Ultralite' || 'GUI' }} on Zephyr (${{ matrix.name }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -42,10 +44,33 @@ jobs:
             app: tests/zephyr/gui_demo
             args: --shield rk055hdmipi4ma0
             run: false
+          - name: QEMU mps3/corstone300/an547
+            board: mps3/corstone300/an547
+            app: tests/qul/zephyr
+            args: ""
+            run: true
+            qul: true
+            verdict: Nt Quick Ultralite on Zephyr
+          - name: MIMXRT1170-EVKB with RK055HDMIPI4MA0
+            board: mimxrt1170_evk@B/mimxrt1176/cm7
+            app: tests/qul/zephyr
+            args: --shield rk055hdmipi4ma0
+            run: false
+            qul: true
+            artifact: nt-qul-mimxrt1170-evkb
     steps:
       - uses: actions/checkout@v4
         with:
           path: nt
+
+      - name: Build ntqmltocpp for the host
+        if: matrix.qul
+        run: |
+          sudo nt/packaging/install-deps.sh
+          sudo apt-get install -y --no-install-recommends ninja-build
+          cmake -S nt -B host -G Ninja -DCMAKE_BUILD_TYPE=Release -DNT_BUILD_TESTS=OFF
+          cmake --build host --target ntqmltocpp
+          echo "NT_QMLTOCPP_ARGS=-DNT_QMLTOCPP=$GITHUB_WORKSPACE/host/ntqmltocpp" >> "$GITHUB_ENV"
 
       - name: Install tools
         run: |
@@ -91,8 +116,19 @@ jobs:
           cd zephyrproject
           # shellcheck disable=SC2086
           west build -p -b "${{ matrix.board }}" ${{ matrix.args }} -d "$GITHUB_WORKSPACE/build" \
-              "$GITHUB_WORKSPACE/nt/${{ matrix.app }}"
+              "$GITHUB_WORKSPACE/nt/${{ matrix.app }}" -- ${NT_QMLTOCPP_ARGS:-}
 
       - name: Run in QEMU
         if: matrix.run
-        run: nt/tests/zephyr/gui/run.sh build 300
+        run: nt/tests/zephyr/gui/run.sh build 300 "${{ matrix.verdict || 'Nt GUI on Zephyr' }}"
+
+      - name: Keep the program for the kit
+        if: matrix.artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            build/zephyr/zephyr.elf
+            build/zephyr/zephyr.hex
+            build/zephyr/zephyr.bin
+          if-no-files-found: error

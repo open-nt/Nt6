@@ -162,7 +162,7 @@ public:
     // Closes the popup the way its close policy asks for; dialogs reject.
     virtual void closeByPolicy();
     // Places the popup item in the overlay.
-    void reposition();
+    virtual void reposition();
 
     Q_INVOKABLE void open();
     Q_INVOKABLE void close();
@@ -230,10 +230,10 @@ private:
 };
 
 // The row of standard buttons at the foot of a dialog.
-class QQuickDialogButtonBox : public QQuickItem, public QQuickItemChangeListener {
+class QQuickDialogButtonRow : public QQuickItem, public QQuickItemChangeListener {
 public:
-    explicit QQuickDialogButtonBox(QQuickItem *parent = nullptr);
-    ~QQuickDialogButtonBox() override;
+    explicit QQuickDialogButtonRow(QQuickItem *parent = nullptr);
+    ~QQuickDialogButtonRow() override;
     void setButtons(const QList<QQuickButton *> &buttons);
 
 protected:
@@ -321,7 +321,7 @@ private:
 
     QString m_title;
     QPointer<QQuickText> m_titleLabel;
-    QPointer<QQuickDialogButtonBox> m_buttonBox;
+    QPointer<QQuickDialogButtonRow> m_buttonBox;
     QMap<int, QPointer<QQuickButton>> m_buttons;
     int m_standardButtons = NoButton;
     int m_result = Rejected;

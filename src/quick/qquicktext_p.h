@@ -159,6 +159,7 @@ private:
     QSizeF m_contentSize;
     bool m_truncated = false;
     bool m_layingOut = false;
+    int m_relayouts = 0;
 };
 
 // TextInput: one line of text to edit.

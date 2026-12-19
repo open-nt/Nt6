@@ -100,6 +100,7 @@ void QQuickText::relayout() {
     if (m_layingOut)
         return;
     m_layingOut = true;
+    const qreal startWidth = width();
     const QFontMetricsF fm(m_font);
     const qreal hPad = leftPadding() + rightPadding();
     const qreal vPad = topPadding() + bottomPadding();
@@ -162,6 +163,14 @@ void QQuickText::relayout() {
         natural = std::max(natural, content.width());
     setImplicitSize(std::ceil(natural + hPad), std::ceil(content.height() + vPad));
     m_layingOut = false;
+    // A new implicit size can make the item's owner resize it at once, while this layout still ran and ignored the
+    // change; the text is laid out again for the width it ends up with.
+    if (widthValid() && !qFuzzyCompare(width(), startWidth) && m_relayouts < 2) {
+        ++m_relayouts;
+        relayout();
+        --m_relayouts;
+        return;
+    }
     update();
 }
 

@@ -231,7 +231,55 @@
              animated transitions
     \row \li \c ApplicationWindow
          \li a window with a menu bar, a header and a footer around its content
+    \row \li \c Menu, \c MenuItem, \c MenuSeparator, \c MenuBar, \c MenuBarItem
+         \li menus of items, actions and cascading sub-menus, moved through with the arrow keys and opened at a
+             point with \c popup(); a menu bar whose titles open their menus
+    \row \li \c Action, \c ActionGroup
+         \li commands with text, \c enabled and \c checked that buttons (\c action) and menus share; exclusive
+             groups, also through \c ActionGroup.group
+    \row \li \c ScrollBar, \c ScrollIndicator, \c ScrollView
+         \li \c{ScrollBar.vertical} and \c{ScrollBar.horizontal} on any Flickable: the bar follows the content and
+             a drag on it moves the content; a scroll view scrolls its child, or the \c ListView it holds, with
+             bars of its own
+    \row \li \c ItemDelegate, \c CheckDelegate, \c RadioDelegate, \c SwitchDelegate
+         \li rows for views, highlighted or not, with their indicator at the right-hand end
+    \row \li \c RangeSlider, \c Dial, \c Tumbler, \c DelayButton, \c ToolSeparator
+         \li a range with two handles that keep their order (\c first and \c second); a knob turned round, or
+             dragged in a line, between \c startAngle and \c endAngle; a wheel of the entries of a number or a
+             list; a button held down for \c delay milliseconds before it acts
+    \row \li \c ToolTip, \c Drawer
+         \li \c{ToolTip.text} and \c{ToolTip.visible} on any item, sharing one tool tip, with \c delay and
+             \c timeout; a modal panel from an edge of the window that a drag from that edge pulls open
+    \row \li \c Container, \c SwipeView, \c PageIndicator, \c DialogButtonBox, \c SplitView
+         \li items with one current, also made by a \c Repeater; pages changed by a swipe, with
+             \c{SwipeView.index} and \c{SwipeView.isCurrentItem}; dots for pages; standard buttons and buttons of
+             your own with \c{DialogButtonBox.buttonRole}; items side by side with handles between them that
+             resize them, sized by \c{SplitView.preferredWidth}, the minimum and maximum, and \c fillWidth
     \endtable
+
+    \code
+    import QtQuick
+    import QtQuick.Controls
+
+    Item {
+        width: 400; height: 300
+        MenuBar {
+            width: parent.width
+            Menu {
+                title: "File"
+                Action { text: "Open"; onTriggered: drawer.open() }
+                Menu { title: "Recent"; MenuItem { text: "route.gpx" } }
+            }
+        }
+        ListView {
+            y: 40; width: parent.width; height: parent.height - 40
+            model: 50
+            delegate: ItemDelegate { text: "Waypoint " + index; width: ListView.view.width }
+            ScrollBar.vertical: ScrollBar {}
+        }
+        Drawer { id: drawer; width: 160 }
+    }
+    \endcode
 
     \section1 Items in C++
 
@@ -253,9 +301,11 @@
     PathView, \c ObjectModel, \c DelegateModel and the other models of QtQml.Models, the \c section, \c snapMode,
     \c highlightRangeMode and \c add, \c remove and \c displaced transitions of the views, delegate reuse,
     nested lists in \c ListElement, writing back through \c{model.role} in a delegate and objects from
-    \c ListModel.get() that write back; styles of Qt Quick Controls other than its built-in look, and the controls \c Menu, \c Drawer,
-    \c ToolTip, \c ScrollView, \c ScrollBar, \c SwipeView, \c Dial, \c RangeSlider, \c Tumbler, \c TextArea
-    and \c SplitView; \c LayoutMirroring; TextEdit and rich text; shader effects, layers, particles, shapes and
+    \c ListModel.get() that write back; styles of Qt Quick Controls other than its built-in look, the controls \c TextArea,
+    \c SwipeDelegate, \c HeaderView, \c MonthGrid, \c DayOfWeekRow and \c WeekNumberColumn and the table and tree
+    delegates, delegates of \c Menu and \c Tumbler (a tumbler shows the text of its entries), the \c handle and
+    \c saveState() of \c SplitView, \c contentModel of \c Container, animated openings of drawers, swipe views and
+    tool tips, and action shortcuts bound to keys; \c LayoutMirroring; TextEdit and rich text; shader effects, layers, particles, shapes and
     \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded
     render loop and Vulkan, Metal or Direct3D; \c Image loading from the network; transitions animating
     the positioners' \c add, \c move and \c populate. The renderer does not batch geometry: it draws

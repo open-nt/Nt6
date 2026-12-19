@@ -6,6 +6,7 @@
 
 #include <QtCore/qpointer.h>
 #include <QtCore/qtimer.h>
+#include <QtCore/qvariant.h>
 #include <QtGui/qcolor.h>
 #include <QtGui/qfont.h>
 #include <QtGui/qpainter.h>
@@ -16,6 +17,7 @@
 
 class QQuickAbstractButton;
 class QQuickButtonGroup;
+class QQuickAction;
 
 // Gives an item that is not this control an implicit size: setImplicitSize() is protected.
 inline void setItemImplicitSize(QQuickItem *item, qreal width, qreal height) {
@@ -40,6 +42,14 @@ QColor accentText();
 QColor disabledText();
 QColor placeholderText();
 } // namespace QQuickControlColors
+
+// The built-in indicators, shared by the buttons and the item delegates.
+namespace QQuickControlPaint {
+QColor dimmed(QColor color, bool enabled);
+void checkIndicator(QPainter *painter, const QSizeF &size, Qt::CheckState state, bool down, bool focus, bool enabled);
+void radioIndicator(QPainter *painter, const QSizeF &size, bool checked, bool down, bool focus, bool enabled);
+void switchIndicator(QPainter *painter, const QSizeF &size, qreal position, bool down, bool focus, bool enabled);
+} // namespace QQuickControlPaint
 
 // An item that draws one part of a control's built-in look with a callback.
 class QQuickControlVisual : public QQuickPaintedItem {
@@ -277,7 +287,8 @@ protected:
     void contentSizeChange();
     void watchContainer(QQuickItem *container, bool on);
     void pickWatchedChild();
-    QQuickItem *contentContainer() const;
+    // The item that the children of the pane go into.
+    virtual QQuickItem *contentContainer() const;
 
 private:
     static void contentDataAppend(QQmlListProperty<QObject> *prop, QObject *object);
@@ -445,6 +456,121 @@ private:
     bool m_exclusive = true;
 };
 
+// Action: a command that buttons and menu items can share.
+class QQuickAction : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString text READ text WRITE setText NOTIFY textChanged)
+    Q_PROPERTY(bool enabled READ isEnabled WRITE setEnabled RESET resetEnabled NOTIFY enabledChanged)
+    Q_PROPERTY(bool checkable READ isCheckable WRITE setCheckable NOTIFY checkableChanged)
+    Q_PROPERTY(bool checked READ isChecked WRITE setChecked NOTIFY checkedChanged)
+    Q_PROPERTY(QVariant shortcut READ shortcut WRITE setShortcut NOTIFY shortcutChanged)
+
+public:
+    explicit QQuickAction(QObject *parent = nullptr);
+    ~QQuickAction() override;
+
+    QString text() const { return m_text; }
+    void setText(const QString &text);
+    bool isEnabled() const;
+    void setEnabled(bool enabled);
+    void resetEnabled();
+    bool isCheckable() const { return m_checkable; }
+    void setCheckable(bool checkable);
+    bool isChecked() const { return m_checked; }
+    void setChecked(bool checked);
+    QVariant shortcut() const { return m_shortcut; }
+    void setShortcut(const QVariant &shortcut);
+
+    QObject *actionGroup() const { return m_group; }
+    void setActionGroup(QObject *group);
+
+    Q_INVOKABLE void toggle(QObject *source = nullptr);
+    Q_INVOKABLE void trigger(QObject *source = nullptr);
+
+signals:
+    void textChanged(const QString &text) { emitSignal(&QQuickAction::textChanged, text); }
+    void enabledChanged(bool enabled) { emitSignal(&QQuickAction::enabledChanged, enabled); }
+    void checkableChanged(bool checkable) { emitSignal(&QQuickAction::checkableChanged, checkable); }
+    void checkedChanged(bool checked) { emitSignal(&QQuickAction::checkedChanged, checked); }
+    void shortcutChanged(const QVariant &shortcut) { emitSignal(&QQuickAction::shortcutChanged, shortcut); }
+    void toggled(QObject *source) { emitSignal(&QQuickAction::toggled, source); }
+    void triggered(QObject *source) { emitSignal(&QQuickAction::triggered, source); }
+
+private:
+    QString m_text;
+    int m_enabled = -1;
+    bool m_checkable = false;
+    bool m_checked = false;
+    QVariant m_shortcut;
+    QPointer<QObject> m_group;
+};
+
+class QQuickActionGroup;
+
+// The ActionGroup attached object.
+class QQuickActionGroupAttached : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QQuickActionGroup *group READ group WRITE setGroup NOTIFY groupChanged)
+
+public:
+    explicit QQuickActionGroupAttached(QObject *parent = nullptr);
+    QQuickActionGroup *group() const { return m_group; }
+    void setGroup(QQuickActionGroup *group);
+
+signals:
+    void groupChanged() { emitSignal(&QQuickActionGroupAttached::groupChanged); }
+
+private:
+    QPointer<QQuickActionGroup> m_group;
+};
+
+// ActionGroup: a set of actions, by default exclusive.
+class QQuickActionGroup : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QQuickAction *checkedAction READ checkedAction WRITE setCheckedAction NOTIFY checkedActionChanged)
+    Q_PROPERTY(QQmlListProperty<QQuickAction> actions READ actions NOTIFY actionsChanged)
+    Q_PROPERTY(bool exclusive READ isExclusive WRITE setExclusive NOTIFY exclusiveChanged)
+    Q_PROPERTY(bool enabled READ isEnabled WRITE setEnabled NOTIFY enabledChanged)
+    Q_CLASSINFO("DefaultProperty", "actions")
+
+public:
+    explicit QQuickActionGroup(QObject *parent = nullptr);
+    ~QQuickActionGroup() override;
+
+    static QQuickActionGroupAttached *qmlAttachedProperties(QObject *object);
+
+    QQuickAction *checkedAction() const { return m_checkedAction; }
+    void setCheckedAction(QQuickAction *action);
+    QQmlListProperty<QQuickAction> actions();
+    bool isExclusive() const { return m_exclusive; }
+    void setExclusive(bool exclusive);
+    bool isEnabled() const { return m_enabled; }
+    void setEnabled(bool enabled);
+
+    Q_INVOKABLE void addAction(QQuickAction *action);
+    Q_INVOKABLE void removeAction(QQuickAction *action);
+
+    void actionToggled(QQuickAction *action);
+
+signals:
+    void checkedActionChanged() { emitSignal(&QQuickActionGroup::checkedActionChanged); }
+    void actionsChanged() { emitSignal(&QQuickActionGroup::actionsChanged); }
+    void exclusiveChanged() { emitSignal(&QQuickActionGroup::exclusiveChanged); }
+    void enabledChanged() { emitSignal(&QQuickActionGroup::enabledChanged); }
+    void triggered(QQuickAction *action) { emitSignal(&QQuickActionGroup::triggered, action); }
+
+private:
+    static void actionsAppend(QQmlListProperty<QQuickAction> *prop, QQuickAction *action);
+    static qsizetype actionsCount(QQmlListProperty<QQuickAction> *prop);
+    static QQuickAction *actionsAt(QQmlListProperty<QQuickAction> *prop, qsizetype index);
+    static void actionsClear(QQmlListProperty<QQuickAction> *prop);
+
+    QList<QQuickAction *> m_actions;
+    QPointer<QQuickAction> m_checkedAction;
+    bool m_exclusive = true;
+    bool m_enabled = true;
+};
+
 // The base of buttons: text, pressing, checking and clicking.
 class QQuickAbstractButton : public QQuickControl {
     Q_OBJECT
@@ -459,6 +585,7 @@ class QQuickAbstractButton : public QQuickControl {
     Q_PROPERTY(Display display READ display WRITE setDisplay NOTIFY displayChanged)
     Q_PROPERTY(qreal pressX READ pressX NOTIFY pressXChanged)
     Q_PROPERTY(qreal pressY READ pressY NOTIFY pressYChanged)
+    Q_PROPERTY(QQuickAction *action READ action WRITE setAction NOTIFY actionChanged)
 
 public:
     enum Display { IconOnly, TextOnly, TextBesideIcon, TextUnderIcon };
@@ -490,6 +617,8 @@ public:
 
     QQuickButtonGroup *group() const { return m_group; }
     void setGroup(QQuickButtonGroup *group);
+    QQuickAction *action() const { return m_action; }
+    void setAction(QQuickAction *action);
 
     Q_INVOKABLE void toggle();
     Q_INVOKABLE void click();
@@ -507,6 +636,7 @@ signals:
     void displayChanged() { emitSignal(&QQuickAbstractButton::displayChanged); }
     void pressXChanged() { emitSignal(&QQuickAbstractButton::pressXChanged); }
     void pressYChanged() { emitSignal(&QQuickAbstractButton::pressYChanged); }
+    void actionChanged() { emitSignal(&QQuickAbstractButton::actionChanged); }
     void pressed() { emitSignal(&QQuickAbstractButton::pressed); }
     void released() { emitSignal(&QQuickAbstractButton::released); }
     void canceled() { emitSignal(&QQuickAbstractButton::canceled); }
@@ -521,7 +651,9 @@ protected:
     virtual void buttonChange();
     QRectF contentRect() const override;
     QSizeF implicitControlSize() const override;
-    void layoutIndicator();
+    virtual void layoutIndicator();
+    // Runs after a click: triggers the action.
+    void clickDone();
     // The built-in label for the button's text.
     void useDefaultLabel(Qt::Alignment alignment);
 
@@ -556,6 +688,7 @@ private:
     Display m_display = TextBesideIcon;
     QPointF m_pressPos;
     QPointer<QQuickButtonGroup> m_group;
+    QPointer<QQuickAction> m_action;
     QTimer m_holdTimer;
     QTimer m_repeatTimer;
     bool m_wasHeld = false;

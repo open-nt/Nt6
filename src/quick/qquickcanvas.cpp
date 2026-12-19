@@ -64,10 +64,8 @@ bool toColor(const QVariant &value, QColor *out) {
             const qreal bl = number(parts.at(2), 255, &c);
             if (!(ok && a && b && c))
                 return false;
-            *out = QColor::fromRgbF(static_cast<float>(std::clamp(r / 255.0, 0.0, 1.0)),
-                                    static_cast<float>(std::clamp(g / 255.0, 0.0, 1.0)),
-                                    static_cast<float>(std::clamp(bl / 255.0, 0.0, 1.0)),
-                                    static_cast<float>(std::clamp(alpha, 0.0, 1.0)));
+            *out = QColor::fromRgbF(std::clamp(r / 255.0, 0.0, 1.0), std::clamp(g / 255.0, 0.0, 1.0),
+                                    std::clamp(bl / 255.0, 0.0, 1.0), std::clamp(alpha, 0.0, 1.0));
             return true;
         }
         bool a = false;

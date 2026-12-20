@@ -426,7 +426,7 @@ Object *Runtime::modelIndexPrototype() {
     if (modelIndexProto)
         return modelIndexProto;
     modelIndexProto = newObject();
-    const auto accessor = [this](const char *name, std::function<Value(Runtime &, const QModelIndex &)> fn) {
+    const auto accessor = [this](const char *name, const std::function<Value(Runtime &, const QModelIndex &)> &fn) {
         Function *getter = newNative(QLatin1String(name), 0, [fn](Runtime &rt, const Value &self, const Values &, Object *) {
             return fn(rt, modelIndexOfThis(self));
         });

@@ -2,6 +2,7 @@
 #include "qquickitem_p.h"
 
 #include "qquickanchors_p.h"
+#include "qquickitemlayer_p.h"
 #include "qquickstate_p.h"
 #include "qquickwindow_p.h"
 
@@ -215,6 +216,25 @@ void QQuickItemPrivate::setEffectiveEnableRecur(bool enabled) {
     emit q->enabledChanged();
 }
 
+QSGNode *QQuickItemPrivate::ensurePaintNode(QSGTransformNode *transformNode) {
+    if (!flags.testFlag(QQuickItem::ItemHasContents)) {
+        delete paintNode;
+        paintNode = nullptr;
+        return nullptr;
+    }
+    if (dirtyContents || !paintNode) {
+        QQuickItem::UpdatePaintNodeData data;
+        data.transformNode = transformNode;
+        QSGNode *old = paintNode;
+        QSGNode *node = q->updatePaintNode(old, &data);
+        if (node != old)
+            delete old;
+        paintNode = node;
+        dirtyContents = false;
+    }
+    return paintNode;
+}
+
 void QQuickItemPrivate::dirty(bool contents) {
     if (contents)
         dirtyContents = true;
@@ -312,6 +332,8 @@ void QQuickItemPrivate::releaseNodes() {
             node->removeAllChildNodes();
     delete paintNode;
     paintNode = nullptr;
+    delete layerNode;
+    layerNode = nullptr;
     delete clipNode;
     clipNode = nullptr;
     delete opacityNode;
@@ -435,8 +457,11 @@ void QQuickItemPrivate::resources_clear(QQmlListProperty<QObject> *prop) {
     active focus.
 
     \differences
-    The scene graph is built and painted on the GUI thread. Items have no layers, effects or
-    \c containmentMask, and drag and drop of items is not supported.
+    The scene graph is built and painted on the GUI thread. A layer (\c{layer.enabled}) is an image painted
+    with QPainter when the item is, not a texture: \c{layer.effect} works with items such as \c MultiEffect that
+    take the layered item as their source, and the texture settings (\c format, \c mipmap, \c samples,
+    \c textureSize, \c wrapMode, \c textureMirroring) are kept but change nothing. layer() is public, where Qt
+    keeps it private. Items have no \c containmentMask, and drag and drop of items is not supported.
     \enddifferences
 
     \sa QQuickWindow, QQuickPaintedItem
@@ -571,6 +596,8 @@ QQuickItem::~QQuickItem() {
     d->keyHandler = nullptr;
     delete d->anchors;
     d->anchors = nullptr;
+    delete d->layer;
+    d->layer = nullptr;
     delete d->states;
     d->states = nullptr;
     QList<QPointer<QObject>> owned;
@@ -1521,6 +1548,19 @@ QQuickAnchors *QQuickItem::anchors() const {
     if (!d->anchors)
         d->anchors = new QQuickAnchors(const_cast<QQuickItem *>(this), const_cast<QQuickItem *>(this));
     return d->anchors;
+}
+
+/*!
+    Returns the layer of the item: the settings of the \c layer grouped property of QML, made the first time
+    they are asked for. With \c{layer.enabled}, the item is painted with its children as one image, and through
+    \c{layer.effect} if one is set.
+
+    \sa {Using Nt Quick}
+*/
+QQuickItemLayer *QQuickItem::layer() const {
+    if (!d->layer)
+        d->layer = new QQuickItemLayer(const_cast<QQuickItem *>(this));
+    return d->layer;
 }
 
 /*!

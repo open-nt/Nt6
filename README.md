@@ -706,7 +706,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
 
-Differences from Qt: no `PathView` or the groups of `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate`, calendar types, `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
+Differences from Qt: no `PathView` or the groups of `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate`, calendar types, `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no `ShaderEffect` or `ShaderEffectSource`, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt FM: FM synthesis for game audio
 
@@ -810,7 +810,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Qml XmlListModel | Nt Qml XmlListModel | ✔ (part of Nt Qml: `XmlListModel`, `XmlListModelRole`; local files, resources, http(s) URLs and text) |
 | Qt Quick 3D | Nt Quick 3D |  |
 | Qt Quick 3D Physics | Nt Quick 3D Physics |  |
-| Qt Quick Effects | Nt Quick Effects |  |
+| Qt Quick Effects | Nt Quick Effects | ✔ (part of Nt Quick, also `Qt6::QuickEffects`: `MultiEffect` with colour changes, blur, shadow and masks, and `RectangularShadow`, computed on the CPU with blur widths matched to Qt's; `layer.enabled` and `layer.effect` on every item, and `Qt.vector2d/3d/4d()`; no custom shaders) |
 | Qt Quick Particles | Nt Quick Particles |  |
 | Qt Quick Timeline | Nt Quick Timeline | ✔ (part of Nt Quick: `Timeline`, `KeyframeGroup`, `Keyframe`, `TimelineAnimation` with `pingPong`; no `keyframeSource`) |
 | Qt Quick Widgets | Nt Quick Widgets | ✔ (`QQuickWidget`; the scene is drawn in software into the widget) |

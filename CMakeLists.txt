@@ -2322,6 +2322,8 @@ add_library(NtQuick
     src/quick/qquickstate.cpp
     src/quick/qquicktext.cpp
     src/quick/qquicktimeline.cpp
+    src/quick/qquickeffects.cpp
+    src/quick/qquickitemlayer.cpp
     src/quick/qquicktypes.cpp
     src/quick/qquickview.cpp
     src/quick/qquickwindow.cpp
@@ -2336,6 +2338,7 @@ add_library(Qt6::QuickControls2 ALIAS NtQuick)
 add_library(Qt6::QmlModels ALIAS NtQuick)
 add_library(Qt6::QuickDialogs2 ALIAS NtQuick)
 add_library(Qt6::QuickTimeline ALIAS NtQuick)
+add_library(Qt6::QuickEffects ALIAS NtQuick)
 target_include_directories(NtQuick
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>
@@ -2355,7 +2358,8 @@ if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
                                           "LINKER:--undefined=nt_quick_layouts_qml_types"
                                           "LINKER:--undefined=nt_quick_controls_qml_types"
                                           "LINKER:--undefined=nt_quick_dialogs_qml_types"
-                                          "LINKER:--undefined=nt_quick_timeline_qml_types")
+                                          "LINKER:--undefined=nt_quick_timeline_qml_types"
+                                          "LINKER:--undefined=nt_quick_effects_qml_types")
 endif()
 
 # The QML compiler of Nt Quick Ultralite. It reads QML with the parser of Nt Qml, and bakes fonts and images with Nt GUI.
@@ -4687,6 +4691,14 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_timeline_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_timeline_tests COMMAND nt_quick_timeline_tests)
     nt_set_compile_options(nt_quick_timeline_tests)
+
+    # QtQuick.Effects: MultiEffect and RectangularShadow, read back from the pixels they paint; Qt.vector2d().
+    add_executable(nt_quick_effects_tests tests/test_quick_effects.cpp)
+    target_link_libraries(nt_quick_effects_tests PRIVATE Nt::Quick)
+    target_include_directories(nt_quick_effects_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
+                                                              ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
+    add_test(NAME nt_quick_effects_tests COMMAND nt_quick_effects_tests)
+    nt_set_compile_options(nt_quick_effects_tests)
 
     add_executable(nt_quick_controls2_tests tests/test_quick_controls2.cpp)
     target_link_libraries(nt_quick_controls2_tests PRIVATE Nt::Quick)

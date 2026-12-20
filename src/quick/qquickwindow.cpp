@@ -1,10 +1,12 @@
 // MIT License - see LICENSE
 #include "qquickwindow_p.h"
 
+#include "qquickitemlayer_p.h"
 #include "qsgpainternode_p.h"
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdebug.h>
+#include <QtCore/qmath.h>
 #include <QtGui/qbackingstore.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qopenglcontext.h>
@@ -159,29 +161,50 @@ QSGNode *QQuickWindowPrivate::syncItem(QQuickItem *item) {
         d->clipNode = nullptr;
     }
 
+    if (d->layer && d->layer->enabled()) {
+        // A layer: the item and its children as one image, drawn as it is or through the effect.
+        if (QQuickItem *effect = d->layer->effectItem()) {
+            effect->setSize(item->size());
+            if (QSGNode *node = syncItem(effect))
+                container->appendChildNode(node);
+        } else {
+            if (!d->layerNode) {
+                d->layerNode = new QtQuickPrivate::FunctionNode([item](QPainter *target) {
+                    QQuickItemLayer *layer = QQuickItemPrivate::get(item)->layer;
+                    const QRectF area = layer && !layer->sourceRect().isEmpty()
+                                            ? layer->sourceRect()
+                                            : QRectF(0, 0, item->width(), item->height());
+                    if (area.isEmpty())
+                        return;
+                    const qreal scale = QtQuickPrivate::deviceScale(target);
+                    QImage image(std::max(1, qCeil(area.width() * scale)), std::max(1, qCeil(area.height() * scale)),
+                                 QImage::Format_ARGB32_Premultiplied);
+                    image.fill(Qt::transparent);
+                    {
+                        QPainter p(&image);
+                        p.setRenderHint(QPainter::Antialiasing, true);
+                        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+                        p.scale(scale, scale);
+                        p.translate(-area.topLeft());
+                        QtQuickPrivate::paintItemTree(&p, item, true);
+                    }
+                    target->drawImage(area, image);
+                });
+                d->layerNode->setFlag(QSGNode::OwnedByParent, false);
+            }
+            container->appendChildNode(d->layerNode);
+        }
+        return d->itemNode;
+    }
+
     const QList<QQuickItem *> children = d->paintOrderChildItems();
     qsizetype i = 0;
     for (; i < children.size() && QQuickItemPrivate::get(children[i])->z < 0; ++i)
         if (QSGNode *node = syncItem(children[i]))
             container->appendChildNode(node);
 
-    if (d->flags.testFlag(QQuickItem::ItemHasContents)) {
-        if (d->dirtyContents || !d->paintNode) {
-            QQuickItem::UpdatePaintNodeData data;
-            data.transformNode = d->itemNode;
-            QSGNode *old = d->paintNode;
-            QSGNode *node = item->updatePaintNode(old, &data);
-            if (node != old)
-                delete old;
-            d->paintNode = node;
-            d->dirtyContents = false;
-        }
-        if (d->paintNode)
-            container->appendChildNode(d->paintNode);
-    } else if (d->paintNode) {
-        delete d->paintNode;
-        d->paintNode = nullptr;
-    }
+    if (QSGNode *paintNode = d->ensurePaintNode(d->itemNode))
+        container->appendChildNode(paintNode);
 
     for (; i < children.size(); ++i)
         if (QSGNode *node = syncItem(children[i]))

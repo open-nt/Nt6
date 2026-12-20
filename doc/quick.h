@@ -380,6 +380,59 @@
     \c enabled to \c false gives the properties back the values they had before the timeline changed them.
     There is no \c keyframeSource (keyframes read from a file) and no \c KeyframeGroup.resetDefaultValue().
 
+    \section1 Effects and layers
+
+    \c{import QtQuick.Effects} (\c Qt6::QuickEffects links Nt Quick) gives \c MultiEffect and
+    \c RectangularShadow. A \c MultiEffect draws its \c source item, usually hidden, with any of: brightness,
+    contrast, saturation and colorization; a blur (\c blurEnabled, \c blur, \c blurMax, \c blurMultiplier); a
+    shadow (\c shadowEnabled, its blur, opacity, color, offsets and scale); and a mask, the alpha of
+    \c maskSource, cut at \c maskThresholdMin and \c maskThresholdMax with soft edges by their spreads, or
+    inverted. With \c autoPaddingEnabled (the default) a blur or shadow may spread \c blurMax past the item on
+    every side, which \c itemRect reports; \c paddingRect sets the padding instead:
+
+    \code
+    import QtQuick
+    import QtQuick.Effects
+
+    Item {
+        Image { id: logo; source: "logo.png"; visible: false }
+        MultiEffect {
+            source: logo
+            anchors.fill: logo
+            shadowEnabled: true; shadowBlur: 0.6; shadowVerticalOffset: 4
+            saturation: -0.3
+        }
+        RectangularShadow {
+            anchors.fill: card
+            radius: card.radius; blur: 16; offset.y: 4; color: "#60000000"
+        }
+        Rectangle { id: card; x: 120; width: 100; height: 60; radius: 8 }
+    }
+    \endcode
+
+    \c RectangularShadow draws the blurred shadow of a rounded rectangle the size of the item, grown by
+    \c spread and moved by \c offset, a \c vector2d (\c{Qt.vector2d()}, \c{"x,y"}, or \c{offset.x} and
+    \c{offset.y}).
+
+    \c{layer.enabled: true} paints an item with its children as one image, so that its \c opacity fades the
+    whole group; \c{layer.effect} draws that image through an effect, which gets the item in the property that
+    \c{layer.samplerName} names, \c source by default:
+
+    \code
+    Rectangle {
+        width: 80; height: 80; radius: 12; color: "#43a047"
+        layer.enabled: true
+        layer.effect: MultiEffect { shadowEnabled: true; shadowBlur: 0.6; shadowVerticalOffset: 6 }
+    }
+    \endcode
+
+    The effects are computed on the CPU, with QPainter and a blur close to a Gaussian whose width follows what Qt
+    draws for the same settings; a result is kept while the source and the settings stay the same. A layer is an
+    image painted when the item is, so its texture settings (\c format, \c mipmap, \c samples,
+    \c textureSize, \c wrapMode, \c textureMirroring) change nothing. There are no \c ShaderEffect,
+    \c ShaderEffectSource or custom shaders: \c fragmentShader and \c vertexShader are empty, and the
+    \c material of \c RectangularShadow is not used.
+
     \section1 Quick in Widgets
 
     QQuickWidget, of Nt Quick Widgets (\c Nt::QuickWidgets, also \c Qt6::QuickWidgets), shows a document among
@@ -420,7 +473,7 @@
     \c SwipeDelegate, \c HeaderView, \c MonthGrid, \c DayOfWeekRow and \c WeekNumberColumn and the table and tree
     delegates, delegates of \c Menu and \c Tumbler (a tumbler shows the text of its entries), the \c handle and
     \c saveState() of \c SplitView, \c contentModel of \c Container, animated openings of drawers, swipe views and
-    tool tips, and action shortcuts bound to keys; \c LayoutMirroring; TextEdit and rich text; shader effects, layers, particles, shapes and
+    tool tips, and action shortcuts bound to keys; \c LayoutMirroring; TextEdit and rich text; shader effects (\c ShaderEffect, \c ShaderEffectSource), particles, shapes and
     \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded
     render loop and Vulkan, Metal or Direct3D; \c Image loading from the network; transitions animating
     the positioners' \c add, \c move and \c populate. The renderer does not batch geometry: it draws

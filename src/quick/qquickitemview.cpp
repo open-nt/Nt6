@@ -15,24 +15,6 @@
 #include <cmath>
 #include <utility>
 
-namespace {
-
-// The names of the properties an object declares with "required property": a view sets those of them that its
-// model has from the model, as Qt does.
-QStringList requiredProperties(QObject *object) {
-    QStringList names;
-    QtQmlPrivate::EngineData *data = QtQmlPrivate::EngineData::of(object);
-    QtQmlPrivate::ObjectData *od = data ? data->objects.value(object) : nullptr;
-    if (!od)
-        return names;
-    for (const QtQmlPrivate::DeclaredProperty &p : od->properties)
-        if (p.required)
-            names.append(p.name);
-    return names;
-}
-
-} // namespace
-
 // QQuickItemViewAttached
 
 QQuickItemViewAttached::QQuickItemViewAttached(QObject *parent) : QObject(parent) {}
@@ -381,16 +363,7 @@ void QQuickItemView::setEntry(FxItem *fx) {
     const QVariantMap props = entry(fx->index);
     for (auto it = props.cbegin(); it != props.cend(); ++it)
         fx->context->setContextProperty(it.key(), it.value());
-    const QStringList required = requiredProperties(fx->item);
-    QQmlComponent *delegate = effectiveDelegate();
-    if (required.isEmpty() || !delegate)
-        return;
-    QVariantMap values;
-    for (const QString &name : required)
-        if (props.contains(name))
-            values.insert(name, props.value(name));
-    if (!values.isEmpty())
-        delegate->setInitialProperties(fx->item, values);
+    QtQuickPrivate::setRequiredProperties(effectiveDelegate(), fx->item, props);
 }
 
 void QQuickItemView::refreshCount() {
@@ -451,15 +424,7 @@ QQuickItemView::FxItem *QQuickItemView::itemFor(int index, bool create) {
         return nullptr;
     }
     context->setParent(item);
-    const QStringList required = requiredProperties(item);
-    if (!required.isEmpty()) {
-        QVariantMap values;
-        for (const QString &name : required)
-            if (props.contains(name))
-                values.insert(name, props.value(name));
-        if (!values.isEmpty())
-            delegate->setInitialProperties(item, values);
-    }
+    QtQuickPrivate::setRequiredProperties(delegate, item, props);
     if (QQuickItemViewAttached *attached = attachedFor(item)) {
         attached->setView(this);
         attached->setIsCurrentItem(index == m_currentIndex);

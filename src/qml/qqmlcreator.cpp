@@ -763,8 +763,13 @@ QString Creator::defaultPropertyName(QObject *object) const {
 }
 
 bool Creator::takesComponent(QObject *object, const QString &name) const {
-    if (name.isEmpty())
+    if (name.isEmpty() || !object)
         return false;
+    // A property of a group: "layer.effect: MultiEffect {}".
+    if (const qsizetype dot = name.indexOf(u'.'); dot > 0) {
+        QObject *group = m_data->rt->unwrapQObject(m_data->readProperty(object, name.left(dot)));
+        return takesComponent(group, name.mid(dot + 1));
+    }
     if (ObjectData *d = m_data->objects.value(object); d && d->property(name))
         return d->property(name)->type == QLatin1String("Component");
     const QMetaObject *mo = object->metaObject();

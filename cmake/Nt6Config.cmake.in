@@ -137,7 +137,7 @@ foreach(module IN LISTS _nt_modules)
 endforeach()
 # Qt modules whose types are part of Nt Qml.
 if(TARGET Nt6::Qml)
-    foreach(_nt_part QmlCore QmlWorkerScript QmlXmlListModel)
+    foreach(_nt_part QmlCore QmlWorkerScript QmlXmlListModel QmlNetwork)
         if(NOT TARGET Qt6::${_nt_part})
             add_library(Qt6::${_nt_part} ALIAS Nt6::Qml)
         endif()

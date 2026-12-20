@@ -5,6 +5,7 @@
 
 #include "qqmltypes_p.h"
 #include "qqmlcoretypes_p.h"
+#include "qqmlnetwork_p.h"
 #include "qqmlworkerscript_p.h"
 #include "qqmlxmllistmodel_p.h"
 
@@ -57,6 +58,7 @@ TypeRegistry &TypeRegistry::instance() {
         r->add(worker);
         registerCoreModule(r);
         registerXmlListModelModule(r);
+        registerNetworkModule(r);
         return r;
     }();
     return *registry;

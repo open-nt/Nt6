@@ -182,6 +182,10 @@ public:
     QStringList importPaths;
     QUrl baseUrl;
     bool outputWarnings = true;
+    // The network access of QML (XMLHttpRequest, documents on the network): made by the factory, or a plain
+    // QNetworkAccessManager, the first time it is needed.
+    QQmlNetworkAccessManagerFactory *networkFactory = nullptr;
+    QNetworkAccessManager *networkManager = nullptr;
     QHash<QString, std::shared_ptr<const ProgramData>> documents; // parsed documents, by URL
 
     // Objects made by QML, and what they have in QML.

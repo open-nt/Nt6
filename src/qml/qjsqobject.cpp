@@ -207,6 +207,17 @@ bool QObjectWrapper::getOwn(Runtime &runtime, const QString &name, const Value &
                 return true;
             }
         }
+        // An enumeration by its name, for the scoped form: Singleton.Enum.Key.
+        for (int i = 0; i < mo->enumeratorCount(); ++i) {
+            const QMetaEnum e = mo->enumerator(i);
+            if (enumKey != e.name())
+                continue;
+            Object *keys = runtime.newObject();
+            for (int k = 0; k < e.keyCount(); ++k)
+                keys->setOwn(QString::fromLatin1(e.key(k)), Value::number(e.value(k)));
+            *out = Value::object(keys);
+            return true;
+        }
         return false;
     }
     QPointer<QObject> guard = o;

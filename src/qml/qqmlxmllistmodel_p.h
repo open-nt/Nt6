@@ -13,6 +13,8 @@
 #include <QtQml/qqmllist.h>
 #include <QtQml/qqmlparserstatus.h>
 
+class QNetworkReply;
+
 class QTimer;
 
 // XmlListModelRole: the value of each row from an element below the row's element, or from an attribute.
@@ -104,6 +106,8 @@ private:
 
     void scheduleLoad();
     void load();
+    void fetch(const QUrl &url);
+    void parseDocument(const QString &text);
     void setStatus(Status status, const QString &error = QString());
 
     QUrl m_source;
@@ -117,6 +121,7 @@ private:
     QString m_errorString;
     bool m_complete = false;
     QTimer *m_loadTimer = nullptr;
+    QPointer<QNetworkReply> m_reply; // a source on the network being read
 };
 
 namespace QtQmlPrivate {

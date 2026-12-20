@@ -180,6 +180,7 @@ Known limits: `QDataStream` has no 64-bit container sizes; `QDir` name filters a
 | `QNetworkDatagram` | data, sender, destination, `makeReply` |
 | `QHostInfo` | blocking `fromName`, asynchronous `lookupHost` (functor, with optional context object), `abortHostLookup`, local host and domain names |
 | `QNetworkInterface`, `QNetworkAddressEntry` | list interfaces, flags, type, MTU, hardware address, addresses, netmask, broadcast (Linux) |
+| `QNetworkInformation` | reachability and transport medium from the kernel's routing tables, with changes from its routing netlink socket (Linux, backend `netlink`); no captive portal or metered detection |
 | `QSslSocket`, `QSslServer`, `QSslConfiguration`, `QSslCertificate`, `QSslKey`, `QSslCipher`, `QSslError` | TLS with the system's OpenSSL (built when OpenSSL 1.1.1 or newer is found, `-DNT_USE_OPENSSL=OFF` to leave it out), or with Mbed TLS 4 on Zephyr (`CONFIG_NT_TLS`); `https:` in `QNetworkAccessManager`; the ciphers of a connection restricted with `setCiphers()`, and key exchange groups and other OpenSSL settings with `setBackendConfigurationOption()`, where a restriction that cannot be applied fails the handshake |
 | `QLocalSocket`, `QLocalServer` | Unix domain sockets: event-driven and `waitFor*` APIs, access options, stale-socket recovery |
 | `QHttpHeaders` | ordered, case-insensitive header fields; names and values are validated, so CR/LF cannot be injected |
@@ -804,8 +805,8 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Protobuf | Nt Protobuf | ✔ (`QProtobufMessage`, `QProtobufSerializer` (binary, byte-compatible with `protoc`, unknown fields kept), `QProtobufJsonSerializer` (proto3 JSON mapping), the `QtProtobuf` scalar types, and `ntprotobufgen` with `qt_add_protobuf()` generating Qt-style message classes from proto2 and proto3 files without needing `protoc`: nested types, enums, repeated, packed, maps, oneof, optional, imports; the well-known types built in (`Nt Protobuf Well-Known Types`: `Timestamp`, `Duration`, `QtProtobuf::Any`, `Struct`/`Value`, `FieldMask`, wrappers, with their JSON forms), `property()` on every field and `QProtobufRepeatedIterator`; no QML yet (gRPC is Nt GRPC). Guide: [Using Nt Protobuf](https://open-nt.github.io/Nt6/nt-protobuf.html)) |
 | Qt Qml Compiler | Nt Qml Compiler |  |
 | Qt Qml Design Support | Nt Qml Design Support |  |
-| Qt Qml Network | Nt Qml Network |  |
-| Qt Qml XmlListModel | Nt Qml XmlListModel | ✔ (part of Nt Qml: `XmlListModel`, `XmlListModelRole`; local files, resources and text, no network sources) |
+| Qt Qml Network | Nt Qml Network | ✔ (part of Nt Qml, also `Qt6::QmlNetwork`: `XMLHttpRequest`, `QQmlNetworkAccessManagerFactory` and `QQmlEngine::networkAccessManager()`, documents and `XmlListModel` sources at http(s) URLs, and the `NetworkInformation` singleton of `import QtNetwork`; documents are fetched synchronously, no `responseXML` or binary responses) |
+| Qt Qml XmlListModel | Nt Qml XmlListModel | ✔ (part of Nt Qml: `XmlListModel`, `XmlListModelRole`; local files, resources, http(s) URLs and text) |
 | Qt Quick 3D | Nt Quick 3D |  |
 | Qt Quick 3D Physics | Nt Quick 3D Physics |  |
 | Qt Quick Effects | Nt Quick Effects |  |

@@ -391,8 +391,15 @@ public:
             const QMetaObject *mo = t.cpp->metaObject;
             for (int i = 0; i < mo->enumeratorCount(); ++i) {
                 const QMetaEnum e = mo->enumerator(i);
-                for (int k = 0; k < e.keyCount(); ++k)
+                // Type.Key, and the scoped form Type.Enum.Key.
+                Object *scoped = rt.newObject();
+                for (int k = 0; k < e.keyCount(); ++k) {
                     o->setOwn(QString::fromLatin1(e.key(k)), Value::number(e.value(k)));
+                    scoped->setOwn(QString::fromLatin1(e.key(k)), Value::number(e.value(k)));
+                }
+                const QString enumName = QString::fromLatin1(e.name());
+                if (!o->ownProperty(enumName))
+                    o->setOwn(enumName, Value::object(scoped));
             }
             v = Value::object(o);
             found = true;

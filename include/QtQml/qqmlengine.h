@@ -11,6 +11,8 @@
 
 class QQmlContext;
 class QQmlComponent;
+class QQmlNetworkAccessManagerFactory;
+class QNetworkAccessManager;
 
 class QQmlEngine : public QJSEngine {
     Q_OBJECT
@@ -37,6 +39,10 @@ public:
 
     QString offlineStoragePath() const;
     void setOfflineStoragePath(const QString &dir);
+
+    void setNetworkAccessManagerFactory(QQmlNetworkAccessManagerFactory *factory);
+    QQmlNetworkAccessManagerFactory *networkAccessManagerFactory() const;
+    QNetworkAccessManager *networkAccessManager() const;
 
     template <typename T> T singletonInstance(const QString &moduleName, const QString &typeName) {
         return qobject_cast<T>(singleton(moduleName, typeName));

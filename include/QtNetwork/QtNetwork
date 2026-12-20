@@ -9,6 +9,7 @@
 #include "qhostinfo.h"
 #include "qlocalserver.h"
 #include "qlocalsocket.h"
+#include "qnetworkinformation.h"
 #include "qnetworkinterface.h"
 #include "qnetworkaccessmanager.h"
 #include "qnetworkreply.h"

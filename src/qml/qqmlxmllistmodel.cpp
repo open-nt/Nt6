@@ -7,6 +7,9 @@
 #include <QtCore/qfile.h>
 #include <QtCore/qtimer.h>
 #include <QtCore/qxmlstream.h>
+#include <QtNetwork/qnetworkaccessmanager.h>
+#include <QtNetwork/qnetworkreply.h>
+#include <QtNetwork/qnetworkrequest.h>
 #include <QtQml/qqmlcontext.h>
 #include <QtQml/qqml.h>
 
@@ -79,7 +82,13 @@ void QQmlXmlListModelRole::setAttributeName(const QString &name) {
 
 QQmlXmlListModel::QQmlXmlListModel(QObject *parent) : QAbstractListModel(parent) {}
 
-QQmlXmlListModel::~QQmlXmlListModel() = default;
+QQmlXmlListModel::~QQmlXmlListModel() {
+    if (m_reply) {
+        disconnect(m_reply, nullptr, this, nullptr);
+        m_reply->abort();
+        m_reply->deleteLater();
+    }
+}
 
 void QQmlXmlListModel::setSource(const QUrl &source) {
     if (m_source == source)
@@ -214,9 +223,13 @@ void QQmlXmlListModel::load() {
             path = url.toLocalFile();
         else if (url.scheme() == QLatin1String("qrc"))
             path = QLatin1Char(':') + url.path();
+        if (path.isEmpty() && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https"))) {
+            fetch(url);
+            return;
+        }
         if (path.isEmpty()) {
-            setStatus(Error,
-                      QStringLiteral("cannot read %1: only local files and resources are read").arg(url.toString()));
+            setStatus(Error, QStringLiteral("cannot read %1: only local files, resources and http(s) URLs are read")
+                                 .arg(url.toString()));
             return;
         }
         QFile file(path);
@@ -227,7 +240,44 @@ void QQmlXmlListModel::load() {
         setStatus(Loading);
         text = QString::fromUtf8(file.readAll());
     }
+    parseDocument(text);
+}
 
+void QQmlXmlListModel::fetch(const QUrl &url) {
+    if (m_reply) {
+        disconnect(m_reply, nullptr, this, nullptr);
+        m_reply->abort();
+        m_reply->deleteLater();
+    }
+    QQmlEngine *engine = qmlEngine(this);
+    if (!engine) {
+        setStatus(Error, QStringLiteral("cannot read %1: the model has no engine").arg(url.toString()));
+        return;
+    }
+    m_progress = 0;
+    emit progressChanged(m_progress);
+    setStatus(Loading);
+    QNetworkReply *reply = engine->networkAccessManager()->get(QNetworkRequest(url));
+    m_reply = reply;
+    connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64 total) {
+        if (total > 0) {
+            m_progress = static_cast<qreal>(received) / static_cast<qreal>(total);
+            emit progressChanged(m_progress);
+        }
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
+        m_reply = nullptr;
+        reply->deleteLater();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 0 || status >= 400) {
+            setStatus(Error, QStringLiteral("cannot read %1: %2").arg(url.toString(), reply->errorString()));
+            return;
+        }
+        parseDocument(QString::fromUtf8(reply->readAll()));
+    });
+}
+
+void QQmlXmlListModel::parseDocument(const QString &text) {
     QStringList names;
     for (const QPointer<QQmlXmlListModelRole> &role : std::as_const(m_roles)) {
         if (role)

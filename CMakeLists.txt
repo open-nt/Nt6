@@ -445,6 +445,7 @@ add_library(NtNetwork
     src/network/qhttp2connection.cpp
     src/network/qhttpheaders.cpp
     src/network/qnetworkaccessmanager.cpp
+    src/network/qnetworkinformation.cpp
     src/network/qnetworkinterface.cpp
     src/network/qtcpserver.cpp
     src/network/qudpsocket.cpp
@@ -2161,6 +2162,7 @@ add_library(NtQml
     src/qml/qqmlcoretypes.cpp
     src/qml/qqmlcreator.cpp
     src/qml/qqmlengine.cpp
+    src/qml/qqmlnetwork.cpp
     src/qml/qqmlproperty.cpp
     src/qml/qqmltypes.cpp
     src/qml/qqmlworkerscript.cpp
@@ -2171,6 +2173,7 @@ add_library(Qt6::Qml ALIAS NtQml)
 add_library(Qt6::QmlCore ALIAS NtQml)
 add_library(Qt6::QmlWorkerScript ALIAS NtQml)
 add_library(Qt6::QmlXmlListModel ALIAS NtQml)
+add_library(Qt6::QmlNetwork ALIAS NtQml)
 target_include_directories(NtQml
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQml>
@@ -2178,7 +2181,7 @@ target_include_directories(NtQml
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
 )
-target_link_libraries(NtQml PUBLIC NtCore)
+target_link_libraries(NtQml PUBLIC NtCore NtNetwork)
 nt_set_compile_options(NtQml)
 
 # Nt Quick: QQuickItem, QQuickWindow and QQuickView, a scene graph drawn with OpenGL or in software, and the
@@ -3612,6 +3615,13 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_http2_tests COMMAND nt_http2_tests)
     nt_set_compile_options(nt_http2_tests)
 
+    # QNetworkInformation: the state worked out from routing tables (src/network, private), and the live backend.
+    add_executable(nt_networkinformation_tests tests/test_networkinformation.cpp)
+    target_include_directories(nt_networkinformation_tests PRIVATE src/network)
+    target_link_libraries(nt_networkinformation_tests PRIVATE Nt::Network)
+    add_test(NAME nt_networkinformation_tests COMMAND nt_networkinformation_tests)
+    nt_set_compile_options(nt_networkinformation_tests)
+
     add_executable(nt_sql_tests tests/test_sql.cpp)
     target_link_libraries(nt_sql_tests PRIVATE Nt::Sql)
     add_test(NAME nt_sql_tests COMMAND nt_sql_tests)
@@ -4443,6 +4453,13 @@ nt_set_compile_options(nt_glassstyle_tests)
     nt_enable_automoc(nt_qml_tests)
     add_test(NAME nt_qml_tests COMMAND nt_qml_tests)
     nt_set_compile_options(nt_qml_tests)
+
+    # Qml Network: XMLHttpRequest against a server on 127.0.0.1, the network access manager factory and
+    # NetworkInformation.
+    add_executable(nt_qmlnetwork_tests tests/test_qml_network.cpp)
+    target_link_libraries(nt_qmlnetwork_tests PRIVATE Nt::Qml)
+    add_test(NAME nt_qmlnetwork_tests COMMAND nt_qmlnetwork_tests)
+    nt_set_compile_options(nt_qmlnetwork_tests)
 
     # Nt FM: patches, the synthesiser rendered offline, the real-time command path and a fake output.
     add_executable(nt_fm_tests tests/test_fm.cpp)

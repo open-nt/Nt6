@@ -3,7 +3,8 @@
 
 // The seam between the TLS classes of Nt Network and the library that does the work. QSslCertificate, QSslKey,
 // QSslConfiguration and QSslSocket are written against these functions; qtlsbackend_openssl.cpp implements them
-// with OpenSSL and qtlsbackend_mbedtls.cpp with Mbed TLS. Exactly one of the two is built.
+// with OpenSSL and qtlsbackend_mbedtls.cpp with Mbed TLS. Exactly one of the two is built. QDtls uses the same
+// sessions in datagram mode (SessionSetup::datagram).
 
 #include <QtCore/qbytearray.h>
 #include <QtCore/qdatetime.h>
@@ -79,7 +80,22 @@ struct SessionSetup {
     QList<QSslCipher> ciphers;
     QList<QByteArray> nextProtocols;
     QMap<QByteArray, QVariant> backendOptions;
+
+    // DTLS: the session reads and writes whole datagrams. `protocol` is then one of the DTLS versions, or
+    // SecureProtocols or AnyProtocol for DTLS 1.2 and newer.
+    bool datagram = false;
+    int mtu = 0; // the largest datagram that the session writes; 0 for the default of QDtls
+    // Of a server: a ClientHello that has no valid cookie is answered with a HelloVerifyRequest, as RFC 6347
+    // describes, and the handshake starts only with one that has. The cookie is dtlsCookie() of these three.
+    bool cookieExchange = false;
+    QByteArray cookieSecret;
+    int cookieHash = 0;     // a QCryptographicHash::Algorithm
+    QByteArray transportId; // the address and port of the client, as QtPrivate::Dtls::transportId() writes them
 };
+
+// The cookie that a DTLS server sends to the client at `transportId` (qdtls.cpp). QDtlsClientVerifier and a
+// server-side session compute the same one, so a client that one of them verified passes the other.
+QByteArray dtlsCookie(const QByteArray &secret, int hash, const QByteArray &transportId);
 
 // One TLS connection. It never touches the network: QSslSocket hands it what arrived with feed() and sends what
 // takeOutput() returns.
@@ -115,6 +131,19 @@ public:
     virtual QSslCipher cipher() const = 0;
     virtual QSsl::SslProtocol protocol() const = 0;
     virtual QByteArray nextProtocol() const = 0;
+
+    // DTLS only. feed() then takes one datagram, and these give what is to be sent, one datagram per element.
+    virtual QList<QByteArray> takeDatagrams() {
+        const QByteArray out = takeOutput();
+        return out.isEmpty() ? QList<QByteArray>() : QList<QByteArray>{out};
+    }
+    // Milliseconds until the last flight of the handshake should be sent again, or -1 if nothing waits.
+    virtual qint64 retransmitTimeout() const { return -1; }
+    // Sends the last flight of the handshake again. Returns Again, or Failed when too many have been lost.
+    virtual Status handleTimeout(QString *error) {
+        (void)error;
+        return Again;
+    }
 };
 
 // Creates a connection that is ready for handshake(). On failure returns null and sets `error` and `text`.

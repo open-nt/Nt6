@@ -732,10 +732,11 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
 
     int minimum = setup.datagram ? DTLS1_2_VERSION : TLS1_2_VERSION, maximum = 0;
     if (setup.datagram) {
+        // DTLS 1.2 is the newest version: DTLS 1.3, which OpenSSL 4 offers, exchanges cookies in another way than
+        // QDtlsClientVerifier, and its ClientHello can take more than one datagram, which DTLSv1_listen() refuses.
+        maximum = DTLS1_2_VERSION;
         switch (setup.protocol) {
         case QSsl::DtlsV1_2:
-            maximum = DTLS1_2_VERSION;
-            break;
         case QSsl::DtlsV1_2OrLater:
         case QSsl::SecureProtocols:
         case QSsl::AnyProtocol:

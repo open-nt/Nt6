@@ -331,6 +331,8 @@ static void testHandshake() {
     CHECK(waitFor(
         [&] { return client.dtls.isConnectionEncrypted() && server.dtls && server.dtls->isConnectionEncrypted(); }));
     CHECK(server.helloVerifyRequests == 1);
+    if (!server.dtls)
+        return;
     CHECK(client.dtls.handshakeState() == QDtls::HandshakeComplete);
     CHECK(client.dtls.dtlsError() == QDtlsError::NoError);
     CHECK(client.dtls.peerVerificationErrors().isEmpty());

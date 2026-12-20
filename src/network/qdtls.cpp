@@ -364,7 +364,7 @@ struct QDtls::Private {
 
     \differences
     Only certificates are supported: there is no \c pskRequired() signal and no pre-shared keys. Only DTLS 1.2 is
-    supported, with OpenSSL; Nt on Zephyr, whose TLS is Mbed TLS, has no QDtls yet. mtuHint() is the largest
+    supported, with OpenSSL, so QSsl::DtlsV1_2OrLater gives DTLS 1.2 also with OpenSSL 4, which has DTLS 1.3; Nt on Zephyr, whose TLS is Mbed TLS, has no QDtls yet. mtuHint() is the largest
     datagram that the handshake writes, and \c 0 stands for 1200 bytes. Datagrams are sent with
     QUdpSocket::writeDatagram() to the address of setPeer() also when the socket is connected. dtlsConfiguration()
     has the peer's certificates, cipher and protocol once the handshake has finished.

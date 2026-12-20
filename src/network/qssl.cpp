@@ -116,7 +116,8 @@ QSslConfiguration *g_defaultDtls = nullptr; // set by setDefaultDtlsConfiguratio
     \value TlsV1_3 TLS 1.3 only.
     \value TlsV1_3OrLater TLS 1.3 or newer.
     \value DtlsV1_2 DTLS 1.2 only, for QDtls.
-    \value DtlsV1_2OrLater DTLS 1.2 or newer, for QDtls. The default of QSslConfiguration::defaultDtlsConfiguration().
+    \value DtlsV1_2OrLater DTLS 1.2 or newer, for QDtls, which offers DTLS 1.2 only so far. The default of
+        QSslConfiguration::defaultDtlsConfiguration().
     \value UnknownProtocol The version is not known.
 */
 

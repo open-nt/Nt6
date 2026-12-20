@@ -22,6 +22,7 @@
 #include "qquickrepeater_p.h"
 #include "qquickstate_p.h"
 #include "qquicktext_p.h"
+#include "qquickvaluetypes_p.h"
 #include "qquickwindowmodule_p.h"
 
 #include <QtCore/qeasingcurve.h>
@@ -383,6 +384,7 @@ void setVisualParent(QObject *object, QObject *parent) {
 
 struct Installer {
     Installer() {
+        QtQuickPrivate::registerVectorValueTypeWriters();
         QtQmlPrivate::registerValueTypeWriter(QMetaType::QFont,
                                               [](Runtime *rt, QVariant *value, const QString &field, const Value &v) {
                                                   QFont font = value->value<QFont>();
@@ -407,6 +409,7 @@ struct Installer {
             (void)registered;
             installValueHooks(data->rt);
             installQtHelpers(data->rt);
+            QtQuickPrivate::installVectorValueTypes(data->rt);
             data->setVisualParent = setVisualParent;
         });
     }

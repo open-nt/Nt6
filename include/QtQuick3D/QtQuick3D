@@ -1,0 +1,5 @@
+#include <QtQuick/QtQuick>
+#include "qquick3d.h"
+#include "qquick3dgeometry.h"
+#include "qquick3dobject.h"
+#include "qquick3dtexturedata.h"

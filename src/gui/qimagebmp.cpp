@@ -12,9 +12,6 @@ namespace {
 constexpr quint32 kBiRgb = 0;
 constexpr quint32 kBiBitfields = 3;
 
-quint32 le16(const uchar *p) { return static_cast<quint32>(p[0]) | (static_cast<quint32>(p[1]) << 8); }
-quint32 le32(const uchar *p) { return le16(p) | (le16(p + 2) << 16); }
-
 void putLe16(QByteArray *out, quint32 v) {
     const char bytes[2] = {static_cast<char>(v), static_cast<char>(v >> 8)};
     out->append(bytes, 2);

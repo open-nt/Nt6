@@ -1241,13 +1241,24 @@ add_library(NtGui
     src/gui/qicon.cpp
     src/gui/qimage.cpp
     src/gui/qimagebmp.cpp
+    src/gui/qimagegif.cpp
+    src/gui/qimageicns.cpp
+    src/gui/qimageico.cpp
     src/gui/qimageio.cpp
     src/gui/qimagejpeg.cpp
     src/gui/qimagepng.cpp
+    src/gui/qimagepnm.cpp
+    src/gui/qimagetga.cpp
+    src/gui/qimagetiff.cpp
+    src/gui/qimagewbmp.cpp
+    src/gui/qimagewebp.cpp
+    src/gui/qimagexbm.cpp
+    src/gui/qimagexpm.cpp
     src/gui/qimagereader.cpp
     src/gui/qimagewriter.cpp
     src/gui/qkeysequence.cpp
     src/gui/qmatrix4x4.cpp
+    src/gui/qmovie.cpp
     src/gui/qoffscreensurface.cpp
     src/gui/qopenglcontext.cpp
     src/gui/qopenglextrafunctions.cpp
@@ -1513,6 +1524,22 @@ endif()
 if(NT_HAVE_ZLIB)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_ZLIB)
     target_link_libraries(NtGui PRIVATE ZLIB::ZLIB)
+endif()
+
+# WebP images are read and written with libwebp, loaded when first needed (dlopen), so programs do not link it: only
+# its headers are needed to build.
+option(NT_USE_WEBP "Read and write WebP images in Nt GUI with the system's libwebp, loaded at run time" ON)
+set(NT_HAVE_WEBP OFF)
+if(NT_USE_WEBP AND NOT WIN32 AND NOT NT_ANDROID AND NOT NT_WASM AND NOT NT_ZEPHYR)
+    find_path(NT_WEBP_INCLUDE_DIR NAMES webp/decode.h webp/demux.h webp/encode.h)
+    if(NT_WEBP_INCLUDE_DIR AND EXISTS "${NT_WEBP_INCLUDE_DIR}/webp/demux.h")
+        set(NT_HAVE_WEBP ON)
+        target_compile_definitions(NtGui PRIVATE NT_HAVE_WEBP)
+        target_include_directories(NtGui SYSTEM PRIVATE ${NT_WEBP_INCLUDE_DIR})
+        target_link_libraries(NtGui PRIVATE ${CMAKE_DL_LIBS})
+    else()
+        message(STATUS "The libwebp headers were not found: building Nt GUI without WebP images")
+    endif()
 endif()
 
 # The ssd1322 platform shows the windows on an SSD1322 OLED panel over SPI, through Nt GPIO. It
@@ -3972,6 +3999,24 @@ if(NT_BUILD_TESTS)
     endif()
     add_test(NAME nt_gui_tests COMMAND nt_gui_tests)
     set_tests_properties(nt_gui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # The image file formats: each codec against files made by an independent encoder, and QImageReader/Writer.
+    add_executable(nt_imageformats_tests
+        tests/test_imageformats.cpp
+        tests/imageformats/test_gif_ico.cpp
+        tests/imageformats/test_simple.cpp
+        tests/imageformats/test_tiff_icns.cpp
+    )
+    target_include_directories(nt_imageformats_tests PRIVATE src/gui tests/imageformats)
+    target_link_libraries(nt_imageformats_tests PRIVATE Nt::Widgets)
+    foreach(feature ZLIB JPEG WEBP)
+        if(NT_HAVE_${feature})
+            target_compile_definitions(nt_imageformats_tests PRIVATE NT_HAVE_${feature})
+        endif()
+    endforeach()
+    add_test(NAME nt_imageformats_tests COMMAND nt_imageformats_tests)
+    set_tests_properties(nt_imageformats_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_imageformats_tests)
     nt_set_compile_options(nt_gui_tests)
 
     # The ssd1322 platform, with the SPI and GPIO backends of Nt GPIO replaced by fakes.

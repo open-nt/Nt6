@@ -19,11 +19,6 @@ namespace {
 
 constexpr uchar kSignature[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
 
-quint32 be32(const uchar *p) {
-    return (static_cast<quint32>(p[0]) << 24) | (static_cast<quint32>(p[1]) << 16) | (static_cast<quint32>(p[2]) << 8) |
-           static_cast<quint32>(p[3]);
-}
-
 void putBe32(QByteArray *out, quint32 v) {
     const char bytes[4] = {static_cast<char>(v >> 24), static_cast<char>(v >> 16), static_cast<char>(v >> 8),
                            static_cast<char>(v)};

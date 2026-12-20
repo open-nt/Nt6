@@ -31,8 +31,8 @@
     Pixmaps share their data: copying one is cheap, and it is copied when one of the copies is painted on.
 
     \differences
-    A pixmap is a QImage in memory, not a resource of the window system. Files load and save through QImage, so they
-    are PNG, BMP, JPEG and (when the program links Nt SVG) SVG, and the format is found from the contents of the file. There is no
+    A pixmap is a QImage in memory, not a resource of the window system. Files load and save through QImage, in the
+    formats QImage::load() lists, and the format is found from the contents of the file. There is no
     \c transformed(), \c mask(), \c QPixmapCache or device pixel ratio.
     \enddifferences
 
@@ -336,7 +336,7 @@ bool QPixmap::convertFromImage(const QImage &image) {
 
 /*!
     Loads the image file \a fileName and returns \c true if it succeeded; otherwise returns \c false and leaves the
-    pixmap null. The \a format is ignored, as in QImage::load().
+    pixmap null. The \a format names the format of a file without a signature, as in QImage::load().
 
     \sa QImage::load(), save()
 */
@@ -351,7 +351,8 @@ bool QPixmap::load(const QString &fileName, const char *format) {
 }
 
 /*!
-    Loads the pixmap from the \a len bytes at \a data and returns \c true if it succeeded. The \a format is ignored.
+    Loads the pixmap from the \a len bytes at \a data and returns \c true if it succeeded. The \a format names the
+    format of data without a signature.
 
     \sa QImage::loadFromData()
 */

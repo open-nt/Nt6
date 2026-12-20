@@ -37,6 +37,13 @@ public:
     bool autoTransform() const;
 
     bool canRead() const;
+    bool supportsAnimation() const;
+    int imageCount() const;
+    int currentImageNumber() const;
+    bool jumpToNextImage();
+    bool jumpToImage(int imageNumber);
+    int loopCount() const;
+    int nextImageDelay() const;
     QImage read();
     bool read(QImage *image);
 
@@ -46,6 +53,7 @@ public:
     static QByteArray imageFormat(const QString &fileName);
     static QByteArray imageFormat(QIODevice *device);
     static QList<QByteArray> supportedImageFormats();
+    static QList<QByteArray> supportedMimeTypes();
 
 private:
     struct Data;

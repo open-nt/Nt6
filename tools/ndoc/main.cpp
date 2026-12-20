@@ -1058,6 +1058,8 @@ private:
                 ++i;
                 if (T(i) == "(")
                     i = matchParen(i) + 1;
+                else
+                    carried = doc; // a bare marker such as Q_INVOKABLE: the comment is the declaration's after it
                 continue;
             }
             std::string tmpl;

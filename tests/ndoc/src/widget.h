@@ -130,6 +130,11 @@ public:
     */
     void afterLiterals();
 
+    /*!
+        Is marked invocable before its declaration, and keeps this comment.
+    */
+    Q_INVOKABLE virtual int invocable() const = 0;
+
     int notDocumented() const;
 
 public slots:

@@ -9,6 +9,7 @@
 #include <QtCore/qtemporarydir.h>
 #include <QtCore/qtimer.h>
 #include <QtGui/qevent.h>
+#include <QtGui/qfontdatabase.h>
 #include <QtGui/qguiapplication.h>
 #include <QtQml/QtQml>
 #include <QtQuick/qquickitem.h>
@@ -250,7 +251,11 @@ Item {
     CHECK(dialog != nullptr);
     if (!dialog)
         return;
-    CHECK(!prop(dialog, "ntFamilies").toStringList().isEmpty());
+    // The container of check.sh has no fonts, so the list of families can be empty there.
+    if (!QFontDatabase::families().isEmpty())
+        CHECK(!prop(dialog, "ntFamilies").toStringList().isEmpty());
+    else
+        std::puts("SKIP: no fonts for the families of FontDialog");
     QMetaObject::invokeMethod(dialog, "open");
     wait(10);
     QQuickItem *size = uiItem(dialog, "size");

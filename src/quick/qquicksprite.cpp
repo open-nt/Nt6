@@ -655,8 +655,8 @@ void QQuickAnimatedSprite::tick(qint64 msecs) {
     emit currentFrameChanged(m_currentFrame);
 }
 
-QSGNode *QQuickAnimatedSprite::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
-    delete oldNode;
+QSGNode *QQuickAnimatedSprite::updatePaintNode(QSGNode *, UpdatePaintNodeData *) {
+    // A new node each time: the window deletes the old one when a different node comes back.
     const int count = frameCount();
     const int next = ((m_currentFrame + (reverse() ? -1 : 1)) % count + count) % count;
     const qreal blend = m_interpolate && m_running ? m_progress : 0;
@@ -786,8 +786,8 @@ void QQuickSpriteSequence::tick(qint64 msecs) {
     }
 }
 
-QSGNode *QQuickSpriteSequence::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
-    delete oldNode;
+QSGNode *QQuickSpriteSequence::updatePaintNode(QSGNode *, UpdatePaintNodeData *) {
+    // A new node each time: the window deletes the old one when a different node comes back.
     if (m_current < 0)
         return nullptr;
     QQuickSprite *s = m_sprites.at(m_current);

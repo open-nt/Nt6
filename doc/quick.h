@@ -509,6 +509,82 @@
     frames of an \c ImageParticle, and \c Turbulence draws its flow from the noise of its own, so the paths differ
     from Qt's though the strength is about the same.
 
+    \section1 Graphs
+
+    \c{import QtGraphs} (\c Qt6::Graphs links Nt Quick) gives the 2D graphs of Qt Graphs: a \c GraphsView with
+    its axes, its series and a \c GraphsTheme. Series declared in the view join it; points, bar sets and slices
+    declared in a series join the series:
+
+    \code
+    import QtQuick
+    import QtGraphs
+
+    GraphsView {
+        width: 400; height: 300
+        theme: GraphsTheme { colorScheme: GraphsTheme.ColorScheme.Dark; theme: GraphsTheme.Theme.BlueSeries }
+        axisX: ValueAxis { max: 4; titleText: "Time (s)" }
+        axisY: ValueAxis { max: 8; subTickCount: 1 }
+        LineSeries {
+            XYPoint { x: 0; y: 1 } XYPoint { x: 1; y: 3 } XYPoint { x: 2; y: 2 } XYPoint { x: 4; y: 7 }
+        }
+        ScatterSeries { id: samples; selectable: true }
+        Component.onCompleted: samples.append([Qt.point(1, 5), Qt.point(3, 4)])
+    }
+    \endcode
+
+    \table
+    \header \li Types \li Notes
+    \row \li \c GraphsView
+         \li \c axisX, \c axisY, \c theme, the margins, \c plotArea, \c orientation (\c Qt.Horizontal turns bars
+             on their side, with the values along the top and the categories down the right), \c clipPlotArea,
+             \c panStyle (\c Drag), \c zoomStyle (\c Center, with the wheel), \c zoomAreaEnabled with
+             \c zoomAreaDelegate, \c addSeries(), \c insertSeries(), \c removeSeries() and \c hasSeries()
+    \row \li \c GraphsTheme, \c GraphsLine
+         \li \c colorScheme (\c Automatic follows the desktop), \c theme (\c QtGreen, \c QtGreenNeon,
+             \c MixSeries, \c OrangeSeries, \c YellowSeries, \c BlueSeries, \c PurpleSeries, \c GreySeries,
+             \c UserDefined), the colours and visibility of the background, the plot area, the grid and the
+             labels, \c seriesColors, \c borderColors, \c borderWidth, the fonts, and \c grid, \c axisX and
+             \c axisY with their main and sub colours and widths
+    \row \li \c ValueAxis, \c BarCategoryAxis, \c DateTimeAxis
+         \li \c min, \c max, \c tickInterval (automatic: a round tenth of the range), \c tickAnchor,
+             \c subTickCount, \c labelFormat (one printf-style conversion), \c labelDecimals, \c pan, \c zoom;
+             the categories of a \c BarCategoryAxis with \c append(), \c insert(), \c remove(), \c replace()
+             and \c clear(); dates in UTC with \c labelFormat, and \c tickInterval as the number of parts;
+             with the properties of \c AbstractAxis: \c visible, \c lineVisible, \c labelsVisible,
+             \c labelsAngle, \c labelDelegate, \c gridVisible, \c subGridVisible, \c color, \c subColor, the
+             title, \c alignment and \c textElideMode
+    \row \li \c LineSeries, \c SplineSeries, \c ScatterSeries, \c XYPoint
+         \li \c color, \c width, \c capStyle, \c selectedColor, \c pointDelegate (with \c pointColor,
+             \c pointSelected, \c pointValueX, \c pointValueY, \c pointIndex and the others), \c draggable, the
+             selection of points, and \c append(), \c insert(), \c replace(), \c remove(), \c removeMultiple(),
+             \c take(), \c find(), \c at() and \c clear() with points, numbers or lists of points
+    \row \li \c AreaSeries
+         \li the area between \c upperSeries and \c lowerSeries, or down to the bottom of the plot, with
+             \c color, \c borderColor, \c borderWidth and their selected forms
+    \row \li \c BarSeries, \c BarSet
+         \li \c barsType (\c Groups, \c Stacked, \c StackedPercent), \c barWidth, \c seriesColors,
+             \c borderColors, the labels (\c labelsVisible, \c labelsFormat with \c @value, \c labelsPosition,
+             \c labelsMargin, \c labelsAngle, \c labelsPrecision), \c barDelegate; sets with \c values (numbers,
+             or points whose \c x is the index), their colours and the selection of bars
+    \row \li \c PieSeries, \c PieSlice
+         \li \c pieSize, \c holeSize, \c horizontalPosition, \c verticalPosition, \c startAngle, \c endAngle,
+             \c angleSpanVisibleLimit with \c angleSpanLabelVisibility; slices with \c exploded,
+             \c explodeDistanceFactor, labels outside on an arm or inside (horizontal, tangential or normal)
+    \row \li \c XYModelMapper, \c BarModelMapper, \c PieModelMapper
+         \li fill a series from the rows or columns of a model, and follow its changes
+    \endtable
+
+    All series have \c name, \c visible, \c opacity, \c valuesMultiplier, \c zValue, their own \c axisX and
+    \c axisY, \c hoverable and \c hovered, \c selectable (a click selects a point, a bar or an area, or explodes
+    a slice) and \c legendData, and emit \c pressed, \c released, \c clicked and \c doubleClicked. The colours,
+    the layout (a band of 60 for the vertical axis and 40 for the horizontal one, ticks of 15, bars with rounded
+    corners) and the fonts (the application's) are those that Qt Graphs draws, measured from it.
+
+    The C++ classes of Qt Graphs are not part of Nt: their names (QLineSeries, QBarSet...) are those of Nt
+    Charts, whose widgets draw charts in C++. There is no 3D (\c Bars3D, \c Scatter3D, \c Surface3D), no
+    \c LogValueAxis, \c CustomSeries, \c GraphTransition or animations of points, no shadows (\c shadowVisible
+    is kept but not drawn), and the \c ColorStyle gradients of the theme are not drawn, as in 2D in Qt.
+
     \section1 Quick in Widgets
 
     QQuickWidget, of Nt Quick Widgets (\c Nt::QuickWidgets, also \c Qt6::QuickWidgets), shows a document among

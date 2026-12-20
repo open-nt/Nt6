@@ -790,7 +790,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | (none, [Nt Only](#nt-only)) | Nt FM | ✔ (see Status) |
 | Qt Gamepad (Qt 5 only, [Nt Only](#nt-only)) | Nt Gamepad | ✔ (Linux) |
 | (none, [Nt Only](#nt-only)) | Nt GPIO | ✔ |
-| Qt Graphs | Nt Graphs |  |
+| Qt Graphs | Nt Graphs | ✔ 2D (part of Nt Quick, also `Qt6::Graphs`: `GraphsView` with value, category and date axes, line, spline, scatter, area, bar and pie series, `GraphsTheme` and its themes, delegates, selection, dragging, pan and zoom, and the model mappers; colours and layout matched to what Qt Graphs draws; QML only, as the C++ class names are those of Nt Charts; no 3D) |
 | Qt GRPC | Nt GRPC | ✔ (clients: `QGrpcHttp2Channel` over Nt's own HTTP/2 (`http` with prior knowledge, `https` with ALPN, `unix` sockets), `QGrpcClientBase`, `QGrpcCallReply`, `QGrpcServerStream`, `QGrpcClientStream`, `QGrpcBidiStream`, `QGrpcStatus`, `QGrpcCallOptions`, `QGrpcChannelOptions` (deadlines, metadata, TLS), `QGrpcSerializationFormat` (binary and JSON), `QAbstractGrpcChannel` for channels of your own; `ntgrpcgen` with `qt_add_grpc()` generating the clients of the services of `.proto` files without `protoc`. No server, compression or QML. Guide: [Using Nt GRPC](https://open-nt.github.io/Nt6/nt-grpc.html)) |
 | Qt Help | Nt Help |  |
 | Qt HTTP Server | Nt HTTP Server | ✔ (see Status) |

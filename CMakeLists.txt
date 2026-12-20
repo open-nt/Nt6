@@ -2307,6 +2307,8 @@ add_library(NtQuick
     src/quick/qquickdialogsmodule.cpp
     src/quick/qquickdelegates.cpp
     src/quick/qquickflickable.cpp
+    src/quick/qquickgraphs.cpp
+    src/quick/qquickgraphsview.cpp
     src/quick/qquickimage.cpp
     src/quick/qquickitem.cpp
     src/quick/qquickitemview.cpp
@@ -2347,6 +2349,8 @@ add_library(Qt6::QuickDialogs2 ALIAS NtQuick)
 add_library(Qt6::QuickTimeline ALIAS NtQuick)
 add_library(Qt6::QuickEffects ALIAS NtQuick)
 add_library(Qt6::QuickParticles ALIAS NtQuick)
+# Qt Graphs, its 2D part; Nt Charts, whose class names Qt Graphs shares, stays a library of its own.
+add_library(Qt6::Graphs ALIAS NtQuick)
 target_include_directories(NtQuick
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>
@@ -2368,7 +2372,8 @@ if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
                                           "LINKER:--undefined=nt_quick_dialogs_qml_types"
                                           "LINKER:--undefined=nt_quick_timeline_qml_types"
                                           "LINKER:--undefined=nt_quick_effects_qml_types"
-                                          "LINKER:--undefined=nt_quick_particles_qml_types")
+                                          "LINKER:--undefined=nt_quick_particles_qml_types"
+                                          "LINKER:--undefined=nt_quick_graphs_qml_types")
 endif()
 
 # The QML compiler of Nt Quick Ultralite. It reads QML with the parser of Nt Qml, and bakes fonts and images with Nt GUI.
@@ -4715,6 +4720,14 @@ nt_set_compile_options(nt_glassstyle_tests)
                                                               ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
     add_test(NAME nt_quick_effects_tests COMMAND nt_quick_effects_tests)
     nt_set_compile_options(nt_quick_effects_tests)
+
+    # QtGraphs, the 2D part: series, axes and themes, and the pixels that GraphsView paints.
+    add_executable(nt_quick_graphs_tests tests/test_quick_graphs.cpp)
+    target_link_libraries(nt_quick_graphs_tests PRIVATE Nt::Quick)
+    target_include_directories(nt_quick_graphs_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
+                                                             ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
+    add_test(NAME nt_quick_graphs_tests COMMAND nt_quick_graphs_tests)
+    nt_set_compile_options(nt_quick_graphs_tests)
     add_executable(nt_quick_particles_tests tests/test_quick_particles.cpp)
     target_link_libraries(nt_quick_particles_tests PRIVATE Nt::Quick)
     target_include_directories(nt_quick_particles_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick

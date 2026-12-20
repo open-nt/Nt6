@@ -16,6 +16,8 @@
 #include <QtCore/qstring.h>
 #include <QtGui/qcolor.h>
 
+#include "../qprintfnumber_p.h"
+
 #include <vector>
 
 class QBarSet;
@@ -44,7 +46,9 @@ const Theme &theme(QChart::ChartTheme which);
 
 // Formats `value` with a printf-like format of one conversion (%d, %i, %u, %o, %x, %X, %f, %e, %g, %c and their
 // flags, width and precision), with text around it. The format is data: anything else is copied as it is.
-QString formatNumber(const QString &format, double value);
+inline QString formatNumber(const QString &format, double value) {
+    return QtPrivate::formatPrintfNumber(format, value);
+}
 // Formats `value` with the fewest decimals that represent each of `values` exactly, or with 6 at most.
 QString formatTick(double value, const std::vector<double> &values);
 

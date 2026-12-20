@@ -155,6 +155,7 @@ struct ObjectData {
     std::vector<Function *> onCompleted;
     std::vector<Function *> onDestruction;
     std::vector<QMetaObject::Connection> connections; // handlers of C++ signals
+    QMetaObject::Connection destroyedConnection;      // forgets this data when the object goes
     std::vector<Value> retained;                      // values the object keeps alive, such as custom bindings
     ~ObjectData();
     DeclaredProperty *property(const QString &name);
@@ -274,6 +275,7 @@ private:
     QHash<QString, QSet<Binding *>> m_dependents;
     QHash<QQmlContext *, Object *> m_contextScopes;
     QHash<QQmlContext *, Env *> m_contextEnvs;
+    QHash<QQmlContext *, QMetaObject::Connection> m_contextGuards; // forget a context's scope when it goes
     std::vector<Function *> m_callLater;
     bool m_callLaterQueued = false;
     QSet<Binding *> m_parked; // bindings taken away by takeBinding()

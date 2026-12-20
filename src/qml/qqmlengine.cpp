@@ -251,6 +251,13 @@ EngineData::EngineData(QQmlEngine *e) : engine(e), rt(EngineAccess::runtime(e)) 
 
 EngineData::~EngineData() {
     m_tearingDown = true;
+    // Objects and contexts can outlive the engine data (children of the engine are deleted after it), so
+    // their destroyed() handlers, which use this data, must not run once it is gone.
+    for (ObjectData *d : std::as_const(objects))
+        QObject::disconnect(d->destroyedConnection);
+    for (const QMetaObject::Connection &c : std::as_const(m_contextGuards))
+        QObject::disconnect(c);
+    m_contextGuards.clear();
     for (auto it = objects.begin(); it != objects.end(); ++it) {
         ObjectData *d = it.value();
         for (Binding *b : std::as_const(d->bindings)) {
@@ -289,7 +296,7 @@ ObjectData *EngineData::data(QObject *object, bool create) {
         return nullptr;
     auto *d = new ObjectData;
     objects.insert(object, d);
-    QObject::connect(object, &QObject::destroyed, engine, [this, object] {
+    d->destroyedConnection = QObject::connect(object, &QObject::destroyed, engine, [this, object] {
         if (m_tearingDown)
             return;
         ObjectData *gone = objects.take(object);
@@ -377,12 +384,14 @@ Object *EngineData::contextScope(QQmlContext *context) {
         return o;
     auto *scope = rt->heap.make<ContextScope>(nullptr, context, this);
     m_contextScopes.insert(context, scope);
-    QObject::connect(context, &QObject::destroyed, engine, [this, context] {
+    const QMetaObject::Connection guard = QObject::connect(context, &QObject::destroyed, engine, [this, context] {
         if (m_tearingDown)
             return;
+        m_contextGuards.remove(context);
         m_contextScopes.remove(context);
         m_contextEnvs.remove(context);
     });
+    m_contextGuards.insert(context, guard);
     return scope;
 }
 

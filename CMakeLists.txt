@@ -2164,11 +2164,13 @@ add_library(NtQml
     src/qml/qqmlproperty.cpp
     src/qml/qqmltypes.cpp
     src/qml/qqmlworkerscript.cpp
+    src/qml/qqmlxmllistmodel.cpp
 )
 add_library(Nt::Qml ALIAS NtQml)
 add_library(Qt6::Qml ALIAS NtQml)
 add_library(Qt6::QmlCore ALIAS NtQml)
 add_library(Qt6::QmlWorkerScript ALIAS NtQml)
+add_library(Qt6::QmlXmlListModel ALIAS NtQml)
 target_include_directories(NtQml
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQml>
@@ -2211,6 +2213,7 @@ add_library(NtQuick
     src/quick/qquickscrollbar.cpp
     src/quick/qquickstate.cpp
     src/quick/qquicktext.cpp
+    src/quick/qquicktimeline.cpp
     src/quick/qquicktypes.cpp
     src/quick/qquickview.cpp
     src/quick/qquickwindow.cpp
@@ -2224,6 +2227,7 @@ add_library(Qt6::QuickLayouts ALIAS NtQuick)
 add_library(Qt6::QuickControls2 ALIAS NtQuick)
 add_library(Qt6::QmlModels ALIAS NtQuick)
 add_library(Qt6::QuickDialogs2 ALIAS NtQuick)
+add_library(Qt6::QuickTimeline ALIAS NtQuick)
 target_include_directories(NtQuick
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>
@@ -2242,7 +2246,8 @@ if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
     target_link_options(NtQuick INTERFACE "LINKER:--undefined=nt_quick_qml_types"
                                           "LINKER:--undefined=nt_quick_layouts_qml_types"
                                           "LINKER:--undefined=nt_quick_controls_qml_types"
-                                          "LINKER:--undefined=nt_quick_dialogs_qml_types")
+                                          "LINKER:--undefined=nt_quick_dialogs_qml_types"
+                                          "LINKER:--undefined=nt_quick_timeline_qml_types")
 endif()
 
 # The QML compiler of Nt Quick Ultralite. It reads QML with the parser of Nt Qml, and bakes fonts and images with Nt GUI.
@@ -2769,6 +2774,20 @@ if(TARGET NtQuick)
     nt_set_compile_options(NtQuickTest)
 endif()
 
+# Nt Quick Widgets: QQuickWidget, a Qt Quick scene among widgets.
+if(TARGET NtQuick AND TARGET NtWidgets)
+    add_library(NtQuickWidgets src/quickwidgets/qquickwidget.cpp)
+    add_library(Nt::QuickWidgets ALIAS NtQuickWidgets)
+    add_library(Qt6::QuickWidgets ALIAS NtQuickWidgets)
+    target_include_directories(NtQuickWidgets
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuickWidgets>
+            $<INSTALL_INTERFACE:include/nt6/QtQuickWidgets>
+    )
+    target_link_libraries(NtQuickWidgets PUBLIC NtQuick NtWidgets)
+    nt_set_compile_options(NtQuickWidgets)
+endif()
+
 endif() # NOT NT_ZEPHYR
 
 # Moc replacement and its CMake helpers. A cross build runs the tools on the build machine, so it
@@ -2948,6 +2967,9 @@ if(TARGET NtQuick)
     list(TRANSFORM _nt_quick_dialogs APPEND .qml)
     nt_add_resources(NtQuick ntquickdialogs PREFIX /nt/quickdialogs BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick/dialogs
         FILES ${_nt_quick_dialogs})
+endif()
+if(TARGET NtQuickWidgets)
+    nt_moc_library(NtQuickWidgets include/QtQuickWidgets src/quickwidgets)
 endif()
 if(TARGET NtQuickTest)
     nt_moc_library(NtQuickTest include/QtQuickTest src/quicktest)
@@ -4460,6 +4482,14 @@ nt_set_compile_options(nt_glassstyle_tests)
         nt_set_compile_options(nt_quicktest_tests)
     endif()
 
+    # Nt Quick Widgets: a document in a QQuickWidget, painted and given clicks and keys.
+    if(TARGET NtQuickWidgets)
+        add_executable(nt_quickwidgets_tests tests/test_quickwidgets.cpp)
+        target_link_libraries(nt_quickwidgets_tests PRIVATE Nt::QuickWidgets)
+        add_test(NAME nt_quickwidgets_tests COMMAND nt_quickwidgets_tests)
+        nt_set_compile_options(nt_quickwidgets_tests)
+    endif()
+
     # Qt Quick Controls, driven by mouse and keys on the offscreen platform.
     add_executable(nt_quick_controls_tests tests/test_quick_controls.cpp)
     target_link_libraries(nt_quick_controls_tests PRIVATE Nt::Quick)
@@ -4471,6 +4501,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_dialogs_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_dialogs_tests COMMAND nt_quick_dialogs_tests)
     nt_set_compile_options(nt_quick_dialogs_tests)
+
+    # QtQuick.Timeline: keyframes and TimelineAnimation.
+    add_executable(nt_quick_timeline_tests tests/test_quick_timeline.cpp)
+    target_link_libraries(nt_quick_timeline_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_timeline_tests COMMAND nt_quick_timeline_tests)
+    nt_set_compile_options(nt_quick_timeline_tests)
 
     add_executable(nt_quick_controls2_tests tests/test_quick_controls2.cpp)
     target_link_libraries(nt_quick_controls2_tests PRIVATE Nt::Quick)

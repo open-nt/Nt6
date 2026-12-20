@@ -185,6 +185,34 @@
 
     The module is part of Nt Qml (also \c Qt6::QmlWorkerScript).
 
+    \section1 XmlListModel
+
+    \c{import QtQml.XmlListModel} gives a list model whose rows are the elements of an XML document that
+    \c query, an absolute path of element names, selects. Each \c XmlListModelRole names a value of the rows:
+    the text of an element below the row's element (\c elementName, a path such as \c{author/name}), or one of
+    its attributes (\c attributeName); with no \c elementName, the row's element itself.
+
+    \code
+    import QtQuick
+    import QtQml.XmlListModel
+
+    ListView {
+        width: 300; height: 400
+        model: XmlListModel {
+            source: "feed.xml"
+            query: "/rss/channel/item"
+            XmlListModelRole { name: "title"; elementName: "title" }
+            XmlListModelRole { name: "thumbnail"; elementName: "media:thumbnail"; attributeName: "url" }
+        }
+        delegate: Text { text: title }
+    }
+    \endcode
+
+    The document comes from \c source, a local file or a resource, or from the text \c xml, which is used when
+    both are set. \c status, \c errorString(), \c count, \c get() and \c reload() are as in Qt. The model is
+    part of Nt Qml (also \c Qt6::QmlXmlListModel). Network sources are not read, and the document is read in the
+    thread of the model, not in a thread of its own.
+
     \section1 Not Yet Supported
 
     \c Binding, JavaScript files imported by documents, JavaScript modules (\c .mjs) and \c ListModel in a

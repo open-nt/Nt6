@@ -47,6 +47,8 @@ expect(fx.html "Selects a mode.")
 expect(fx.html "<code>Fx::Fast</code>")
 # A namespace that declares only classes still gets its page.
 expect(gx.html "The Gx namespace holds only a struct.")
+# A comment above Q_INVOKABLE belongs to the declaration after it.
+expect(widget.html "Returns the depth, through a macro that marks the declaration.")
 expect(gx-point.html "The Point struct is the only declaration of its namespace.")
 
 # Qt's page structure.

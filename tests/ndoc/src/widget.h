@@ -130,6 +130,11 @@ public:
     */
     void afterLiterals();
 
+    /*!
+        Returns the depth, through a macro that marks the declaration.
+    */
+    Q_INVOKABLE virtual int depth() const = 0;
+
     int notDocumented() const;
 
 public slots:

@@ -832,6 +832,10 @@ void Creator::applyMembers(QObject *o, const QmlObjectNode *node, QQmlContext *c
             continue;
         }
         m_data->declareProperty(o, p);
+        // C++ sees the property from the start: an initial value equal to the default ("property real x: 0") is
+        // not a change, and would not create it.
+        if (!p.alias)
+            m_data->mirror(o, p.name, p.value);
         if (decl->isDefault)
             d->defaultProperty = decl->name;
         if (!decl->value)

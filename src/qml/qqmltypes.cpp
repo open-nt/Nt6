@@ -6,6 +6,7 @@
 #include "qqmltypes_p.h"
 #include "qqmlcoretypes_p.h"
 #include "qqmlworkerscript_p.h"
+#include "qqmlxmllistmodel_p.h"
 
 #include <QtCore/qhash.h>
 #include <QtCore/qmutex.h>
@@ -55,6 +56,7 @@ TypeRegistry &TypeRegistry::instance() {
         worker.create = [] { return static_cast<QObject *>(new QQmlWorkerScript); };
         r->add(worker);
         registerCoreModule(r);
+        registerXmlListModelModule(r);
         return r;
     }();
     return *registry;

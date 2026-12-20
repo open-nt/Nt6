@@ -426,10 +426,11 @@ Object *Runtime::modelIndexPrototype() {
     if (modelIndexProto)
         return modelIndexProto;
     modelIndexProto = newObject();
-    const auto accessor = [this](const char *name, std::function<Value(Runtime &, const QModelIndex &)> fn) {
-        Function *getter = newNative(QLatin1String(name), 0, [fn](Runtime &rt, const Value &self, const Values &, Object *) {
-            return fn(rt, modelIndexOfThis(self));
-        });
+    const auto accessor = [this](const char *name, const std::function<Value(Runtime &, const QModelIndex &)> &fn) {
+        Function *getter =
+            newNative(QLatin1String(name), 0, [fn](Runtime &rt, const Value &self, const Values &, Object *) {
+                return fn(rt, modelIndexOfThis(self));
+            });
         Property &p = modelIndexProto->defineOwn(QLatin1String(name));
         p.accessor = true;
         p.getter = getter;
@@ -438,11 +439,14 @@ Object *Runtime::modelIndexPrototype() {
     accessor("row", [](Runtime &, const QModelIndex &i) { return Value::number(i.row()); });
     accessor("column", [](Runtime &, const QModelIndex &i) { return Value::number(i.column()); });
     accessor("valid", [](Runtime &, const QModelIndex &i) { return Value::boolean(i.isValid()); });
-    accessor("internalId", [](Runtime &, const QModelIndex &i) { return Value::number(static_cast<double>(i.internalId())); });
-    accessor("parent", [](Runtime &rt, const QModelIndex &i) { return rt.fromVariant(QVariant::fromValue(i.parent())); });
+    accessor("internalId",
+             [](Runtime &, const QModelIndex &i) { return Value::number(static_cast<double>(i.internalId())); });
+    accessor("parent",
+             [](Runtime &rt, const QModelIndex &i) { return rt.fromVariant(QVariant::fromValue(i.parent())); });
     accessor("model", [](Runtime &rt, const QModelIndex &i) {
-        return i.model() ? rt.wrapQObject(const_cast<QAbstractItemModel *>(i.model())) // NOLINT(cppcoreguidelines-pro-type-const-cast): scripts see models as QObjects
-                         : Value::null();
+        // Scripts see models as QObjects, which they may call.
+        auto *model = const_cast<QAbstractItemModel *>(i.model()); // NOLINT(cppcoreguidelines-pro-type-const-cast)
+        return model ? rt.wrapQObject(model) : Value::null();
     });
     addMethod(*this, modelIndexProto, QStringLiteral("toString"), 0,
               [](Runtime &, const Value &self, const Values &, Object *) {

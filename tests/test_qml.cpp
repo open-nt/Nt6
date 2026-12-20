@@ -61,6 +61,30 @@ public:
     bool isEmpty() const override { return false; }
 };
 
+// Declared properties are seen from C++ from the start, also with no value or one equal to the default.
+static void testDeclaredDefaults() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"QML(
+        import QtQml 2.15
+        QtObject {
+            property real zero: 0
+            property int none
+            property bool off: false
+            property string empty: ""
+        }
+    )QML"));
+    CHECK(root);
+    if (!root)
+        return;
+    CHECK(prop(root.get(), "zero").isValid() && prop(root.get(), "zero").toDouble() == 0.0);
+    CHECK(prop(root.get(), "none").isValid() && prop(root.get(), "none").toInt() == 0);
+    CHECK(prop(root.get(), "off").isValid() && !prop(root.get(), "off").toBool());
+    CHECK(prop(root.get(), "empty").isValid() && prop(root.get(), "empty").toString().isEmpty());
+    CHECK(QQmlProperty(root.get(), QStringLiteral("zero")).isValid());
+    CHECK(QQmlProperty::write(root.get(), QStringLiteral("zero"), 2.5));
+    CHECK(prop(root.get(), "zero").toDouble() == 2.5);
+}
+
 static void testRetranslate() {
     QQmlEngine engine;
     std::unique_ptr<QObject> root(make(engine, R"QML(
@@ -660,9 +684,101 @@ QtObject {
     CHECK(prop(worker, "ready").toBool());
 }
 
+// XmlListModel: rows from the elements that a path selects, in a file or in text, and the errors.
+static void testXmlListModel() {
+    QTemporaryDir dir;
+    CHECK(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("feed.xml"));
+    {
+        QFile file(path);
+        CHECK(file.open(QIODevice::WriteOnly));
+        file.write(R"(<?xml version="1.0"?>
+<rss xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Nuts</title>
+    <item id="a1"><title>Acorn</title><link>https://example.org/acorn</link>
+      <media:thumbnail url="acorn.png"/><author><name>Oak</name></author></item>
+    <item id="b2"><title>Beech <b>nut</b></title><link>https://example.org/beech</link>
+      <author><name>Beech</name></author></item>
+  </channel>
+</rss>
+)");
+    }
+    QQmlEngine engine;
+    const QByteArray qml = QByteArray(R"QML(
+        import QtQml.XmlListModel
+        XmlListModel {
+            source: "@URL@"
+            query: "/rss/channel/item"
+            XmlListModelRole { name: "title"; elementName: "title" }
+            XmlListModelRole { name: "link"; elementName: "link" }
+            XmlListModelRole { name: "thumbnail"; elementName: "media:thumbnail"; attributeName: "url" }
+            XmlListModelRole { name: "author"; elementName: "author/name" }
+            XmlListModelRole { name: "itemId"; attributeName: "id" }
+        }
+    )QML")
+                               .replace("@URL@", QUrl::fromLocalFile(path).toString().toUtf8());
+    std::unique_ptr<QObject> root(make(engine, qml.constData()));
+    auto *model = qobject_cast<QAbstractItemModel *>(root.get());
+    CHECK(model != nullptr);
+    if (!model)
+        return;
+    CHECK(prop(model, "status").toInt() == 1); // Ready
+    CHECK(prop(model, "count").toInt() == 2);
+    CHECK(model->rowCount() == 2);
+    const QHash<int, QByteArray> roles = model->roleNames();
+    CHECK(roles.value(Qt::UserRole) == "title");
+    CHECK(roles.value(Qt::UserRole + 4) == "itemId");
+    CHECK(model->data(model->index(0, 0), Qt::UserRole).toString() == QStringLiteral("Acorn"));
+    CHECK(model->data(model->index(1, 0), Qt::UserRole).toString() == QStringLiteral("Beech nut"));
+    CHECK(model->data(model->index(0, 0), Qt::UserRole + 2).toString() == QStringLiteral("acorn.png"));
+    CHECK(model->data(model->index(1, 0), Qt::UserRole + 2).toString().isEmpty());
+    CHECK(model->data(model->index(1, 0), Qt::UserRole + 3).toString() == QStringLiteral("Beech"));
+    QVariantMap row;
+    QMetaObject::invokeMethod(model, "get", Q_RETURN_ARG(QVariantMap, row), Q_ARG(int, 0));
+    CHECK(row.value(QStringLiteral("link")).toString() == QStringLiteral("https://example.org/acorn"));
+    CHECK(row.value(QStringLiteral("itemId")).toString() == QStringLiteral("a1"));
+
+    // Text in `xml`, read again when it changes.
+    std::unique_ptr<QObject> inlineRoot(make(engine, R"QML(
+        import QtQml.XmlListModel
+        XmlListModel {
+            xml: "<list><n v='1'>one</n><n v='2'>two</n><n v='3'>three</n></list>"
+            query: "/list/n"
+            XmlListModelRole { name: "value"; attributeName: "v" }
+            XmlListModelRole { name: "text"; elementName: "" }
+        }
+    )QML"));
+    auto *inlineModel = qobject_cast<QAbstractItemModel *>(inlineRoot.get());
+    CHECK(inlineModel && inlineModel->rowCount() == 3);
+    if (inlineModel) {
+        CHECK(inlineModel->data(inlineModel->index(2, 0), Qt::UserRole + 1).toString() == QStringLiteral("three"));
+        int resets = 0;
+        QObject::connect(inlineModel, &QAbstractItemModel::modelReset, inlineModel, [&resets] { ++resets; });
+        inlineModel->setProperty("xml", QStringLiteral("<list><n v='9'>nine</n></list>"));
+        wait(20);
+        CHECK(inlineModel->rowCount() == 1);
+        CHECK(resets == 1);
+        CHECK(inlineModel->data(inlineModel->index(0, 0), Qt::UserRole).toString() == QStringLiteral("9"));
+        // A query that is not an absolute path, and text that is not XML.
+        inlineModel->setProperty("query", QStringLiteral("list/n"));
+        wait(20);
+        CHECK(prop(inlineModel, "status").toInt() == 3); // Error
+        CHECK(inlineModel->rowCount() == 0);
+        inlineModel->setProperty("query", QStringLiteral("/list/n"));
+        inlineModel->setProperty("xml", QStringLiteral("<list><n>broken</list>"));
+        wait(20);
+        CHECK(prop(inlineModel, "status").toInt() == 3);
+        QString error;
+        QMetaObject::invokeMethod(inlineModel, "errorString", Q_RETURN_ARG(QString, error));
+        CHECK(!error.isEmpty());
+    }
+}
+
 int main(int argc, char *argv[]) {
     QCoreApplication app(argc, argv);
     testBindings();
+    testDeclaredDefaults();
     testRetranslate();
     testSignalsAndHandlers();
     testCppTypes();
@@ -674,6 +790,7 @@ int main(int argc, char *argv[]) {
     testAttachedAndValueSources();
     testQtCoreModule();
     testWorkerScript();
+    testXmlListModel();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

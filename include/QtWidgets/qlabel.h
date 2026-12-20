@@ -13,6 +13,7 @@
 class QTextDocument;
 
 class QAction;
+class QMovie;
 
 class QLabel : public QFrame {
     Q_OBJECT
@@ -41,6 +42,7 @@ public:
     int margin() const { return m_margin; }
     void setMargin(int margin);
     QPixmap pixmap() const { return m_pixmap; }
+    QMovie *movie() const;
     QWidget *buddy() const;
     void setBuddy(QWidget *buddy);
     bool hasScaledContents() const { return m_scaled; }
@@ -68,6 +70,7 @@ public slots:
     void setText(const QString &text);
     void setNum(int number);
     void setPixmap(const QPixmap &pixmap);
+    void setMovie(QMovie *movie);
     void clear();
 
 signals:
@@ -108,6 +111,9 @@ private:
     bool m_wordWrap = false;
     int m_margin = 0;
     QPixmap m_pixmap;
+    QPointer<QMovie> m_movie;               // shown frame by frame in m_pixmap
+    QMetaObject::Connection m_movieUpdated; // the movie's updated() to the label
+    void dropMovie();
     QPointer<QWidget> m_buddy;
     QAction *m_buddyAction = nullptr; // a child with the mnemonic of the text as its shortcut, while there is a buddy
     void updateBuddyShortcut();

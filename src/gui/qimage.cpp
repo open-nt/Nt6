@@ -86,10 +86,9 @@ struct QImage::Data {
     Format_RGBX8888, Format_RGBA8888 and Format_RGBA8888_Premultiplied, and the 8-bit Format_Grayscale8, which
     a QPainter cannot paint on; Format_RGB888 data is
     converted to Format_RGB32 when an image is made from it; files with other pixel formats are
-    converted when they load. Image files are PNG, BMP and JPEG (JPEG only if Nt
-    was built with libjpeg), found by their contents, and SVG documents, which load (drawn at their own size) when
-    the program links Nt SVG; there are no plugins for other
-    formats (QImageReader reads the same formats; QImageWriter writes the raster ones). There is no
+    converted when they load. The image file formats, listed in load(), are built into Nt GUI, and found by
+    their contents; SVG documents load (drawn at their own size) when the program links Nt SVG. There are no image
+    plugins (QImageReader reads the same formats; QImageWriter writes the raster ones). There is no
     \c transformed(), \c mirrored(), \c rgbSwapped(), no color tables and no
     metadata.
     The paint engine of an image is not shared between copies. Implicit sharing

@@ -2,6 +2,7 @@
 #include <QtWidgets/qlabel.h>
 
 #include <QtGui/qaction.h>
+#include <QtGui/qmovie.h>
 
 #include <QtGui/qcursor.h>
 #include <QtGui/qevent.h>
@@ -66,8 +67,8 @@ constexpr int wrappedWidth =
     \image widgets/qlabel.png QLabel in the light color scheme
 
     \differences
-    The label shows plain text, rich text, Markdown or a pixmap: no movies, pictures, selection of the text with the mouse or links
-    reached with the keys. It has no \c indent().
+    The label shows plain text, rich text, Markdown, a pixmap or a movie: no pictures, selection of the text with the
+    mouse or links reached with the keys. It has no \c indent().
     Of the textInteractionFlags(), only Qt::LinksAccessibleByMouse has an effect. Nothing opens a link for openExternalLinks(): a click emits
     linkActivated() with or without it. Rich text is placed as a whole by the alignment of the label; its
     paragraphs are aligned by their own HTML. A word-wrapped label would like its lines no wider than 80
@@ -110,6 +111,7 @@ void QLabel::setText(const QString &text) {
         return;
     m_text = text;
     m_selectionStart = m_selectionLength = 0;
+    dropMovie();
     m_pixmap = QPixmap();
     updateDocument();
     updateBuddyShortcut();
@@ -325,10 +327,61 @@ void QLabel::setNum(int number) { setText(QString::number(number)); }
     \sa pixmap(), setText()
 */
 void QLabel::setPixmap(const QPixmap &pixmap) {
+    dropMovie();
     m_pixmap = pixmap;
     m_text.clear();
     updateGeometry();
     update();
+}
+
+/*!
+    Shows \a movie instead of the text or the pixmap, a frame at a time as it plays. The label does not take
+    ownership of the movie and does not start it: call QMovie::start().
+
+    \code
+    auto *movie = new QMovie(":/spinner.gif", QByteArray(), label);
+    label->setMovie(movie);
+    movie->start();
+    \endcode
+
+    \sa movie(), setPixmap()
+*/
+void QLabel::setMovie(QMovie *movie) {
+    dropMovie();
+    m_text.clear();
+    updateDocument();
+    m_movie = movie;
+    m_pixmap = movie ? movie->currentPixmap() : QPixmap();
+    if (movie) {
+        m_movieUpdated = connect(movie, &QMovie::updated, this, [this] {
+            if (!m_movie)
+                return;
+            const bool resized = m_movie->currentImage().size() != m_pixmap.size();
+            m_pixmap = m_movie->currentPixmap();
+            if (resized)
+                updateGeometry();
+            update();
+        });
+        // The first frame decides the size the label asks for.
+        if (m_pixmap.isNull() && movie->isValid())
+            movie->jumpToFrame(0);
+    }
+    updateGeometry();
+    update();
+}
+
+/*!
+    Returns the movie the label shows, or \c nullptr.
+
+    \sa setMovie()
+*/
+QMovie *QLabel::movie() const { return m_movie; }
+
+void QLabel::dropMovie() {
+    if (m_movieUpdated)
+        disconnect(m_movieUpdated);
+    m_movieUpdated = {};
+    m_movie = nullptr;
 }
 
 /*!

@@ -11,7 +11,7 @@
 
 /*!
     \class QImageWriter
-    \brief The QImageWriter class writes an image to a file or a device in PNG, BMP or JPEG format.
+    \brief The QImageWriter class writes an image to a file or a device in PNG, JPEG, WebP, TIFF, BMP or another format.
 
     Give the writer a file name or an open device and a format, then call write(). With a file name and no format,
     the suffix of the file name decides:
@@ -26,11 +26,11 @@
     The image is encoded completely before anything is written, so a failed write leaves an existing file as it was.
 
     \differences
-    The formats are those of QImage::save(): BMP, PNG when Nt GUI is built with zlib and JPEG when it is built with
-    libjpeg. There are no plugins, no \c setSubType(), \c setOptimizedWrite(), \c setProgressiveScanWrite(),
-    \c setTransformation(), \c setText(), \c supportsOption() or \c imageFormatsForMimeType(). Each write() to a file
-    name opens, writes and closes the file, so device() returns only a device set by the caller. canWrite() checks the
-    format and the device but does not create the file. JPEG files drop the alpha channel.
+    The formats are those of QImage::save(), built into Nt GUI. There are no plugins, no \c setSubType(),
+    \c setOptimizedWrite(), \c setProgressiveScanWrite(), \c setTransformation(), \c setText(), \c supportsOption()
+    or \c imageFormatsForMimeType(). Each write() to a file name opens, writes and closes the file, so device() returns
+    only a device set by the caller. canWrite() checks the format and the device but does not create the file. JPEG
+    files, and those of the other formats without an alpha channel, drop it.
     \enddifferences
 
     \sa QImageReader, QImage::save()
@@ -117,7 +117,8 @@ QImageWriter::QImageWriter(const QString &fileName, const QByteArray &format) : 
 QImageWriter::~QImageWriter() = default;
 
 /*!
-    Sets the format to write to \a format: \c "png", \c "bmp", \c "jpg" or \c "jpeg", in any case.
+    Sets the format to write to \a format, such as \c "png" or \c "jpg", in any case; supportedImageFormats() lists
+    them.
 
     \sa supportedImageFormats()
 */
@@ -155,8 +156,9 @@ void QImageWriter::setFileName(const QString &fileName) {
 QString QImageWriter::fileName() const { return d->fileName; }
 
 /*!
-    Sets the quality of the image to \a quality, from 0 to 100, or -1 for the format's default. For JPEG, 100 is the
-    best quality and the largest file; for PNG, 0 is the strongest compression and 100 none. BMP ignores it.
+    Sets the quality of the image to \a quality, from 0 to 100, or -1 for the format's default. For JPEG and WebP, 100
+    is the best quality and the largest file, and WebP is lossless at 100; for PNG, 0 is the strongest compression and
+    100 none. The other formats ignore it.
 
     \sa setCompression()
 */
@@ -217,27 +219,35 @@ QImageWriter::ImageWriterError QImageWriter::error() const { return d->error; }
 QString QImageWriter::errorString() const { return d->errorString; }
 
 /*!
-    Returns the formats the writer can write, as lower-case names: \c "bmp", \c "jpeg" and \c "jpg" when Nt GUI is
-    built with libjpeg, and \c "png" when it is built with zlib.
+    Returns the formats the writer can write, as lower-case names, in alphabetical order: \c "bmp", \c "dib",
+    \c "ico", \c "pbm", \c "pgm", \c "pnm", \c "ppm", \c "tif", \c "tiff", \c "wbmp", \c "xbm" and \c "xpm";
+    \c "png" and \c "icns" when Nt GUI is built with zlib; \c "jpeg" and \c "jpg" when it is built with libjpeg; and
+    \c "webp" when the system has libwebp.
 */
 QList<QByteArray> QImageWriter::supportedImageFormats() {
     QList<QByteArray> formats;
-    for (const char *name : {"bmp", "jpeg", "jpg", "png"}) {
-        if (NtImageCodecs::writableFormat(QByteArray(name)))
-            formats.append(QByteArray(name));
+    for (const NtImageCodecs::Codec *codec : NtImageCodecs::codecs()) {
+        if (!codec->write || (codec->canWrite && !codec->canWrite()))
+            continue;
+        formats.append(QByteArray(codec->name));
+        for (const QByteArray &alias : QByteArray(codec->aliases).split(' ')) {
+            if (!alias.isEmpty())
+                formats.append(alias);
+        }
     }
+    std::sort(formats.begin(), formats.end());
     return formats;
 }
 
 /*!
-    Returns the MIME types of the formats in supportedImageFormats(): \c "image/bmp", \c "image/jpeg" and
-    \c "image/png".
+    Returns the MIME types of the formats in supportedImageFormats(), such as \c "image/png", in alphabetical order.
 */
 QList<QByteArray> QImageWriter::supportedMimeTypes() {
     QList<QByteArray> types;
-    for (const char *name : {"bmp", "jpeg", "png"}) {
-        if (NtImageCodecs::writableFormat(QByteArray(name)))
-            types.append(QByteArray("image/") + name);
+    for (const NtImageCodecs::Codec *codec : NtImageCodecs::codecs()) {
+        if (codec->write && (!codec->canWrite || codec->canWrite()))
+            types.append(QByteArray(codec->mimeType));
     }
+    std::sort(types.begin(), types.end());
     return types;
 }

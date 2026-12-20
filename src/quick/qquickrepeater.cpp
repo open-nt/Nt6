@@ -159,6 +159,7 @@ void QQuickRepeater::regenerate() {
             continue;
         }
         context->setParent(item);
+        QtQuickPrivate::setRequiredProperties(delegate, item, props);
         item->setParentItem(parent);
         item->stackAfter(previous);
         previous = item;
@@ -179,6 +180,8 @@ void QQuickRepeater::updateRows(int first, int last) {
         const QVariantMap props = entry(i);
         for (auto it = props.cbegin(); it != props.cend(); ++it)
             context->setContextProperty(it.key(), it.value());
+        QQmlComponent *delegate = m_delegateModel ? m_delegateModel->delegate() : m_delegate.data();
+        QtQuickPrivate::setRequiredProperties(delegate, m_items.value(i), props);
     }
 }
 

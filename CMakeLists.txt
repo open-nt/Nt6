@@ -853,6 +853,40 @@ target_include_directories(NtNetworkAuth
 )
 target_link_libraries(NtNetworkAuth PUBLIC NtNetwork)
 nt_set_compile_options(NtNetworkAuth)
+
+# Nt WebChannel: QObjects published to JavaScript clients, and their client, qwebchannel.js, as a resource.
+add_library(NtWebChannel src/webchannel/qwebchannel.cpp)
+add_library(Nt::WebChannel ALIAS NtWebChannel)
+add_library(Qt6::WebChannel ALIAS NtWebChannel)
+target_include_directories(NtWebChannel
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtWebChannel>
+        $<INSTALL_INTERFACE:include/nt6/QtWebChannel>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannel
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtWebChannel PUBLIC NtCore)
+nt_set_compile_options(NtWebChannel)
+
+# Nt CoAP: a client of the Constrained Application Protocol (RFC 7252) on Nt Network.
+add_library(NtCoap
+    src/coap/qcoapclient.cpp
+    src/coap/qcoapmessage.cpp
+    src/coap/qcoapprotocol.cpp
+)
+add_library(Nt::Coap ALIAS NtCoap)
+add_library(Qt6::Coap ALIAS NtCoap)
+target_include_directories(NtCoap
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtCoap>
+        $<INSTALL_INTERFACE:include/nt6/QtCoap>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/coap
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtCoap PUBLIC NtNetwork)
+nt_set_compile_options(NtCoap)
 endif() # NOT NT_ZEPHYR
 
 # Nt Device (Nt only): QWatchdog and QFirmwareUpdate. Linux and Android use /dev/watchdog and a file or partition;
@@ -1245,13 +1279,24 @@ add_library(NtGui
     src/gui/qicon.cpp
     src/gui/qimage.cpp
     src/gui/qimagebmp.cpp
+    src/gui/qimagegif.cpp
+    src/gui/qimageicns.cpp
+    src/gui/qimageico.cpp
     src/gui/qimageio.cpp
     src/gui/qimagejpeg.cpp
     src/gui/qimagepng.cpp
+    src/gui/qimagepnm.cpp
+    src/gui/qimagetga.cpp
+    src/gui/qimagetiff.cpp
+    src/gui/qimagewbmp.cpp
+    src/gui/qimagewebp.cpp
+    src/gui/qimagexbm.cpp
+    src/gui/qimagexpm.cpp
     src/gui/qimagereader.cpp
     src/gui/qimagewriter.cpp
     src/gui/qkeysequence.cpp
     src/gui/qmatrix4x4.cpp
+    src/gui/qmovie.cpp
     src/gui/qoffscreensurface.cpp
     src/gui/qopenglcontext.cpp
     src/gui/qopenglextrafunctions.cpp
@@ -1517,6 +1562,22 @@ endif()
 if(NT_HAVE_ZLIB)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_ZLIB)
     target_link_libraries(NtGui PRIVATE ZLIB::ZLIB)
+endif()
+
+# WebP images are read and written with libwebp, loaded when first needed (dlopen), so programs do not link it: only
+# its headers are needed to build.
+option(NT_USE_WEBP "Read and write WebP images in Nt GUI with the system's libwebp, loaded at run time" ON)
+set(NT_HAVE_WEBP OFF)
+if(NT_USE_WEBP AND NOT WIN32 AND NOT NT_ANDROID AND NOT NT_WASM AND NOT NT_ZEPHYR)
+    find_path(NT_WEBP_INCLUDE_DIR NAMES webp/decode.h webp/demux.h webp/encode.h)
+    if(NT_WEBP_INCLUDE_DIR AND EXISTS "${NT_WEBP_INCLUDE_DIR}/webp/demux.h")
+        set(NT_HAVE_WEBP ON)
+        target_compile_definitions(NtGui PRIVATE NT_HAVE_WEBP)
+        target_include_directories(NtGui SYSTEM PRIVATE ${NT_WEBP_INCLUDE_DIR})
+        target_link_libraries(NtGui PRIVATE ${CMAKE_DL_LIBS})
+    else()
+        message(STATUS "The libwebp headers were not found: building Nt GUI without WebP images")
+    endif()
 endif()
 
 # The ssd1322 platform shows the windows on an SSD1322 OLED panel over SPI, through Nt GPIO. It
@@ -2211,6 +2272,27 @@ target_include_directories(NtQml
 target_link_libraries(NtQml PUBLIC NtCore NtNetwork)
 nt_set_compile_options(NtQml)
 
+# Nt WebChannel Quick: the QtWebChannel QML module.
+if(TARGET NtWebChannel)
+    add_library(NtWebChannelQuick src/webchannelquick/qqmlwebchannel.cpp)
+    add_library(Nt::WebChannelQuick ALIAS NtWebChannelQuick)
+    add_library(Qt6::WebChannelQuick ALIAS NtWebChannelQuick)
+    target_include_directories(NtWebChannelQuick
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtWebChannelQuick>
+            $<INSTALL_INTERFACE:include/nt6/QtWebChannelQuick>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannelquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtWebChannelQuick PUBLIC NtWebChannel NtQml)
+    nt_set_compile_options(NtWebChannelQuick)
+    # The module registers itself with every QML engine: keep the file that does it in a static link.
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtWebChannelQuick INTERFACE "LINKER:--undefined=nt_webchannel_qml_types")
+    endif()
+endif()
+
 # Nt Quick: QQuickItem, QQuickWindow and QQuickView, a scene graph drawn with OpenGL or in software, and the
 # QtQuick QML module (Item, Rectangle, Text, Image, MouseArea, positioners, states and animations).
 add_library(NtQuick
@@ -2244,6 +2326,11 @@ add_library(NtQuick
     src/quick/qquickstate.cpp
     src/quick/qquicktext.cpp
     src/quick/qquicktimeline.cpp
+    src/quick/qquickeffects.cpp
+    src/quick/qquickitemlayer.cpp
+    src/quick/qquickparticlepainters.cpp
+    src/quick/qquickparticles.cpp
+    src/quick/qquicksprite.cpp
     src/quick/qquicktypes.cpp
     src/quick/qquickview.cpp
     src/quick/qquickwindow.cpp
@@ -2258,6 +2345,8 @@ add_library(Qt6::QuickControls2 ALIAS NtQuick)
 add_library(Qt6::QmlModels ALIAS NtQuick)
 add_library(Qt6::QuickDialogs2 ALIAS NtQuick)
 add_library(Qt6::QuickTimeline ALIAS NtQuick)
+add_library(Qt6::QuickEffects ALIAS NtQuick)
+add_library(Qt6::QuickParticles ALIAS NtQuick)
 target_include_directories(NtQuick
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>
@@ -2277,7 +2366,9 @@ if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
                                           "LINKER:--undefined=nt_quick_layouts_qml_types"
                                           "LINKER:--undefined=nt_quick_controls_qml_types"
                                           "LINKER:--undefined=nt_quick_dialogs_qml_types"
-                                          "LINKER:--undefined=nt_quick_timeline_qml_types")
+                                          "LINKER:--undefined=nt_quick_timeline_qml_types"
+                                          "LINKER:--undefined=nt_quick_effects_qml_types"
+                                          "LINKER:--undefined=nt_quick_particles_qml_types")
 endif()
 
 # The QML compiler of Nt Quick Ultralite. It reads QML with the parser of Nt Qml, and bakes fonts and images with Nt GUI.
@@ -2957,6 +3048,15 @@ if(TARGET NtPrintSupport)
 endif()
 nt_moc_library(NtCharts include/QtCharts)
 nt_moc_library(NtQml include/QtQml src/qml)
+if(TARGET NtWebChannel)
+    nt_moc_library(NtWebChannel include/QtWebChannel)
+endif()
+if(TARGET NtCoap)
+    nt_moc_library(NtCoap include/QtCoap)
+endif()
+if(TARGET NtWebChannelQuick)
+    nt_moc_library(NtWebChannelQuick include/QtWebChannelQuick src/webchannelquick)
+endif()
 if(TARGET NtRemoteObjects)
     nt_moc_library(NtRemoteObjects include/QtRemoteObjects src/remoteobjects)
 endif()
@@ -3008,6 +3108,11 @@ if(TARGET NtQuickTest)
     nt_moc_library(NtQuickTest include/QtQuickTest src/quicktest)
     nt_add_resources(NtQuickTest ntquicktest PREFIX /nt/quicktest BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest
         FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest/TestCase.qml ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest/SignalSpy.qml)
+endif()
+if(TARGET NtWebChannel)
+    # qwebchannel.js, at the path where Qt serves it.
+    nt_add_resources(NtWebChannel ntwebchannel PREFIX /qtwebchannel BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannel
+        FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannel/qwebchannel.js)
 endif()
 
 # User interface compiler and its CMake helpers. It reads the .ui tree of Nt UI Tools and needs Nt Core only.
@@ -3983,6 +4088,24 @@ if(NT_BUILD_TESTS)
     endif()
     add_test(NAME nt_gui_tests COMMAND nt_gui_tests)
     set_tests_properties(nt_gui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # The image file formats: each codec against files made by an independent encoder, and QImageReader/Writer.
+    add_executable(nt_imageformats_tests
+        tests/test_imageformats.cpp
+        tests/imageformats/test_gif_ico.cpp
+        tests/imageformats/test_simple.cpp
+        tests/imageformats/test_tiff_icns.cpp
+    )
+    target_include_directories(nt_imageformats_tests PRIVATE src/gui tests/imageformats)
+    target_link_libraries(nt_imageformats_tests PRIVATE Nt::Widgets)
+    foreach(feature ZLIB JPEG WEBP)
+        if(NT_HAVE_${feature})
+            target_compile_definitions(nt_imageformats_tests PRIVATE NT_HAVE_${feature})
+        endif()
+    endforeach()
+    add_test(NAME nt_imageformats_tests COMMAND nt_imageformats_tests)
+    set_tests_properties(nt_imageformats_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_imageformats_tests)
     nt_set_compile_options(nt_gui_tests)
 
     # The ssd1322 platform, with the SPI and GPIO backends of Nt GPIO replaced by fakes.
@@ -4503,6 +4626,24 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_qmlnetwork_tests COMMAND nt_qmlnetwork_tests)
     nt_set_compile_options(nt_qmlnetwork_tests)
 
+    # Nt WebChannel: the protocol with a client in C++, qwebchannel.js in QJSEngine, and the QtWebChannel module.
+    if(TARGET NtWebChannelQuick)
+        add_executable(nt_webchannel_tests tests/test_webchannel.cpp)
+        target_link_libraries(nt_webchannel_tests PRIVATE Nt::WebChannelQuick)
+        nt_enable_automoc(nt_webchannel_tests)
+        add_test(NAME nt_webchannel_tests COMMAND nt_webchannel_tests)
+        nt_set_compile_options(nt_webchannel_tests)
+    endif()
+
+    # Nt CoAP: the wire format, and the client against a CoAP server written in the test, on 127.0.0.1.
+    if(TARGET NtCoap)
+        add_executable(nt_coap_tests tests/test_coap.cpp)
+        target_link_libraries(nt_coap_tests PRIVATE Nt::Coap)
+        target_include_directories(nt_coap_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/coap)
+        add_test(NAME nt_coap_tests COMMAND nt_coap_tests)
+        nt_set_compile_options(nt_coap_tests)
+    endif()
+
     # Nt FM: patches, the synthesiser rendered offline, the real-time command path and a fake output.
     add_executable(nt_fm_tests tests/test_fm.cpp)
     target_include_directories(nt_fm_tests PRIVATE src/fm)
@@ -4566,6 +4707,20 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_timeline_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_timeline_tests COMMAND nt_quick_timeline_tests)
     nt_set_compile_options(nt_quick_timeline_tests)
+
+    # QtQuick.Effects: MultiEffect and RectangularShadow, read back from the pixels they paint; Qt.vector2d().
+    add_executable(nt_quick_effects_tests tests/test_quick_effects.cpp)
+    target_link_libraries(nt_quick_effects_tests PRIVATE Nt::Quick)
+    target_include_directories(nt_quick_effects_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
+                                                              ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
+    add_test(NAME nt_quick_effects_tests COMMAND nt_quick_effects_tests)
+    nt_set_compile_options(nt_quick_effects_tests)
+    add_executable(nt_quick_particles_tests tests/test_quick_particles.cpp)
+    target_link_libraries(nt_quick_particles_tests PRIVATE Nt::Quick)
+    target_include_directories(nt_quick_particles_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
+                                                              ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
+    add_test(NAME nt_quick_particles_tests COMMAND nt_quick_particles_tests)
+    nt_set_compile_options(nt_quick_particles_tests)
 
     add_executable(nt_quick_controls2_tests tests/test_quick_controls2.cpp)
     target_link_libraries(nt_quick_controls2_tests PRIVATE Nt::Quick)

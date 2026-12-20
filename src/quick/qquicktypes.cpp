@@ -20,6 +20,7 @@
 #include "qquickpositioners_p.h"
 #include "qquickrectangle_p.h"
 #include "qquickrepeater_p.h"
+#include "qquicksprite_p.h"
 #include "qquickstate_p.h"
 #include "qquicktext_p.h"
 #include "qquickwindowmodule_p.h"
@@ -28,6 +29,7 @@
 #include <QtGui/qcolor.h>
 #include <QtGui/qfont.h>
 #include <QtGui/qvalidator.h>
+#include <QtGui/qvectornd.h>
 #include <QtQml/qqml.h>
 #include <QtQuick/qquickitem.h>
 #include <QtQuick/qquickwindow.h>
@@ -53,6 +55,9 @@ void registerQuickTypes() {
     qmlRegisterType<QQuickText>(quickUri, 2, 0, "Text");
     qmlRegisterType<QQuickTextInput>(quickUri, 2, 0, "TextInput");
     qmlRegisterType<QQuickImage>(quickUri, 2, 0, "Image");
+    qmlRegisterType<QQuickSprite>(quickUri, 2, 0, "Sprite");
+    qmlRegisterType<QQuickAnimatedSprite>(quickUri, 2, 0, "AnimatedSprite");
+    qmlRegisterType<QQuickSpriteSequence>(quickUri, 2, 0, "SpriteSequence");
     qmlRegisterType<QQuickMouseArea>(quickUri, 2, 0, "MouseArea");
     qmlRegisterAnonymousType<QQuickDrag>(quickUri, 2);
     qmlRegisterUncreatableType<QQuickMouseEvent>(quickUri, 2, 0, "MouseEvent",
@@ -228,6 +233,95 @@ bool toColor(const Value &value, QColor *out) {
     return false;
 }
 
+// Vectors: {x, y, z, w} objects in JavaScript, as Qt.vector2d() and its siblings make them, or "1,2,3" strings.
+const char *const kVectorFields[] = {"x", "y", "z", "w"};
+
+int vectorSize(int typeId) {
+    switch (typeId) {
+    case QMetaType::QVector2D:
+        return 2;
+    case QMetaType::QVector3D:
+        return 3;
+    case QMetaType::QVector4D:
+        return 4;
+    default:
+        return 0;
+    }
+}
+
+QVariant vectorVariant(int typeId, const float *c) {
+    if (typeId == QMetaType::QVector2D)
+        return QVariant::fromValue(QVector2D(c[0], c[1]));
+    if (typeId == QMetaType::QVector3D)
+        return QVariant::fromValue(QVector3D(c[0], c[1], c[2]));
+    return QVariant::fromValue(QVector4D(c[0], c[1], c[2], c[3]));
+}
+
+void vectorComponents(const QVariant &value, float *c) {
+    switch (value.metaType().id()) {
+    case QMetaType::QVector2D: {
+        const auto v = value.value<QVector2D>();
+        c[0] = v.x();
+        c[1] = v.y();
+        break;
+    }
+    case QMetaType::QVector3D: {
+        const auto v = value.value<QVector3D>();
+        c[0] = v.x();
+        c[1] = v.y();
+        c[2] = v.z();
+        break;
+    }
+    case QMetaType::QVector4D: {
+        const auto v = value.value<QVector4D>();
+        c[0] = v.x();
+        c[1] = v.y();
+        c[2] = v.z();
+        c[3] = v.w();
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+Value vectorValue(Runtime &rt, const QVariant &value) {
+    float c[4] = {0, 0, 0, 0};
+    vectorComponents(value, c);
+    Object *o = rt.newObject();
+    for (int i = 0; i < vectorSize(value.metaType().id()); ++i)
+        o->setOwn(QLatin1String(kVectorFields[i]), Value::number(static_cast<double>(c[i])));
+    return Value::object(o);
+}
+
+bool toVector(Runtime &rt, const Value &value, int typeId, QVariant *out) {
+    const int n = vectorSize(typeId);
+    float c[4] = {0, 0, 0, 0};
+    if (value.isString()) {
+        const QStringList parts = value.asString().split(QLatin1Char(','));
+        if (parts.size() != n)
+            return false;
+        for (int i = 0; i < n; ++i) {
+            bool ok = false;
+            c[i] = parts.at(i).trimmed().toFloat(&ok);
+            if (!ok)
+                return false;
+        }
+    } else if (value.isObject()) {
+        Object *o = value.asObject();
+        if (o->cls == Object::Class::Host && vectorSize(o->variant.metaType().id()) > 0) {
+            vectorComponents(o->variant, c);
+        } else {
+            for (int i = 0; i < n; ++i)
+                c[i] = static_cast<float>(rt.toNumber(rt.getFromObject(o, QLatin1String(kVectorFields[i]), value)));
+        }
+    } else {
+        return false;
+    }
+    *out = vectorVariant(typeId, c);
+    return true;
+}
+
 void installValueHooks(Runtime *rt) {
     auto previousFrom = rt->fromVariantHook;
     rt->fromVariantHook = [rt, previousFrom](const QVariant &variant, Value *out) {
@@ -237,6 +331,11 @@ void installValueHooks(Runtime *rt) {
             return true;
         case QMetaType::QFont:
             *out = fontValue(*rt, variant.value<QFont>());
+            return true;
+        case QMetaType::QVector2D:
+        case QMetaType::QVector3D:
+        case QMetaType::QVector4D:
+            *out = vectorValue(*rt, variant);
             return true;
         default:
             return previousFrom ? previousFrom(variant, out) : false;
@@ -269,6 +368,12 @@ void installValueHooks(Runtime *rt) {
             *out = QVariant::fromValue(font);
             return true;
         }
+        case QMetaType::QVector2D:
+        case QMetaType::QVector3D:
+        case QMetaType::QVector4D:
+            if (toVector(*rt, value, target.id(), out))
+                return true;
+            break;
         default:
             break;
         }
@@ -362,6 +467,16 @@ void installQtHelpers(Runtime *rt) {
         return plain(r, {{"width", Value::number(r.toNumber(argument(args, 0)))},
                          {"height", Value::number(r.toNumber(argument(args, 1)))}});
     });
+    for (int n = 2; n <= 4; ++n) {
+        addMethod(*rt, qt, QStringLiteral("vector%1d").arg(n), n,
+                  [n](Runtime &r, const Value &, const Values &args, Object *) {
+                      Object *o = r.newObject();
+                      for (int i = 0; i < n; ++i)
+                          o->setOwn(QLatin1String(kVectorFields[i]),
+                                    Value::number(r.toNumber(argument(args, static_cast<std::size_t>(i)))));
+                      return Value::object(o);
+                  });
+    }
     addMethod(*rt, qt, QStringLiteral("rect"), 4, [plain](Runtime &r, const Value &, const Values &args, Object *) {
         return plain(r, {{"x", Value::number(r.toNumber(argument(args, 0)))},
                          {"y", Value::number(r.toNumber(argument(args, 1)))},
@@ -399,6 +514,21 @@ struct Installer {
                                                   *value = QVariant::fromValue(curve);
                                                   return true;
                                               });
+        for (int typeId : {int(QMetaType::QVector2D), int(QMetaType::QVector3D), int(QMetaType::QVector4D)}) {
+            QtQmlPrivate::registerValueTypeWriter(
+                typeId, [typeId](Runtime *rt, QVariant *value, const QString &field, const Value &v) {
+                    float c[4] = {0, 0, 0, 0};
+                    vectorComponents(*value, c);
+                    for (int i = 0; i < vectorSize(typeId); ++i) {
+                        if (field == QLatin1String(kVectorFields[i])) {
+                            c[i] = static_cast<float>(rt->toNumber(v));
+                            *value = vectorVariant(typeId, c);
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+        }
         QtQmlPrivate::addEngineInitializer([](QtQmlPrivate::EngineData *data) {
             static const bool registered = [] {
                 registerQuickTypes();

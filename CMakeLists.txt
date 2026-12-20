@@ -511,9 +511,21 @@ if(NT_USE_OPENSSL)
         message(WARNING "OpenSSL 1.1.1 or newer was not found: building Nt Network without TLS")
     endif()
 endif()
+# NT_USE_MBEDTLS builds the Mbed TLS backend of Zephyr on the host, against an Mbed TLS 4 that CMake finds
+# (MbedTLS_DIR), so that the TLS and DTLS tests can run on it. It is for testing that backend; OpenSSL, when it is
+# found, is then used by the tests only, to make their certificates.
+option(NT_USE_MBEDTLS "Build TLS with Mbed TLS 4 instead of OpenSSL, to test the backend of Zephyr on the host" OFF)
 set(NT_HAVE_MBEDTLS OFF)
+set(NT_MBEDTLS_DTLS OFF)
 if(NT_ZEPHYR AND CONFIG_NT_TLS)
     set(NT_HAVE_MBEDTLS ON)
+    if(CONFIG_NT_DTLS)
+        set(NT_MBEDTLS_DTLS ON)
+    endif()
+elseif(NT_USE_MBEDTLS AND NOT NT_ZEPHYR)
+    find_package(MbedTLS 4 CONFIG REQUIRED)
+    set(NT_HAVE_MBEDTLS ON)
+    set(NT_MBEDTLS_DTLS ON)
 endif()
 set(NT_HAVE_TLS OFF)
 if(NT_HAVE_OPENSSL OR NT_HAVE_MBEDTLS)
@@ -522,16 +534,22 @@ if(NT_HAVE_OPENSSL OR NT_HAVE_MBEDTLS)
         src/network/qssl.cpp
         src/network/qsslserver.cpp
         src/network/qsslsocket.cpp)
-    if(NT_HAVE_OPENSSL)
-        # QDtls: DTLS on the OpenSSL backend.
-        target_sources(NtNetwork PRIVATE
-            src/network/qdtls.cpp
-            src/network/qtlsbackend_openssl.cpp)
-        target_link_libraries(NtNetwork PRIVATE OpenSSL::SSL OpenSSL::Crypto)
-    else()
-        # The interface library of Zephyr's Mbed TLS module. No DTLS yet (doc/zephyr.h).
+    if(NT_HAVE_MBEDTLS)
         target_sources(NtNetwork PRIVATE src/network/qtlsbackend_mbedtls.cpp)
-        target_link_libraries(NtNetwork PRIVATE mbedTLS)
+        if(NT_ZEPHYR)
+            # The interface library of Zephyr's Mbed TLS module.
+            target_link_libraries(NtNetwork PRIVATE mbedTLS)
+        else()
+            target_link_libraries(NtNetwork PRIVATE MbedTLS::mbedtls)
+        endif()
+    else()
+        target_sources(NtNetwork PRIVATE src/network/qtlsbackend_openssl.cpp)
+        target_link_libraries(NtNetwork PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    endif()
+    # QDtls: always with OpenSSL; with Mbed TLS where it is asked for (CONFIG_NT_DTLS on Zephyr, doc/zephyr.h).
+    if(NOT NT_HAVE_MBEDTLS OR NT_MBEDTLS_DTLS)
+        target_sources(NtNetwork PRIVATE src/network/qdtls.cpp)
+    else()
         target_compile_definitions(NtNetwork PUBLIC QT_NO_DTLS)
     endif()
 else()

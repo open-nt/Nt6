@@ -1,8 +1,9 @@
 // MIT License - see LICENSE
 // The TLS backend of Nt Network on Mbed TLS 4, for the systems that have no OpenSSL, such as Zephyr. See
-// qtlsbackend_p.h.
+// qtlsbackend_p.h. With MBEDTLS_SSL_PROTO_DTLS it also does the DTLS 1.2 of QDtls.
 #include "qtlsbackend_p.h"
 
+#include <QtCore/qelapsedtimer.h>
 #include <QtNetwork/qhostaddress.h>
 #include <QtNetwork/qsslsocket.h>
 
@@ -16,8 +17,17 @@
 #include <mbedtls/x509_crt.h>
 #include <psa/crypto.h>
 
+// DTLS, for QDtls: Mbed TLS must have it, and Nt Network must build QDtls (CONFIG_NT_DTLS on Zephyr).
+#if defined(MBEDTLS_SSL_PROTO_DTLS) && !defined(QT_NO_DTLS)
+#define NT_MBEDTLS_DTLS 1
+#if defined(MBEDTLS_SSL_DTLS_HELLO_VERIFY) && defined(MBEDTLS_SSL_SRV_C)
+#define NT_MBEDTLS_DTLS_COOKIES 1
+#endif
+#endif
+
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <vector>
 
 namespace QtPrivate {
@@ -153,12 +163,15 @@ QSslError::SslError selfSignedOrUnknown(const mbedtls_x509_crt *crt, int depth) 
     return QSslError::UnableToGetLocalIssuerCertificate;
 }
 
-QSslCipher cipherFromId(int id) {
+// `datagram` names the protocol of a DTLS session, which uses the suites of TLS 1.2.
+QSslCipher cipherFromId(int id, bool datagram = false) {
     const mbedtls_ssl_ciphersuite_t *info = mbedtls_ssl_ciphersuite_from_id(id);
     if (!info)
         return QSslCipher();
     const QString name = QString::fromUtf8(mbedtls_ssl_ciphersuite_get_name(info));
     const int bits = static_cast<int>(mbedtls_ssl_ciphersuite_get_cipher_key_bitlen(info));
+    if (datagram)
+        return QSslCipher(name, bits, bits, QString("DTLSv1.2"), QSsl::DtlsV1_2);
     // The suites of TLS 1.3 are the ones that Mbed TLS names "TLS1-3-...".
     const bool tls13 = name.startsWith(QString("TLS1-3-"));
     return QSslCipher(name, bits, bits, QString(tls13 ? "TLSv1.3" : "TLSv1.2"), tls13 ? QSsl::TlsV1_3 : QSsl::TlsV1_2);
@@ -185,21 +198,74 @@ public:
         mbedtls_ssl_config_free(&conf);
     }
 
-    void feed(const char *data, qint64 size) override { incoming.append(data, static_cast<qsizetype>(size)); }
+    void feed(const char *data, qint64 size) override {
+        if (datagram)
+            datagramsIn.emplace_back(data, static_cast<qsizetype>(size));
+        else
+            incoming.append(data, static_cast<qsizetype>(size));
+    }
 
     QByteArray takeOutput() override {
         QByteArray out;
+        if (datagram) {
+            for (const QByteArray &d : datagramsOut)
+                out.append(d);
+            datagramsOut.clear();
+            return out;
+        }
         out.swap(outgoing);
         return out;
     }
 
+    QList<QByteArray> takeDatagrams() override {
+        if (!datagram)
+            return Session::takeDatagrams();
+        QList<QByteArray> out;
+        out.swap(datagramsOut);
+        return out;
+    }
+
     Status handshake(QString *error) override {
-        const int rc = mbedtls_ssl_handshake(&ssl);
-        if (rc == 0)
-            return Done;
-        if (wouldBlock(rc))
+        for (;;) {
+            const int rc = mbedtls_ssl_handshake(&ssl);
+            if (rc == 0)
+                return Done;
+#if defined(NT_MBEDTLS_DTLS_COOKIES)
+            if (rc == MBEDTLS_ERR_SSL_HELLO_VERIFY_REQUIRED) {
+                // The HelloVerifyRequest is in datagramsOut. The server starts again, stateless, and waits for
+                // the ClientHello with the cookie, which may already be queued.
+                if (!restartAfterHelloVerify(error))
+                    return Failed;
+                if (datagramsIn.empty())
+                    return Again;
+                continue;
+            }
+#endif
+            if (wouldBlock(rc))
+                return Again;
+            *error = rc == MBEDTLS_ERR_SSL_TIMEOUT ? QString("The DTLS handshake timed out")
+                                                   : errorText(rc, "The TLS handshake failed");
+            return Failed;
+        }
+    }
+
+    qint64 retransmitTimeout() const override {
+        if (!datagram || finalAt < 0)
+            return -1;
+        return qMax<qint64>(0, finalAt - clock.elapsed());
+    }
+
+    Status handleTimeout(QString *error) override {
+        if (!datagram || mbedtls_ssl_is_handshake_over(&ssl))
             return Again;
-        *error = errorText(rc, "The TLS handshake failed");
+        // Mbed TLS sends the flight again when it finds its timer expired, which only QDtls decides.
+        expired = true;
+        const int rc = mbedtls_ssl_handshake(&ssl);
+        expired = false;
+        if (rc == 0 || wouldBlock(rc))
+            return Again;
+        *error = rc == MBEDTLS_ERR_SSL_TIMEOUT ? QString("The DTLS handshake timed out")
+                                               : errorText(rc, "The DTLS handshake failed");
         return Failed;
     }
 
@@ -225,6 +291,20 @@ public:
     }
 
     qint64 write(const char *data, qint64 size, QString *error) override {
+        if (datagram) {
+            // One datagram is one record, written whole or not at all.
+            const int room = mbedtls_ssl_get_max_out_record_payload(&ssl);
+            if (room >= 0 && size > room) {
+                *error = QString("The datagram is larger than the %1 bytes that one DTLS record takes").arg(room);
+                return -1;
+            }
+            const int n =
+                mbedtls_ssl_write(&ssl, reinterpret_cast<const unsigned char *>(data), static_cast<std::size_t>(size));
+            if (n == size)
+                return size;
+            *error = errorText(n < 0 ? n : MBEDTLS_ERR_SSL_BAD_INPUT_DATA, "Could not encrypt the datagram");
+            return -1;
+        }
         qint64 done = 0;
         int stalled = 0;
         while (done < size) {
@@ -262,14 +342,14 @@ public:
 
     QList<QSslError> verifyErrors() const override { return found; }
 
-    QSslCipher cipher() const override { return cipherFromId(mbedtls_ssl_get_ciphersuite_id_from_ssl(&ssl)); }
+    QSslCipher cipher() const override { return cipherFromId(mbedtls_ssl_get_ciphersuite_id_from_ssl(&ssl), datagram); }
 
     QSsl::SslProtocol protocol() const override {
         switch (mbedtls_ssl_get_version_number(&ssl)) {
         case MBEDTLS_SSL_VERSION_TLS1_3:
             return QSsl::TlsV1_3;
-        case MBEDTLS_SSL_VERSION_TLS1_2:
-            return QSsl::TlsV1_2;
+        case MBEDTLS_SSL_VERSION_TLS1_2: // DTLS 1.2 has the number of TLS 1.2 in Mbed TLS
+            return datagram ? QSsl::DtlsV1_2 : QSsl::TlsV1_2;
         default:
             return QSsl::UnknownProtocol;
         }
@@ -290,12 +370,26 @@ public:
 
     static int sendCallback(void *context, const unsigned char *data, std::size_t size) {
         auto *self = static_cast<MbedTlsSession *>(context);
-        self->outgoing.append(reinterpret_cast<const char *>(data), static_cast<qsizetype>(size));
+        if (self->datagram)
+            self->datagramsOut.append(QByteArray(reinterpret_cast<const char *>(data), static_cast<qsizetype>(size)));
+        else
+            self->outgoing.append(reinterpret_cast<const char *>(data), static_cast<qsizetype>(size));
         return static_cast<int>(size);
     }
 
     static int receiveCallback(void *context, unsigned char *data, std::size_t size) {
         auto *self = static_cast<MbedTlsSession *>(context);
+        if (self->datagram) {
+            // One datagram per call. One that does not fit is cut, as recv() cuts it; DTLS then drops the record.
+            if (self->datagramsIn.empty())
+                return MBEDTLS_ERR_SSL_WANT_READ;
+            const QByteArray d = std::move(self->datagramsIn.front());
+            self->datagramsIn.pop_front();
+            const std::size_t n = qMin(static_cast<std::size_t>(d.size()), size);
+            if (n > 0)
+                std::memcpy(data, d.constData(), n);
+            return static_cast<int>(n);
+        }
         const std::size_t ready = static_cast<std::size_t>(self->incoming.size() - self->consumed);
         if (ready == 0)
             return MBEDTLS_ERR_SSL_WANT_READ;
@@ -347,6 +441,74 @@ public:
         return 0;
     }
 
+    // The timer of DTLS retransmissions. QDtls arms its own timer with retransmitTimeout() and calls
+    // handleTimeout(), so Mbed TLS sees the timer expire only then; a datagram that arrives late is still read.
+    static void setTimer(void *context, uint32_t intermediate, uint32_t final) {
+        (void)intermediate;
+        auto *self = static_cast<MbedTlsSession *>(context);
+        self->expired = false;
+        if (final == 0) {
+            self->finalAt = -1;
+            return;
+        }
+        if (!self->clock.isValid())
+            self->clock.start();
+        self->finalAt = self->clock.elapsed() + static_cast<qint64>(final);
+    }
+
+    static int getTimer(void *context) {
+        const auto *self = static_cast<const MbedTlsSession *>(context);
+        if (self->finalAt < 0)
+            return -1;
+        return self->expired ? 2 : 0;
+    }
+
+#if defined(NT_MBEDTLS_DTLS_COOKIES)
+    // The cookies of a server: the same as those of QDtlsClientVerifier (dtlsCookie()), over the transport id that
+    // Mbed TLS hands back, which is the one of SessionSetup.
+    static int writeCookie(void *context, unsigned char **p, unsigned char *end, const unsigned char *info,
+                           std::size_t size) {
+        const auto *self = static_cast<const MbedTlsSession *>(context);
+        const QByteArray cookie =
+            dtlsCookie(self->cookieSecret, self->cookieHash,
+                       QByteArray(reinterpret_cast<const char *>(info), static_cast<qsizetype>(size)));
+        if (cookie.isEmpty() || cookie.size() > 255 || end - *p < cookie.size())
+            return MBEDTLS_ERR_SSL_BUFFER_TOO_SMALL;
+        std::memcpy(*p, cookie.constData(), static_cast<std::size_t>(cookie.size()));
+        *p += cookie.size();
+        return 0;
+    }
+
+    static int checkCookie(void *context, const unsigned char *cookie, std::size_t length, const unsigned char *info,
+                           std::size_t size) {
+        const auto *self = static_cast<const MbedTlsSession *>(context);
+        const QByteArray expected =
+            dtlsCookie(self->cookieSecret, self->cookieHash,
+                       QByteArray(reinterpret_cast<const char *>(info), static_cast<qsizetype>(size)));
+        if (expected.isEmpty() || length != static_cast<std::size_t>(expected.size()))
+            return -1;
+        unsigned char diff = 0; // in constant time
+        for (std::size_t i = 0; i < length; ++i)
+            diff |=
+                static_cast<unsigned char>(cookie[i] ^ static_cast<unsigned char>(expected[static_cast<qsizetype>(i)]));
+        return diff == 0 ? 0 : -1;
+    }
+
+    bool restartAfterHelloVerify(QString *error) {
+        int rc = mbedtls_ssl_session_reset(&ssl);
+        if (rc == 0)
+            rc = mbedtls_ssl_set_client_transport_id(&ssl, bytes(transportId),
+                                                     static_cast<std::size_t>(transportId.size()));
+        if (rc != 0) {
+            *error = errorText(rc, "The DTLS cookie exchange failed");
+            return false;
+        }
+        found.clear();
+        seen.clear();
+        return true;
+    }
+#endif
+
     mbedtls_ssl_context ssl;
     mbedtls_ssl_config conf;
     Certificates authorities;
@@ -362,6 +524,17 @@ public:
     QList<QSslError> found;
     QList<QSslCertificate> seen; // the chain of the peer, as the verification met it
     int verifyDepth = 0;
+
+    // DTLS.
+    bool datagram = false;
+    std::deque<QByteArray> datagramsIn; // network to Mbed TLS, one datagram each
+    QList<QByteArray> datagramsOut;     // Mbed TLS to network, one datagram each
+    QElapsedTimer clock;
+    qint64 finalAt = -1; // when the flight is due again, on `clock`; -1 when nothing waits
+    bool expired = false;
+    QByteArray cookieSecret;
+    int cookieHash = 0;
+    QByteArray transportId;
 };
 
 } // namespace
@@ -484,6 +657,10 @@ QList<QSslCipher> defaultCiphers() { return listCiphers(); }
 
 QList<QSslCipher> supportedCiphers() { return listCiphers(); }
 
+bool randomBytes(void *out, std::size_t size) {
+    return ensureCrypto() && psa_generate_random(static_cast<uint8_t *>(out), size) == PSA_SUCCESS;
+}
+
 long libraryVersionNumber() { return static_cast<long>(MBEDTLS_VERSION_NUMBER); }
 
 QString libraryVersionString() { return QString::fromUtf8(MBEDTLS_VERSION_STRING_FULL); }
@@ -500,9 +677,15 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
     };
     if (!ensureCrypto())
         return fail(QAbstractSocket::SslInternalError, QString("Could not start the cryptography of Mbed TLS"));
-    // QDtls is not built on Zephyr (doc/zephyr.h), so nothing asks for datagrams yet.
+#if !defined(NT_MBEDTLS_DTLS)
     if (setup.datagram)
-        return fail(QAbstractSocket::SslInternalError, QString("DTLS is not available with Mbed TLS"));
+        return fail(QAbstractSocket::SslInternalError, QString("Mbed TLS was built without DTLS"));
+#endif
+#if !defined(NT_MBEDTLS_DTLS_COOKIES)
+    if (setup.datagram && setup.server && setup.cookieExchange)
+        return fail(QAbstractSocket::SslInternalError,
+                    QString("Mbed TLS was built without the cookies of DTLS (MBEDTLS_SSL_DTLS_HELLO_VERIFY)"));
+#endif
 #if !defined(MBEDTLS_SSL_SRV_C)
     if (setup.server)
         return fail(QAbstractSocket::SslInternalError, QString("Mbed TLS was built without the server side of TLS"));
@@ -513,28 +696,44 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
 #endif
 
     auto session = std::make_unique<MbedTlsSession>();
+    session->datagram = setup.datagram;
     mbedtls_ssl_config *conf = &session->conf;
     int rc = mbedtls_ssl_config_defaults(conf, setup.server ? MBEDTLS_SSL_IS_SERVER : MBEDTLS_SSL_IS_CLIENT,
-                                         MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
+                                         setup.datagram ? MBEDTLS_SSL_TRANSPORT_DATAGRAM : MBEDTLS_SSL_TRANSPORT_STREAM,
+                                         MBEDTLS_SSL_PRESET_DEFAULT);
     if (rc != 0)
         return fail(QAbstractSocket::SslInternalError, errorText(rc, "Could not create a TLS context"));
 
-    // The versions. 0 stands for the newest or the oldest that Mbed TLS was built with.
+    // The versions. 0 stands for the newest or the oldest that Mbed TLS was built with. DTLS is 1.2, the only
+    // version that Mbed TLS has.
     int minimum = 0, maximum = 0;
-    switch (setup.protocol) {
-    case QSsl::TlsV1_2:
-        minimum = maximum = MBEDTLS_SSL_VERSION_TLS1_2;
-        break;
-    case QSsl::TlsV1_3:
-    case QSsl::TlsV1_3OrLater:
-        minimum = MBEDTLS_SSL_VERSION_TLS1_3;
-        break;
-    case QSsl::UnknownProtocol:
-    case QSsl::DtlsV1_2:
-    case QSsl::DtlsV1_2OrLater:
-        return fail(QAbstractSocket::SslInvalidUserDataError, QString("Unsupported protocol"));
-    default:
-        break;
+    if (setup.datagram) {
+        switch (setup.protocol) {
+        case QSsl::DtlsV1_2:
+        case QSsl::DtlsV1_2OrLater:
+        case QSsl::SecureProtocols:
+        case QSsl::AnyProtocol:
+            minimum = maximum = MBEDTLS_SSL_VERSION_TLS1_2;
+            break;
+        default:
+            return fail(QAbstractSocket::SslInvalidUserDataError, QString("The protocol is not a version of DTLS"));
+        }
+    } else {
+        switch (setup.protocol) {
+        case QSsl::TlsV1_2:
+            minimum = maximum = MBEDTLS_SSL_VERSION_TLS1_2;
+            break;
+        case QSsl::TlsV1_3:
+        case QSsl::TlsV1_3OrLater:
+            minimum = MBEDTLS_SSL_VERSION_TLS1_3;
+            break;
+        case QSsl::UnknownProtocol:
+        case QSsl::DtlsV1_2:
+        case QSsl::DtlsV1_2OrLater:
+            return fail(QAbstractSocket::SslInvalidUserDataError, QString("Unsupported protocol"));
+        default:
+            break;
+        }
     }
 #if !defined(MBEDTLS_SSL_PROTO_TLS1_3)
     if (minimum == MBEDTLS_SSL_VERSION_TLS1_3)
@@ -550,6 +749,8 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
     if (setup.ciphersSet) {
         bool older = false, newer = false;
         for (const QSslCipher &cipher : setup.ciphers) {
+            if (setup.datagram && cipher.protocol() == QSsl::TlsV1_3)
+                continue; // DTLS 1.2 has no suites of TLS 1.3
             const int id = mbedtls_ssl_get_ciphersuite_id(cipher.name().toLatin1().constData());
             if (id == 0)
                 continue;
@@ -560,7 +761,7 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
             return fail(QAbstractSocket::SslInvalidUserDataError, QString("The list of ciphers is empty"));
         session->suites.push_back(0);
         bool ok = true;
-        if (!older) { // no cipher of TLS 1.2: that version is ruled out
+        if (!older) { // no cipher of TLS 1.2: that version is ruled out (never with DTLS, which took only those)
             ok = maximum != MBEDTLS_SSL_VERSION_TLS1_2;
             minimum = MBEDTLS_SSL_VERSION_TLS1_3;
         } else if (!newer) { // no cipher of TLS 1.3: that version is ruled out
@@ -629,11 +830,40 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
     }
 #endif
 
+#if defined(NT_MBEDTLS_DTLS_COOKIES)
+    // A server answers a ClientHello without a valid cookie with a HelloVerifyRequest, unless QDtls turned that
+    // off; Mbed TLS's own callbacks refuse every cookie until they are replaced.
+    if (setup.datagram && setup.server) {
+        if (setup.cookieExchange)
+            mbedtls_ssl_conf_dtls_cookies(conf, &MbedTlsSession::writeCookie, &MbedTlsSession::checkCookie,
+                                          session.get());
+        else
+            mbedtls_ssl_conf_dtls_cookies(conf, nullptr, nullptr, nullptr);
+    }
+#endif
     rc = mbedtls_ssl_setup(&session->ssl, conf);
     if (rc != 0)
         return fail(QAbstractSocket::SslInternalError, errorText(rc, "Could not create a TLS session"));
     mbedtls_ssl_set_bio(&session->ssl, session.get(), &MbedTlsSession::sendCallback, &MbedTlsSession::receiveCallback,
                         nullptr);
+#if defined(NT_MBEDTLS_DTLS)
+    if (setup.datagram) {
+        mbedtls_ssl_set_timer_cb(&session->ssl, session.get(), &MbedTlsSession::setTimer, &MbedTlsSession::getTimer);
+        // QDtls says how large a datagram may be; Mbed TLS cannot ask a socket that it does not have.
+        mbedtls_ssl_set_mtu(&session->ssl, static_cast<uint16_t>(setup.mtu > 0 ? qMin(setup.mtu, 65535) : 1200));
+    }
+#endif
+#if defined(NT_MBEDTLS_DTLS_COOKIES)
+    if (setup.datagram && setup.server && setup.cookieExchange) {
+        session->cookieSecret = setup.cookieSecret;
+        session->cookieHash = setup.cookieHash;
+        session->transportId = setup.transportId;
+        rc = mbedtls_ssl_set_client_transport_id(&session->ssl, bytes(session->transportId),
+                                                 static_cast<std::size_t>(session->transportId.size()));
+        if (rc != 0)
+            return fail(QAbstractSocket::SslInternalError, errorText(rc, "Could not set the address of the client"));
+    }
+#endif
 
     if (!setup.server) {
         // The name is what the certificate must match and what is sent to the server. Without one, Mbed TLS is

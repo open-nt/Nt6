@@ -18,6 +18,7 @@
 #include <QtNetwork/qsslcipher.h>
 #include <QtNetwork/qsslerror.h>
 
+#include <cstddef>
 #include <memory>
 #include <utility>
 
@@ -58,6 +59,9 @@ QByteArray keyToPem(const QByteArray &der, QSsl::KeyType type);
 // The ciphers that a connection offers when none are chosen, and every cipher that the library has.
 QList<QSslCipher> defaultCiphers();
 QList<QSslCipher> supportedCiphers();
+
+// Fills `size` bytes with the cryptographic random numbers of the library. Returns false if it has none.
+bool randomBytes(void *out, std::size_t size);
 
 // The version of the library that is running, and of the one that Nt was built with.
 long libraryVersionNumber();

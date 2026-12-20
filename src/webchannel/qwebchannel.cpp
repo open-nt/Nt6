@@ -150,6 +150,8 @@ struct QWebChannel::Private {
     };
     struct Client {
         QPointer<QWebChannelAbstractTransport> transport;
+        // The same pointer, only compared: while a transport is destroyed, QPointer would cast a half-gone object.
+        QWebChannelAbstractTransport *key = nullptr;
         QMetaObject::Connection received;
         QMetaObject::Connection destroyed;
         bool idle = false;
@@ -164,7 +166,7 @@ struct QWebChannel::Private {
 
     Client *clientOf(QWebChannelAbstractTransport *transport) {
         for (Client &c : clients) {
-            if (c.transport == transport)
+            if (c.key == transport)
                 return &c;
         }
         return nullptr;
@@ -607,8 +609,8 @@ struct QWebChannel::Private {
     }
 
     void removeClient(QWebChannelAbstractTransport *transport) {
-        const auto it = std::find_if(clients.begin(), clients.end(),
-                                     [transport](const Client &c) { return c.transport == transport; });
+        const auto it =
+            std::find_if(clients.begin(), clients.end(), [transport](const Client &c) { return c.key == transport; });
         if (it == clients.end())
             return;
         QObject::disconnect(it->received);
@@ -649,7 +651,7 @@ QWebChannel::QWebChannel(QObject *parent) : QObject(parent), d(std::make_unique<
 */
 QWebChannel::~QWebChannel() {
     while (!d->clients.empty())
-        d->removeClient(d->clients.front().transport);
+        d->removeClient(d->clients.front().key);
     for (auto it = d->published.cbegin(); it != d->published.cend(); ++it) {
         if (it.value())
             it.value()->removeEventFilter(&d->watcher);
@@ -739,6 +741,7 @@ void QWebChannel::connectTo(QWebChannelAbstractTransport *transport) {
         return;
     Private::Client client;
     client.transport = transport;
+    client.key = transport;
     client.received = connect(transport, &QWebChannelAbstractTransport::messageReceived, this,
                               [this](const QJsonObject &message, QWebChannelAbstractTransport *from) {
                                   d->handle(message, from);

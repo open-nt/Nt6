@@ -2,12 +2,14 @@
 #include <QtQml/qqmlcontext.h>
 #include <QtQml/qqmlengine.h>
 #include <QtQml/qqmlerror.h>
+#include <QtQml/qqmlnetworkaccessmanagerfactory.h>
 #include <QtQml/qqmlparserstatus.h>
 
 #include "qjsbuiltins_p.h"
 #include "qjsengine_p.h"
 #include "qjsinterp_p.h"
 #include "qqmlengine_p.h"
+#include "qqmlnetwork_p.h"
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qcryptographichash.h>
@@ -20,6 +22,10 @@
 #include <QtCore/qmutex.h>
 #include <QtCore/qrect.h>
 #include <QtCore/qtimer.h>
+#include <QtCore/qeventloop.h>
+#include <QtNetwork/qnetworkaccessmanager.h>
+#include <QtNetwork/qnetworkreply.h>
+#include <QtNetwork/qnetworkrequest.h>
 
 #include <cmath>
 
@@ -232,6 +238,7 @@ EngineData::EngineData(QQmlEngine *e) : engine(e), rt(EngineAccess::runtime(e)) 
     registerBuiltinValueTypes();
     installHooks();
     installQtObject();
+    installXmlHttpRequest(this);
     rt->rootProviders.emplace_back([this](std::vector<QtJSPrivate::Cell *> *roots) { markRoots(roots); });
     std::vector<std::function<void(EngineData *)>> initializers;
     {
@@ -1077,10 +1084,39 @@ std::shared_ptr<const ProgramData> EngineData::load(const QUrl &url, QList<QQmlE
         path = url.toLocalFile();
     else if (url.isRelative())
         path = url.path();
+    if (path.isEmpty() && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https"))) {
+        // A document on the network, fetched with the engine's network access manager before going on.
+        QNetworkReply *reply = engine->networkAccessManager()->get(QNetworkRequest(url));
+        QEventLoop loop;
+        QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        QTimer::singleShot(30000, &loop, &QEventLoop::quit);
+        if (!reply->isFinished())
+            loop.exec();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray data = reply->isFinished() ? reply->readAll() : QByteArray();
+        QString problem;
+        if (!reply->isFinished())
+            problem = QStringLiteral("timed out");
+        else if (status == 0 || status >= 400)
+            problem = reply->errorString();
+        reply->abort();
+        reply->deleteLater();
+        if (!problem.isEmpty()) {
+            QQmlError e;
+            e.setUrl(url);
+            e.setDescription(QStringLiteral("cannot load %1: %2").arg(name, problem));
+            errors->append(e);
+            return nullptr;
+        }
+        const auto program = parse(data, url, errors);
+        if (program)
+            documents.insert(name, program);
+        return program;
+    }
     if (path.isEmpty()) {
         QQmlError e;
         e.setUrl(url);
-        e.setDescription(QStringLiteral("only local files and resources can be loaded"));
+        e.setDescription(QStringLiteral("only local files, resources and http(s) URLs can be loaded"));
         errors->append(e);
         return nullptr;
     }
@@ -1211,7 +1247,10 @@ void EngineData::installQtObject() {
               [](Runtime &, const Value &, const Values &, Object *) { return Value::boolean(false); });
     addMethod(*rt, qt, QStringLiteral("createComponent"), 1,
               [this](Runtime &r, const Value &, const Values &args, Object *) {
-                  auto *c = new QQmlComponent(engine, resolve(baseUrl, QUrl(r.toString(argument(args, 0)))));
+                  // Relative to the document of the calling script, as in Qt.
+                  const QUrl caller(r.currentFile);
+                  auto *c = new QQmlComponent(engine, resolve(caller.scheme().isEmpty() ? baseUrl : caller,
+                                                              QUrl(r.toString(argument(args, 0)))));
                   const Value v = r.wrapQObject(c);
                   r.scriptOwned.insert(c, true);
                   return v;
@@ -1297,8 +1336,8 @@ using QtQmlPrivate::EngineData;
     printed unless setOutputWarningsToStandardError() turns that off.
 
     \differences
-    Documents are interpreted, not compiled. There are no network URLs, image providers, URL interceptors,
-    plugins or offline storage. QML types are registered with qmlRegisterType() and the other functions
+    Documents are interpreted, not compiled. Documents at \c http and \c https URLs are fetched synchronously,
+    with networkAccessManager(). There are no image providers, URL interceptors, plugins or offline storage. QML types are registered with qmlRegisterType() and the other functions
     of \c{<qqml.h>}; the \c QML_ELEMENT macros compile but do nothing.
     \enddifferences
 
@@ -1397,6 +1436,67 @@ QString QQmlEngine::offlineStoragePath() const { return property("_q_ntOfflineSt
     Sets the directory for offline storage to \a dir. Nt keeps it but stores nothing.
 */
 void QQmlEngine::setOfflineStoragePath(const QString &dir) { setProperty("_q_ntOfflineStorage", dir); }
+
+/*!
+    \class QQmlNetworkAccessManagerFactory
+    \brief The QQmlNetworkAccessManagerFactory class makes the QNetworkAccessManager of a QML engine.
+
+    Subclass it to give QML a network access manager of your own, with a cache, a proxy or cookies, and set it
+    with QQmlEngine::setNetworkAccessManagerFactory() before the engine first goes on the network:
+
+    \code
+    class CachingFactory : public QQmlNetworkAccessManagerFactory {
+    public:
+        QNetworkAccessManager *create(QObject *parent) override {
+            auto *manager = new QNetworkAccessManager(parent);
+            manager->setProxy(myProxy);
+            return manager;
+        }
+    };
+    \endcode
+
+    \differences
+    The engine calls create() once, in its own thread: Nt loads documents and runs XMLHttpRequest there.
+    \enddifferences
+
+    \sa QQmlEngine::networkAccessManager()
+*/
+
+/*!
+    Destroys the factory.
+*/
+QQmlNetworkAccessManagerFactory::~QQmlNetworkAccessManagerFactory() = default;
+
+/*!
+    \fn QNetworkAccessManager *QQmlNetworkAccessManagerFactory::create(QObject *parent)
+    Returns a new network access manager with the given \a parent.
+*/
+
+/*!
+    Sets \a factory to make the network access manager of the engine. The engine does not own it. It has effect
+    only before networkAccessManager() first makes one.
+*/
+void QQmlEngine::setNetworkAccessManagerFactory(QQmlNetworkAccessManagerFactory *factory) {
+    m_data->networkFactory = factory;
+}
+
+/*!
+    Returns the factory set with setNetworkAccessManagerFactory(), or \c nullptr.
+*/
+QQmlNetworkAccessManagerFactory *QQmlEngine::networkAccessManagerFactory() const { return m_data->networkFactory; }
+
+/*!
+    Returns the network access manager that QML uses for XMLHttpRequest and documents on the network, made the
+    first time with the factory, if one is set, and owned by the engine.
+*/
+QNetworkAccessManager *QQmlEngine::networkAccessManager() const {
+    if (!m_data->networkManager) {
+        auto *self = const_cast<QQmlEngine *>(this); // NOLINT(cppcoreguidelines-pro-type-const-cast): made once
+        m_data->networkManager =
+            m_data->networkFactory ? m_data->networkFactory->create(self) : new QNetworkAccessManager(self);
+    }
+    return m_data->networkManager;
+}
 
 /*!
     \fn template <typename T> T QQmlEngine::singletonInstance(const QString &moduleName, const QString &typeName)

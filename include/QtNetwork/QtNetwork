@@ -9,15 +9,13 @@
 #include "qhostinfo.h"
 #include "qlocalserver.h"
 #include "qlocalsocket.h"
+#include "qnetworkinformation.h"
 #include "qnetworkinterface.h"
 #include "qnetworkaccessmanager.h"
 #include "qnetworkreply.h"
 #include "qnetworkrequest.h"
 #include "qhttpheaders.h"
 #include "qhttp2configuration.h"
-#ifndef QT_NO_NETWORKINFORMATION
-#include "qnetworkinformation.h"
-#endif
 #ifndef QT_NO_SSL
 #include "qssl.h"
 #include "qsslcertificate.h"

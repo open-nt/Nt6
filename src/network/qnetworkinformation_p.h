@@ -1,93 +1,67 @@
 // MIT License - see LICENSE
 #pragma once
 
-// The backends of QNetworkInformation. A backend finds out the state of the network and reports changes with the
-// set*() functions, which emit the signals of the QNetworkInformation that owns it. The Linux backend
-// (qnetworkinformation_netlink.cpp) reads it from the kernel over rtnetlink; what it makes of what it reads is in
-// evaluate() and mediumOf(), which tests/test_networkinformation.cpp tests with made-up interfaces.
-
 #include <QtCore/qbytearray.h>
 #include <QtCore/qlist.h>
-#include <QtCore/qobject.h>
 #include <QtCore/qstring.h>
 #include <QtNetwork/qnetworkinformation.h>
 
-#include <functional>
-#include <memory>
+class QSocketNotifier;
 
-class QNetworkInformationBackend : public QObject {
+namespace QtNetworkPrivate {
+
+// A network interface, as the state of the network depends on it.
+struct NetworkInterfaceInfo {
+    QString name;
+    bool up = false;       // operstate "up", or "unknown" for links that do not report one (tun, ppp)
+    bool loopback = false; // the loopback interface
+    bool hasAddress = false;
+    bool wireless = false; // DEVTYPE=wlan, or a "wireless" folder in sysfs
+    QString deviceType;    // DEVTYPE of the uevent: wwan, bluetooth, bridge...
+};
+
+struct NetworkState {
+    QNetworkInformation::Reachability reachability = QNetworkInformation::Reachability::Unknown;
+    QNetworkInformation::TransportMedium transportMedium = QNetworkInformation::TransportMedium::Unknown;
+};
+
+// Works out the state of the network from the IPv4 and IPv6 routing tables of Linux (/proc/net/route and
+// /proc/net/ipv6_route) and the interfaces: online with a default route through an interface that is up, local
+// with an address on one but no default route, disconnected otherwise. The medium is that of the default route
+// with the lowest metric.
+NetworkState networkStateFrom(const QByteArray &route, const QByteArray &ipv6Route,
+                              const QList<NetworkInterfaceInfo> &interfaces);
+
+// The medium of an interface, from its kind and name.
+QNetworkInformation::TransportMedium transportMediumOf(const NetworkInterfaceInfo &interface);
+
+// The backend that QNetworkInformation reports. On Linux it reads the routing tables and listens to the routing
+// netlink socket for changes; elsewhere there is none.
+class NetworkInformationBackend {
 public:
-    QNetworkInformationBackend() = default;
-    ~QNetworkInformationBackend() override;
+    NetworkInformationBackend();
+    ~NetworkInformationBackend();
+    NetworkInformationBackend(const NetworkInformationBackend &) = delete;
+    NetworkInformationBackend &operator=(const NetworkInformationBackend &) = delete;
 
-    virtual QString name() const = 0;
-    virtual QNetworkInformation::Features featuresSupported() const = 0;
+    static QString name();
+    static QNetworkInformation::Features features();
+    static bool available();
 
-    QNetworkInformation::Reachability reachability() const { return m_reachability; }
-    bool behindCaptivePortal() const { return m_captivePortal; }
-    QNetworkInformation::TransportMedium transportMedium() const { return m_medium; }
-    bool metered() const { return m_metered; }
-
-protected:
-    void setReachability(QNetworkInformation::Reachability reachability);
-    void setBehindCaptivePortal(bool behind);
-    void setTransportMedium(QNetworkInformation::TransportMedium medium);
-    void setMetered(bool metered);
+    // Starts listening for changes, telling `owner`.
+    void start(QNetworkInformation *owner);
+    // Reads the state again and tells the owner what changed.
+    void refresh();
+    const NetworkState &state() const { return m_state; }
 
 private:
-    friend class QNetworkInformation;
-    QNetworkInformation *m_frontend = nullptr;
-    QNetworkInformation::Reachability m_reachability = QNetworkInformation::Reachability::Unknown;
-    bool m_captivePortal = false;
-    QNetworkInformation::TransportMedium m_medium = QNetworkInformation::TransportMedium::Unknown;
-    bool m_metered = false;
+    void readNotifications();
+
+    QNetworkInformation *m_owner = nullptr;
+    NetworkState m_state;
+    int m_fd = -1;
+    QSocketNotifier *m_notifier = nullptr;
+    bool m_refreshQueued = false;
 };
 
-namespace QtPrivate {
-namespace NetworkInformation {
-
-struct BackendFactory {
-    QString name;
-    QNetworkInformation::Features features;
-    // Returns null if the backend cannot work here, as when the kernel refuses the socket it needs.
-    std::function<std::unique_ptr<QNetworkInformationBackend>()> create;
-};
-
-// Adds a backend after the built-in ones. For the tests.
-void registerBackend(const BackendFactory &factory);
-// Deletes the loaded backend, so that the next load*() call loads one again. For the tests.
-void unloadForTesting();
-
-// One network interface as the Linux backend sees it.
-struct Link {
-    int index = 0;
-    QString name;
-    bool running = false; // up, with a carrier
-    bool loopback = false;
-    QNetworkInformation::TransportMedium medium = QNetworkInformation::TransportMedium::Unknown;
-    bool globalAddress = false;    // an address that reaches beyond the link (IPv4 other than 169.254/16, IPv6 global)
-    bool linkLocalAddress = false; // an address of the link only
-    bool defaultRoute = false;
-    bool mainTable = false; // the default route is in the main table, not a table of a policy rule
-    quint32 metric = 0;     // of the default route
-};
-
-struct State {
-    QNetworkInformation::Reachability reachability = QNetworkInformation::Reachability::Unknown;
-    QNetworkInformation::TransportMedium medium = QNetworkInformation::TransportMedium::Unknown;
-};
-
-// The reachability of the interfaces and the medium of the one whose default route the system prefers.
-State evaluate(const QList<Link> &links);
-// The medium of an interface from its ARPHRD_ type, the text of its sysfs uevent file, whether it has a wireless
-// directory in sysfs, and its name.
-QNetworkInformation::TransportMedium mediumOf(int hardwareType, const QByteArray &uevent, bool wireless,
-                                              const QString &name);
-
-#if defined(__linux__) && !defined(__ANDROID__) && !defined(__ZEPHYR__)
-// The factory of the netlink backend.
-BackendFactory netlinkBackend();
-#endif
-
-} // namespace NetworkInformation
-} // namespace QtPrivate
+} // namespace QtNetworkPrivate

@@ -391,8 +391,15 @@ public:
             const QMetaObject *mo = t.cpp->metaObject;
             for (int i = 0; i < mo->enumeratorCount(); ++i) {
                 const QMetaEnum e = mo->enumerator(i);
-                for (int k = 0; k < e.keyCount(); ++k)
+                // Type.Key, and the scoped form Type.Enum.Key.
+                Object *scoped = rt.newObject();
+                for (int k = 0; k < e.keyCount(); ++k) {
                     o->setOwn(QString::fromLatin1(e.key(k)), Value::number(e.value(k)));
+                    scoped->setOwn(QString::fromLatin1(e.key(k)), Value::number(e.value(k)));
+                }
+                const QString enumName = QString::fromLatin1(e.name());
+                if (!o->ownProperty(enumName))
+                    o->setOwn(enumName, Value::object(scoped));
             }
             v = Value::object(o);
             found = true;
@@ -832,6 +839,10 @@ void Creator::applyMembers(QObject *o, const QmlObjectNode *node, QQmlContext *c
             continue;
         }
         m_data->declareProperty(o, p);
+        // C++ sees the property from the start: an initial value equal to the default ("property real x: 0") is
+        // not a change, and would not create it.
+        if (!p.alias)
+            m_data->mirror(o, p.name, p.value);
         if (decl->isDefault)
             d->defaultProperty = decl->name;
         if (!decl->value)

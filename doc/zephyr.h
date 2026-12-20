@@ -541,7 +541,6 @@
         \li QSslSocket and \c https: (\c QT_NO_SSL), unless \c CONFIG_NT_TLS is set
         \li QDtls and QDtlsClientVerifier (\c QT_NO_DTLS): Mbed TLS can do DTLS, but Nt does not use it for that
             yet
-        \li QNetworkInformation (\c QT_NO_NETWORKINFORMATION), which has no backend for Zephyr yet
         \li Nt HTTP Server and Nt WebSockets, unless \c CONFIG_NT_HTTPSERVER is set; they serve
             on TCP and, with TLS, QSslServer, but QAbstractHttpServer::bind() takes no
             QLocalServer there

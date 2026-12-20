@@ -7,7 +7,11 @@
 #include <QtCore/qstringlist.h>
 #include <QtCore/qstringview.h>
 
-class QNetworkInformationBackend;
+#include <memory>
+
+namespace QtNetworkPrivate {
+class NetworkInformationBackend;
+}
 
 class QNetworkInformation : public QObject {
     Q_OBJECT
@@ -15,6 +19,7 @@ class QNetworkInformation : public QObject {
     Q_PROPERTY(bool isBehindCaptivePortal READ isBehindCaptivePortal NOTIFY isBehindCaptivePortalChanged)
     Q_PROPERTY(TransportMedium transportMedium READ transportMedium NOTIFY transportMediumChanged)
     Q_PROPERTY(bool isMetered READ isMetered NOTIFY isMeteredChanged)
+
 public:
     enum class Reachability { Unknown, Disconnected, Local, Site, Online };
     Q_ENUM(Reachability)
@@ -26,6 +31,8 @@ public:
     Q_DECLARE_FLAGS(Features, Feature)
     Q_FLAG(Features)
 
+    ~QNetworkInformation() override;
+
     Reachability reachability() const;
     bool isBehindCaptivePortal() const;
     TransportMedium transportMedium() const;
@@ -36,26 +43,41 @@ public:
     Features supportedFeatures() const;
 
     static bool loadDefaultBackend();
-    static bool loadBackendByName(QStringView backend);
     static bool loadBackendByFeatures(Features features);
-    static bool load(QStringView backend);
-    static bool load(Features features);
+    static bool loadBackendByName(QStringView backend);
     static QStringList availableBackends();
     static QNetworkInformation *instance();
 
 signals:
-    void reachabilityChanged(QNetworkInformation::Reachability newReachability);
-    void isBehindCaptivePortalChanged(bool state);
-    void transportMediumChanged(QNetworkInformation::TransportMedium current);
-    void isMeteredChanged(bool isMetered);
+    /*!
+        This signal is emitted when the reachability of the network changes to \a newReachability.
+    */
+    void reachabilityChanged(QNetworkInformation::Reachability newReachability) {
+        emitSignal(&QNetworkInformation::reachabilityChanged, newReachability);
+    }
+    /*!
+        This signal is emitted when the system finds itself behind a captive portal, or no longer, as
+        \a state tells.
+    */
+    void isBehindCaptivePortalChanged(bool state) {
+        emitSignal(&QNetworkInformation::isBehindCaptivePortalChanged, state);
+    }
+    /*!
+        This signal is emitted when the medium of the connection in use changes to \a current.
+    */
+    void transportMediumChanged(QNetworkInformation::TransportMedium current) {
+        emitSignal(&QNetworkInformation::transportMediumChanged, current);
+    }
+    /*!
+        This signal is emitted when the connection in use becomes metered, or no longer, as \a isMetered tells.
+    */
+    void isMeteredChanged(bool isMetered) { emitSignal(&QNetworkInformation::isMeteredChanged, isMetered); }
 
 private:
-    explicit QNetworkInformation(QNetworkInformationBackend *backend);
-    ~QNetworkInformation() override;
-    friend class QNetworkInformationBackend;
-    friend struct QNetworkInformationHolder;
+    explicit QNetworkInformation(std::unique_ptr<QtNetworkPrivate::NetworkInformationBackend> backend);
+    friend class QtNetworkPrivate::NetworkInformationBackend;
 
-    QNetworkInformationBackend *m_backend;
+    std::unique_ptr<QtNetworkPrivate::NetworkInformationBackend> m_backend;
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(QNetworkInformation::Features)

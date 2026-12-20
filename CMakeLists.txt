@@ -445,6 +445,7 @@ add_library(NtNetwork
     src/network/qhttp2connection.cpp
     src/network/qhttpheaders.cpp
     src/network/qnetworkaccessmanager.cpp
+    src/network/qnetworkinformation.cpp
     src/network/qnetworkinterface.cpp
     src/network/qtcpserver.cpp
     src/network/qudpsocket.cpp
@@ -460,15 +461,6 @@ target_include_directories(NtNetwork
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(NtNetwork PUBLIC NtCore)
-# QNetworkInformation, with the netlink backend on Linux. Not on Zephyr (doc/zephyr.h).
-if(NOT NT_ZEPHYR)
-    target_sources(NtNetwork PRIVATE src/network/qnetworkinformation.cpp)
-    if(NOT NT_ANDROID AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_sources(NtNetwork PRIVATE src/network/qnetworkinformation_netlink.cpp)
-    endif()
-else()
-    target_compile_definitions(NtNetwork PUBLIC QT_NO_NETWORKINFORMATION)
-endif()
 if(NT_ZEPHYR)
     # Without CONFIG_NT_NETWORK the network stack's headers are missing: build it only if something links it.
     if(NOT CONFIG_NT_NETWORK)
@@ -839,6 +831,29 @@ target_link_libraries(NtHttpServer PUBLIC NtNetwork NtWebSockets)
 nt_set_compile_options(NtHttpServer)
 
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_HTTPSERVER
+
+# Nt Network Authorization: OAuth 2.0 on Nt Network.
+if(NOT NT_ZEPHYR)
+add_library(NtNetworkAuth
+    src/networkauth/qabstractoauth.cpp
+    src/networkauth/qabstractoauth2.cpp
+    src/networkauth/qoauth2authorizationcodeflow.cpp
+    src/networkauth/qoauth2deviceauthorizationflow.cpp
+    src/networkauth/qoauthreplyhandlers.cpp
+)
+add_library(Nt::NetworkAuth ALIAS NtNetworkAuth)
+add_library(Qt6::NetworkAuth ALIAS NtNetworkAuth)
+target_include_directories(NtNetworkAuth
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtNetworkAuth>
+        $<INSTALL_INTERFACE:include/nt6/QtNetworkAuth>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/networkauth
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtNetworkAuth PUBLIC NtNetwork)
+nt_set_compile_options(NtNetworkAuth)
+endif() # NOT NT_ZEPHYR
 
 # Nt Device (Nt only): QWatchdog and QFirmwareUpdate. Linux and Android use /dev/watchdog and a file or partition;
 # Zephyr (CONFIG_NT_DEVICE) its watchdog drivers and MCUboot.
@@ -2174,14 +2189,18 @@ add_library(NtQml
     src/qml/qqmlcoretypes.cpp
     src/qml/qqmlcreator.cpp
     src/qml/qqmlengine.cpp
+    src/qml/qqmlnetwork.cpp
     src/qml/qqmlproperty.cpp
     src/qml/qqmltypes.cpp
     src/qml/qqmlworkerscript.cpp
+    src/qml/qqmlxmllistmodel.cpp
 )
 add_library(Nt::Qml ALIAS NtQml)
 add_library(Qt6::Qml ALIAS NtQml)
 add_library(Qt6::QmlCore ALIAS NtQml)
 add_library(Qt6::QmlWorkerScript ALIAS NtQml)
+add_library(Qt6::QmlXmlListModel ALIAS NtQml)
+add_library(Qt6::QmlNetwork ALIAS NtQml)
 target_include_directories(NtQml
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQml>
@@ -2189,7 +2208,7 @@ target_include_directories(NtQml
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
 )
-target_link_libraries(NtQml PUBLIC NtCore)
+target_link_libraries(NtQml PUBLIC NtCore NtNetwork)
 nt_set_compile_options(NtQml)
 
 # Nt Quick: QQuickItem, QQuickWindow and QQuickView, a scene graph drawn with OpenGL or in software, and the
@@ -2224,6 +2243,7 @@ add_library(NtQuick
     src/quick/qquickscrollbar.cpp
     src/quick/qquickstate.cpp
     src/quick/qquicktext.cpp
+    src/quick/qquicktimeline.cpp
     src/quick/qquicktypes.cpp
     src/quick/qquickview.cpp
     src/quick/qquickwindow.cpp
@@ -2237,6 +2257,7 @@ add_library(Qt6::QuickLayouts ALIAS NtQuick)
 add_library(Qt6::QuickControls2 ALIAS NtQuick)
 add_library(Qt6::QmlModels ALIAS NtQuick)
 add_library(Qt6::QuickDialogs2 ALIAS NtQuick)
+add_library(Qt6::QuickTimeline ALIAS NtQuick)
 target_include_directories(NtQuick
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>
@@ -2255,7 +2276,8 @@ if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
     target_link_options(NtQuick INTERFACE "LINKER:--undefined=nt_quick_qml_types"
                                           "LINKER:--undefined=nt_quick_layouts_qml_types"
                                           "LINKER:--undefined=nt_quick_controls_qml_types"
-                                          "LINKER:--undefined=nt_quick_dialogs_qml_types")
+                                          "LINKER:--undefined=nt_quick_dialogs_qml_types"
+                                          "LINKER:--undefined=nt_quick_timeline_qml_types")
 endif()
 
 # The QML compiler of Nt Quick Ultralite. It reads QML with the parser of Nt Qml, and bakes fonts and images with Nt GUI.
@@ -2782,6 +2804,20 @@ if(TARGET NtQuick)
     nt_set_compile_options(NtQuickTest)
 endif()
 
+# Nt Quick Widgets: QQuickWidget, a Qt Quick scene among widgets.
+if(TARGET NtQuick AND TARGET NtWidgets)
+    add_library(NtQuickWidgets src/quickwidgets/qquickwidget.cpp)
+    add_library(Nt::QuickWidgets ALIAS NtQuickWidgets)
+    add_library(Qt6::QuickWidgets ALIAS NtQuickWidgets)
+    target_include_directories(NtQuickWidgets
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuickWidgets>
+            $<INSTALL_INTERFACE:include/nt6/QtQuickWidgets>
+    )
+    target_link_libraries(NtQuickWidgets PUBLIC NtQuick NtWidgets)
+    nt_set_compile_options(NtQuickWidgets)
+endif()
+
 endif() # NOT NT_ZEPHYR
 
 # Moc replacement and its CMake helpers. A cross build runs the tools on the build machine, so it
@@ -2867,6 +2903,9 @@ nt_moc_library(NtWebSockets include/QtWebSockets)
 set(NT_MOC_DEFINES)
 nt_moc_library(NtHttpServer include/QtHttpServer)
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_HTTPSERVER
+if(NOT NT_ZEPHYR)
+nt_moc_library(NtNetworkAuth include/QtNetworkAuth)
+endif()
 if(NOT NT_ZEPHYR OR CONFIG_NT_GUI)
 if(WIN32 OR NT_WASM OR NT_MACOS OR NT_ZEPHYR)
     nt_moc_library(NtGui include/QtGui) # src/gui/qpa only declares the desktop portal as a QObject
@@ -2961,6 +3000,9 @@ if(TARGET NtQuick)
     list(TRANSFORM _nt_quick_dialogs APPEND .qml)
     nt_add_resources(NtQuick ntquickdialogs PREFIX /nt/quickdialogs BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick/dialogs
         FILES ${_nt_quick_dialogs})
+endif()
+if(TARGET NtQuickWidgets)
+    nt_moc_library(NtQuickWidgets include/QtQuickWidgets src/quickwidgets)
 endif()
 if(TARGET NtQuickTest)
     nt_moc_library(NtQuickTest include/QtQuickTest src/quicktest)
@@ -3599,13 +3641,6 @@ if(NT_BUILD_TESTS)
     target_link_libraries(nt_network_tests PRIVATE Nt::Network)
     add_test(NAME nt_network_tests COMMAND nt_network_tests)
 
-    # QNetworkInformation; includes src/network/qnetworkinformation_p.h.
-    add_executable(nt_networkinformation_tests tests/test_networkinformation.cpp)
-    target_include_directories(nt_networkinformation_tests PRIVATE src/network)
-    target_link_libraries(nt_networkinformation_tests PRIVATE Nt::Network)
-    add_test(NAME nt_networkinformation_tests COMMAND nt_networkinformation_tests)
-    nt_set_compile_options(nt_networkinformation_tests)
-
     # HTTP/2: HPACK, the connection of src/network (whose private headers the test includes) and
     # QNetworkAccessManager over it.
     add_executable(nt_http2_tests tests/test_http2.cpp)
@@ -3616,6 +3651,13 @@ if(NT_BUILD_TESTS)
     endif()
     add_test(NAME nt_http2_tests COMMAND nt_http2_tests)
     nt_set_compile_options(nt_http2_tests)
+
+    # QNetworkInformation: the state worked out from routing tables (src/network, private), and the live backend.
+    add_executable(nt_networkinformation_tests tests/test_networkinformation.cpp)
+    target_include_directories(nt_networkinformation_tests PRIVATE src/network)
+    target_link_libraries(nt_networkinformation_tests PRIVATE Nt::Network)
+    add_test(NAME nt_networkinformation_tests COMMAND nt_networkinformation_tests)
+    nt_set_compile_options(nt_networkinformation_tests)
 
     add_executable(nt_sql_tests tests/test_sql.cpp)
     target_link_libraries(nt_sql_tests PRIVATE Nt::Sql)
@@ -3908,6 +3950,11 @@ if(NT_BUILD_TESTS)
     target_link_libraries(nt_httpserver_tests PRIVATE Nt::HttpServer)
     add_test(NAME nt_httpserver_tests COMMAND nt_httpserver_tests)
     nt_set_compile_options(nt_httpserver_tests)
+
+    add_executable(nt_networkauth_tests tests/test_networkauth.cpp)
+    target_link_libraries(nt_networkauth_tests PRIVATE Nt::NetworkAuth)
+    add_test(NAME nt_networkauth_tests COMMAND nt_networkauth_tests)
+    nt_set_compile_options(nt_networkauth_tests)
 
     # The TLS tests make their certificates with OpenSSL (tests/test_certificates.h).
     foreach(tls_test nt_websockets_tests nt_httpserver_tests)
@@ -4449,6 +4496,13 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_qml_tests COMMAND nt_qml_tests)
     nt_set_compile_options(nt_qml_tests)
 
+    # Qml Network: XMLHttpRequest against a server on 127.0.0.1, the network access manager factory and
+    # NetworkInformation.
+    add_executable(nt_qmlnetwork_tests tests/test_qml_network.cpp)
+    target_link_libraries(nt_qmlnetwork_tests PRIVATE Nt::Qml)
+    add_test(NAME nt_qmlnetwork_tests COMMAND nt_qmlnetwork_tests)
+    nt_set_compile_options(nt_qmlnetwork_tests)
+
     # Nt FM: patches, the synthesiser rendered offline, the real-time command path and a fake output.
     add_executable(nt_fm_tests tests/test_fm.cpp)
     target_include_directories(nt_fm_tests PRIVATE src/fm)
@@ -4487,6 +4541,14 @@ nt_set_compile_options(nt_glassstyle_tests)
         nt_set_compile_options(nt_quicktest_tests)
     endif()
 
+    # Nt Quick Widgets: a document in a QQuickWidget, painted and given clicks and keys.
+    if(TARGET NtQuickWidgets)
+        add_executable(nt_quickwidgets_tests tests/test_quickwidgets.cpp)
+        target_link_libraries(nt_quickwidgets_tests PRIVATE Nt::QuickWidgets)
+        add_test(NAME nt_quickwidgets_tests COMMAND nt_quickwidgets_tests)
+        nt_set_compile_options(nt_quickwidgets_tests)
+    endif()
+
     # Qt Quick Controls, driven by mouse and keys on the offscreen platform.
     add_executable(nt_quick_controls_tests tests/test_quick_controls.cpp)
     target_link_libraries(nt_quick_controls_tests PRIVATE Nt::Quick)
@@ -4498,6 +4560,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_dialogs_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_dialogs_tests COMMAND nt_quick_dialogs_tests)
     nt_set_compile_options(nt_quick_dialogs_tests)
+
+    # QtQuick.Timeline: keyframes and TimelineAnimation.
+    add_executable(nt_quick_timeline_tests tests/test_quick_timeline.cpp)
+    target_link_libraries(nt_quick_timeline_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_timeline_tests COMMAND nt_quick_timeline_tests)
+    nt_set_compile_options(nt_quick_timeline_tests)
 
     add_executable(nt_quick_controls2_tests tests/test_quick_controls2.cpp)
     target_link_libraries(nt_quick_controls2_tests PRIVATE Nt::Quick)

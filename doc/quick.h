@@ -342,6 +342,59 @@
     \c modality other than modal or not have no effect. A file dialog lists local folders only, without
     previews, sidebars or the \c selectedNameFilter object.
 
+    \section1 Timelines
+
+    \c{import QtQuick.Timeline} (also \c{QtQuick.Timeline 1.0}; \c Qt6::QuickTimeline links Nt Quick) animates
+    by frame numbers. A \c Timeline holds \c KeyframeGroup objects, each the \c Keyframe values of one property of
+    one target; setting \c currentFrame writes the value at that frame to every property, interpolated between
+    the keyframes around it with the \c easing of the later one. Before the first keyframe the property moves
+    from its own value at \c startFrame; after the last it keeps the last value. A \c TimelineAnimation in
+    \c animations runs \c currentFrame from \c startFrame to \c endFrame, or from \c from to \c to, and back again
+    with \c pingPong:
+
+    \code
+    import QtQuick
+    import QtQuick.Timeline
+
+    Rectangle {
+        id: badge
+        width: 80; height: 80; color: "steelblue"
+
+        Timeline {
+            startFrame: 0; endFrame: 1000; enabled: true
+            animations: TimelineAnimation { duration: 1500; running: true; loops: Animation.Infinite; pingPong: true }
+            KeyframeGroup {
+                target: badge; property: "x"
+                Keyframe { frame: 500; value: 200; easing.type: Easing.OutQuad }
+                Keyframe { frame: 1000; value: 0 }
+            }
+            KeyframeGroup {
+                target: badge; property: "color"
+                Keyframe { frame: 1000; value: "orange" }
+            }
+        }
+    }
+    \endcode
+
+    Numbers, colors, points, sizes and rectangles are interpolated; other values change at the keyframe. Setting
+    \c enabled to \c false gives the properties back the values they had before the timeline changed them.
+    There is no \c keyframeSource (keyframes read from a file) and no \c KeyframeGroup.resetDefaultValue().
+
+    \section1 Quick in Widgets
+
+    QQuickWidget, of Nt Quick Widgets (\c Nt::QuickWidgets, also \c Qt6::QuickWidgets), shows a document among
+    widgets: in a layout, a splitter or a dock, with the widget's size, focus and events:
+
+    \code
+    #include <QtQuickWidgets/QQuickWidget>
+
+    auto *gauge = new QQuickWidget(QUrl(QStringLiteral("qrc:/Gauge.qml")));
+    gauge->setResizeMode(QQuickWidget::SizeRootObjectToView);
+    layout->addWidget(gauge);
+    \endcode
+
+    The scene is drawn in software into an image that the widget paints each time the scene changes.
+
     \section1 Items in C++
 
     Subclass QQuickPaintedItem to draw an item with QPainter, or QQuickItem to give the scene graph nodes

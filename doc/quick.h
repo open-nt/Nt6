@@ -109,6 +109,12 @@
              one object, with \c count; objects made from a delegate for each entry of a model, without a
              visual parent, with \c active, \c count, \c object, \c objectAt(), \c objectAdded and
              \c objectRemoved
+    \row \li \c AnimatedSprite, \c SpriteSequence, \c Sprite
+         \li animations from sprite sheets: frames of \c frameWidth by \c frameHeight from \c frameX and \c frameY,
+             wrapping to the next row, at \c frameRate or every \c frameDuration, with \c reverse, \c loops,
+             \c finishBehavior, \c paused, \c currentFrame, \c advance() and \c interpolate (a blend into the next
+             frame); a \c SpriteSequence moves between its sprites by the weights of their \c to maps, takes the
+             shortest way to \c goalSprite, and \c jumpTo() a sprite at once
     \row \li \c Window (\c QtQuick.Window)
          \li a top-level window declared in QML, with \c onClosing
     \row \li \c IntValidator, \c DoubleValidator, \c RegularExpressionValidator
@@ -433,6 +439,76 @@
     \c ShaderEffectSource or custom shaders: \c fragmentShader and \c vertexShader are empty, and the
     \c material of \c RectangularShadow is not used.
 
+    \section1 Particles
+
+    \c{import QtQuick.Particles} (\c Qt6::QuickParticles links Nt Quick) gives particle systems. A
+    \c ParticleSystem runs its parts on a frame clock: emitters make particles, affectors change them as they
+    move, and painters draw them. Emitters, affectors and painters inside the system join it by themselves; others
+    name it in \c system:
+
+    \code
+    import QtQuick
+    import QtQuick.Particles
+
+    Rectangle {
+        width: 360; height: 480; color: "black"
+        ParticleSystem {
+            anchors.fill: parent
+            ImageParticle {
+                anchors.fill: parent
+                source: "qrc:///particleresources/glowdot.png"
+                color: "#ff9030"; colorVariation: 0.2
+            }
+            Emitter {
+                x: 160; y: 440; width: 40; height: 10
+                emitRate: 160; lifeSpan: 1600; size: 28; endSize: 6
+                velocity: AngleDirection { angle: 270; angleVariation: 15; magnitude: 120 }
+            }
+            Turbulence { anchors.fill: parent; strength: 40 }
+        }
+    }
+    \endcode
+
+    \table
+    \header \li Types \li Notes
+    \row \li \c ParticleSystem, \c ParticleGroup
+         \li \c running, \c paused, \c empty, \c start(), \c stop(), \c pause(), \c resume(), \c restart(),
+             \c reset(); groups with a \c duration after which their particles move on to another group by the
+             weights of \c to; emitters, affectors and painters inside a group follow it
+    \row \li \c Emitter, \c TrailEmitter
+         \li \c emitRate, \c lifeSpan, \c maximumEmitted, \c startTime (particles from before the start),
+             \c size, \c endSize and their variations, \c velocity, \c acceleration, \c velocityFromMovement,
+             \c shape, \c group, \c enabled, \c burst(), \c pulse() and \c onEmitParticles; a \c TrailEmitter
+             emits from the particles of the group in \c follow, at \c emitRatePerParticle, within
+             \c emitWidth by \c emitHeight, with \c onEmitFollowParticles
+    \row \li \c PointDirection, \c AngleDirection, \c TargetDirection, \c CumulativeDirection
+         \li random velocities and accelerations; the target of \c TargetDirection is in the emitter's
+             coordinates, or the centre of \c targetItem
+    \row \li \c EllipseShape, \c LineShape, \c MaskShape
+         \li where an emitter emits and what an affector covers, filling its item by default
+    \row \li \c ImageParticle, \c ItemParticle
+         \li images with \c color and the variations of each channel, \c alpha, \c rotation,
+             \c rotationVelocity, \c autoRotation, \c xVector and \c yVector, \c colorTable, \c sizeTable and
+             \c opacityTable, \c sprites and \c entryEffect (\c Fade, \c Scale or \c None); items made from a
+             \c delegate for each particle, faded in and out with \c fade, with \c take(), \c give(),
+             \c freeze() and \c unfreeze()
+    \row \li \c Affector, \c Age, \c Attractor, \c Friction, \c Gravity, \c Turbulence, \c Wander,
+             \c GroupGoal, \c SpriteGoal
+         \li affect the particles of their \c groups (all if none) inside their item or \c shape, optionally
+             only \c once and only \c whenCollidingWith other groups, with \c onAffected; a plain \c Affector
+             hands the particles to \c onAffectParticles, where scripts change them
+    \endtable
+
+    The images \c{qrc:///particleresources/fuzzydot.png}, \c glowdot.png, \c star.png and \c noise.png, which
+    Qt ships, are drawn by Nt in their likeness. As in Qt, a particle's colour multiplies its image and its
+    \c alpha only decides how much of what is behind shows through; \c Fade brings a particle in over the first
+    tenth of its life and out over the last quarter.
+
+    The simulation runs on the CPU and the painters draw with QPainter, so a few thousand particles is the
+    practical limit. There is no \c CustomParticle (it needs shaders), \c spritesInterpolate does not blend the
+    frames of an \c ImageParticle, and \c Turbulence draws its flow from the noise of its own, so the paths differ
+    from Qt's though the strength is about the same.
+
     \section1 Quick in Widgets
 
     QQuickWidget, of Nt Quick Widgets (\c Nt::QuickWidgets, also \c Qt6::QuickWidgets), shows a document among
@@ -473,7 +549,7 @@
     \c SwipeDelegate, \c HeaderView, \c MonthGrid, \c DayOfWeekRow and \c WeekNumberColumn and the table and tree
     delegates, delegates of \c Menu and \c Tumbler (a tumbler shows the text of its entries), the \c handle and
     \c saveState() of \c SplitView, \c contentModel of \c Container, animated openings of drawers, swipe views and
-    tool tips, and action shortcuts bound to keys; \c LayoutMirroring; TextEdit and rich text; shader effects (\c ShaderEffect, \c ShaderEffectSource), particles, shapes and
+    tool tips, and action shortcuts bound to keys; \c LayoutMirroring; TextEdit and rich text; shader effects (\c ShaderEffect, \c ShaderEffectSource, \c CustomParticle), shapes and
     \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded
     render loop and Vulkan, Metal or Direct3D; \c Image loading from the network; transitions animating
     the positioners' \c add, \c move and \c populate. The renderer does not batch geometry: it draws

@@ -20,6 +20,7 @@
 #include "qquickpositioners_p.h"
 #include "qquickrectangle_p.h"
 #include "qquickrepeater_p.h"
+#include "qquicksprite_p.h"
 #include "qquickstate_p.h"
 #include "qquicktext_p.h"
 #include "qquickwindowmodule_p.h"
@@ -54,6 +55,9 @@ void registerQuickTypes() {
     qmlRegisterType<QQuickText>(quickUri, 2, 0, "Text");
     qmlRegisterType<QQuickTextInput>(quickUri, 2, 0, "TextInput");
     qmlRegisterType<QQuickImage>(quickUri, 2, 0, "Image");
+    qmlRegisterType<QQuickSprite>(quickUri, 2, 0, "Sprite");
+    qmlRegisterType<QQuickAnimatedSprite>(quickUri, 2, 0, "AnimatedSprite");
+    qmlRegisterType<QQuickSpriteSequence>(quickUri, 2, 0, "SpriteSequence");
     qmlRegisterType<QQuickMouseArea>(quickUri, 2, 0, "MouseArea");
     qmlRegisterAnonymousType<QQuickDrag>(quickUri, 2);
     qmlRegisterUncreatableType<QQuickMouseEvent>(quickUri, 2, 0, "MouseEvent",

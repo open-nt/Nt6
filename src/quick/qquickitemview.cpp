@@ -290,9 +290,13 @@ void QQuickItemView::disposeItem(QQuickItem *item) {
 }
 
 void QQuickItemView::flushDisposed() {
+    // Later, from the event loop: a delegate can be disposed of while it handles an event, as when a click on it
+    // changes the model, and deleting it now would pull it out from under its own handler.
     const QList<QPointer<QQuickItem>> items = std::exchange(m_disposed, {});
-    for (const QPointer<QQuickItem> &item : items)
-        delete item.data();
+    for (const QPointer<QQuickItem> &item : items) {
+        if (item)
+            item->deleteLater();
+    }
 }
 
 void QQuickItemView::requestLayout() {

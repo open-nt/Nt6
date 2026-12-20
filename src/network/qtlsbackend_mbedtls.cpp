@@ -500,6 +500,9 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
     };
     if (!ensureCrypto())
         return fail(QAbstractSocket::SslInternalError, QString("Could not start the cryptography of Mbed TLS"));
+    // QDtls is not built on Zephyr (doc/zephyr.h), so nothing asks for datagrams yet.
+    if (setup.datagram)
+        return fail(QAbstractSocket::SslInternalError, QString("DTLS is not available with Mbed TLS"));
 #if !defined(MBEDTLS_SSL_SRV_C)
     if (setup.server)
         return fail(QAbstractSocket::SslInternalError, QString("Mbed TLS was built without the server side of TLS"));
@@ -527,6 +530,8 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
         minimum = MBEDTLS_SSL_VERSION_TLS1_3;
         break;
     case QSsl::UnknownProtocol:
+    case QSsl::DtlsV1_2:
+    case QSsl::DtlsV1_2OrLater:
         return fail(QAbstractSocket::SslInvalidUserDataError, QString("Unsupported protocol"));
     default:
         break;

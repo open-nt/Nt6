@@ -26,3 +26,6 @@
 #include "qsslserver.h"
 #include "qsslsocket.h"
 #endif
+#ifndef QT_NO_DTLS
+#include "qdtls.h"
+#endif

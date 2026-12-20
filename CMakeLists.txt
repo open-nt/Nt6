@@ -523,15 +523,19 @@ if(NT_HAVE_OPENSSL OR NT_HAVE_MBEDTLS)
         src/network/qsslserver.cpp
         src/network/qsslsocket.cpp)
     if(NT_HAVE_OPENSSL)
-        target_sources(NtNetwork PRIVATE src/network/qtlsbackend_openssl.cpp)
+        # QDtls: DTLS on the OpenSSL backend.
+        target_sources(NtNetwork PRIVATE
+            src/network/qdtls.cpp
+            src/network/qtlsbackend_openssl.cpp)
         target_link_libraries(NtNetwork PRIVATE OpenSSL::SSL OpenSSL::Crypto)
     else()
-        # The interface library of Zephyr's Mbed TLS module.
+        # The interface library of Zephyr's Mbed TLS module. No DTLS yet (doc/zephyr.h).
         target_sources(NtNetwork PRIVATE src/network/qtlsbackend_mbedtls.cpp)
         target_link_libraries(NtNetwork PRIVATE mbedTLS)
+        target_compile_definitions(NtNetwork PUBLIC QT_NO_DTLS)
     endif()
 else()
-    target_compile_definitions(NtNetwork PUBLIC QT_NO_SSL)
+    target_compile_definitions(NtNetwork PUBLIC QT_NO_SSL QT_NO_DTLS)
 endif()
 nt_set_compile_options(NtNetwork)
 
@@ -3729,6 +3733,13 @@ if(NT_BUILD_TESTS)
         target_link_libraries(nt_ssl_tests PRIVATE Nt::Network OpenSSL::SSL OpenSSL::Crypto)
         add_test(NAME nt_ssl_tests COMMAND nt_ssl_tests)
         nt_set_compile_options(nt_ssl_tests)
+
+        # QDtls; includes src/network/qdtls_p.h.
+        add_executable(nt_dtls_tests tests/test_dtls.cpp)
+        target_include_directories(nt_dtls_tests PRIVATE tests src/network)
+        target_link_libraries(nt_dtls_tests PRIVATE Nt::Network OpenSSL::SSL OpenSSL::Crypto)
+        add_test(NAME nt_dtls_tests COMMAND nt_dtls_tests)
+        nt_set_compile_options(nt_dtls_tests)
     endif()
 
     add_executable(nt_network_tests tests/test_network.cpp)

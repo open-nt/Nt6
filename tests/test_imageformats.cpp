@@ -66,7 +66,7 @@ bool waitFor(const std::function<bool()> &cond, int timeoutMs = 5000) {
     return cond();
 }
 
-bool near(QRgb a, QRgb b, int tolerance) {
+[[maybe_unused]] bool near(QRgb a, QRgb b, int tolerance) {
     return std::abs(qRed(a) - qRed(b)) <= tolerance && std::abs(qGreen(a) - qGreen(b)) <= tolerance &&
            std::abs(qBlue(a) - qBlue(b)) <= tolerance && std::abs(qAlpha(a) - qAlpha(b)) <= tolerance;
 }

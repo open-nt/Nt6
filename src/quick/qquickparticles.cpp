@@ -438,13 +438,18 @@ QQuickParticleSystem::QQuickParticleSystem(QQuickItem *parent)
 
 QQuickParticleSystem::~QQuickParticleSystem() {
     m_clock.stop();
-    for (QQuickParticleEmitter *emitter : std::as_const(m_emitters))
+    // setSystem(nullptr) unregisters from these lists, so walk copies of them.
+    const QList<QQuickParticleEmitter *> ownEmitters = m_emitters;
+    for (QQuickParticleEmitter *emitter : ownEmitters)
         emitter->setSystem(nullptr);
-    for (QQuickParticlePainter *painter : std::as_const(m_painters))
+    const QList<QQuickParticlePainter *> ownPainters = m_painters;
+    for (QQuickParticlePainter *painter : ownPainters)
         painter->setSystem(nullptr);
-    for (QQuickParticleAffector *affector : std::as_const(m_affectors))
+    const QList<QQuickParticleAffector *> ownAffectors = m_affectors;
+    for (QQuickParticleAffector *affector : ownAffectors)
         affector->setSystem(nullptr);
-    for (QQuickParticleGroup *group : std::as_const(m_groups))
+    const QList<QQuickParticleGroup *> ownGroups = m_groups;
+    for (QQuickParticleGroup *group : ownGroups)
         group->setSystem(nullptr);
 }
 
@@ -674,8 +679,8 @@ void QQuickParticleSystem::advanceTo(qint64 msecs) {
 void QQuickParticleSystem::step(double from, double to) {
     m_time = to;
     // An emitter that is removed while it emits is not visited again.
-    const QList<QQuickParticleEmitter *> emitters = m_emitters;
-    for (QQuickParticleEmitter *emitter : emitters) {
+    const QList<QQuickParticleEmitter *> ownEmitters = m_emitters;
+    for (QQuickParticleEmitter *emitter : ownEmitters) {
         if (m_emitters.contains(emitter))
             emitter->emitBetween(from, to);
     }
@@ -684,8 +689,8 @@ void QQuickParticleSystem::step(double from, double to) {
         if (!p.dead && to >= p.t + p.lifeSpan)
             kill(p);
     }
-    const QList<QQuickParticleAffector *> affectors = m_affectors;
-    for (QQuickParticleAffector *affector : affectors) {
+    const QList<QQuickParticleAffector *> ownAffectors = m_affectors;
+    for (QQuickParticleAffector *affector : ownAffectors) {
         if (m_affectors.contains(affector))
             affector->affectSystem(to, to - from);
     }

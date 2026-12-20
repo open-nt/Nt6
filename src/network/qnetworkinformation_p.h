@@ -59,7 +59,7 @@ private:
 
     QNetworkInformation *m_owner = nullptr;
     NetworkState m_state;
-    int m_fd = -1;
+    [[maybe_unused]] int m_fd = -1; // the netlink socket; unused where there is no netlink backend
     QSocketNotifier *m_notifier = nullptr;
     bool m_refreshQueued = false;
 };

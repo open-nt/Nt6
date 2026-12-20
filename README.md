@@ -182,6 +182,7 @@ Known limits: `QDataStream` has no 64-bit container sizes; `QDir` name filters a
 | `QNetworkInterface`, `QNetworkAddressEntry` | list interfaces, flags, type, MTU, hardware address, addresses, netmask, broadcast (Linux) |
 | `QNetworkInformation` | reachability and transport medium from the kernel's routing tables, with changes from its routing netlink socket (Linux, backend `netlink`); no captive portal or metered detection |
 | `QSslSocket`, `QSslServer`, `QSslConfiguration`, `QSslCertificate`, `QSslKey`, `QSslCipher`, `QSslError` | TLS with the system's OpenSSL (built when OpenSSL 1.1.1 or newer is found, `-DNT_USE_OPENSSL=OFF` to leave it out), or with Mbed TLS 4 on Zephyr (`CONFIG_NT_TLS`); `https:` in `QNetworkAccessManager`; the ciphers of a connection restricted with `setCiphers()`, and key exchange groups and other OpenSSL settings with `setBackendConfigurationOption()`, where a restriction that cannot be applied fails the handshake |
+| `QDtls`, `QDtlsClientVerifier` | DTLS 1.2 over `QUdpSocket` with the system's OpenSSL: client and server handshakes, the cookie exchange of RFC 6347 (stateless, in the verifier, or in a server-side `QDtls`), certificate verification with `ignoreVerificationErrors()`/`resumeHandshake()`, retransmission on `handshakeTimeout()`, an MTU hint, `close_notify`. No pre-shared keys, and none on Zephyr yet |
 | `QLocalSocket`, `QLocalServer` | Unix domain sockets: event-driven and `waitFor*` APIs, access options, stale-socket recovery |
 | `QHttpHeaders` | ordered, case-insensitive header fields; names and values are validated, so CR/LF cannot be injected |
 | `QNetworkAccessManager`, `QNetworkRequest`, `QNetworkReply`, `QAuthenticator` | HTTP/1.1 and HTTP/2 client (HTTP/2 over TLS when the server picks it in ALPN, or with `Http2DirectAttribute`, prior knowledge over `http`; HPACK written in-tree, `QHttp2Configuration`): `GET`/`HEAD`/`POST`/`PUT`/`DELETE`/custom verbs, chunked and fixed-length bodies, redirects with policies, inactivity timeouts; Basic and Digest (MD5) authentication from the URL, from credentials that worked before, or from `authenticationRequired()`; known headers typed as in Qt (`QString`, `qint64`, `QUrl`, `QDateTime`). No cache, cookie jar or proxy |
@@ -190,7 +191,7 @@ Differences from Qt: `QAbstractSocket::connectToHost` resolves names synchronous
 
 ### Nt Network: not implemented yet
 
-`QDnsLookup`, `QNetworkProxy`, DTLS, `QSctpSocket`, `QNetworkCookie`/`QNetworkCookieJar`, `QHttpMultiPart`, the `h2c` upgrade of HTTP/2, connection reuse and response compression.
+`QDnsLookup`, `QNetworkProxy`, `QSctpSocket`, `QNetworkCookie`/`QNetworkCookieJar`, `QHttpMultiPart`, the `h2c` upgrade of HTTP/2, connection reuse and response compression.
 
 ### Nt SQL: implemented
 

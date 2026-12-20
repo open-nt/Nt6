@@ -14,6 +14,8 @@ enum SslProtocol {
     TlsV1_2OrLater = 6,
     TlsV1_3 = 7,
     TlsV1_3OrLater = 8,
+    DtlsV1_2 = 9,
+    DtlsV1_2OrLater = 10,
     UnknownProtocol = -1
 };
 

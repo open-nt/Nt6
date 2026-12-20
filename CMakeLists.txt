@@ -2914,6 +2914,27 @@ if(TARGET NtQuick AND TARGET NtWidgets)
     nt_set_compile_options(NtQuickWidgets)
 endif()
 
+# Nt Labs Platform: the Qt.labs.platform QML module, menus, a system tray icon and dialogs shown by Nt Widgets.
+if(TARGET NtQuick AND TARGET NtWidgets)
+    add_library(NtLabsPlatform
+        src/labsplatform/qquicklabsplatformdialogs.cpp
+        src/labsplatform/qquicklabsplatformmenu.cpp
+    )
+    add_library(Nt::LabsPlatform ALIAS NtLabsPlatform)
+    add_library(Qt6::LabsPlatform ALIAS NtLabsPlatform)
+    target_include_directories(NtLabsPlatform
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/labsplatform
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtLabsPlatform PUBLIC NtQuick NtWidgets)
+    nt_set_compile_options(NtLabsPlatform)
+    # The module registers itself with every QML engine: keep the file that does it in a static link.
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtLabsPlatform INTERFACE "LINKER:--undefined=nt_labs_platform_qml_types")
+    endif()
+endif()
+
 endif() # NOT NT_ZEPHYR
 
 # Moc replacement and its CMake helpers. A cross build runs the tools on the build machine, so it
@@ -3108,6 +3129,9 @@ if(TARGET NtQuick)
 endif()
 if(TARGET NtQuickWidgets)
     nt_moc_library(NtQuickWidgets include/QtQuickWidgets src/quickwidgets)
+endif()
+if(TARGET NtLabsPlatform)
+    nt_moc_library(NtLabsPlatform src/labsplatform)
 endif()
 if(TARGET NtQuickTest)
     nt_moc_library(NtQuickTest include/QtQuickTest src/quicktest)
@@ -4728,6 +4752,15 @@ nt_set_compile_options(nt_glassstyle_tests)
                                                              ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
     add_test(NAME nt_quick_graphs_tests COMMAND nt_quick_graphs_tests)
     nt_set_compile_options(nt_quick_graphs_tests)
+    if(TARGET NtLabsPlatform)
+        # Qt.labs.platform: menus, groups, the tray icon and the dialogs, shown by Nt Widgets.
+        add_executable(nt_labs_platform_tests tests/test_labs_platform.cpp)
+        target_link_libraries(nt_labs_platform_tests PRIVATE Nt::LabsPlatform)
+        target_include_directories(nt_labs_platform_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/labsplatform
+                                                                  ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
+        add_test(NAME nt_labs_platform_tests COMMAND nt_labs_platform_tests)
+        nt_set_compile_options(nt_labs_platform_tests)
+    endif()
     add_executable(nt_quick_particles_tests tests/test_quick_particles.cpp)
     target_link_libraries(nt_quick_particles_tests PRIVATE Nt::Quick)
     target_include_directories(nt_quick_particles_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick

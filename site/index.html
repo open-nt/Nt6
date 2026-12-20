@@ -54,6 +54,7 @@
       <a href="#platforms">Platforms</a>
       <a href="#embedded">Embedded</a>
       <a href="#nt-only">Nt Only</a>
+      <a href="#quick">QML</a>
       <a href="#graphics">Graphics</a>
       <a href="@DOCS@">Documentation</a>
       <a href="#examples">Examples</a>
@@ -116,7 +117,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
 <section class="stats" aria-label="Nt at a glance">
   <div class="wrap">
     <div class="stat"><b>MIT</b><span>License for the libraries and tools</span></div>
-    <div class="stat"><b>52</b><span>Modules, from Core to Installer Framework</span></div>
+    <div class="stat"><b>60</b><span>Modules, from Core to Qt Quick and Installer Framework</span></div>
     <div class="stat"><b>~920&nbsp;KB</b><span>Core + Network on an i.MX RT1170</span></div>
     <div class="stat"><b>0</b><span>Runtime dependencies on Qt</span></div>
   </div>
@@ -266,6 +267,8 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <li><span><b>Zephyr RTOS module.</b> Turn on <code>CONFIG_NT</code> and link <code>Nt::Core</code> and <code>Nt::Network</code>. The QEMU sample on <code>mps2/an385</code> passes JSON, timer, TCP, TLS and threading checks.</span></li>
         <li><span><b>Small footprint.</b> Core and Network link at about 920&nbsp;KB of code for the NXP i.MX RT1170.</span></li>
         <li><span><b>Static linking.</b> One self-contained binary per target, with no shared Qt libraries to install or update on the device.</span></li>
+        <li><span><b>A user interface on the board's display.</b> Nt GUI and Nt Widgets draw on the Zephyr display and read its touch screen, and <a href="@DOCS@nt-quick-ultralite.html">Nt Quick Ultralite</a> runs QML compiled to C++, as Qt for MCUs does.</span></li>
+        <li><span><b>Time-sensitive networking.</b> <a href="@DOCS@nt-tsn.html">Nt Tsn</a> keeps gPTP time and sends on gate schedules, on Zephyr and on Linux.</span></li>
         <li><span><b>Hardware close at hand.</b> Nt GPIO drives lines on the Linux GPIO character device or Zephyr; Nt Serial Port, Nt DBus and Nt Http Server cover the rest of a device's I/O.</span></li>
       </ul>
       <div class="cta" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:6px">
@@ -369,6 +372,12 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <code>Nt::Comms</code>
         <p>Copies of an application find each other on the local network and share a session, with reliable messages, a shared clock and text chat that TAK devices can join.</p>
       </a>
+      <a class="mod" href="@DOCS@nt-tsn.html">
+        <span class="tag">Networking</span>
+        <h3>Nt Tsn</h3>
+        <code>Nt::Tsn</code>
+        <p>Time-sensitive networking on Linux and Zephyr: gPTP time, gate schedules, credit-based shapers, frame preemption, stream filters, redundant paths and launch-time sockets, running on the i.MX RT1170. The <code>nttsnplanner</code> tool designs and checks the schedules.</p>
+      </a>
     </div>
   </div>
 </section>
@@ -462,6 +471,58 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
   </div>
 </section>
 
+<section class="band alt" id="quick">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">QML and Qt Quick</p>
+      <h2>QML user interfaces, from a Linux panel to a microcontroller</h2>
+      <p class="lede">Nt runs QML documents with a JavaScript engine of its own, draws them with Nt Quick, and compiles them to C++ for microcontrollers. The import names and CMake targets are Qt's, so a Qt Quick project builds against Nt unchanged.</p>
+    </div>
+    <div class="mods">
+      <a class="mod" href="@DOCS@nt-qml-language.html">
+        <span class="tag">Language</span>
+        <h3>Nt Qml</h3>
+        <code>Nt::Qml</code>
+        <p>Documents, bindings, declared properties, signals and C++ types, on an interpreter written for Nt. With the QtCore module, WorkerScript, QtQml.Models, XmlListModel, <code>XMLHttpRequest</code> and <code>NetworkInformation</code>.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-quick.html">
+        <span class="tag">Scene</span>
+        <h3>Nt Quick</h3>
+        <code>Nt::Quick</code>
+        <p>Items, positioners, states, transitions and animations, Flickable, ListView and GridView, and keyframe timelines. Drawn with OpenGL ES on eglfs, Wayland and X11, and in software on linuxfb and Zephyr.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-quick.html">
+        <span class="tag">Controls</span>
+        <h3>Controls, Layouts and Dialogs</h3>
+        <code>QtQuick.Controls</code>
+        <p>Buttons, sliders, combo boxes, menus, drawers, pages and swipe views; row, column and grid layouts; and the message, color, font, file and folder dialogs, drawn in the window.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-quick.html">
+        <span class="tag">Widgets</span>
+        <h3>Nt Quick Widgets</h3>
+        <code>Nt::QuickWidgets</code>
+        <p><code>QQuickWidget</code> puts a QML scene in a Widgets application: in a layout, a splitter or a dock, with the widget's size, focus, mouse and keys.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-quicktest.html">
+        <span class="tag">Testing</span>
+        <h3>Nt Quick Test</h3>
+        <code>Nt::QuickTest</code>
+        <p>Tests written in QML with <code>TestCase</code> and <code>SignalSpy</code>, run by <code>QUICK_TEST_MAIN</code> and reported as Nt Test does, offscreen in CI.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-quick-ultralite.html">
+        <span class="tag">MCU</span>
+        <h3>Nt Quick Ultralite</h3>
+        <code>Nt::QuickUltralite</code>
+        <p>The API of Qt for MCUs: <code>ntqmltocpp</code> compiles QML to C++ classes that run on a small engine with no JavaScript, no threads and no Nt Core, on a Zephyr display.</p>
+      </a>
+    </div>
+    <div class="more">
+      <a class="btn btn-primary" href="@DOCS@nt-quick.html">Using Nt Quick</a>
+      <a class="btn btn-line" href="@DOCS@nt-qml-language.html">The QML language in Nt</a>
+    </div>
+  </div>
+</section>
+
 <section class="band gfx dark" id="graphics">
   <div class="wrap split flip">
     <div class="visual">
@@ -504,8 +565,11 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <span class="chip">Nt Sensors</span><span class="chip">Nt Serial Bus</span><span class="chip">Nt Text To Speech</span><span class="chip">Nt Print Support</span>
       <span class="chip">Nt Location</span><span class="chip">Nt Protobuf Well-Known Types</span><span class="chip">Nt UI Tools</span>
       <span class="chip">Nt Installer</span><span class="chip">Nt Installer GUI</span><span class="chip">Nt Designer</span>
+      <span class="chip">Nt Quick</span><span class="chip">Nt Quick Widgets</span><span class="chip">Nt Quick Test</span><span class="chip">Nt Quick Ultralite</span>
+      <span class="chip">Nt PDF</span><span class="chip">Nt PDF Widgets</span><span class="chip">Nt Virtual Keyboard</span><span class="chip">Nt gRPC</span>
+      <span class="chip">Nt Remote Objects</span><span class="chip">Nt State Machine</span><span class="chip">Nt SCXML</span>
       <span class="chip only">Nt Gamepad</span><span class="chip only">Nt FM</span><span class="chip only">Nt FM QML</span><span class="chip only">Nt glTF</span><span class="chip only">Nt GPIO</span><span class="chip only">Nt Barcode</span>
-      <span class="chip only">Nt Cast</span><span class="chip only">Nt Device</span><span class="chip only">Nt Twin</span><span class="chip only">Nt Twin Network</span><span class="chip only">Nt Comms</span><span class="chip only">Nt Material Symbols</span>
+      <span class="chip only">Nt Cast</span><span class="chip only">Nt Device</span><span class="chip only">Nt Twin</span><span class="chip only">Nt Twin Network</span><span class="chip only">Nt Comms</span><span class="chip only">Nt Tsn</span><span class="chip only">Nt Material Symbols</span>
       <span class="chip only">Nt Location Widgets</span><span class="chip only">Nt Flags</span><span class="chip only">Nt Icons</span><span class="chip only">Nt Icon Packs</span><span class="chip only">Nt Brand Icons</span><span class="chip only">Nt Font Awesome</span>
     </div>
   </div>

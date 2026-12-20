@@ -828,6 +828,29 @@ nt_set_compile_options(NtHttpServer)
 
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_HTTPSERVER
 
+# Nt Network Authorization: OAuth 2.0 on Nt Network.
+if(NOT NT_ZEPHYR)
+add_library(NtNetworkAuth
+    src/networkauth/qabstractoauth.cpp
+    src/networkauth/qabstractoauth2.cpp
+    src/networkauth/qoauth2authorizationcodeflow.cpp
+    src/networkauth/qoauth2deviceauthorizationflow.cpp
+    src/networkauth/qoauthreplyhandlers.cpp
+)
+add_library(Nt::NetworkAuth ALIAS NtNetworkAuth)
+add_library(Qt6::NetworkAuth ALIAS NtNetworkAuth)
+target_include_directories(NtNetworkAuth
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtNetworkAuth>
+        $<INSTALL_INTERFACE:include/nt6/QtNetworkAuth>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/networkauth
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtNetworkAuth PUBLIC NtNetwork)
+nt_set_compile_options(NtNetworkAuth)
+endif() # NOT NT_ZEPHYR
+
 # Nt Device (Nt only): QWatchdog and QFirmwareUpdate. Linux and Android use /dev/watchdog and a file or partition;
 # Zephyr (CONFIG_NT_DEVICE) its watchdog drivers and MCUboot.
 if((NT_ZEPHYR AND CONFIG_NT_DEVICE) OR (NOT NT_ZEPHYR AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NT_ANDROID)))
@@ -2876,6 +2899,9 @@ nt_moc_library(NtWebSockets include/QtWebSockets)
 set(NT_MOC_DEFINES)
 nt_moc_library(NtHttpServer include/QtHttpServer)
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_HTTPSERVER
+if(NOT NT_ZEPHYR)
+nt_moc_library(NtNetworkAuth include/QtNetworkAuth)
+endif()
 if(NOT NT_ZEPHYR OR CONFIG_NT_GUI)
 if(WIN32 OR NT_WASM OR NT_MACOS OR NT_ZEPHYR)
     nt_moc_library(NtGui include/QtGui) # src/gui/qpa only declares the desktop portal as a QObject
@@ -3913,6 +3939,11 @@ if(NT_BUILD_TESTS)
     target_link_libraries(nt_httpserver_tests PRIVATE Nt::HttpServer)
     add_test(NAME nt_httpserver_tests COMMAND nt_httpserver_tests)
     nt_set_compile_options(nt_httpserver_tests)
+
+    add_executable(nt_networkauth_tests tests/test_networkauth.cpp)
+    target_link_libraries(nt_networkauth_tests PRIVATE Nt::NetworkAuth)
+    add_test(NAME nt_networkauth_tests COMMAND nt_networkauth_tests)
+    nt_set_compile_options(nt_networkauth_tests)
 
     # The TLS tests make their certificates with OpenSSL (tests/test_certificates.h).
     foreach(tls_test nt_websockets_tests nt_httpserver_tests)

@@ -795,7 +795,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Image Formats | Nt Image Formats |  |
 | Qt Lottie Animation | Nt Lottie Animation |  |
 | Qt Multimedia | Nt Multimedia | ✔ (audio and cameras, Linux; see Status) |
-| Qt Network Authorization | Nt Network Authorization |  |
+| Qt Network Authorization | Nt Network Authorization | ✔ (OAuth 2.0: `QOAuth2AuthorizationCodeFlow` with PKCE, `QOAuth2DeviceAuthorizationFlow` (RFC 8628), `QAbstractOAuth2` (refresh, auto refresh, OpenID Connect nonce and ID token, request modifiers), `QOAuthHttpServerReplyHandler`, `QOAuthOobReplyHandler`. No OAuth 1 or URI scheme handler. Guide: [Using Nt Network Authorization](https://open-nt.github.io/Nt6/nt-networkauth.html)) |
 | Qt NFC | Nt NFC |  |
 | Qt OPC UA | Nt OPC UA |  |
 | Qt OpenGL | Nt OpenGL | ✔ (see Status) |

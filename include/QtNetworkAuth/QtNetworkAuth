@@ -1,0 +1,8 @@
+#include <QtNetwork/QtNetwork>
+#include "qabstractoauth.h"
+#include "qabstractoauth2.h"
+#include "qabstractoauthreplyhandler.h"
+#include "qoauth2authorizationcodeflow.h"
+#include "qoauth2deviceauthorizationflow.h"
+#include "qoauthhttpserverreplyhandler.h"
+#include "qoauthoobreplyhandler.h"

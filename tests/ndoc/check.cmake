@@ -56,6 +56,8 @@ foreach(section "Public Types" "Public Functions" "Public Slots" "Signals"
                 "Member Function Documentation")
     expect(widget.html ">${section}</h2>")
 endforeach()
+# A comment above a declaration that starts with Q_INVOKABLE belongs to it.
+expect(widget.html "Returns how many rows there are, from QML too.")
 expect(widget.html "[signal]")
 expect(widget.html "[slot]")
 expect(widget.html "[explicit]")

@@ -132,6 +132,11 @@ public:
 
     int notDocumented() const;
 
+    /*!
+        Returns how many rows there are, from QML too.
+    */
+    Q_INVOKABLE virtual int invokableRows() const = 0;
+
 public slots:
     /*!
         Refreshes the widget.

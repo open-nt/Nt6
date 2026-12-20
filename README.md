@@ -784,7 +784,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | (none, [Nt Only](#nt-only)) | Nt Flags | ✔ (partial) |
 | Qt Bluetooth | Nt Bluetooth |  |
 | Qt Canvas Painter | Nt Canvas Painter |  |
-| Qt CoAP | Nt CoAP |  |
+| Qt CoAP | Nt CoAP | ✔ (`QCoapClient` with GET, PUT, POST and DELETE, confirmable messages retransmitted with back-off, separate responses, Block1 and Block2 transfers (RFC 7959), observation with freshness checks (RFC 7641), discovery at a server or a multicast group (RFC 6690) and forward proxies; checked against aiocoap. No DTLS: `coaps` and the secure modes are refused. |
 | Qt Concurrent | Nt Concurrent | ✔ |
 | (none, [Nt Only](#nt-only)) | Nt FM | ✔ (see Status) |
 | Qt Gamepad (Qt 5 only, [Nt Only](#nt-only)) | Nt Gamepad | ✔ (Linux) |

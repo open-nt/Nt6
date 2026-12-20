@@ -864,6 +864,25 @@ target_include_directories(NtWebChannel
 )
 target_link_libraries(NtWebChannel PUBLIC NtCore)
 nt_set_compile_options(NtWebChannel)
+
+# Nt CoAP: a client of the Constrained Application Protocol (RFC 7252) on Nt Network.
+add_library(NtCoap
+    src/coap/qcoapclient.cpp
+    src/coap/qcoapmessage.cpp
+    src/coap/qcoapprotocol.cpp
+)
+add_library(Nt::Coap ALIAS NtCoap)
+add_library(Qt6::Coap ALIAS NtCoap)
+target_include_directories(NtCoap
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtCoap>
+        $<INSTALL_INTERFACE:include/nt6/QtCoap>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/coap
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtCoap PUBLIC NtNetwork)
+nt_set_compile_options(NtCoap)
 endif() # NOT NT_ZEPHYR
 
 # Nt Device (Nt only): QWatchdog and QFirmwareUpdate. Linux and Android use /dev/watchdog and a file or partition;
@@ -3019,6 +3038,9 @@ nt_moc_library(NtQml include/QtQml src/qml)
 if(TARGET NtWebChannel)
     nt_moc_library(NtWebChannel include/QtWebChannel)
 endif()
+if(TARGET NtCoap)
+    nt_moc_library(NtCoap include/QtCoap)
+endif()
 if(TARGET NtWebChannelQuick)
     nt_moc_library(NtWebChannelQuick include/QtWebChannelQuick src/webchannelquick)
 endif()
@@ -4591,6 +4613,15 @@ nt_set_compile_options(nt_glassstyle_tests)
         nt_enable_automoc(nt_webchannel_tests)
         add_test(NAME nt_webchannel_tests COMMAND nt_webchannel_tests)
         nt_set_compile_options(nt_webchannel_tests)
+    endif()
+
+    # Nt CoAP: the wire format, and the client against a CoAP server written in the test, on 127.0.0.1.
+    if(TARGET NtCoap)
+        add_executable(nt_coap_tests tests/test_coap.cpp)
+        target_link_libraries(nt_coap_tests PRIVATE Nt::Coap)
+        target_include_directories(nt_coap_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/coap)
+        add_test(NAME nt_coap_tests COMMAND nt_coap_tests)
+        nt_set_compile_options(nt_coap_tests)
     endif()
 
     # Nt FM: patches, the synthesiser rendered offline, the real-time command path and a fake output.

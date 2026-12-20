@@ -838,7 +838,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Linguist | Nt Linguist | ✔ (`ntlinguist`, `ntlupdate`, `ntlrelease`, `ntlconvert`; see [Nt Linguist](#nt-linguist-implemented)) |
 | Qt Virtual Keyboard | Nt Virtual Keyboard | ✔ (`QVirtualKeyboardInputContext`, `QVirtualKeyboardInputEngine`, `QVirtualKeyboardAbstractInputMethod`, `QVirtualKeyboardSelectionListModel`; an on-screen keyboard for touch screens, loaded with `QT_IM_MODULE=qtvirtualkeyboard` and the default on Zephyr with `CONFIG_NT_VIRTUALKEYBOARD`: English, Korean (Hangul composed as it is typed), Arabic, Hebrew, Greek and Russian keys, symbols, digits for number fields, other letters on a long press, and the window made shorter above the keys. No QML types, handwriting or word prediction. Guide: [Using Nt Virtual Keyboard](https://open-nt.github.io/Nt6/nt-virtualkeyboard.html)) |
 | Qt Wayland Compositor | Nt Wayland Compositor | ✔ (core and xdg-shell; see [Using Nt Wayland Compositor](https://open-nt.github.io/Nt6/nt-waylandcompositor.html)) |
-| Qt WebChannel | Nt WebChannel |  |
+| Qt WebChannel | Nt WebChannel | ✔ (`QWebChannel` and `QWebChannelAbstractTransport` speaking the protocol of Qt WebChannel, an own `qwebchannel.js` with the same API at `:/qtwebchannel/qwebchannel.js` (callbacks or promises), QObjects handed over by reference, batched property updates; `import QtWebChannel` with `WebChannel` and `WebChannel.id` in Nt WebChannel Quick. No QWebEngine integration. Guide: [Using Nt WebChannel](https://open-nt.github.io/Nt6/nt-webchannel.html)) |
 | Qt WebSockets | Nt WebSockets | ✔ (see Status) |
 | Qt WebView | Nt WebView |  |
 | Qt XML | Nt XML | ✔ (see Status) |

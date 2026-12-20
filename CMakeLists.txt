@@ -849,6 +849,21 @@ target_include_directories(NtNetworkAuth
 )
 target_link_libraries(NtNetworkAuth PUBLIC NtNetwork)
 nt_set_compile_options(NtNetworkAuth)
+
+# Nt WebChannel: QObjects published to JavaScript clients, and their client, qwebchannel.js, as a resource.
+add_library(NtWebChannel src/webchannel/qwebchannel.cpp)
+add_library(Nt::WebChannel ALIAS NtWebChannel)
+add_library(Qt6::WebChannel ALIAS NtWebChannel)
+target_include_directories(NtWebChannel
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtWebChannel>
+        $<INSTALL_INTERFACE:include/nt6/QtWebChannel>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannel
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtWebChannel PUBLIC NtCore)
+nt_set_compile_options(NtWebChannel)
 endif() # NOT NT_ZEPHYR
 
 # Nt Device (Nt only): QWatchdog and QFirmwareUpdate. Linux and Android use /dev/watchdog and a file or partition;
@@ -2234,6 +2249,27 @@ target_include_directories(NtQml
 target_link_libraries(NtQml PUBLIC NtCore NtNetwork)
 nt_set_compile_options(NtQml)
 
+# Nt WebChannel Quick: the QtWebChannel QML module.
+if(TARGET NtWebChannel)
+    add_library(NtWebChannelQuick src/webchannelquick/qqmlwebchannel.cpp)
+    add_library(Nt::WebChannelQuick ALIAS NtWebChannelQuick)
+    add_library(Qt6::WebChannelQuick ALIAS NtWebChannelQuick)
+    target_include_directories(NtWebChannelQuick
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtWebChannelQuick>
+            $<INSTALL_INTERFACE:include/nt6/QtWebChannelQuick>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannelquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtWebChannelQuick PUBLIC NtWebChannel NtQml)
+    nt_set_compile_options(NtWebChannelQuick)
+    # The module registers itself with every QML engine: keep the file that does it in a static link.
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtWebChannelQuick INTERFACE "LINKER:--undefined=nt_webchannel_qml_types")
+    endif()
+endif()
+
 # Nt Quick: QQuickItem, QQuickWindow and QQuickView, a scene graph drawn with OpenGL or in software, and the
 # QtQuick QML module (Item, Rectangle, Text, Image, MouseArea, positioners, states and animations).
 add_library(NtQuick
@@ -2980,6 +3016,12 @@ if(TARGET NtPrintSupport)
 endif()
 nt_moc_library(NtCharts include/QtCharts)
 nt_moc_library(NtQml include/QtQml src/qml)
+if(TARGET NtWebChannel)
+    nt_moc_library(NtWebChannel include/QtWebChannel)
+endif()
+if(TARGET NtWebChannelQuick)
+    nt_moc_library(NtWebChannelQuick include/QtWebChannelQuick src/webchannelquick)
+endif()
 if(TARGET NtRemoteObjects)
     nt_moc_library(NtRemoteObjects include/QtRemoteObjects src/remoteobjects)
 endif()
@@ -3031,6 +3073,11 @@ if(TARGET NtQuickTest)
     nt_moc_library(NtQuickTest include/QtQuickTest src/quicktest)
     nt_add_resources(NtQuickTest ntquicktest PREFIX /nt/quicktest BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest
         FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest/TestCase.qml ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest/SignalSpy.qml)
+endif()
+if(TARGET NtWebChannel)
+    # qwebchannel.js, at the path where Qt serves it.
+    nt_add_resources(NtWebChannel ntwebchannel PREFIX /qtwebchannel BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannel
+        FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannel/qwebchannel.js)
 endif()
 
 # User interface compiler and its CMake helpers. It reads the .ui tree of Nt UI Tools and needs Nt Core only.
@@ -4536,6 +4583,15 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_qmlnetwork_tests PRIVATE Nt::Qml)
     add_test(NAME nt_qmlnetwork_tests COMMAND nt_qmlnetwork_tests)
     nt_set_compile_options(nt_qmlnetwork_tests)
+
+    # Nt WebChannel: the protocol with a client in C++, qwebchannel.js in QJSEngine, and the QtWebChannel module.
+    if(TARGET NtWebChannelQuick)
+        add_executable(nt_webchannel_tests tests/test_webchannel.cpp)
+        target_link_libraries(nt_webchannel_tests PRIVATE Nt::WebChannelQuick)
+        nt_enable_automoc(nt_webchannel_tests)
+        add_test(NAME nt_webchannel_tests COMMAND nt_webchannel_tests)
+        nt_set_compile_options(nt_webchannel_tests)
+    endif()
 
     # Nt FM: patches, the synthesiser rendered offline, the real-time command path and a fake output.
     add_executable(nt_fm_tests tests/test_fm.cpp)

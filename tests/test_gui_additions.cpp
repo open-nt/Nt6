@@ -66,6 +66,7 @@ private:
 class TestGuiAdditions : public QObject {
     Q_OBJECT
 private slots:
+    void strokedRoundedRectStaysInsideItsBounds();
     void imageIsGrayscale();
     void fontInfoFixedPitchIsTheMatchedFace();
     void windowFlagsScreenStacking();
@@ -959,6 +960,38 @@ void TestGuiAdditions::fontInfoFixedPitchIsTheMatchedFace() {
     QVERIFY(!monoFont.fixedPitch());
     QVERIFY(QFontInfo(monoFont).fixedPitch());
     QVERIFY(!QFontInfo(QFont(proportional)).fixedPitch());
+}
+
+// A rounded rectangle is a closed shape: its stroke, with the default square cap, must not reach past the outer edge
+// of the pen, whatever the radius, the pen width and the scale.
+void TestGuiAdditions::strokedRoundedRectStaysInsideItsBounds() {
+    const int margin = 12;
+    for (const int scale : {1, 2, 3, 4}) {
+        for (const qreal width : {1.0, 2.0, 3.0}) {
+            for (const qreal radius : {2.0, 6.0, 10.0}) {
+                QImage image((100 + 2 * margin) * scale, (50 + 2 * margin) * scale, QImage::Format_ARGB32_Premultiplied);
+                image.fill(Qt::transparent);
+                {
+                    QPainter painter(&image);
+                    painter.setRenderHint(QPainter::Antialiasing);
+                    painter.scale(scale, scale);
+                    painter.translate(margin, margin);
+                    painter.setPen(QPen(QColor(20, 100, 20), width));
+                    painter.setBrush(QColor(6, 32, 6));
+                    painter.drawRoundedRect(QRectF(0, 0, 100, 50).adjusted(width / 2, width / 2, -width / 2, -width / 2),
+                                            radius, radius);
+                }
+                const QRect bounds(margin * scale, margin * scale, 100 * scale, 50 * scale);
+                int stray = 0;
+                for (int y = 0; y < image.height(); ++y)
+                    for (int x = 0; x < image.width(); ++x)
+                        if (!bounds.contains(x, y) && qAlpha(image.pixel(x, y)) != 0)
+                            ++stray;
+                QVERIFY2(stray == 0, qPrintable(QStringLiteral("scale %1 width %2 radius %3: %4 stray pixels")
+                                                    .arg(scale).arg(width).arg(radius).arg(stray)));
+            }
+        }
+    }
 }
 
 QTEST_MAIN(TestGuiAdditions)

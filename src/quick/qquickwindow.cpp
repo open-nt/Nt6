@@ -650,6 +650,7 @@ QQuickWindow::QQuickWindow(QWindow *parent) : QWindow(parent), d(std::make_uniqu
     taken out of it.
 */
 QQuickWindow::~QQuickWindow() {
+    const QtQuickPrivate::TreeEnd end(this);
     QQuickItem *content = d->contentItem;
     d->contentItem = nullptr;
     delete content;

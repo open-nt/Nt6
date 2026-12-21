@@ -429,8 +429,10 @@ QQmlApplicationEngine::QQmlApplicationEngine(const QString &uri, const QString &
     Destroys the engine and the root objects it made.
 */
 QQmlApplicationEngine::~QQmlApplicationEngine() {
-    for (const QPointer<QObject> &o : std::as_const(m_roots))
+    for (const QPointer<QObject> &o : std::as_const(m_roots)) {
+        QtQmlPrivate::endObjects(o.data());
         delete o.data();
+    }
 }
 
 /*!

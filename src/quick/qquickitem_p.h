@@ -10,6 +10,18 @@ class QSGClipNode;
 class QQuickStateGroup;
 class QQuickItemLayer;
 
+namespace QtQuickPrivate {
+// Held by the destructors of items, popups and windows: ends the QML objects in the tree of `root` before any of them
+// is destroyed. The destructors that run inside it find that done.
+class TreeEnd {
+public:
+    explicit TreeEnd(QObject *root);
+    ~TreeEnd();
+    TreeEnd(const TreeEnd &) = delete;
+    TreeEnd &operator=(const TreeEnd &) = delete;
+};
+} // namespace QtQuickPrivate
+
 // Sees the key events of an item before or after the item: Keys and KeyNavigation.
 class QQuickItemKeyFilter {
 public:

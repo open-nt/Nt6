@@ -12,6 +12,7 @@
 #include <QtQml/qqmlengine.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -49,6 +50,38 @@ QQuickOverlay *QQuickOverlay::overlay(QQuickWindow *window) {
             return found;
     }
     return new QQuickOverlay(content);
+}
+
+QQuickOverlayAttached *QQuickOverlay::qmlAttachedProperties(QObject *object) {
+    return new QQuickOverlayAttached(object);
+}
+
+QQuickOverlayAttached::QQuickOverlayAttached(QObject *object) : QObject(object) {
+    follow();
+    if (auto *popup = qobject_cast<QQuickPopup *>(object))
+        connect(popup, &QQuickPopup::parentChanged, this, [this] {
+            follow();
+            emit overlayChanged();
+        });
+}
+
+void QQuickOverlayAttached::follow() {
+    disconnect(m_windowConnection);
+    auto *item = qobject_cast<QQuickItem *>(parent());
+    if (auto *popup = qobject_cast<QQuickPopup *>(parent()))
+        item = popup->visualParent();
+    if (item)
+        m_windowConnection = connect(item, &QQuickItem::windowChanged, this, [this] { emit overlayChanged(); });
+}
+
+QQuickItem *QQuickOverlayAttached::overlay() const {
+    auto *window = qobject_cast<QQuickWindow *>(parent());
+    auto *item = qobject_cast<QQuickItem *>(parent());
+    if (auto *popup = qobject_cast<QQuickPopup *>(parent()))
+        item = popup->visualParent();
+    if (item)
+        window = item->window();
+    return QQuickOverlay::overlay(window);
 }
 
 void QQuickOverlay::itemGeometryChanged(QQuickItem *item, const QRectF &oldGeometry) {
@@ -99,8 +132,8 @@ void QQuickOverlay::mousePressEvent(QMouseEvent *event) {
             continue;
         const int policy = popup->closePolicy();
         bool close = (policy & QQuickPopup::CloseOnPressOutside) != 0;
-        if (!close && (policy & QQuickPopup::CloseOnPressOutsideParent) && popup->parentItem()) {
-            QQuickItem *parent = popup->parentItem();
+        if (!close && (policy & QQuickPopup::CloseOnPressOutsideParent) && popup->visualParent()) {
+            QQuickItem *parent = popup->visualParent();
             close = !parent->contains(mapToItem(parent, event->position()));
         }
         if (policy & (QQuickPopup::CloseOnReleaseOutside | QQuickPopup::CloseOnReleaseOutsideParent))
@@ -126,8 +159,8 @@ void QQuickOverlay::mouseReleaseEvent(QMouseEvent *event) {
             continue;
         const int policy = popup->closePolicy();
         bool close = (policy & QQuickPopup::CloseOnReleaseOutside) != 0;
-        if (!close && (policy & QQuickPopup::CloseOnReleaseOutsideParent) && popup->parentItem()) {
-            QQuickItem *parent = popup->parentItem();
+        if (!close && (policy & QQuickPopup::CloseOnReleaseOutsideParent) && popup->visualParent()) {
+            QQuickItem *parent = popup->visualParent();
             close = !parent->contains(mapToItem(parent, event->position()));
         }
         const bool modal = popup->isModal();
@@ -172,7 +205,45 @@ void QQuickPopupItem::itemChange(ItemChange change, const ItemChangeData &value)
         emit m_popup->activeFocusChanged();
 }
 
-QQuickPopup::QQuickPopup(QObject *parent) : QObject(parent), m_item(new QQuickPopupItem(this)) {
+namespace {
+
+// The changes of an item that a popup placed by it follows.
+constexpr int followedChanges =
+    QQuickItemChangeListener::Geometry | QQuickItemChangeListener::Parent | QQuickItemChangeListener::Destroyed;
+
+} // namespace
+
+void QQuickPopupFollower::follow(QQuickItem *item) {
+    QList<QQuickItem *> chain;
+    for (QQuickItem *link = item; link; link = link->parentItem())
+        chain.append(link);
+    if (chain == m_chain)
+        return;
+    for (QQuickItem *link : std::as_const(m_chain))
+        QQuickItemPrivate::get(link)->removeChangeListener(this, followedChanges);
+    m_chain = chain;
+    for (QQuickItem *link : std::as_const(m_chain))
+        QQuickItemPrivate::get(link)->addChangeListener(this, followedChanges);
+}
+
+void QQuickPopupFollower::itemGeometryChanged(QQuickItem *item, const QRectF &oldGeometry) {
+    Q_UNUSED(item);
+    Q_UNUSED(oldGeometry);
+    m_popup->reposition();
+}
+
+void QQuickPopupFollower::itemParentChanged(QQuickItem *item, QQuickItem *parent) {
+    Q_UNUSED(item);
+    Q_UNUSED(parent);
+    m_popup->reposition(); // Follows the new ancestors.
+}
+
+void QQuickPopupFollower::itemDestroyed(QQuickItem *item) {
+    QQuickItemPrivate::get(item)->removeChangeListener(this, followedChanges);
+    m_chain.removeAll(item);
+}
+
+QQuickPopup::QQuickPopup(QObject *parent) : QObject(parent), m_item(new QQuickPopupItem(this)), m_follower(this) {
     m_item->setParent(this);
     connect(m_item, &QQuickItem::implicitWidthChanged, this, [this] {
         emit implicitWidthChanged();
@@ -208,6 +279,7 @@ QQuickPopup::QQuickPopup(QObject *parent) : QObject(parent), m_item(new QQuickPo
 }
 
 QQuickPopup::~QQuickPopup() {
+    const QtQuickPrivate::TreeEnd end(this);
     if (m_overlay)
         m_overlay->removePopup(this);
     disconnect(m_parentConnection);
@@ -221,7 +293,6 @@ void QQuickPopup::setX(qreal x) {
         return;
     m_x = x;
     reposition();
-    emit xChanged();
 }
 
 void QQuickPopup::setY(qreal y) {
@@ -229,7 +300,6 @@ void QQuickPopup::setY(qreal y) {
         return;
     m_y = y;
     reposition();
-    emit yChanged();
 }
 
 void QQuickPopup::setZ(qreal z) {
@@ -327,12 +397,45 @@ void QQuickPopup::setParentItem(QQuickItem *parent) {
     emit parentChanged();
 }
 
-QQuickItem *QQuickPopup::resolveParent() const {
+QQuickPopupAnchors *QQuickPopup::anchors() {
+    if (!m_anchors) {
+        m_anchors = new QQuickPopupAnchors(this);
+        connect(m_anchors, &QQuickPopupAnchors::centerInChanged, this, [this] { reposition(); });
+    }
+    return m_anchors;
+}
+
+void QQuickPopupAnchors::setCenterIn(QQuickItem *item) {
+    if (m_centerIn == item)
+        return;
+    m_centerIn = item;
+    emit centerInChanged();
+}
+
+// Moves the popup without changing the position that was asked for: x and y read where it is.
+void QQuickPopup::setEffectivePosition(const QPointF &position) {
+    const bool x = !qFuzzyCompare(m_effective.x() + 1, position.x() + 1);
+    const bool y = !qFuzzyCompare(m_effective.y() + 1, position.y() + 1);
+    m_effective = position;
+    if (x)
+        emit xChanged();
+    if (y)
+        emit yChanged();
+}
+
+QQuickItem *QQuickPopup::visualParent() const {
     if (m_parentItem)
         return m_parentItem;
     for (QObject *object = QObject::parent(); object; object = object->parent()) {
+        // One made in a container is placed in its content, as the items made there are.
+        if (auto *pane = qobject_cast<QQuickPane *>(object); pane && pane->contentItem())
+            return pane->contentItem();
         if (auto *item = qobject_cast<QQuickItem *>(object))
             return item;
+        if (auto *popup = qobject_cast<QQuickPopup *>(object); popup && popup->contentItem())
+            return popup->contentItem();
+        if (auto *window = qobject_cast<QQuickApplicationWindow *>(object))
+            return window->applicationContentItem();
         if (auto *window = qobject_cast<QQuickWindow *>(object))
             return window->contentItem();
     }
@@ -340,19 +443,41 @@ QQuickItem *QQuickPopup::resolveParent() const {
 }
 
 void QQuickPopup::reposition() {
-    if (!m_item || !m_overlay)
+    if (!m_item)
         return;
-    QQuickItem *parent = resolveParent();
-    QPointF pos(m_x, m_y);
-    if (parent && parent != m_overlay->parentItem())
-        pos = parent->mapToItem(m_overlay, pos);
+    if (!m_overlay) {
+        // A closed popup is centered when it opens.
+        if (!isCentered())
+            showRequestedPosition();
+        return;
+    }
+    QQuickItem *parent = visualParent();
+    QQuickItem *center = m_anchors ? m_anchors->centerIn() : nullptr;
+    QQuickItem *origin = center == m_overlay ? center : parent;
+    m_follower.follow(origin);
+    if (center && center != parent && center != m_overlay) {
+        qWarning("QML Popup: Popup can only be centered within its immediate parent or Overlay.overlay");
+        m_item->setPosition(QPointF());
+        setEffectivePosition(QPointF());
+        return;
+    }
+    QPointF effective(m_x, m_y);
+    if (center)
+        // The center line is on a whole pixel, as in Qt; the popup need not be.
+        effective = QPointF(std::round(center->width() / 2) - m_item->width() / 2,
+                            std::round(center->height() / 2) - m_item->height() / 2);
+    const QPointF wanted = origin ? origin->mapToItem(m_overlay, effective) : effective;
+    QPointF pos = wanted;
     if (m_margins >= 0) {
         const qreal maxX = m_overlay->width() - m_item->width() - m_margins;
         const qreal maxY = m_overlay->height() - m_item->height() - m_margins;
         pos.setX(std::max(m_margins, std::min(pos.x(), maxX)));
         pos.setY(std::max(m_margins, std::min(pos.y(), maxY)));
     }
+    if (pos != wanted)
+        effective = origin ? origin->mapFromItem(m_overlay, pos) : pos;
     m_item->setPosition(pos);
+    setEffectivePosition(effective);
 }
 
 void QQuickPopup::setVisible(bool visible) {
@@ -369,7 +494,7 @@ void QQuickPopup::open() {
     }
     if (m_visible && m_overlay)
         return;
-    QQuickItem *parent = resolveParent();
+    QQuickItem *parent = visualParent();
     QQuickOverlay *overlay = parent ? QQuickOverlay::overlay(parent->window()) : nullptr;
     if (!overlay && !m_parentItem && parent) {
         m_parentItem = parent;
@@ -412,6 +537,7 @@ void QQuickPopup::close() {
         m_overlay->removePopup(this);
         m_item->setParentItem(nullptr);
         m_overlay = nullptr;
+        m_follower.follow(nullptr);
     }
     emit visibleChanged();
     emit openedChanged();

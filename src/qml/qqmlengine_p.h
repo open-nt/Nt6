@@ -110,6 +110,12 @@ struct Handler {
 
 class EngineData;
 
+// Call before destroying `root`: runs the Component.onDestruction handlers of the objects in its tree of QObject
+// children while they are all whole, then ends their bindings, which would otherwise see a tree that falls apart.
+// Safe to call twice. The destructors of items, popups and windows call it, but by then the properties of the derived
+// class of `root` are gone, so code that destroys objects made by QML calls it first.
+void endObjects(QObject *root);
+
 // Called with every engine as it is made, so that a module written in C++, such as Nt Quick, can add its hooks.
 void addEngineInitializer(std::function<void(EngineData *)> initializer);
 
@@ -152,8 +158,8 @@ struct ObjectData {
     QHash<QString, Binding *> bindings;
     QHash<QString, QHash<QString, int>> enums;
     QString defaultProperty; // declared in QML with "default property"
-    std::vector<Function *> onCompleted;
-    std::vector<Function *> onDestruction;
+    std::vector<Handler> onCompleted;
+    std::vector<Handler> onDestruction;
     std::vector<QMetaObject::Connection> connections; // handlers of C++ signals
     QMetaObject::Connection destroyedConnection;      // forgets this data when the object goes
     std::vector<Value> retained;                      // values the object keeps alive, such as custom bindings
@@ -231,6 +237,9 @@ public:
     // Bindings.
     void setBinding(QObject *object, const QString &name, Binding *binding);
     void removeBinding(QObject *object, const QString &name);
+    // Runs the Component.onDestruction handlers of `object`, once.
+    void runDestruction(QObject *object);
+    void removeBindings(QObject *object);
     // Takes the binding of a property away without deleting it, for a state that replaces it for a while;
     // restoreBinding() sets it again, deleteBinding() deletes one that was taken. The function stays alive
     // meanwhile.

@@ -39,6 +39,8 @@ void registerControls(const char *uri) {
     qmlRegisterType<QQuickSpinBox>(uri, 2, 0, "SpinBox");
     qmlRegisterType<QQuickTextField>(uri, 2, 0, "TextField");
     qmlRegisterType<QQuickPopup>(uri, 2, 0, "Popup");
+    qmlRegisterUncreatableType<QQuickOverlay>(uri, 2, 3, "Overlay",
+                                              QStringLiteral("Overlay is only available as an attached object"));
     qmlRegisterType<QQuickDialog>(uri, 2, 0, "Dialog");
     qmlRegisterType<QQuickComboBox>(uri, 2, 0, "ComboBox");
     qmlRegisterType<QQuickStackView>(uri, 2, 0, "StackView");

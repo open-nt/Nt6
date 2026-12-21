@@ -492,6 +492,25 @@ static void testContextsAndErrors() {
     CHECK(sawLoop);
 }
 
+// An object that outlives its engine keeps its context, which knows that the engine is gone.
+static void testObjectOutlivesEngine() {
+    std::unique_ptr<QObject> object;
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import QtQml\nQtObject { objectName: 'left'; Component.onDestruction: missing() }",
+                          QUrl(QStringLiteral("file:///outlives.qml")));
+        object.reset(component.create());
+        CHECK(object != nullptr);
+        CHECK(qmlContext(object.get()) && qmlContext(object.get())->isValid());
+        CHECK(qmlEngine(object.get()) == &engine);
+    }
+    CHECK(object && object->objectName() == QLatin1String("left"));
+    QQmlContext *context = object ? qmlContext(object.get()) : nullptr;
+    CHECK(!context || !context->isValid());
+    CHECK(object && qmlEngine(object.get()) == nullptr);
+}
+
 static void testAttachedAndValueSources() {
     qmlRegisterUncreatableType<Tag>("Test.Extras", 1, 0, "Tag", QStringLiteral("attached only"));
     qmlRegisterType<Doubler>("Test.Extras", 1, 0, "Doubler");
@@ -787,6 +806,7 @@ int main(int argc, char *argv[]) {
     testSingletonEnums();
     testReturnedObjectOwnership();
     testContextsAndErrors();
+    testObjectOutlivesEngine();
     testAttachedAndValueSources();
     testQtCoreModule();
     testWorkerScript();

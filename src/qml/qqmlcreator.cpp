@@ -25,7 +25,6 @@
 
 using QtJSPrivate::Node;
 using QtJSPrivate::QmlBinding;
-using QtJSPrivate::Throw;
 
 namespace QtQmlPrivate {
 
@@ -992,12 +991,7 @@ void Creator::applyBinding(QObject *o, const QmlBinding *b, QQmlContext *context
         h.program = m_doc.program;
         h.scope = scope;
         h.thisObject = rt->wrapQObject(o);
-        // Run through callHandler, so that "onCompleted: function() {}" works too.
-        Function *call = rt->newNative(name, 0, [this, h](Runtime &, const Value &, const Values &, Object *) {
-            m_data->callHandler(h, {}, {});
-            return Value();
-        });
-        (name.endsWith(QLatin1String("Completed")) ? d->onCompleted : d->onDestruction).push_back(call);
+        (name.endsWith(QLatin1String("Completed")) ? d->onCompleted : d->onDestruction).push_back(h);
         return;
     }
     const qsizetype dot = name.indexOf(u'.');
@@ -1204,15 +1198,16 @@ void Creator::completeObjects() {
     for (const QPointer<QObject> &o : created)
         if (auto *status = dynamic_cast<QQmlParserStatus *>(o.data()))
             status->componentComplete();
-    std::vector<Function *> completed;
-    for (auto it = created.rbegin(); it != created.rend(); ++it)
-        if (ObjectData *d = it->data() ? m_data->objects.value(it->data()) : nullptr)
-            completed.insert(completed.end(), d->onCompleted.begin(), d->onCompleted.end());
-    for (Function *f : completed) {
-        try {
-            m_data->rt->call(Value::object(f), Value(), {});
-        } catch (const Throw &t) {
-            m_data->warn(QString(), m_data->errorText(t.value));
+    for (auto it = created.rbegin(); it != created.rend(); ++it) {
+        ObjectData *d = it->data() ? m_data->objects.value(it->data()) : nullptr;
+        if (!d)
+            continue;
+        // A copy, as a handler can destroy the object.
+        const std::vector<Handler> handlers = d->onCompleted;
+        for (const Handler &h : handlers) {
+            if (!it->data())
+                break;
+            m_data->callHandler(h, {}, {});
         }
     }
 }

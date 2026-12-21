@@ -1203,6 +1203,7 @@ void QQuickDrawer::componentComplete() {
 }
 
 void QQuickDrawer::reposition() {
+    showRequestedPosition();
     QQuickItem *overlay = popupItem() ? popupItem()->parentItem() : nullptr;
     if (!overlay || m_placing)
         return;

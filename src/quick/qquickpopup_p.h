@@ -7,16 +7,37 @@
 #include <QtQml/qqmlparserstatus.h>
 
 class QQuickPopup;
+class QQuickOverlayAttached;
 class QQmlComponent;
+
+// The Overlay attached object: finds the overlay of the window that an item or a popup is in.
+class QQuickOverlayAttached : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QQuickItem *overlay READ overlay NOTIFY overlayChanged)
+
+public:
+    explicit QQuickOverlayAttached(QObject *object);
+    QQuickItem *overlay() const;
+
+signals:
+    void overlayChanged() { emitSignal(&QQuickOverlayAttached::overlayChanged); }
+
+private:
+    void follow();
+    QMetaObject::Connection m_windowConnection;
+};
 
 // The layer above a window's content that holds the open popups.
 class QQuickOverlay : public QQuickPaintedItem, public QQuickItemChangeListener {
+    Q_OBJECT
+
 public:
     explicit QQuickOverlay(QQuickItem *parent);
     ~QQuickOverlay() override;
 
     // The overlay of \a window, made on first use.
     static QQuickOverlay *overlay(QQuickWindow *window);
+    static QQuickOverlayAttached *qmlAttachedProperties(QObject *object);
 
     void addPopup(QQuickPopup *popup);
     void removePopup(QQuickPopup *popup);
@@ -46,6 +67,42 @@ private:
     QQuickPopup *m_popup;
 };
 
+// The anchors of a popup: it can be centered, and nothing else.
+class QQuickPopupAnchors : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QQuickItem *centerIn READ centerIn WRITE setCenterIn RESET resetCenterIn NOTIFY centerInChanged)
+
+public:
+    explicit QQuickPopupAnchors(QObject *popup) : QObject(popup) {}
+    QQuickItem *centerIn() const { return m_centerIn; }
+    void setCenterIn(QQuickItem *item);
+    void resetCenterIn() { setCenterIn(nullptr); }
+
+signals:
+    void centerInChanged() { emitSignal(&QQuickPopupAnchors::centerInChanged); }
+
+private:
+    QPointer<QQuickItem> m_centerIn;
+};
+
+// Places an open popup again when the item it is placed by moves, by itself or with an ancestor.
+class QQuickPopupFollower : public QQuickItemChangeListener {
+public:
+    explicit QQuickPopupFollower(QQuickPopup *popup) : m_popup(popup) {}
+    ~QQuickPopupFollower() override { follow(nullptr); }
+    QQuickPopupFollower(const QQuickPopupFollower &) = delete;
+    QQuickPopupFollower &operator=(const QQuickPopupFollower &) = delete;
+
+    void follow(QQuickItem *item);
+    void itemGeometryChanged(QQuickItem *item, const QRectF &oldGeometry) override;
+    void itemParentChanged(QQuickItem *item, QQuickItem *parent) override;
+    void itemDestroyed(QQuickItem *item) override;
+
+private:
+    QQuickPopup *m_popup;
+    QList<QQuickItem *> m_chain; // the item and its ancestors
+};
+
 // Popup: content shown above the rest of a window.
 class QQuickPopup : public QObject, public QQmlParserStatus {
     Q_OBJECT
@@ -66,9 +123,10 @@ class QQuickPopup : public QObject, public QQmlParserStatus {
     Q_PROPERTY(qreal rightPadding READ rightPadding WRITE setRightPadding NOTIFY paddingChanged)
     Q_PROPERTY(qreal bottomPadding READ bottomPadding WRITE setBottomPadding NOTIFY paddingChanged)
     Q_PROPERTY(qreal margins READ margins WRITE setMargins NOTIFY marginsChanged)
+    Q_PROPERTY(QQuickPopupAnchors *anchors READ anchors CONSTANT)
     Q_PROPERTY(QFont font READ font WRITE setFont NOTIFY fontChanged)
     Q_PROPERTY(qreal opacity READ opacity WRITE setOpacity NOTIFY opacityChanged)
-    Q_PROPERTY(QQuickItem *parent READ parentItem WRITE setParentItem NOTIFY parentChanged)
+    Q_PROPERTY(QQuickItem *parent READ visualParent WRITE setParentItem NOTIFY parentChanged)
     Q_PROPERTY(QQuickItem *background READ background WRITE setBackground NOTIFY backgroundChanged)
     Q_PROPERTY(QQuickItem *contentItem READ contentItem WRITE setContentItem NOTIFY contentItemChanged)
     Q_PROPERTY(QQmlListProperty<QObject> contentData READ contentData)
@@ -96,9 +154,10 @@ public:
     explicit QQuickPopup(QObject *parent = nullptr);
     ~QQuickPopup() override;
 
-    qreal x() const { return m_x; }
+    // Where the popup is in its parent: what was set, unless its margins or anchors.centerIn put it elsewhere.
+    qreal x() const { return m_effective.x(); }
     void setX(qreal x);
-    qreal y() const { return m_y; }
+    qreal y() const { return m_effective.y(); }
     void setY(qreal y);
     qreal z() const { return m_z; }
     void setZ(qreal z);
@@ -130,12 +189,15 @@ public:
     void setBottomPadding(qreal padding);
     qreal margins() const { return m_margins; }
     void setMargins(qreal margins);
+    QQuickPopupAnchors *anchors();
     QFont font() const;
     void setFont(const QFont &font);
     qreal opacity() const;
     void setOpacity(qreal opacity);
     QQuickItem *parentItem() const { return m_parentItem; }
     void setParentItem(QQuickItem *parent);
+    // The item the popup is placed in: the one that was set, or the one the popup was made in.
+    QQuickItem *visualParent() const;
     QQuickItem *background() const;
     void setBackground(QQuickItem *background);
     QQuickItem *contentItem() const;
@@ -204,12 +266,19 @@ signals:
     void closed() { emitSignal(&QQuickPopup::closed); }
 
 protected:
+    // Makes x and y read as they were set, for a popup that places itself.
+    void showRequestedPosition() { setEffectivePosition(QPointF(m_x, m_y)); }
+
     QQuickPopupItem *m_item;
 
 private:
-    QQuickItem *resolveParent() const;
     void sizeChange();
+    void setEffectivePosition(const QPointF &position);
+    bool isCentered() const { return m_anchors && m_anchors->centerIn(); }
 
+    QQuickPopupAnchors *m_anchors = nullptr;
+    QQuickPopupFollower m_follower;
+    QPointF m_effective; // what x and y read as
     qreal m_x = 0;
     qreal m_y = 0;
     qreal m_z = 0;

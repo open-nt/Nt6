@@ -261,8 +261,9 @@
     \row \li \c Label, \c Pane, \c Frame, \c GroupBox, \c ToolBar, \c Page, \c TabBar, \c TabButton
          \li containers with padding; a page's header and footer; tabs
     \row \li \c Popup, \c Dialog
-         \li shown above the window's items, with \c closePolicy, \c modal and \c dim; dialogs with a title
-             and standard buttons, \c accepted and \c rejected
+         \li shown above the window's items, with \c closePolicy, \c modal and \c dim, and centered in their parent
+             or in \c Overlay.overlay with \c anchors.centerIn; dialogs with a title and standard buttons,
+             \c accepted and \c rejected
     \row \li \c StackView
          \li \c push(), \c pop(), \c replace() and \c clear() of items, components and URLs, without
              animated transitions

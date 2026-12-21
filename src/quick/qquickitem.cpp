@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include "qquickitem_p.h"
 
+#include "qqmlengine_p.h"
 #include "qquickanchors_p.h"
 #include "qquickitemlayer_p.h"
 #include "qquickstate_p.h"
@@ -586,11 +587,25 @@ QQuickItem::QQuickItem(QQuickItem *parent) : QObject(parent), d(std::make_unique
     }
 }
 
+namespace QtQuickPrivate {
+namespace {
+int g_treeEnds = 0; // Items are only destroyed in the GUI thread.
+}
+
+TreeEnd::TreeEnd(QObject *root) {
+    if (g_treeEnds++ == 0)
+        QtQmlPrivate::endObjects(root);
+}
+
+TreeEnd::~TreeEnd() { --g_treeEnds; }
+} // namespace QtQuickPrivate
+
 /*!
     Destroys the item. Child items owned by the item are destroyed, and other child items are taken out of
     it.
 */
 QQuickItem::~QQuickItem() {
+    const QtQuickPrivate::TreeEnd end(this);
     d->inDestructor = true;
     d->notify(QQuickItemChangeListener::Destroyed, [this](QQuickItemChangeListener *l) { l->itemDestroyed(this); });
     d->keyHandler = nullptr;

@@ -54,6 +54,7 @@ QQuickItemView::~QQuickItemView() {
     const QList<FxItem *> items = m_items.values();
     m_items.clear();
     for (FxItem *fx : items) {
+        QtQmlPrivate::endObjects(fx->item.data());
         delete fx->item.data();
         delete fx;
     }
@@ -283,6 +284,7 @@ void QQuickItemView::disposeItem(QQuickItem *item) {
         return;
     // Deleted at the next layout: the item may be the one whose signal made the view lay out now.
     disconnect(item, nullptr, this, nullptr);
+    QtQmlPrivate::endObjects(item);
     item->setVisible(false);
     item->setParentItem(nullptr);
     m_disposed.append(item);

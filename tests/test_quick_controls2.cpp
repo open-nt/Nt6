@@ -3,6 +3,8 @@
 // Tests for the second set of Qt Quick Controls on the offscreen platform: Action and ActionGroup, scroll bars,
 // scroll indicators and ScrollView, item delegates, DelayButton, separators, RangeSlider, Dial, Tumbler,
 // Container, SwipeView, PageIndicator, DialogButtonBox, SplitView, Menu, MenuBar, ToolTip and Drawer.
+#include "qquickpopup_p.h"
+
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qeventloop.h>
 #include <QtCore/qtimer.h>
@@ -772,6 +774,252 @@ Row {
 // Controls in a popup are measured while it is closed, when nothing in it is visible: their indicators take their room
 // all the same. A menu opened from a script shows under its title, its items in line, and a font that goes through a
 // script comes back with the letter spacing it had.
+static void testCenteredPopup() {
+    QQuickView view;
+    QQuickItem *root = showIn(view, R"(
+import QtQuick
+import QtQuick.Controls
+Item {
+    id: root
+    width: 400; height: 300
+    property int moves: 0
+    property bool parents: a.parent === box && d.parent === b.contentItem && Overlay.overlay !== null
+    Item {
+        id: box
+        objectName: "box"; x: 100; y: 50; width: 200; height: 100
+        Popup { id: a; objectName: "centered"; x: 7; y: 9; width: 80; height: 40; anchors.centerIn: parent; onXChanged: root.moves++ }
+        Popup { id: b; objectName: "inOverlay"; width: 80; height: 40; anchors.centerIn: Overlay.overlay; Popup { id: d } }
+        Popup { id: c; objectName: "wrong"; width: 80; height: 40; anchors.centerIn: other }
+    }
+    Item { id: other; x: 10; y: 200; width: 50; height: 50 }
+}
+)");
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    const auto popup = [root](const char *name) { return qobject_cast<QQuickPopup *>(child(root, name)); };
+    QQuickPopup *a = popup("centered");
+    QQuickPopup *b = popup("inOverlay");
+    QQuickPopup *c = popup("wrong");
+    CHECK(a && b && c);
+    if (!a || !b || !c)
+        return;
+    const auto at = [](QQuickPopup *p) { return p->popupItem()->position(); };
+    a->open();
+    b->open();
+    CHECK(prop(root, "parents").toBool());
+    c->open(); // Warns: neither the parent nor the overlay.
+    CHECK(a->x() == 60 && a->y() == 30 && at(a) == QPointF(160, 80));
+    CHECK(b->x() == 160 && b->y() == 130 && at(b) == QPointF(160, 130));
+    CHECK(at(c) == QPointF(0, 0));
+    // It stays in the center as either changes size, or the item moves.
+    QQuickItem *box = qobject_cast<QQuickItem *>(child(root, "box"));
+    const int moves = prop(root, "moves").toInt();
+    box->setWidth(300);
+    a->setHeight(60);
+    CHECK(a->x() == 110 && a->y() == 20 && at(a) == QPointF(210, 70));
+    CHECK(prop(root, "moves").toInt() == moves + 1);
+    box->setX(120);
+    CHECK(at(a) == QPointF(230, 70));
+    // A position has no effect until the popup is released.
+    a->setX(3);
+    CHECK(a->x() == 110 && at(a) == QPointF(230, 70));
+    a->anchors()->resetCenterIn();
+    CHECK(a->x() == 3 && a->y() == 9 && at(a) == QPointF(123, 59));
+    delete root;
+}
+
+// An open popup goes with its parent when that or any ancestor moves, and reads as where its margins put it.
+static void testPopupFollowsParent() {
+    QQuickView view;
+    QQuickItem *root = showIn(view, R"(
+import QtQuick
+import QtQuick.Controls
+Item {
+    width: 400; height: 300
+    property int moves: 0
+    Item {
+        objectName: "outer"; x: 5; y: 5; width: 50; height: 50
+        Item {
+            objectName: "inner"; width: 40; height: 40
+            Popup { objectName: "plain"; x: 3; y: 4; width: 10; height: 10 }
+            Popup { objectName: "centered"; anchors.centerIn: parent; width: 10; height: 10 }
+            Popup { objectName: "kept"; x: -30; y: 4; margins: 0; width: 10; height: 10; onXChanged: moves++ }
+        }
+    }
+    Item { objectName: "other"; x: 200; y: 100; width: 10; height: 10 }
+}
+)");
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    const auto item = [root](const char *name) { return qobject_cast<QQuickItem *>(child(root, name)); };
+    const auto popup = [root](const char *name) { return qobject_cast<QQuickPopup *>(child(root, name)); };
+    const auto at = [](QQuickPopup *p) { return p->popupItem()->position(); };
+    QQuickPopup *plain = popup("plain");
+    QQuickPopup *centered = popup("centered");
+    QQuickPopup *kept = popup("kept");
+    QQuickItem *outer = item("outer");
+    QQuickItem *inner = item("inner");
+    CHECK(plain && centered && kept && outer && inner);
+    if (!plain || !centered || !kept || !outer || !inner)
+        return;
+    CHECK(kept->x() == -30);
+    plain->open();
+    centered->open();
+    kept->open();
+    // The numbers are those of Qt 6.10.
+    CHECK(plain->x() == 3 && plain->y() == 4 && at(plain) == QPointF(8, 9));
+    CHECK(centered->x() == 15 && at(centered) == QPointF(20, 20));
+    const int moves = prop(root, "moves").toInt();
+    CHECK(kept->x() == -5 && kept->y() == 4 && at(kept) == QPointF(0, 9));
+    outer->setX(100);
+    CHECK(plain->x() == 3 && at(plain) == QPointF(103, 9));
+    CHECK(centered->x() == 15 && at(centered) == QPointF(115, 20));
+    CHECK(kept->x() == -30 && at(kept) == QPointF(70, 9));
+    CHECK(prop(root, "moves").toInt() == moves + 1);
+    inner->setY(50);
+    inner->setWidth(60);
+    CHECK(at(plain) == QPointF(103, 59) && at(centered) == QPointF(125, 70) && at(kept) == QPointF(70, 59));
+    // The center line is rounded, and not the position.
+    inner->setWidth(61);
+    CHECK(centered->x() == 26);
+    inner->setWidth(60);
+    centered->setWidth(11);
+    CHECK(centered->x() == 24.5);
+    // The ancestors can change, and go.
+    inner->setParentItem(item("other"));
+    CHECK(at(plain) == QPointF(203, 154));
+    item("other")->setX(210);
+    CHECK(at(plain) == QPointF(213, 154));
+    outer->setX(0);
+    CHECK(at(plain) == QPointF(213, 154));
+    // A closed popup stays where it was, and one whose parent goes does not follow it.
+    plain->close();
+    item("other")->setX(220);
+    CHECK(at(plain) == QPointF(213, 154));
+    plain->open();
+    CHECK(at(plain) == QPointF(223, 154));
+    std::unique_ptr<QQuickItem> gone(new QQuickItem(root));
+    plain->setParentItem(gone.get());
+    CHECK(at(plain) == QPointF(3, 4));
+    gone.reset();
+    root->setX(1);
+    delete root;
+}
+
+// A popup made in a page or an application window is placed in its content, between the header and the footer.
+static void testPopupInContainer() {
+    QQuickView view;
+    QQuickItem *root = showIn(view, R"(
+import QtQuick
+import QtQuick.Controls
+Item {
+    width: 400; height: 400
+    Page {
+        id: page
+        x: 10; y: 20; width: 200; height: 200; padding: 10
+        header: Rectangle { implicitHeight: 40 }
+        footer: Rectangle { implicitHeight: 20 }
+        Popup { objectName: "popup"; width: 50; height: 30; anchors.centerIn: parent }
+    }
+}
+)");
+    auto *popup = qobject_cast<QQuickPopup *>(child(root, "popup"));
+    CHECK(popup != nullptr);
+    if (popup) {
+        popup->open();
+        CHECK(popup->x() == 65 && popup->y() == 45);
+        CHECK(popup->popupItem()->position() == QPointF(85, 115));
+    }
+    delete root;
+
+    QQmlEngine engine;
+    std::unique_ptr<QObject> object(make(engine, R"(
+import QtQuick
+import QtQuick.Controls
+ApplicationWindow {
+    width: 300; height: 200; visible: true
+    header: Rectangle { implicitHeight: 40 }
+    Dialog { objectName: "dialog"; width: 60; height: 60; anchors.centerIn: parent }
+}
+)"));
+    auto *dialog = qobject_cast<QQuickPopup *>(child(object.get(), "dialog"));
+    CHECK(dialog != nullptr);
+    if (!dialog)
+        return;
+    wait(50);
+    dialog->open();
+    CHECK(dialog->x() == 120 && dialog->y() == 50);
+    CHECK(dialog->popupItem()->position() == QPointF(120, 90));
+}
+
+// Bindings do not run as the tree they are in comes apart, and Component.onDestruction sees it whole.
+static void testDestruction() {
+    QQmlEngine engine;
+    engine.setOutputWarningsToStandardError(false);
+    QStringList warnings;
+    QObject::connect(&engine, &QQmlEngine::warnings, &engine, [&](const QList<QQmlError> &errors) {
+        for (const QQmlError &e : errors)
+            warnings.append(e.toString());
+    });
+    QObject log;
+    engine.rootContext()->setContextProperty(QStringLiteral("log"), &log);
+    const auto seen = [&log] {
+        const QString text = log.objectName();
+        log.setObjectName(QString());
+        return text;
+    };
+    QQmlComponent component(&engine);
+    component.setData(R"(
+import QtQuick
+import QtQuick.Controls
+Page {
+    id: page
+    width: 200; height: 200
+    property bool loaded: true
+    property int copies: 1
+    footer: ToolBar { Label { anchors.verticalCenter: parent.verticalCenter; text: "Ready" } }
+    Pane { Label { id: label; text: "inner"; width: parent.width } }
+    Popup { Label { width: parent.width } }
+    Loader {
+        active: page.loaded
+        sourceComponent: Label {
+            text: "loaded"; width: parent.width
+            Item { id: part; width: parent.width; height: 5 }
+            Component.onDestruction: log.objectName += text + part.height + (parent ? "+" : "-")
+        }
+    }
+    Repeater {
+        model: page.copies
+        Label { text: "copy"; width: parent.width; Component.onDestruction: log.objectName += text }
+    }
+    Component { id: maker; Label { text: "made"; width: parent.width; Component.onDestruction: log.objectName += text } }
+    function make() { maker.createObject(page).destroy() }
+    Component.onCompleted: make()
+    Component.onDestruction: log.objectName += "page " + label.text
+}
+)",
+                      QUrl(QStringLiteral("file:///destruction.qml")));
+    std::unique_ptr<QObject> root(component.create());
+    CHECK(root != nullptr);
+    if (!root) {
+        std::printf("  %s\n", component.errorString().toUtf8().constData());
+        return;
+    }
+    wait(50);
+    CHECK(seen() == QLatin1String("made"));
+    root->setProperty("loaded", false);
+    CHECK(seen() == QLatin1String("loaded5+"));
+    root->setProperty("copies", 0);
+    CHECK(seen() == QLatin1String("copy"));
+    root.reset();
+    CHECK(seen() == QLatin1String("page inner"));
+    for (const QString &w : std::as_const(warnings))
+        std::printf("  %s\n", w.toUtf8().constData());
+    CHECK(warnings.isEmpty());
+}
+
 static void testPartsOfClosedPopups() {
     QQuickView view;
     QQuickItem *root = showIn(view, R"(
@@ -826,6 +1074,10 @@ int main(int argc, char **argv) {
     testMenus();
     testToolTipAndDrawer();
     testLabelsFit();
+    testCenteredPopup();
+    testPopupFollowsParent();
+    testPopupInContainer();
+    testDestruction();
     testPartsOfClosedPopups();
     testGuideExample();
     if (g_failures)

@@ -299,16 +299,10 @@ ObjectData *EngineData::data(QObject *object, bool create) {
     d->destroyedConnection = QObject::connect(object, &QObject::destroyed, engine, [this, object] {
         if (m_tearingDown)
             return;
+        runDestruction(object);
         ObjectData *gone = objects.take(object);
         if (!gone)
             return;
-        for (Function *f : gone->onDestruction) {
-            try {
-                rt->call(Value::object(f), Value(), {});
-            } catch (const Throw &t) {
-                warn(QString(), errorText(t.value));
-            }
-        }
         for (auto it = gone->bindings.begin(); it != gone->bindings.end(); ++it) {
             Binding *b = it.value();
             m_live.remove(b);
@@ -331,6 +325,13 @@ void EngineData::markRoots(std::vector<QtJSPrivate::Cell *> *roots) const {
         if (v.isObject())
             roots->push_back(v.asObject());
     };
+    const auto markHandler = [&](const Handler &h) {
+        mark(h.thisObject);
+        if (h.function)
+            roots->push_back(h.function);
+        if (h.scope)
+            roots->push_back(h.scope);
+    };
     for (const ObjectData *d : objects) {
         if (d->scope)
             roots->push_back(d->scope);
@@ -339,22 +340,17 @@ void EngineData::markRoots(std::vector<QtJSPrivate::Cell *> *roots) const {
         for (Function *f : d->methods)
             roots->push_back(f);
         for (const auto &list : d->handlers)
-            for (const Handler &h : list) {
-                mark(h.thisObject);
-                if (h.function)
-                    roots->push_back(h.function);
-                if (h.scope)
-                    roots->push_back(h.scope);
-            }
+            for (const Handler &h : list)
+                markHandler(h);
         for (const Binding *b : d->bindings) {
             if (b->function)
                 roots->push_back(b->function);
             mark(b->thisObject);
         }
-        for (Function *f : d->onCompleted)
-            roots->push_back(f);
-        for (Function *f : d->onDestruction)
-            roots->push_back(f);
+        for (const Handler &h : d->onCompleted)
+            markHandler(h);
+        for (const Handler &h : d->onDestruction)
+            markHandler(h);
         for (const Value &v : d->retained)
             mark(v);
     }
@@ -428,14 +424,16 @@ void EngineData::installHooks() {
                     QObject *object = guard.data();
                     if (!object)
                         return Value();
+                    const auto destroy = [guard] {
+                        endObjects(guard.data());
+                        if (guard)
+                            guard->deleteLater();
+                    };
                     const double delay = args.empty() ? 0.0 : r.toNumber(args[0]);
                     if (delay > 0 && std::isfinite(delay))
-                        QTimer::singleShot(static_cast<int>(std::min(delay, 2e9)), object, [guard] {
-                            if (guard)
-                                guard->deleteLater();
-                        });
+                        QTimer::singleShot(static_cast<int>(std::min(delay, 2e9)), object, destroy);
                     else
-                        object->deleteLater();
+                        QTimer::singleShot(0, object, destroy);
                     return Value();
                 }));
             return true;
@@ -919,6 +917,45 @@ void EngineData::removeBinding(QObject *object, const QString &name) {
         b->function = nullptr;
     else
         delete b;
+}
+
+void EngineData::removeBindings(QObject *object) {
+    ObjectData *d = objects.value(object);
+    if (!d)
+        return;
+    const QStringList names = d->bindings.keys();
+    for (const QString &name : names)
+        removeBinding(object, name);
+}
+
+void EngineData::runDestruction(QObject *object) {
+    ObjectData *d = objects.value(object);
+    if (!d || d->onDestruction.empty())
+        return;
+    // The engine marks the handlers through the object: move them out only once they have run.
+    const std::vector<Handler> handlers = d->onDestruction;
+    for (const Handler &h : handlers)
+        callHandler(h, {}, {});
+    if (ObjectData *still = objects.value(object))
+        still->onDestruction.clear();
+}
+
+void endObjects(QObject *root) {
+    if (!root)
+        return;
+    // The children first. A handler can destroy other objects of the tree.
+    QList<QPointer<QObject>> tree = {root};
+    for (qsizetype i = 0; i < tree.size(); ++i)
+        for (QObject *child : tree.at(i)->children())
+            tree.append(child);
+    for (qsizetype i = tree.size() - 1; i >= 0; --i)
+        if (QObject *object = tree.at(i))
+            if (EngineData *d = EngineData::of(object))
+                d->runDestruction(object);
+    for (const QPointer<QObject> &object : std::as_const(tree))
+        if (object)
+            if (EngineData *d = EngineData::of(object.data()))
+                d->removeBindings(object.data());
 }
 
 void EngineData::evaluate(Binding *b) {

@@ -60,7 +60,7 @@ private:
     friend class QtQmlPrivate::Creator;
     friend class QtQmlPrivate::EngineData;
 
-    QQmlEngine *m_engine = nullptr;
+    QPointer<QQmlEngine> m_engine;
     QQmlContext *m_parent = nullptr;
     QPointer<QObject> m_parentGuard; // m_parent while it exists
     QPointer<QObject> m_contextObject;

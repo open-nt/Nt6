@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include "qquickrepeater_p.h"
 
+#include "qqmlengine_p.h"
+
 #include <QtCore/qabstractitemmodel.h>
 #include <QtCore/qdebug.h>
 #include <QtQml/qqml.h>
@@ -105,6 +107,8 @@ void QQuickRepeater::clear() {
         if (!item)
             continue;
         emit itemRemoved(static_cast<int>(i), item);
+        if (m_ownsItems)
+            QtQmlPrivate::endObjects(item);
         item->setParentItem(nullptr);
         if (m_ownsItems)
             delete item;
@@ -258,6 +262,7 @@ void QQuickLoader::unload() {
     m_itemConnections.clear();
     const bool hadItem = !m_item.isNull();
     if (QObject *object = m_item) {
+        QtQmlPrivate::endObjects(object);
         m_item = nullptr;
         if (auto *item = qobject_cast<QQuickItem *>(object))
             item->setParentItem(nullptr);

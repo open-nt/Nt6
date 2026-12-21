@@ -1499,6 +1499,8 @@ static void testItemWidgetExtras() {
         clearing.setCurrentItem(nullptr);
         CHECK(clearing.currentItem() == nullptr);
         QListWidgetItem foreign(QStringLiteral("x"));
+        for (int i = 0; i < clearing.count(); ++i)
+            clearing.item(i)->setHidden(false);
         clearing.setCurrentRow(0);
         clearing.setCurrentItem(&foreign);
         CHECK(clearing.currentRow() == 0);

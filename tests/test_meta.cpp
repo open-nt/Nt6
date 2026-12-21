@@ -1479,6 +1479,7 @@ public:
     QList<QChildEvent::Type> childEvents;
     QList<QObject *> childObjects;
     int lastIndex = -2;
+    bool connectedInDisconnectNotify = true;
 
     int receiversOfPing() const { return receivers(SIGNAL(ping(int))); }
     int signalIndexNow() const { return senderSignalIndex(); }
@@ -1496,7 +1497,10 @@ signals:
 
 protected:
     void connectNotify(const QMetaMethod &signal) override { notes << "+" + QString::fromLatin1(signal.name()); }
-    void disconnectNotify(const QMetaMethod &signal) override { notes << "-" + QString::fromLatin1(signal.name()); }
+    void disconnectNotify(const QMetaMethod &signal) override {
+        notes << "-" + QString::fromLatin1(signal.name());
+        connectedInDisconnectNotify = isSignalConnected(signal);
+    }
     void childEvent(QChildEvent *event) override {
         childEvents << event->type();
         childObjects << event->child();
@@ -1532,13 +1536,36 @@ static void testNotifyAndChildren() {
     a.ping(2);
     CHECK(a.notes == QStringList({"+ping", "-ping"}));
 
-    // Destroying the receiver removes its connections without disconnectNotify().
+    // Destroying the receiver, or the context object of a functor, calls disconnectNotify() once per connection,
+    // when isSignalConnected() already reports the new state.
     a.notes.clear();
     {
         Listened r;
         QObject::connect(&a, &Listened::ping, &r, &Listened::record);
     }
-    CHECK(a.notes == QStringList({"+ping"}) && !a.pingConnected());
+    CHECK(a.notes == QStringList({"+ping", "-ping"}) && !a.pingConnected() && !a.connectedInDisconnectNotify);
+    a.notes.clear();
+    {
+        QObject context;
+        QObject::connect(&a, &Listened::pong, &context, [] {});
+    }
+    CHECK(a.notes == QStringList({"+pong", "-pong"}) && !a.connectedInDisconnectNotify);
+    // A sender that is destroyed is not notified, and another receiver keeps the signal connected.
+    a.notes.clear();
+    {
+        Listened r1;
+        auto *r2 = new Listened;
+        QObject::connect(&a, &Listened::ping, &r1, &Listened::record);
+        QObject::connect(&a, &Listened::ping, r2, &Listened::record);
+        delete r2;
+        CHECK(a.notes == QStringList({"+ping", "+ping", "-ping"}) && a.connectedInDisconnectNotify);
+    }
+    {
+        Listened sender;
+        QObject receiver;
+        QObject::connect(&sender, &Listened::ping, &receiver, [](int) {});
+        sender.notes.clear();
+    }
     CHECK(b.signalIndexNow() == -1); // no slot is running
 
     // Child events: added, removed by setParent(), removed on destruction; none while the parent dies.

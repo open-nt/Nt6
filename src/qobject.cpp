@@ -357,9 +357,12 @@
     The meta-object of a class exists only if \c ntmoc processed the class;
     metaObject() of any other class returns that of its nearest registered
     base class, which is \c QObject::staticMetaObject at the least. There
-    is no \c qt_metacast(), and no bindable properties. disconnectNotify() is
-    not called for connections removed because an object is destroyed, and
-    isQuickItemType() always returns \c false. \c property() and
+    is no \c qt_metacast(), and no bindable properties. When the receiver
+    or context object of a connection is destroyed, disconnectNotify() of the
+    sender is called in the thread that destroys it, without a lock held; a
+    sender that is destroyed at the same time in another thread is skipped.
+    It is not called when the sender is destroyed. isQuickItemType() always
+    returns \c false. \c property() and
     \c setProperty() cover the static properties that \c Q_PROPERTY()
     declares and dynamic properties, and send a QDynamicPropertyChangeEvent
     when a dynamic property changes; they are not thread-safe, so call them
@@ -625,6 +628,7 @@ QObject::~QObject() {
 
     auto &d = *d_ptr;
     std::vector<ConnPtr> dead;
+    std::vector<std::pair<std::shared_ptr<QtPrivate::PointerData>, ConnPtr>> lostReceivers;
     {
         std::lock_guard<std::mutex> lk(signalSlotLock());
         if (d.guard)
@@ -633,9 +637,28 @@ QObject::~QObject() {
         for (const ConnPtr &c : out)
             unlinkConn(c, dead);
         const auto in = d.incoming;
-        for (const ConnPtr &c : in)
+        for (const ConnPtr &c : in) {
+            const bool removed = c->alive;
             unlinkConn(c, dead);
+            // A sender that outlives this object is told that its signal lost a receiver. Its guard is taken
+            // now, under the lock, so that a sender destroyed in the meantime in another thread is skipped.
+            if (removed && c->sender && c->sender != this) {
+                auto &sd = Access::d(c->sender);
+                if (!sd.guard) {
+                    sd.guard = std::make_shared<QtPrivate::PointerData>();
+                    sd.guard->obj = c->sender;
+                }
+                lostReceivers.push_back({sd.guard, c});
+            }
+        }
     }
+    // Qt calls disconnectNotify() for these connections as well. isSignalConnected() already reports the new
+    // state, because the connections are unlinked. The call is made in the thread that destroys the receiver.
+    for (const auto &lost : lostReceivers) {
+        if (QObject *sender = lost.first->obj.load())
+            Access::disconnectNotify(sender, lost.second->signal);
+    }
+    lostReceivers.clear();
     dead.clear();
 
     QtPrivate::ThreadData *ownTd = QtPrivate::objectThreadData(this);
@@ -893,8 +916,10 @@ void QObject::connectNotify(const QMetaMethod &signal) { (void)signal; }
 /*!
     Called when a connection from \a signal of this object is removed by a
     disconnect call or after a \c Qt::SingleShotConnection was used, in the
-    thread that removed it. It is not called for connections removed because
-    the sender or the receiver is destroyed. The base implementation does
+    thread that removed it. It is also called when the receiver (or the context
+    object) of a connection is destroyed, in the thread that destroys it, and
+    isSignalConnected() then already reports the new state. It is not called
+    when the sender itself is destroyed. The base implementation does
     nothing.
 
     \sa connectNotify()

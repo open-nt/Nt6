@@ -762,7 +762,11 @@ static void testEmbeddedFont() {
     CHECK(load(document, b.build(catalog)));
     const QImage image = draw(document, 0, QSize(200, 100));
     // The stem of the H starts near x = 10 + a few points and the glyphs are about 43 points high.
+#ifdef NT_HAVE_FREETYPE
     CHECK(darkPixels(image, QRect(10, 30, 60, 45)) > 300);
+#else
+    std::printf("SKIP embedded font ink: built without FreeType\n");
+#endif
     CHECK(darkPixels(image, QRect(150, 0, 50, 100)) == 0);
     CHECK(document.getAllText(0).text() == QLatin1String("HI"));
 }

@@ -2797,6 +2797,32 @@ target_include_directories(NtConcurrent
 target_link_libraries(NtConcurrent PUBLIC NtCore)
 nt_set_compile_options(NtConcurrent)
 
+# Nt TaskTree: recipes of asynchronous tasks (processes, requests, thread functions, timeouts) and the trees that run
+# them.
+if(TARGET NtNetwork AND NOT NT_ZEPHYR)
+    add_library(NtTaskTree
+        src/tasktree/qbarriertask.cpp
+        src/tasktree/qconditional.cpp
+        src/tasktree/qnetworkwrappertask.cpp
+        src/tasktree/qprocesstask.cpp
+        src/tasktree/qtasktree.cpp
+        src/tasktree/qtasktreerunner.cpp
+        src/tasktree/qtcpsocketwrappertask.cpp
+        src/tasktree/qthreadfunctiontask.cpp
+    )
+    add_library(Nt::TaskTree ALIAS NtTaskTree)
+    add_library(Qt6::TaskTree ALIAS NtTaskTree)
+    target_include_directories(NtTaskTree
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtTaskTree>
+            $<INSTALL_INTERFACE:include/nt6/QtTaskTree>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tasktree
+    )
+    target_link_libraries(NtTaskTree PUBLIC NtNetwork NtConcurrent)
+    nt_set_compile_options(NtTaskTree)
+endif()
+
 add_library(NtXml
     src/xml/qdom.cpp
     src/xml/qdom_p.cpp
@@ -3079,6 +3105,9 @@ if(TARGET NtWebChannel)
 endif()
 if(TARGET NtCoap)
     nt_moc_library(NtCoap include/QtCoap)
+endif()
+if(TARGET NtTaskTree)
+    nt_moc_library(NtTaskTree include/QtTaskTree)
 endif()
 if(TARGET NtWebChannelQuick)
     nt_moc_library(NtWebChannelQuick include/QtWebChannelQuick src/webchannelquick)
@@ -4671,6 +4700,15 @@ nt_set_compile_options(nt_glassstyle_tests)
         target_include_directories(nt_coap_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/coap)
         add_test(NAME nt_coap_tests COMMAND nt_coap_tests)
         nt_set_compile_options(nt_coap_tests)
+    endif()
+
+    # Nt TaskTree: recipes, policies, loops, conditions, storages, the ready-made tasks and the runners.
+    if(TARGET NtTaskTree)
+        add_executable(nt_tasktree_tests tests/test_tasktree.cpp)
+        target_link_libraries(nt_tasktree_tests PRIVATE Nt::TaskTree)
+        add_test(NAME nt_tasktree_tests COMMAND nt_tasktree_tests)
+        nt_set_compile_options(nt_tasktree_tests)
+        nt_enable_automoc(nt_tasktree_tests)
     endif()
 
     # Nt FM: patches, the synthesiser rendered offline, the real-time command path and a fake output.

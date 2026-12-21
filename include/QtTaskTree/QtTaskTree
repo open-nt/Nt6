@@ -1,0 +1,8 @@
+#include "qbarriertask.h"
+#include "qconditional.h"
+#include "qnetworkwrappertask.h"
+#include "qprocesstask.h"
+#include "qtasktree.h"
+#include "qtasktreerunner.h"
+#include "qtcpsocketwrappertask.h"
+#include "qthreadfunctiontask.h"

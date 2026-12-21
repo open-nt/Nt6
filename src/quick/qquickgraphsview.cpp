@@ -836,7 +836,7 @@ public:
             const QPointF a = sl.centre + dir * sl.radius;
             const QPointF b = sl.centre + dir * (sl.radius + arm);
             const qreal side = dir.x() >= 0 ? 1 : -1;
-            const QPointF c = b + QPointF(side * arm * 0.6, 0);
+            const QPointF c = b + QPointF(side * size.width(), 0); // the arm runs under the whole label
             p->setPen(QPen(color, 1));
             p->drawLine(a, b);
             p->drawLine(b, c);

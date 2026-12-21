@@ -214,6 +214,7 @@ public:
 
     // Opens the menu of \a item, closing any other.
     void openMenuOf(QQuickMenuBarItem *item);
+    static void placeMenu(QQuickMenuBarItem *item);
     // The menu that is open, if any.
     QQuickMenu *openMenu() const { return m_openMenu; }
 

@@ -738,9 +738,15 @@ void QQuickAbstractButton::useDefaultLabel(Qt::Alignment alignment) {
     setDefaultContentItem(label);
 }
 
+// Whether the indicator takes room. Its own visibility counts, not that of its parents: a button of a dialog that is not
+// open yet has the size it will be shown with.
+bool QQuickAbstractButton::indicatorShown() const {
+    return m_indicator && QQuickItemPrivate::get(m_indicator)->explicitVisible;
+}
+
 QRectF QQuickAbstractButton::contentRect() const {
     QRectF rect = QQuickControl::contentRect();
-    if (m_indicator && m_indicator->isVisible()) {
+    if (indicatorShown()) {
         const qreal offset = m_indicator->width() + spacing();
         rect.setLeft(std::min(rect.right(), rect.left() + offset));
     }
@@ -748,7 +754,7 @@ QRectF QQuickAbstractButton::contentRect() const {
 }
 
 QSizeF QQuickAbstractButton::implicitControlSize() const {
-    if (!m_indicator || !m_indicator->isVisible())
+    if (!indicatorShown())
         return QQuickControl::implicitControlSize();
     const qreal indicatorW = m_indicator->implicitWidth();
     const qreal content = implicitContentWidth() > 0 ? implicitContentWidth() + spacing() : 0;

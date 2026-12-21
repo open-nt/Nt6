@@ -769,6 +769,47 @@ Row {
     delete root;
 }
 
+// Controls in a popup are measured while it is closed, when nothing in it is visible: their indicators take their room
+// all the same. A menu opened from a script shows under its title, its items in line, and a font that goes through a
+// script comes back with the letter spacing it had.
+static void testPartsOfClosedPopups() {
+    QQuickView view;
+    QQuickItem *root = showIn(view, R"(
+import QtQuick
+import QtQuick.Controls
+Item {
+    width: 300; height: 300
+    property bool opened: false
+    property real spacingOfFont: label.font.letterSpacing
+    onOpenedChanged: { file.open(); dialog.open() }
+    Label { id: label; text: "Text" }
+    CheckBox { id: outside; y: 200; text: "Bold" }
+    property real outsideWidth: outside.implicitWidth
+    property real insideWidth: inside.implicitWidth
+    property real itemOffset: open.contentItem.x - save.contentItem.x
+    property real menuY: file.y
+    property real titleHeight: bar.itemAt(0).height
+    MenuBar {
+        id: bar; y: 20
+        Menu { id: file; title: "File"; MenuItem { id: open; text: "Open" } MenuItem { id: save; text: "Save" } }
+    }
+    Dialog { id: dialog; CheckBox { id: inside; text: "Bold" } }
+}
+)");
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    CHECK(prop(root, "spacingOfFont").toDouble() == 0);
+    CHECK(near(prop(root, "insideWidth").toDouble(), prop(root, "outsideWidth").toDouble()));
+    root->setProperty("opened", true);
+    wait(20);
+    CHECK(near(prop(root, "insideWidth").toDouble(), prop(root, "outsideWidth").toDouble()));
+    CHECK(near(prop(root, "itemOffset").toDouble(), 0));
+    CHECK(prop(root, "titleHeight").toDouble() > 0);
+    CHECK(near(prop(root, "menuY").toDouble(), prop(root, "titleHeight").toDouble()));
+    delete root;
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     QGuiApplication app(argc, argv);
@@ -785,6 +826,7 @@ int main(int argc, char **argv) {
     testMenus();
     testToolTipAndDrawer();
     testLabelsFit();
+    testPartsOfClosedPopups();
     testGuideExample();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);

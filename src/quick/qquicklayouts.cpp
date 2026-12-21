@@ -17,8 +17,7 @@ qreal clampSize(qreal value, qreal minimum, qreal maximum) { return std::max(min
 
 // ---- QQuickLayoutAttached ----
 
-QQuickLayoutAttached::QQuickLayoutAttached(QObject *object)
-    : QObject(object), m_maximumWidth(infinity), m_maximumHeight(infinity) {}
+QQuickLayoutAttached::QQuickLayoutAttached(QObject *object) : QObject(object) {}
 
 void QQuickLayoutAttached::invalidate() {
     auto *item = qobject_cast<QQuickItem *>(parent());
@@ -149,21 +148,34 @@ QQuickLayoutAttached *QQuickLayout::qmlAttachedProperties(QObject *object) { ret
 QQuickLayout::Hints QQuickLayout::hints(QQuickItem *item, Qt::Orientation orientation) {
     const bool horizontal = orientation == Qt::Horizontal;
     auto *attached = qobject_cast<QQuickLayoutAttached *>(qmlAttachedPropertiesObject<QQuickLayout>(item, false));
+    const auto *layout = qobject_cast<QQuickLayout *>(item);
     Hints h;
     const qreal implicit = horizontal ? item->implicitWidth() : item->implicitHeight();
     h.preferred = implicit;
     h.maximum = infinity;
-    h.fill = qobject_cast<QQuickLayout *>(item) != nullptr;
+    h.fill = layout != nullptr;
+    bool minimumSet = false;
+    bool maximumSet = false;
     if (attached) {
         const qreal preferred = horizontal ? attached->preferredWidth() : attached->preferredHeight();
         if (preferred >= 0)
             h.preferred = preferred;
         h.minimum = horizontal ? attached->minimumWidth() : attached->minimumHeight();
         h.maximum = horizontal ? attached->maximumWidth() : attached->maximumHeight();
+        minimumSet = horizontal ? attached->isMinimumWidthSet() : attached->isMinimumHeightSet();
+        maximumSet = horizontal ? attached->isMaximumWidthSet() : attached->isMaximumHeightSet();
         h.fill = horizontal ? attached->fillWidth() : attached->fillHeight();
         h.stretch = horizontal ? attached->horizontalStretchFactor() : attached->verticalStretchFactor();
         h.marginBefore = horizontal ? attached->leftMargin() : attached->topMargin();
         h.marginAfter = horizontal ? attached->rightMargin() : attached->bottomMargin();
+    }
+    if (layout && h.fill) {
+        // A layout grows and shrinks as far as its items can, unless it has limits of its own.
+        const Limits own = layout->limits(orientation);
+        if (!minimumSet)
+            h.minimum = std::min({own.minimum, h.preferred, h.maximum});
+        if (!maximumSet)
+            h.maximum = std::max(own.maximum, h.preferred);
     }
     h.maximum = std::max(h.maximum, h.minimum);
     h.preferred = clampSize(h.preferred, h.minimum, h.maximum);
@@ -175,67 +187,163 @@ QQuickLayout::Hints QQuickLayout::hints(QQuickItem *item, Qt::Orientation orient
     return h;
 }
 
+QQuickLayout::Hints QQuickLayout::cellHints(Hints h) {
+    const qreal margins = h.marginBefore + h.marginAfter;
+    h.minimum += margins;
+    h.preferred += margins;
+    h.maximum += margins;
+    h.marginBefore = h.marginAfter = 0;
+    return h;
+}
+
+namespace {
+
+// How cells of the sizes `sizes` share extra space; a cell that is not in `candidates` gets none. The shares add
+// up to 1, or are all 0 if no cell can take any. Without stretch factors, cells grow in proportion to their sizes.
+// With them, the cells with a factor grow first, those that set none grow once these cannot, and a factor of 0 keeps
+// a cell as it is. A cell whose share of the factors is larger than its share of the sizes gets more than its factor
+// alone gives it, so that the sizes approach the factors sooner. These are the proportions measured in Qt Quick
+// Layouts: exact for two cells, otherwise close.
+QList<qreal> growthShares(const QList<QQuickLayout::Hints> &items, const QList<qreal> &sizes, QList<bool> candidates) {
+    const qsizetype count = items.size();
+    QList<qreal> shares(count, 0.0);
+    const auto weight = [&](qsizetype i) { return std::max(sizes[i], 1.0); };
+    const bool stretched =
+        std::any_of(items.begin(), items.end(), [](const QQuickLayout::Hints &h) { return h.stretch > 0; });
+    qreal totalStretch = 0;
+    for (qsizetype i = 0; i < count; ++i)
+        if (candidates[i])
+            totalStretch += std::max(items[i].stretch, 0);
+    if (stretched && totalStretch <= 0)
+        for (qsizetype i = 0; i < count; ++i)
+            candidates[i] = candidates[i] && items[i].stretch < 0;
+    qreal totalSize = 0;
+    for (qsizetype i = 0; i < count; ++i)
+        if (candidates[i])
+            totalSize += weight(i);
+    if (totalSize <= 0)
+        return shares;
+    if (totalStretch <= 0) {
+        for (qsizetype i = 0; i < count; ++i)
+            if (candidates[i])
+                shares[i] = weight(i) / totalSize;
+        return shares;
+    }
+    qreal total = 1;
+    qreal behind = 1;     // The factors of the cells that are not ahead of their sizes,
+    qreal behindSize = 0; // and the sizes of these cells.
+    for (qsizetype i = 0; i < count; ++i) {
+        if (!candidates[i])
+            continue;
+        const qreal factor = std::max(items[i].stretch, 0) / totalStretch;
+        const qreal size = weight(i) / totalSize;
+        if (factor > size) {
+            const qreal bonus = 2 * (factor - size) / (1 - size);
+            shares[i] = factor + bonus;
+            total += bonus;
+            behind -= factor;
+        } else {
+            behindSize += weight(i);
+        }
+    }
+    qreal used = 0;
+    for (qsizetype i = 0; i < count; ++i) {
+        if (!candidates[i])
+            continue;
+        if (items[i].stretch <= 0)
+            shares[i] = 0;
+        else if (shares[i] <= 0)
+            shares[i] = behind * weight(i) / behindSize;
+        shares[i] /= total;
+        used += shares[i];
+    }
+    for (qreal &share : shares)
+        share /= used;
+    return shares;
+}
+
+void growCells(const QList<QQuickLayout::Hints> &items, QList<qreal> &sizes, qreal extra) {
+    // Up to the maximum sizes first.
+    for (int round = 0; round < 32 && extra > 1e-9; ++round) {
+        QList<bool> candidates;
+        for (qsizetype i = 0; i < items.size(); ++i)
+            candidates.append(sizes[i] < items[i].maximum);
+        const QList<qreal> shares = growthShares(items, sizes, candidates);
+        qreal used = 0;
+        for (qsizetype i = 0; i < items.size(); ++i) {
+            const qreal grown = std::min(sizes[i] + extra * shares[i], std::max(items[i].maximum, sizes[i]));
+            used += grown - sizes[i];
+            sizes[i] = grown;
+        }
+        if (used <= 0)
+            break;
+        extra -= used;
+    }
+    // The cells take the space that no item can fill, and the items are aligned in them.
+    if (extra > 1e-9) {
+        const QList<qreal> shares = growthShares(items, sizes, QList<bool>(items.size(), true));
+        for (qsizetype i = 0; i < items.size(); ++i)
+            sizes[i] += extra * shares[i];
+    }
+}
+
+void shrinkCells(const QList<QQuickLayout::Hints> &items, QList<qreal> &sizes, qreal deficit) {
+    // Toward the minimum sizes. Cells that can give more give more than in proportion at first, and all reach
+    // their minimum sizes together.
+    for (int round = 0; round < 32 && deficit > 1e-9; ++round) {
+        qreal room = 0;
+        qreal weights = 0;
+        for (qsizetype i = 0; i < items.size(); ++i) {
+            const qreal r = std::max(sizes[i] - items[i].minimum, 0.0);
+            room += r;
+            weights += r * std::sqrt(r);
+        }
+        if (room <= 1e-9)
+            break;
+        const qreal taken = std::min(deficit, room);
+        const qreal even = 1 - std::sqrt(1 - taken / room);
+        qreal used = 0;
+        for (qsizetype i = 0; i < items.size(); ++i) {
+            const qreal r = std::max(sizes[i] - items[i].minimum, 0.0);
+            const qreal share = even * r / room + (1 - even) * r * std::sqrt(r) / weights;
+            const qreal cut = std::min(taken * share, r);
+            sizes[i] -= cut;
+            used += cut;
+        }
+        deficit -= used;
+    }
+}
+
+} // namespace
+
 QList<qreal> QQuickLayout::distribute(const QList<Hints> &items, qreal available, qreal spacing) {
     QList<qreal> sizes;
     if (items.isEmpty())
         return sizes;
-    qreal space = available - spacing * static_cast<qreal>(items.size() - 1);
+    const qreal space = available - spacing * static_cast<qreal>(items.size() - 1);
     qreal total = 0;
     for (const Hints &h : items) {
         sizes.append(h.preferred);
         total += h.preferred;
-        space -= h.marginBefore + h.marginAfter;
     }
-    if (space > total) {
-        // Grow the items that fill, by their stretch factors, up to their maximum sizes.
-        qreal extra = space - total;
-        for (int round = 0; round < 32 && extra > 1e-9; ++round) {
-            qreal weights = 0;
-            for (qsizetype i = 0; i < items.size(); ++i)
-                if (items[i].fill && sizes[i] < items[i].maximum)
-                    weights += items[i].stretch >= 0 ? items[i].stretch : 1;
-            if (weights <= 0)
-                break;
-            qreal used = 0;
-            for (qsizetype i = 0; i < items.size(); ++i) {
-                if (!items[i].fill || sizes[i] >= items[i].maximum)
-                    continue;
-                const qreal weight = items[i].stretch >= 0 ? items[i].stretch : 1;
-                const qreal grown = std::min(sizes[i] + extra * weight / weights, items[i].maximum);
-                used += grown - sizes[i];
-                sizes[i] = grown;
-            }
-            extra -= used;
-        }
-    } else if (space < total) {
-        // Shrink the items toward their minimum sizes, each by what it can give.
-        qreal deficit = total - space;
-        for (int round = 0; round < 32 && deficit > 1e-9; ++round) {
-            qreal give = 0;
-            for (qsizetype i = 0; i < items.size(); ++i)
-                give += sizes[i] - items[i].minimum;
-            if (give <= 1e-9)
-                break;
-            const qreal fraction = std::min(1.0, deficit / give);
-            qreal taken = 0;
-            for (qsizetype i = 0; i < items.size(); ++i) {
-                const qreal cut = (sizes[i] - items[i].minimum) * fraction;
-                sizes[i] -= cut;
-                taken += cut;
-            }
-            deficit -= taken;
-        }
-    }
+    if (space > total)
+        growCells(items, sizes, space - total);
+    else if (space < total)
+        shrinkCells(items, sizes, total - space);
     return sizes;
 }
 
-void QQuickLayout::place(QQuickItem *item, const QRectF &cell, Qt::Alignment defaultAlignment) {
+void QQuickLayout::place(QQuickItem *item, const QRectF &cell, Qt::Alignment defaultAlignment,
+                         Qt::LayoutDirection direction) {
     auto *attached = qobject_cast<QQuickLayoutAttached *>(qmlAttachedPropertiesObject<QQuickLayout>(item, false));
     Qt::Alignment alignment = attached ? attached->alignment() : Qt::Alignment();
     if (!(alignment & Qt::AlignHorizontal_Mask))
         alignment |= defaultAlignment & Qt::AlignHorizontal_Mask;
     if (!(alignment & Qt::AlignVertical_Mask))
         alignment |= defaultAlignment & Qt::AlignVertical_Mask;
+    // From right to left, left and right change places.
+    if (direction == Qt::RightToLeft && (alignment & (Qt::AlignLeft | Qt::AlignRight)))
+        alignment ^= Qt::AlignLeft | Qt::AlignRight;
     const Hints hh = hints(item, Qt::Horizontal);
     const Hints vh = hints(item, Qt::Vertical);
     const QRectF inner = cell.adjusted(hh.marginBefore, vh.marginBefore, -hh.marginAfter, -vh.marginAfter);
@@ -286,6 +394,21 @@ void QQuickLayout::rearrange() {
     if (QSizeF(width(), height()) != before.size())
         arrange(items, QRectF(0, 0, width(), height()));
     m_inLayout = false;
+    updateLimits();
+}
+
+// The layout around this one sizes it by what its items allow: tell it when that changes.
+void QQuickLayout::updateLimits() {
+    auto *outer = qobject_cast<QQuickLayout *>(parentItem());
+    if (!outer)
+        return;
+    const Limits width = limits(Qt::Horizontal);
+    const Limits height = limits(Qt::Vertical);
+    if (width == m_widthLimits && height == m_heightLimits)
+        return;
+    m_widthLimits = width;
+    m_heightLimits = height;
+    outer->invalidate();
 }
 
 void QQuickLayout::watch(QQuickItem *child, bool on) {
@@ -369,32 +492,28 @@ QSizeF QQuickLinearLayout::arrange(const QList<QQuickItem *> &items, const QRect
     qreal implicitMain = 0;
     qreal implicitCross = 0;
     qreal largest = 0;
+    qreal minimum = 0;
     for (QQuickItem *item : items) {
-        Hints h = hints(item, m_orientation);
-        const Hints c = hints(item, cross);
-        largest = std::max(largest, h.preferred);
-        implicitMain += h.preferred + h.marginBefore + h.marginAfter;
-        implicitCross = std::max(implicitCross, c.preferred + c.marginBefore + c.marginAfter);
-        main.append(h);
+        main.append(cellHints(hints(item, m_orientation)));
+        largest = std::max(largest, main.last().preferred);
+        minimum = std::max(minimum, main.last().minimum);
+        implicitMain += main.last().preferred;
+        implicitCross = std::max(implicitCross, cellHints(hints(item, cross)).preferred);
     }
-    if (m_uniform) {
-        // Every cell takes the size of the largest.
-        implicitMain = 0;
-        for (Hints &h : main) {
-            h.preferred = h.minimum = largest;
-            h.maximum = std::max(h.maximum, largest);
-            implicitMain += largest + h.marginBefore + h.marginAfter;
-        }
-    }
-    if (!items.isEmpty())
-        implicitMain += m_spacing * static_cast<qreal>(items.size() - 1);
+    const auto count = static_cast<qreal>(items.size());
+    if (m_uniform)
+        implicitMain = largest * count;
+    const qreal spacings = items.isEmpty() ? 0 : m_spacing * (count - 1);
+    implicitMain += spacings;
 
     const qreal length = horizontal ? rect.width() : rect.height();
-    const QList<qreal> sizes = distribute(main, length, m_spacing);
+    // Cells of one size share the space evenly, but keep to the largest minimum size.
+    const qreal even = std::max((length - spacings) / std::max(count, 1.0), minimum);
+    const QList<qreal> sizes = m_uniform ? QList<qreal>(items.size(), even) : distribute(main, length, m_spacing);
     const bool mirrored = horizontal && m_direction == Qt::RightToLeft;
     qreal position = 0;
     for (qsizetype i = 0; i < items.size(); ++i) {
-        const qreal cell = sizes[i] + main[i].marginBefore + main[i].marginAfter;
+        const qreal cell = sizes[i];
         QRectF r;
         if (horizontal) {
             const qreal x = mirrored ? rect.width() - position - cell : position;
@@ -402,10 +521,31 @@ QSizeF QQuickLinearLayout::arrange(const QList<QQuickItem *> &items, const QRect
         } else {
             r = QRectF(rect.x(), rect.y() + position, rect.width(), cell);
         }
-        place(items[i], r, Qt::AlignLeft | Qt::AlignVCenter);
+        place(items[i], r, Qt::AlignLeft | Qt::AlignVCenter, m_direction);
         position += cell + m_spacing;
     }
     return horizontal ? QSizeF(implicitMain, implicitCross) : QSizeF(implicitCross, implicitMain);
+}
+
+QQuickLayout::Limits QQuickLinearLayout::limits(Qt::Orientation orientation) const {
+    const QList<QQuickItem *> items = layoutItems();
+    Limits l;
+    if (items.isEmpty())
+        return l;
+    l.maximum = 0;
+    const bool along = orientation == m_orientation;
+    for (QQuickItem *item : items) {
+        const Hints h = cellHints(hints(item, orientation));
+        l.minimum = along && !m_uniform ? l.minimum + h.minimum : std::max(l.minimum, h.minimum);
+        l.maximum = along && !m_uniform ? l.maximum + h.maximum : std::max(l.maximum, h.maximum);
+    }
+    if (along) {
+        const auto count = static_cast<qreal>(items.size());
+        const qreal cells = m_uniform ? count : 1;
+        l.minimum = l.minimum * cells + m_spacing * (count - 1);
+        l.maximum = l.maximum * cells + m_spacing * (count - 1);
+    }
+    return l;
 }
 
 // ---- GridLayout ----
@@ -441,29 +581,25 @@ struct Cell {
     int columnSpan = 1;
 };
 
-// The sizes of the columns or rows of a grid: each takes the largest of its items, and spanning items widen
-// the last of their tracks.
+// The sizes of the columns or rows of a grid: each takes the largest of its items, and grows with the others under an
+// item that spans them until that item fits.
 QList<QQuickLayout::Hints> trackHints(const QList<Cell> &cells, int count, Qt::Orientation orientation, qreal spacing,
                                       bool uniform) {
     const bool horizontal = orientation == Qt::Horizontal;
     QList<QQuickLayout::Hints> tracks(count);
-    QList<bool> fixedMaximum(count, false);
-    for (QQuickLayout::Hints &t : tracks)
-        t.maximum = 0;
+    QList<bool> own(count, false); // Whether an item is in the track alone.
     for (const Cell &cell : cells) {
         const int span = horizontal ? cell.columnSpan : cell.rowSpan;
         if (span != 1)
             continue;
         const int index = horizontal ? cell.column : cell.row;
-        const QQuickLayout::Hints h = QQuickLayout::hints(cell.item, orientation);
-        const qreal margins = h.marginBefore + h.marginAfter;
+        const QQuickLayout::Hints h = QQuickLayout::cellHints(QQuickLayout::hints(cell.item, orientation));
         QQuickLayout::Hints &t = tracks[index];
-        t.minimum = std::max(t.minimum, h.minimum + margins);
-        t.preferred = std::max(t.preferred, h.preferred + margins);
-        t.maximum = std::max(t.maximum, h.maximum + margins);
-        t.fill = t.fill || h.fill;
+        t.minimum = std::max(t.minimum, h.minimum);
+        t.preferred = std::max(t.preferred, h.preferred);
+        t.maximum = std::max(t.maximum, h.maximum);
         t.stretch = std::max(t.stretch, h.stretch);
-        fixedMaximum[index] = true;
+        own[index] = true;
     }
     for (const Cell &cell : cells) {
         const int span = horizontal ? cell.columnSpan : cell.rowSpan;
@@ -471,44 +607,56 @@ QList<QQuickLayout::Hints> trackHints(const QList<Cell> &cells, int count, Qt::O
             continue;
         const int first = horizontal ? cell.column : cell.row;
         const int last = std::min(first + span, count) - 1;
-        const QQuickLayout::Hints h = QQuickLayout::hints(cell.item, orientation);
-        qreal have = spacing * static_cast<qreal>(last - first);
-        bool fill = false;
+        const QQuickLayout::Hints h = QQuickLayout::cellHints(QQuickLayout::hints(cell.item, orientation));
+        const qreal spacings = spacing * static_cast<qreal>(last - first);
+        QList<QQuickLayout::Hints> under;
+        qreal minimum = spacings;
+        qreal preferred = spacings;
+        qreal maximum = spacings;
         for (int i = first; i <= last; ++i) {
-            have += tracks[i].preferred;
-            fill = fill || tracks[i].fill;
+            QQuickLayout::Hints &t = tracks[i];
+            // A track with no item of its own takes what the item that spans it wants.
+            if (!own[i]) {
+                t.stretch = std::max(t.stretch, h.stretch);
+                if (h.maximum > h.preferred)
+                    t.maximum = h.maximum;
+            }
+            under.append(t);
+            if (!own[i])
+                under.last().maximum = infinity;
+            minimum += t.minimum;
+            preferred += t.preferred;
+            maximum += under.last().maximum;
         }
-        const qreal need = h.preferred + h.marginBefore + h.marginAfter;
-        if (need > have)
-            tracks[last].preferred += need - have;
-        if (h.fill && !fill) {
-            tracks[last].fill = true;
-            tracks[last].maximum = infinity;
+        // An item that can shrink does not widen tracks that cannot grow; one that cannot does.
+        const qreal need = std::min(h.preferred, std::max(maximum, h.minimum));
+        if (need > preferred) {
+            const QList<qreal> sizes = QQuickLayout::distribute(under, need, spacing);
+            for (int i = first; i <= last; ++i)
+                tracks[i].preferred = sizes[i - first];
+            preferred = need;
+        }
+        if (h.minimum > minimum && preferred > minimum) {
+            const qreal part = std::min((h.minimum - minimum) / (preferred - minimum), 1.0);
+            for (int i = first; i <= last; ++i)
+                tracks[i].minimum += (tracks[i].preferred - tracks[i].minimum) * part;
         }
     }
-    qreal largest = 0;
-    for (qsizetype i = 0; i < tracks.size(); ++i) {
-        QQuickLayout::Hints &t = tracks[i];
-        if (!fixedMaximum[i])
-            t.maximum = t.fill ? infinity : t.preferred;
+    QQuickLayout::Hints largest;
+    for (QQuickLayout::Hints &t : tracks) {
         t.maximum = std::max(t.maximum, t.preferred);
-        t.minimum = std::min(t.minimum, t.preferred);
-        largest = std::max(largest, t.preferred);
+        largest.minimum = std::max(largest.minimum, t.minimum);
+        largest.preferred = std::max(largest.preferred, t.preferred);
+        largest.maximum = std::max(largest.maximum, t.maximum);
     }
     if (uniform)
-        for (QQuickLayout::Hints &t : tracks) {
-            t.preferred = t.minimum = largest;
-            t.maximum = std::max(t.maximum, largest);
-        }
+        std::fill(tracks.begin(), tracks.end(), largest);
     return tracks;
 }
 
-} // namespace
-
-QSizeF QQuickGridLayout::arrange(const QList<QQuickItem *> &items, const QRectF &rect) {
-    // Find each item's cell: the one it names, or the next free one in the flow.
-    const bool byRows = m_flow == LeftToRight;
-    const int limit = byRows ? m_columns : m_rows;
+// Finds each item's cell: the one it names, or the next free one in the flow by rows or by columns, of which a row
+// or column has `limit` if that is positive.
+QList<Cell> gridCells(const QList<QQuickItem *> &items, bool byRows, int limit) {
     std::set<std::pair<int, int>> taken;
     QList<Cell> cells;
     int cursorRow = 0;
@@ -577,15 +725,28 @@ QSizeF QQuickGridLayout::arrange(const QList<QQuickItem *> &items, const QRectF 
                 taken.insert({r, c});
         cells.append(cell);
     }
-    int rowCount = 0;
-    int columnCount = 0;
-    for (const Cell &cell : cells) {
-        rowCount = std::max(rowCount, cell.row + cell.rowSpan);
-        columnCount = std::max(columnCount, cell.column + cell.columnSpan);
-    }
+    return cells;
+}
+
+// The number of columns or rows that the cells take.
+int trackCount(const QList<Cell> &cells, Qt::Orientation orientation) {
+    int count = 0;
+    for (const Cell &cell : cells)
+        count =
+            std::max(count, orientation == Qt::Horizontal ? cell.column + cell.columnSpan : cell.row + cell.rowSpan);
+    return count;
+}
+
+} // namespace
+
+QSizeF QQuickGridLayout::arrange(const QList<QQuickItem *> &items, const QRectF &rect) {
+    const bool byRows = m_flow == LeftToRight;
+    const QList<Cell> cells = gridCells(items, byRows, byRows ? m_columns : m_rows);
+    const int columnCount = trackCount(cells, Qt::Horizontal);
+    const int rowCount = trackCount(cells, Qt::Vertical);
     const QList<Hints> columns = trackHints(cells, columnCount, Qt::Horizontal, m_columnSpacing, m_uniformWidths);
     const QList<Hints> rows = trackHints(cells, rowCount, Qt::Vertical, m_rowSpacing, m_uniformHeights);
-    QSizeF implicit;
+    QSizeF implicit(0, 0);
     for (const Hints &h : columns)
         implicit.rwidth() += h.preferred;
     for (const Hints &h : rows)
@@ -618,9 +779,28 @@ QSizeF QQuickGridLayout::arrange(const QList<QQuickItem *> &items, const QRectF 
         const qreal height = ys[lastRow] + heights[lastRow] - top;
         if (m_direction == Qt::RightToLeft)
             left = rect.width() - left - width;
-        place(cell.item, QRectF(rect.x() + left, rect.y() + top, width, height), Qt::AlignLeft | Qt::AlignVCenter);
+        place(cell.item, QRectF(rect.x() + left, rect.y() + top, width, height), Qt::AlignLeft | Qt::AlignVCenter,
+              m_direction);
     }
     return implicit;
+}
+
+QQuickLayout::Limits QQuickGridLayout::limits(Qt::Orientation orientation) const {
+    const bool byRows = m_flow == LeftToRight;
+    const bool horizontal = orientation == Qt::Horizontal;
+    const QList<Cell> cells = gridCells(layoutItems(), byRows, byRows ? m_columns : m_rows);
+    Limits l;
+    if (cells.isEmpty())
+        return l;
+    const qreal spacing = horizontal ? m_columnSpacing : m_rowSpacing;
+    const QList<Hints> tracks = trackHints(cells, trackCount(cells, orientation), orientation, spacing,
+                                           horizontal ? m_uniformWidths : m_uniformHeights);
+    l.minimum = l.maximum = spacing * static_cast<qreal>(tracks.size() - 1);
+    for (const Hints &h : tracks) {
+        l.minimum += h.minimum;
+        l.maximum += h.maximum;
+    }
+    return l;
 }
 
 // ---- StackLayout ----
@@ -664,7 +844,7 @@ void QQuickStackLayout::updateVisibility() {
 }
 
 QSizeF QQuickStackLayout::arrange(const QList<QQuickItem *> &items, const QRectF &rect) {
-    QSizeF implicit;
+    QSizeF implicit(0, 0);
     for (QQuickItem *item : items) {
         const Hints h = hints(item, Qt::Horizontal);
         const Hints v = hints(item, Qt::Vertical);
@@ -676,6 +856,21 @@ QSizeF QQuickStackLayout::arrange(const QList<QQuickItem *> &items, const QRectF
         item->setSize(QSizeF(std::max(inner.width(), 0.0), std::max(inner.height(), 0.0)));
     }
     return implicit;
+}
+
+// A stack takes any size, down to the minimum sizes that its pages set.
+QQuickLayout::Limits QQuickStackLayout::limits(Qt::Orientation orientation) const {
+    Limits l;
+    for (QQuickItem *item : layoutItems()) {
+        auto *attached = qobject_cast<QQuickLayoutAttached *>(qmlAttachedPropertiesObject<QQuickLayout>(item, false));
+        if (!attached)
+            continue;
+        const qreal minimum = orientation == Qt::Horizontal
+                                  ? attached->minimumWidth() + attached->leftMargin() + attached->rightMargin()
+                                  : attached->minimumHeight() + attached->topMargin() + attached->bottomMargin();
+        l.minimum = std::max(l.minimum, minimum);
+    }
+    return l;
 }
 
 #include "moc_qquicklayouts_p.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

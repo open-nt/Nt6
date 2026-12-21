@@ -73,6 +73,9 @@ QQuickMenuItem::QQuickMenuItem(QQuickItem *parent) : QQuickAbstractButton(parent
     arrow->setVisible(false);
     m_arrow = arrow;
     m_ownArrow = true;
+    // The parts were laid out while the check mark and the arrow still showed.
+    layoutParts();
+    updateImplicitSize();
     connect(this, &QQuickAbstractButton::clicked, this, [this] { activate(); });
 }
 
@@ -138,14 +141,14 @@ QColor QQuickMenuItem::defaultLabelColor() const {
 
 QRectF QQuickMenuItem::contentRect() const {
     QRectF rect = QQuickAbstractButton::contentRect();
-    if (m_arrow && m_arrow->isVisible())
+    if (m_arrow && QQuickItemPrivate::get(m_arrow)->explicitVisible)
         rect.setRight(std::max(rect.left(), rect.right() - m_arrow->width() - spacing()));
     return rect;
 }
 
 QSizeF QQuickMenuItem::implicitControlSize() const {
     QSizeF size = QQuickAbstractButton::implicitControlSize();
-    if (m_arrow && m_arrow->isVisible())
+    if (m_arrow && QQuickItemPrivate::get(m_arrow)->explicitVisible)
         size.setWidth(size.width() + m_arrow->implicitWidth() + spacing());
     return size;
 }
@@ -687,6 +690,15 @@ QQuickMenu *QQuickMenuBar::takeMenu(int index) {
     return menu;
 }
 
+// Puts the menu of `item` under it, also for a menu that open() shows without a click on its title.
+void QQuickMenuBar::placeMenu(QQuickMenuBarItem *item) {
+    if (QQuickMenu *menu = item->menu()) {
+        menu->setParentItem(item);
+        menu->setX(0);
+        menu->setY(item->height());
+    }
+}
+
 void QQuickMenuBar::openMenuOf(QQuickMenuBarItem *item) {
     QQuickMenu *menu = item ? item->menu() : nullptr;
     if (m_openMenu && m_openMenu != menu)
@@ -697,9 +709,7 @@ void QQuickMenuBar::openMenuOf(QQuickMenuBarItem *item) {
         menu->dismiss();
         return;
     }
-    menu->setParentItem(item);
-    menu->setX(0);
-    menu->setY(item->height());
+    placeMenu(item);
     m_openMenu = menu;
     menu->open();
 }
@@ -720,8 +730,11 @@ void QQuickMenuBar::itemRemoved(int index, QQuickItem *item) {
     Q_UNUSED(index)
     if (auto *barItem = qobject_cast<QQuickMenuBarItem *>(item)) {
         barItem->setMenuBar(nullptr);
-        if (QQuickMenu *menu = barItem->menu())
+        if (QQuickMenu *menu = barItem->menu()) {
             disconnect(menu, nullptr, this, nullptr);
+            if (menu->parentItem() == barItem)
+                menu->setParentItem(nullptr);
+        }
     }
 }
 
@@ -748,6 +761,9 @@ void QQuickMenuBar::layoutItems() {
             continue;
         item->setPosition(QPointF(x, 0));
         item->setSize(QSizeF(item->implicitWidth(), availableHeight()));
+        if (auto *barItem = qobject_cast<QQuickMenuBarItem *>(item);
+            barItem && barItem->menu() && !barItem->menu()->isVisible())
+            placeMenu(barItem);
         x += item->implicitWidth();
     }
 }

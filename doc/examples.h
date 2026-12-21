@@ -64,6 +64,8 @@
 
     \table
     \header \li Directory \li Program \li Shows
+    \row \li \c quick/ \li \c quick_gallery, \c quick_graphs, \c quick_effects, \c render_quick \li Controls, live
+         graphs, and particles and effects in QML, and the pictures of the Nt Quick guide
     \row
     \li \c widgets/
     \li \c hello_widgets, \c gallery, \c allwidgets, \c render_widgets, \c render_material, \c render_styles

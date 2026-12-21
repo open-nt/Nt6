@@ -781,15 +781,39 @@ bool Creator::takesComponent(QObject *object, const QString &name) const {
 }
 
 void Creator::addToDefault(QObject *parent, QObject *child, int line) {
-    Runtime *rt = m_data->rt;
     ObjectData *d = m_data->objects.value(parent);
     const QString name = defaultPropertyName(parent);
     if (!child->parent())
         child->setParent(parent);
     if (name.isEmpty())
         return;
+    if (const DeclaredProperty *p = d ? d->property(name) : nullptr; p && p->alias) {
+        // The alias finds its target after all ids are known; it was queued before its users' children are.
+        QPointer<QObject> owner = parent;
+        QPointer<QObject> added = child;
+        m_aliases.push_back(Pending{child, [this, owner, added, name, line] {
+                                        if (owner && added)
+                                            addToProperty(owner.data(), name, added.data(), line);
+                                    }});
+        return;
+    }
+    addToProperty(parent, name, child, line);
+}
+
+void Creator::addToProperty(QObject *parent, const QString &name, QObject *child, int line) {
+    Runtime *rt = m_data->rt;
+    ObjectData *d = m_data->objects.value(parent);
     if (d && d->property(name)) {
         DeclaredProperty *p = d->property(name);
+        if (p->alias) {
+            if (p->aliasObject && !p->aliasProperty.isEmpty())
+                addToProperty(p->aliasObject.data(), p->aliasProperty, child, line);
+            else if (p->aliasObject)
+                fail(line, QStringLiteral("the default property \"%1\" of %2 is an alias of an object, which takes no "
+                                          "children")
+                               .arg(name, typeName(parent)));
+            return;
+        }
         if (p->type.startsWith(QLatin1String("list<")) || p->type == QLatin1String("var")) {
             Values items;
             if (p->value.isObject() && p->value.asObject()->cls == Object::Class::Array)
@@ -823,6 +847,9 @@ void Creator::addToDefault(QObject *parent, QObject *child, int line) {
 void Creator::applyMembers(QObject *o, const QmlObjectNode *node, QQmlContext *context, Env *scope, QObject *root) {
     Runtime *rt = m_data->rt;
     ObjectData *d = m_data->data(o, true);
+    // A default property declared here is for those who use the type; the children written here go to that of the
+    // base type, so that a component can hold the item its default property is an alias into.
+    QString declaredDefault;
     for (const QtJSPrivate::QmlEnumDecl *e : node->enums) {
         QHash<QString, int> values;
         for (qsizetype k = 0; k < e->keys.size(); ++k)
@@ -849,7 +876,7 @@ void Creator::applyMembers(QObject *o, const QmlObjectNode *node, QQmlContext *c
         if (!p.alias)
             m_data->mirror(o, p.name, p.value);
         if (decl->isDefault)
-            d->defaultProperty = decl->name;
+            declaredDefault = decl->name;
         if (!decl->value)
             continue;
         if (decl->alias) {
@@ -906,6 +933,8 @@ void Creator::applyMembers(QObject *o, const QmlObjectNode *node, QQmlContext *c
         else
             instantiate(child, context, o, &root);
     }
+    if (!declaredDefault.isEmpty())
+        m_data->data(o, true)->defaultProperty = declaredDefault;
     for (const QmlBinding *b : node->bindings)
         applyBinding(o, b, context, scope, root);
 }

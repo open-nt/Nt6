@@ -552,6 +552,178 @@ void testHistory() {
     CHECK(broken.error() == QStateMachine::NoDefaultStateInHistoryStateError);
 }
 
+// The navigation of an application: pages with a sub-page, and an alarms and a threats page that open over any of
+// them. The signals of an Emitter are the requests; the page asked for is the argument of valueChanged().
+enum Request { ToHome = 1, ToSystem, ToPower, ToAlarms, ToThreats, ToBack };
+
+class RequestTransition : public QSignalTransition {
+public:
+    RequestTransition(Emitter *e, Request request, QState *source, QAbstractState *target)
+        : QSignalTransition(e, &Emitter::valueChanged, source), m_request(request) {
+        setTargetState(target);
+    }
+
+protected:
+    bool eventTest(QEvent *e) override {
+        return QSignalTransition::eventTest(e) &&
+               static_cast<QStateMachine::SignalEvent *>(e)->arguments().value(0).toInt() == m_request;
+    }
+
+private:
+    Request m_request;
+};
+
+struct Navigation {
+    QStringList log;
+    Emitter emitter;
+    QStateMachine machine;
+    QState *operational = new QState(&machine);
+    QState *pages = new QState(operational);
+    LoggingState *home = new LoggingState(QStringLiteral("home"), &log, pages);
+    QState *system = new QState(pages);
+    LoggingState *overview = new LoggingState(QStringLiteral("overview"), &log, system);
+    LoggingState *power = new LoggingState(QStringLiteral("power"), &log, system);
+    LoggingState *alarms = new LoggingState(QStringLiteral("alarms"), &log, operational);
+    LoggingState *threats = new LoggingState(QStringLiteral("threats"), &log, operational);
+    QHistoryState *covered = new QHistoryState(QHistoryState::DeepHistory, pages);
+
+    Navigation() {
+        machine.setInitialState(operational);
+        operational->setInitialState(pages);
+        pages->setInitialState(home);
+        system->setInitialState(overview);
+        covered->setDefaultState(home);
+        add(ToHome, operational, home);
+        add(ToSystem, operational, system);
+        add(ToPower, overview, power);
+        add(ToBack, power, overview);
+        add(ToAlarms, pages, alarms);
+        add(ToThreats, pages, threats);
+        add(ToThreats, alarms, threats);
+        add(ToAlarms, threats, alarms);
+        add(ToBack, alarms, covered);
+        add(ToBack, threats, covered);
+        machine.start();
+        CHECK(waitFor([this] { return machine.isRunning(); }));
+        log.clear();
+    }
+    void add(Request request, QState *source, QAbstractState *target) {
+        new RequestTransition(&emitter, request, source, target);
+    }
+    // Makes a request and returns what it did before the signal returned; the event loop does not run.
+    QStringList request(Request request) {
+        log.clear();
+        emitter.valueChanged(request, QString());
+        return log;
+    }
+};
+
+QStringList steps(const char *text) { return QString::fromLatin1(text).split(QStringLiteral(", ")); }
+
+void testSignalTransitionsFinishInTheEmission() {
+    Navigation nav;
+    CHECK(nav.request(ToSystem) == steps("exit home, enter overview"));
+    CHECK(nav.request(ToPower) == steps("exit overview, enter power"));
+    CHECK(inConfig(nav.machine, nav.power));
+    // Nothing is left for the event loop.
+    nav.log.clear();
+    spin();
+    CHECK(nav.log.isEmpty());
+    // A request that the active state has no transition for does nothing.
+    CHECK(nav.request(ToPower).isEmpty());
+}
+
+void testReenterActiveState() {
+    Navigation nav;
+    CHECK(nav.request(ToHome) == steps("exit home, enter home"));
+    nav.request(ToSystem);
+    nav.request(ToPower);
+    // From a sub-page, the request for its group enters the first page of the group.
+    CHECK(nav.request(ToSystem) == steps("exit power, enter overview"));
+}
+
+void testDeepHistoryAcrossSiblings() {
+    Navigation nav;
+    nav.request(ToSystem);
+    nav.request(ToPower);
+    CHECK(nav.request(ToAlarms) == steps("exit power, enter alarms"));
+    // Going from one sibling to the other leaves the history of the pages as it was.
+    CHECK(nav.request(ToThreats) == steps("exit alarms, enter threats"));
+    CHECK(nav.request(ToAlarms) == steps("exit threats, enter alarms"));
+    CHECK(nav.request(ToBack) == steps("exit alarms, enter power"));
+    // A transition with a target of its own does not use the history, and the next one records it again.
+    nav.request(ToAlarms);
+    CHECK(nav.request(ToHome) == steps("exit alarms, enter home"));
+    nav.request(ToAlarms);
+    CHECK(nav.request(ToBack) == steps("exit alarms, enter home"));
+}
+
+void testSignalDuringTransition() {
+    // A request made while a state is entered or left waits until the transition is complete, and is still
+    // handled before the first signal returns.
+    Navigation nav;
+    bool whole = false;
+    QObject::connect(nav.overview, &QState::entered, &nav.emitter, [&] {
+        nav.emitter.valueChanged(ToPower, QString());
+        whole = inConfig(nav.machine, nav.overview) && !inConfig(nav.machine, nav.power);
+        nav.log.append(QStringLiteral("requested"));
+    });
+    CHECK(nav.request(ToSystem) == steps("exit home, enter overview, requested, exit overview, enter power"));
+    CHECK(whole);
+
+    Navigation leaving;
+    QObject::connect(leaving.home, &QState::exited, &leaving.emitter, [&] {
+        leaving.emitter.valueChanged(ToAlarms, QString());
+        leaving.log.append(QStringLiteral("requested"));
+    });
+    CHECK(leaving.request(ToSystem) == steps("exit home, requested, enter overview, exit overview, enter alarms"));
+}
+
+void testSenderDeletedOnExit() {
+    // A page deletes its button when it is left, and the button is what asked to leave it.
+    QStateMachine machine;
+    auto *page = new QState(&machine);
+    auto *next = new QState(&machine);
+    machine.setInitialState(page);
+    QPointer<Emitter> button = new Emitter;
+    QPointer<Emitter> other = new Emitter; // watched by the page too, but not the sender
+    page->addTransition(button.data(), &Emitter::ping, next);
+    page->addTransition(other.data(), &Emitter::ping, next);
+    QObject::connect(page, &QState::exited, &machine, [&] {
+        delete button.data();
+        delete other.data();
+    });
+    int back = 0;
+    Emitter emitter;
+    next->addTransition(&emitter, &Emitter::ping, page);
+    QObject::connect(page, &QState::entered, &machine, [&] { ++back; });
+    machine.start();
+    CHECK(waitFor([&] { return machine.isRunning(); }));
+    button->ping();
+    CHECK(!button && !other);
+    CHECK(inConfig(machine, next));
+    // The page can be entered again although the senders of its transitions are gone.
+    emitter.ping();
+    CHECK(inConfig(machine, page));
+    CHECK(back == 2);
+}
+
+void testSignalBeforeStart() {
+    // start() takes effect in the event loop; a signal emitted before that is not kept.
+    QStateMachine machine;
+    Emitter emitter;
+    auto *s1 = new QState(&machine);
+    auto *s2 = new QState(&machine);
+    machine.setInitialState(s1);
+    s1->addTransition(&emitter, &Emitter::ping, s2);
+    machine.start();
+    CHECK(!machine.isRunning());
+    emitter.ping();
+    CHECK(waitFor([&] { return machine.isRunning(); }));
+    spin();
+    CHECK(inConfig(machine, s1));
+}
+
 void testErrorWithoutErrorState() {
     QStateMachine machine;
     auto *s1 = new QState(&machine);
@@ -793,6 +965,12 @@ int main(int argc, char **argv) {
     testOneEventForNestedSignalTransitions();
     testEventTransitions();
     testHistory();
+    testSignalTransitionsFinishInTheEmission();
+    testReenterActiveState();
+    testDeepHistoryAcrossSiblings();
+    testSignalDuringTransition();
+    testSenderDeletedOnExit();
+    testSignalBeforeStart();
     testErrorWithoutErrorState();
     testProperties();
     testAnimations();

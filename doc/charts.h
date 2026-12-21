@@ -202,6 +202,14 @@
     With QChartView::setRubberBand(), dragging over the plot area zooms into it, and a right click zooms
     out. QChart::zoomIn(), QChart::zoom(), QChart::scroll() and QChart::zoomReset() do the same from code.
 
+    \section1 Charts in QML
+
+    QML draws its charts with the GraphsView of \c QtGraphs, which is part of Nt Quick and looks like this; see
+    \l{Using Nt Quick}:
+
+    \image graphs/bars-light.png Bars in a GraphsView, in the light scheme
+    \image graphs/bars-dark.png The same in the dark scheme
+
     \section1 Without a View
 
     QChart::paint() draws a chart on any painter, so a chart can be written to an image or printed:

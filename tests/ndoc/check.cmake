@@ -38,7 +38,6 @@ endfunction()
 
 # Comment placement: header-only, source file, \fn and \enum topics.
 expect(widget.html "The Widget class is documented entirely in its header.")
-expect(widget.html "Is marked invocable before its declaration, and keeps this comment.")
 expect(base.html "The Base class is documented from a source file.")
 expect(base.html "Handles <i>code</i>.")
 expect(guide.html "<img class=\"inline\" src=\"images/pic.svg\" alt=\"An inline picture\"> In a cell")
@@ -48,6 +47,8 @@ expect(fx.html "Selects a mode.")
 expect(fx.html "<code>Fx::Fast</code>")
 # A namespace that declares only classes still gets its page.
 expect(gx.html "The Gx namespace holds only a struct.")
+# A comment above Q_INVOKABLE belongs to the declaration after it.
+expect(widget.html "Returns the depth, through a macro that marks the declaration.")
 expect(gx-point.html "The Point struct is the only declaration of its namespace.")
 
 # Qt's page structure.
@@ -57,6 +58,8 @@ foreach(section "Public Types" "Public Functions" "Public Slots" "Signals"
                 "Member Function Documentation")
     expect(widget.html ">${section}</h2>")
 endforeach()
+# A comment above a declaration that starts with Q_INVOKABLE belongs to it.
+expect(widget.html "Returns how many rows there are, from QML too.")
 expect(widget.html "[signal]")
 expect(widget.html "[slot]")
 expect(widget.html "[explicit]")

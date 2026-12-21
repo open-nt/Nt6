@@ -164,6 +164,8 @@ nav.links a:hover { color: var(--neon); opacity: 1; }
 .mod code { font-size: 13px; color: var(--link); }
 .mod p { color: var(--fg-muted); font-size: 15.5px; }
 .tag { justify-self: start; font: 600 11px/1 var(--font-display); letter-spacing: .12em; text-transform: uppercase; padding: 5px 8px; border-radius: 4px; background: var(--bg-alt); color: var(--fg-muted); border: 1px solid var(--line); }
+/* A card alone on the last row of three spans it. */
+@media (min-width: 1001px) { .mods > .mod:last-child:nth-child(3n+1) { grid-column: 1 / -1; } }
 @media (max-width: 1000px) {
   .mods { grid-template-columns: repeat(2, 1fr); }
   .mods > .mod:last-child:nth-child(odd) { grid-column: 1 / -1; }

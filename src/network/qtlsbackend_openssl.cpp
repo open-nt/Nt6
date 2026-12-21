@@ -13,11 +13,15 @@
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
+#include <openssl/rand.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
 #include <algorithm>
+#include <climits>
+#include <cstring>
+#include <deque>
 #include <memory>
 
 namespace QtPrivate {
@@ -229,6 +233,8 @@ QString lastSslError(const char *fallback) {
 }
 
 QSsl::SslProtocol protocolFromVersion(int version) {
+    if (version == DTLS1_2_VERSION)
+        return QSsl::DtlsV1_2;
     if (version == TLS1_3_VERSION)
         return QSsl::TlsV1_3;
     if (version == TLS1_2_VERSION)
@@ -313,6 +319,104 @@ QList<QSslCipher> listCiphers(const char *list) {
     return result;
 }
 
+// The transport of a DTLS session: a BIO that keeps each datagram whole, which the memory BIOs of TLS cannot do.
+// OpenSSL reads one datagram per BIO_read() and writes one per BIO_write().
+struct DatagramTransport {
+    std::deque<QByteArray> in;
+    QList<QByteArray> out;
+    long mtu = 0;
+    // For the cookies of a server.
+    QByteArray cookieSecret;
+    int cookieHash = 0;
+    QByteArray transportId;
+};
+
+DatagramTransport *transportOf(BIO *bio) { return static_cast<DatagramTransport *>(BIO_get_data(bio)); }
+
+int datagramWrite(BIO *bio, const char *data, int size) {
+    BIO_clear_retry_flags(bio);
+    if (size < 0)
+        return -1;
+    transportOf(bio)->out.append(QByteArray(data, size));
+    return size;
+}
+
+int datagramRead(BIO *bio, char *buffer, int size) {
+    BIO_clear_retry_flags(bio);
+    DatagramTransport *t = transportOf(bio);
+    if (t->in.empty()) {
+        BIO_set_retry_read(bio);
+        return -1;
+    }
+    const QByteArray datagram = t->in.front();
+    t->in.pop_front();
+    // A datagram that does not fit is cut, as recv() cuts it; DTLS then drops the broken record.
+    const int n = static_cast<int>(qMin<qsizetype>(datagram.size(), size));
+    if (n > 0)
+        std::memcpy(buffer, datagram.constData(), static_cast<std::size_t>(n));
+    return n;
+}
+
+long datagramControl(BIO *bio, int command, long number, void *) {
+    DatagramTransport *t = transportOf(bio);
+    switch (command) {
+    case BIO_CTRL_FLUSH:
+        return 1;
+    case BIO_CTRL_PENDING:
+        return t->in.empty() ? 0 : static_cast<long>(t->in.front().size());
+    case BIO_CTRL_DGRAM_QUERY_MTU:
+    case BIO_CTRL_DGRAM_GET_FALLBACK_MTU:
+        return t->mtu;
+    case BIO_CTRL_DGRAM_SET_MTU:
+        t->mtu = number;
+        return number;
+    default: // no peer address, timer or MTU overhead: QDtls keeps them
+        return 0;
+    }
+}
+
+int datagramCreate(BIO *bio) {
+    BIO_set_init(bio, 1);
+    return 1;
+}
+
+int datagramDestroy(BIO *) { return 1; } // the transport belongs to the session
+
+// Made once and kept for the life of the process, as OpenSSL's own methods are.
+BIO_METHOD *datagramMethod() {
+    static BIO_METHOD *method = [] {
+        BIO_METHOD *m = BIO_meth_new(BIO_get_new_index() | BIO_TYPE_SOURCE_SINK, "Nt DTLS datagrams");
+        if (m) {
+            BIO_meth_set_write(m, datagramWrite);
+            BIO_meth_set_read(m, datagramRead);
+            BIO_meth_set_ctrl(m, datagramControl);
+            BIO_meth_set_create(m, datagramCreate);
+            BIO_meth_set_destroy(m, datagramDestroy);
+        }
+        return m;
+    }();
+    return method;
+}
+
+int generateCookie(SSL *ssl, unsigned char *cookie, unsigned int *size) {
+    const DatagramTransport *t = transportOf(SSL_get_rbio(ssl));
+    const QByteArray value = dtlsCookie(t->cookieSecret, t->cookieHash, t->transportId);
+    if (value.isEmpty() || value.size() > DTLS1_COOKIE_LENGTH)
+        return 0;
+    std::memcpy(cookie, value.constData(), static_cast<std::size_t>(value.size()));
+    *size = static_cast<unsigned int>(value.size());
+    return 1;
+}
+
+int verifyCookie(SSL *ssl, const unsigned char *cookie, unsigned int size) {
+    const DatagramTransport *t = transportOf(SSL_get_rbio(ssl));
+    const QByteArray expected = dtlsCookie(t->cookieSecret, t->cookieHash, t->transportId);
+    return !expected.isEmpty() && static_cast<qsizetype>(size) == expected.size() &&
+                   CRYPTO_memcmp(cookie, expected.constData(), size) == 0
+               ? 1
+               : 0;
+}
+
 class OpenSslSession : public Session {
 public:
     ~OpenSslSession() override {
@@ -322,10 +426,49 @@ public:
             SSL_CTX_free(ctx);
     }
 
-    void feed(const char *data, qint64 size) override { BIO_write(in, data, static_cast<int>(size)); }
+    void feed(const char *data, qint64 size) override {
+        if (transport)
+            transport->in.emplace_back(data, static_cast<qsizetype>(size));
+        else
+            BIO_write(in, data, static_cast<int>(size));
+    }
+
+    QList<QByteArray> takeDatagrams() override {
+        if (!transport)
+            return Session::takeDatagrams();
+        QList<QByteArray> datagrams;
+        datagrams.swap(transport->out);
+        return datagrams;
+    }
+
+    qint64 retransmitTimeout() const override {
+        if (!transport)
+            return -1;
+        timeval left{};
+        if (DTLSv1_get_timeout(ssl, &left) != 1)
+            return -1;
+        return static_cast<qint64>(left.tv_sec) * 1000 + (static_cast<qint64>(left.tv_usec) + 999) / 1000;
+    }
+
+    Status handleTimeout(QString *error) override {
+        if (!transport)
+            return Again;
+        ERR_clear_error();
+        if (DTLSv1_handle_timeout(ssl) < 0) {
+            *error = lastSslError("The DTLS handshake timed out");
+            return Failed;
+        }
+        return Again;
+    }
 
     QByteArray takeOutput() override {
         QByteArray cipher;
+        if (transport) {
+            for (const QByteArray &datagram : transport->out)
+                cipher.append(datagram);
+            transport->out.clear();
+            return cipher;
+        }
         char chunk[16384];
         int n;
         while (BIO_ctrl_pending(out) > 0 && (n = BIO_read(out, chunk, sizeof chunk)) > 0)
@@ -334,6 +477,22 @@ public:
     }
 
     Status handshake(QString *error) override {
+        // A server that verifies cookies answers each ClientHello without a valid one, statelessly, until one comes
+        // with a valid cookie; the handshake then goes on from that ClientHello, which DTLSv1_listen() keeps.
+        while (listening) {
+            if (transport->in.empty())
+                return Again;
+            ERR_clear_error();
+            BIO_ADDR *peer = BIO_ADDR_new();
+            const int rc = DTLSv1_listen(ssl, peer);
+            BIO_ADDR_free(peer);
+            if (rc < 0) {
+                *error = lastSslError("The DTLS cookie exchange failed");
+                return Failed;
+            }
+            if (rc > 0)
+                listening = false;
+        }
         ERR_clear_error();
         const int rc = SSL_do_handshake(ssl);
         if (rc == 1)
@@ -425,6 +584,8 @@ public:
     SSL *ssl = nullptr;
     BIO *in = nullptr;  // network to OpenSSL
     BIO *out = nullptr; // OpenSSL to network
+    std::unique_ptr<DatagramTransport> transport; // DTLS: in and out are then one BIO on it
+    bool listening = false;                       // DTLS server: waiting for a ClientHello with a valid cookie
     QByteArray alpnWire;
     QList<QSslError> found; // reported by the verify callback
 };
@@ -544,6 +705,11 @@ QList<QSslCipher> defaultCiphers() { return listCiphers(nullptr); }
 
 QList<QSslCipher> supportedCiphers() { return listCiphers("ALL:@SECLEVEL=0"); }
 
+bool randomBytes(void *out, std::size_t size) {
+    return size <= static_cast<std::size_t>(INT_MAX) &&
+           RAND_bytes(static_cast<unsigned char *>(out), static_cast<int>(size)) == 1;
+}
+
 long libraryVersionNumber() { return static_cast<long>(OpenSSL_version_num()); }
 
 QString libraryVersionString() { return QString::fromUtf8(OpenSSL_version(OPENSSL_VERSION)); }
@@ -566,13 +732,27 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
     const int verify = setup.verify;
 
     ERR_clear_error();
-    ctx = SSL_CTX_new(TLS_method());
+    ctx = SSL_CTX_new(setup.datagram ? DTLS_method() : TLS_method());
     if (!ctx) {
         return fail(QAbstractSocket::SslInternalError, lastSslError("Could not create a TLS context"));
     }
 
-    int minimum = TLS1_2_VERSION, maximum = 0;
-    switch (setup.protocol) {
+    int minimum = setup.datagram ? DTLS1_2_VERSION : TLS1_2_VERSION, maximum = 0;
+    if (setup.datagram) {
+        // DTLS 1.2 is the newest version: DTLS 1.3, which OpenSSL 4 offers, exchanges cookies in another way than
+        // QDtlsClientVerifier, and its ClientHello can take more than one datagram, which DTLSv1_listen() refuses.
+        maximum = DTLS1_2_VERSION;
+        switch (setup.protocol) {
+        case QSsl::DtlsV1_2:
+        case QSsl::DtlsV1_2OrLater:
+        case QSsl::SecureProtocols:
+        case QSsl::AnyProtocol:
+            break;
+        default:
+            return fail(QAbstractSocket::SslInvalidUserDataError, QString("The protocol is not a version of DTLS"));
+        }
+    }
+    switch (setup.datagram ? QSsl::SecureProtocols : setup.protocol) {
     case QSsl::TlsV1_2:
         maximum = TLS1_2_VERSION;
         break;
@@ -583,6 +763,8 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
         minimum = TLS1_3_VERSION;
         break;
     case QSsl::UnknownProtocol:
+    case QSsl::DtlsV1_2:
+    case QSsl::DtlsV1_2OrLater:
         return fail(QAbstractSocket::SslInvalidUserDataError, QString("Unsupported protocol"));
     default:
         break;
@@ -660,11 +842,15 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
                 list += ':';
             list += cipher.name().toLatin1();
         }
+        if (setup.datagram) // DTLS 1.2 has no suites of TLS 1.3
+            suites.clear();
         if (older.isEmpty() && suites.isEmpty()) {
             return fail(QAbstractSocket::SslInvalidUserDataError, QString("The list of ciphers is empty"));
         }
-        bool ok = SSL_CTX_set_ciphersuites(ctx, suites.constData()) == 1;
-        if (older.isEmpty()) {
+        bool ok = setup.datagram || SSL_CTX_set_ciphersuites(ctx, suites.constData()) == 1;
+        if (setup.datagram) {
+            ok = SSL_CTX_set_cipher_list(ctx, older.constData()) == 1;
+        } else if (older.isEmpty()) {
             // No cipher of the earlier versions: they are ruled out.
             ok = ok && SSL_CTX_set_min_proto_version(ctx, std::max(minimum, TLS1_3_VERSION)) == 1;
             if (maximum != 0 && maximum < TLS1_3_VERSION)
@@ -715,14 +901,45 @@ std::unique_ptr<Session> createSession(const SessionSetup &setup, QAbstractSocke
     if (!session->alpnWire.isEmpty() && setup.server)
         SSL_CTX_set_alpn_select_cb(ctx, alpnSelect, &session->alpnWire);
 
+    if (setup.datagram && setup.server && setup.cookieExchange) {
+        SSL_CTX_set_cookie_generate_cb(ctx, generateCookie);
+        SSL_CTX_set_cookie_verify_cb(ctx, verifyCookie);
+    }
+
     ssl = SSL_new(ctx);
-    in = BIO_new(BIO_s_mem());
-    out = BIO_new(BIO_s_mem());
+    if (setup.datagram) {
+        auto &transport = session->transport;
+        transport = std::make_unique<DatagramTransport>();
+        transport->mtu = setup.mtu > 0 ? setup.mtu : 1200;
+        transport->cookieSecret = setup.cookieSecret;
+        transport->cookieHash = setup.cookieHash;
+        transport->transportId = setup.transportId;
+        in = out = BIO_new(datagramMethod());
+        if (in)
+            BIO_set_data(in, transport.get());
+    } else {
+        in = BIO_new(BIO_s_mem());
+        out = BIO_new(BIO_s_mem());
+    }
     if (!ssl || !in || !out) {
+        // Nothing owns the BIOs yet. In DTLS both directions are one BIO.
+        if (out != in)
+            BIO_free(out);
+        BIO_free(in);
+        in = out = nullptr;
         return fail(QAbstractSocket::SslInternalError, lastSslError("Could not create a TLS session"));
     }
-    SSL_set_bio(ssl, in, out);
+    SSL_set_bio(ssl, in, out); // takes one reference, also when both are the same BIO
     SSL_set_ex_data(ssl, exDataIndex(), &session->found);
+    if (setup.datagram) {
+        // QDtls says how large a datagram may be; OpenSSL cannot ask a socket that it does not have.
+        SSL_set_options(ssl, SSL_OP_NO_QUERY_MTU);
+        SSL_set_mtu(ssl, session->transport->mtu);
+        if (setup.server && setup.cookieExchange) {
+            SSL_set_options(ssl, SSL_OP_COOKIE_EXCHANGE);
+            session->listening = true;
+        }
+    }
 
     if (!setup.server) {
         SSL_set_connect_state(ssl);

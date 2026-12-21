@@ -69,6 +69,27 @@ QVariant QtQuickPrivate::toPropertyType(const QQmlProperty &property, const QVar
         return value;
     if (type.id() == QMetaType::QColor && value.metaType().id() == QMetaType::QString)
         return QVariant::fromValue(QColor(value.toString()));
+    if (value.metaType().id() == QMetaType::QVariantMap) {
+        // Qt.point(), Qt.size() and Qt.rect() reach C++ as maps of their fields.
+        const QVariantMap m = value.toMap();
+        const auto f = [&m](const char *name) { return m.value(QLatin1String(name)).toDouble(); };
+        switch (type.id()) {
+        case QMetaType::QPointF:
+            return QPointF(f("x"), f("y"));
+        case QMetaType::QPoint:
+            return QPointF(f("x"), f("y")).toPoint();
+        case QMetaType::QSizeF:
+            return QSizeF(f("width"), f("height"));
+        case QMetaType::QSize:
+            return QSizeF(f("width"), f("height")).toSize();
+        case QMetaType::QRectF:
+            return QRectF(f("x"), f("y"), f("width"), f("height"));
+        case QMetaType::QRect:
+            return QRectF(f("x"), f("y"), f("width"), f("height")).toRect();
+        default:
+            break;
+        }
+    }
     QVariant v = value;
     if (v.convert(type))
         return v;

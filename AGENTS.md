@@ -80,7 +80,7 @@ lacks) and `src/zephyr/ntposix_zephyr_p.h` (POSIX functions Zephyr lacks). Do no
 `QtPrivate::startDetachedThread()` or QThread. `./check.sh` does not build for Zephyr; after touching
 platform code, build `zephyr/hello` of the examples repository (github.com/open-nt/nt6-examples, checked out
 next to Nt) with west (e.g. `-b mimxrt1170_evk/mimxrt1176/cm7`) and run `zephyr/qemu`
-(`west build -b mps2/an385 zephyr/qemu -t run -- -DNT_ROOT=$PWD/../Nt`), which must print `Nt sample: PASS`. After touching Nt GUI or Nt Widgets for Zephyr, also build `tests/zephyr/gui` for `mps3/corstone300/an547` and run it with `tests/zephyr/gui/run.sh`, which must print `Nt GUI on Zephyr: PASS`. A cross build gets `ntmoc`/`ntrcc` from `cmake/NtHostTools.cmake`.
+(`west build -b mps2/an385 zephyr/qemu -t run -- -DNT_ROOT=$PWD/../Nt`), which must print `Nt sample: PASS`. After touching Nt GUI or Nt Widgets for Zephyr, also build `tests/zephyr/gui` for `mps3/corstone300/an547` and run it with `tests/zephyr/gui/run.sh`, which must print `Nt GUI on Zephyr: PASS`. After touching the Mbed TLS backend (`src/network/qtlsbackend_mbedtls.cpp`) or QDtls, build `tests/zephyr/dtls` for `mps2/an385` and run it with `tests/zephyr/dtls/run.sh`, which must print `Nt DTLS on Zephyr: PASS`; on Linux, `-DNT_USE_MBEDTLS=ON` with an Mbed TLS 4 that CMake finds (`MbedTLS_DIR`) runs `nt_dtls_tests` on the same backend. A cross build gets `ntmoc`/`ntrcc` from `cmake/NtHostTools.cmake`.
 
 ## Before every commit: `./check.sh`
 

@@ -43,6 +43,9 @@ int main(int argc, char **argv) {
     CHECK(Headless::pixel(152, 54) != 0xff202830u);
     CHECK(Headless::pixel(195, 22) == 0xff202830u); // The first bar is 40 wide.
     CHECK(Headless::pixel(195, 54) != 0xff202830u); // The third, 80.
+    // The Column is as large as its three bars and the gaps between them.
+    CHECK(screen.bars.width.value() == 80.0);
+    CHECK(screen.bars.height.value() == 44.0);
     CHECK(screen.label.value() == "Count: 0");
 
     // A press turns the box orange; the click bumps the counter and calls the C++ singleton.
@@ -73,6 +76,16 @@ int main(int argc, char **argv) {
     // The infinite NumberAnimation on the bar's width is somewhere between its ends.
     CHECK(screen.bar.width.value() > 10.0 && screen.bar.width.value() < 300.0);
     CHECK(Headless::pixel(5, 205) == 0xffff0000u);
+
+    // The model in C++: a bar for each item, and another when the model grows.
+    CHECK(Headless::pixel(25, 155) == 0xff00ff00u);
+    CHECK(Headless::pixel(35, 155) == 0xff202830u);
+    CHECK(Headless::pixel(35, 165) == 0xff00ff00u);
+    CHECK(Headless::pixel(35, 175) == 0xff202830u);
+    screen.scores.scores.push_back({30});
+    screen.scores.modelReset();
+    Headless::advance(20);
+    CHECK(Headless::pixel(45, 175) == 0xff00ff00u);
 
     if (argc > 1)
         Headless::writePpm(argv[1]);

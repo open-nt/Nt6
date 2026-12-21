@@ -6,6 +6,8 @@
 #include <QtCore/qpointer.h>
 #include <QtQuick/qquickitem.h>
 
+#include <limits>
+
 class QQuickLayout;
 
 // The Layout attached object: what an item asks of the layout that holds it.
@@ -38,17 +40,23 @@ class QQuickLayoutAttached : public QObject {
 public:
     explicit QQuickLayoutAttached(QObject *object);
 
-    qreal minimumWidth() const { return m_minimumWidth; }
+    qreal minimumWidth() const { return m_minimumWidth >= 0 ? m_minimumWidth : 0; }
+    bool isMinimumWidthSet() const { return m_minimumWidth >= 0; }
     void setMinimumWidth(qreal width);
-    qreal minimumHeight() const { return m_minimumHeight; }
+    qreal minimumHeight() const { return m_minimumHeight >= 0 ? m_minimumHeight : 0; }
+    bool isMinimumHeightSet() const { return m_minimumHeight >= 0; }
     void setMinimumHeight(qreal height);
     qreal preferredWidth() const { return m_preferredWidth; }
     void setPreferredWidth(qreal width);
     qreal preferredHeight() const { return m_preferredHeight; }
     void setPreferredHeight(qreal height);
-    qreal maximumWidth() const { return m_maximumWidth; }
+    qreal maximumWidth() const { return m_maximumWidth >= 0 ? m_maximumWidth : std::numeric_limits<qreal>::infinity(); }
+    bool isMaximumWidthSet() const { return m_maximumWidth >= 0; }
     void setMaximumWidth(qreal width);
-    qreal maximumHeight() const { return m_maximumHeight; }
+    qreal maximumHeight() const {
+        return m_maximumHeight >= 0 ? m_maximumHeight : std::numeric_limits<qreal>::infinity();
+    }
+    bool isMaximumHeightSet() const { return m_maximumHeight >= 0; }
     void setMaximumHeight(qreal height);
     bool fillWidth() const;
     void setFillWidth(bool fill);
@@ -110,12 +118,12 @@ signals:
 private:
     void invalidate();
 
-    qreal m_minimumWidth = 0;
-    qreal m_minimumHeight = 0;
+    qreal m_minimumWidth = -1;  // Not set.
+    qreal m_minimumHeight = -1; // Not set.
     qreal m_preferredWidth = -1;
     qreal m_preferredHeight = -1;
-    qreal m_maximumWidth;
-    qreal m_maximumHeight;
+    qreal m_maximumWidth = -1;  // Not set.
+    qreal m_maximumHeight = -1; // Not set.
     bool m_fillWidth = false;
     bool m_fillHeight = false;
     bool m_fillWidthSet = false;
@@ -169,6 +177,10 @@ public:
         qreal marginAfter = 0;
     };
     static Hints hints(QQuickItem *item, Qt::Orientation orientation);
+    // The hints of the cell that holds an item with the hints `h`: its margins are a part of the sizes.
+    static Hints cellHints(Hints h);
+    // Sizes the cells of `items` along one axis within `available`.
+    static QList<qreal> distribute(const QList<Hints> &items, qreal available, qreal spacing);
 
 protected:
     void componentComplete() override;
@@ -180,17 +192,26 @@ protected:
     virtual QSizeF arrange(const QList<QQuickItem *> &items, const QRectF &rect) = 0;
     // Items that a layout leaves out: those that are not visible, unless the layout keeps them.
     virtual bool includes(QQuickItem *item) const { return item->isVisible(); }
-    // Sizes `items` along one axis within `available`, as a box layout does.
-    static QList<qreal> distribute(const QList<Hints> &items, qreal available, qreal spacing);
-    // Places `item` in `cell`, by its hints and alignment.
-    static void place(QQuickItem *item, const QRectF &cell, Qt::Alignment defaultAlignment);
+    // The smallest and the largest size that the items of the layout allow it along one axis.
+    struct Limits {
+        qreal minimum = 0;
+        qreal maximum = std::numeric_limits<qreal>::infinity();
+        bool operator==(const Limits &other) const { return minimum == other.minimum && maximum == other.maximum; }
+    };
+    virtual Limits limits(Qt::Orientation orientation) const = 0;
+    // Places `item` in `cell`, by its hints and alignment, which `direction` mirrors.
+    static void place(QQuickItem *item, const QRectF &cell, Qt::Alignment defaultAlignment,
+                      Qt::LayoutDirection direction);
     QList<QQuickItem *> layoutItems() const;
 
 private:
     void rearrange();
+    void updateLimits();
     void watch(QQuickItem *child, bool on);
 
     bool m_inLayout = false;
+    Limits m_widthLimits;
+    Limits m_heightLimits;
 };
 
 class QQuickLinearLayout : public QQuickLayout {
@@ -217,6 +238,7 @@ signals:
 
 protected:
     QSizeF arrange(const QList<QQuickItem *> &items, const QRectF &rect) override;
+    Limits limits(Qt::Orientation orientation) const override;
 
 private:
     Qt::Orientation m_orientation;
@@ -287,6 +309,7 @@ signals:
 
 protected:
     QSizeF arrange(const QList<QQuickItem *> &items, const QRectF &rect) override;
+    Limits limits(Qt::Orientation orientation) const override;
 
 private:
     qreal m_columnSpacing = 5;
@@ -318,6 +341,7 @@ signals:
 
 protected:
     QSizeF arrange(const QList<QQuickItem *> &items, const QRectF &rect) override;
+    Limits limits(Qt::Orientation orientation) const override;
     bool includes(QQuickItem *) const override { return true; }
     void itemChange(ItemChange change, const ItemChangeData &value) override;
 

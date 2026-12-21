@@ -512,8 +512,11 @@ void TestGuiAdditions::imageWriter() {
     QVERIFY(formats.contains(QByteArray("bmp")));
     QVERIFY(QImageWriter::supportedMimeTypes().contains(QByteArray("image/bmp")));
 
-    // Each format by file suffix, read back with the reader.
+    // Each format by file suffix, read back with the reader. ICNS writes the standard icon sizes, and the formats
+    // without alpha or colour change the pixel.
     for (const QByteArray &format : formats) {
+        if (format == "icns")
+            continue;
         const QString path = dir.filePath(QString::fromLatin1("out.") + QString::fromLatin1(format));
         QImageWriter writer(path);
         QVERIFY(writer.canWrite());
@@ -522,13 +525,16 @@ void TestGuiAdditions::imageWriter() {
         QImageReader reader(path);
         const QImage read = reader.read();
         QCOMPARE(read.size(), image.size());
-        if (format == "jpeg" || format == "jpg") {
-            QCOMPARE(reader.format(), QByteArray("jpeg"));
+        const QByteArray canonical = format == "jpg"   ? QByteArray("jpeg")
+                                     : format == "dib" ? QByteArray("bmp")
+                                     : format == "tif" ? QByteArray("tiff")
+                                     : format == "pnm" ? QByteArray("ppm")
+                                                       : format;
+        QCOMPARE(reader.format(), canonical);
+        if (canonical == "jpeg")
             QVERIFY(!read.hasAlphaChannel());
-        } else {
-            QCOMPARE(reader.format(), format);
+        else if (canonical == "bmp" || canonical == "png" || canonical == "tiff" || canonical == "ico")
             QCOMPARE(read.pixel(5, 5), image.pixel(5, 5));
-        }
     }
 
     // A device with an explicit format, in any case.

@@ -131,11 +131,16 @@ public:
     void afterLiterals();
 
     /*!
-        Is marked invocable before its declaration, and keeps this comment.
+        Returns the depth, through a macro that marks the declaration.
     */
-    Q_INVOKABLE virtual int invocable() const = 0;
+    Q_INVOKABLE virtual int depth() const = 0;
 
     int notDocumented() const;
+
+    /*!
+        Returns how many rows there are, from QML too.
+    */
+    Q_INVOKABLE virtual int invokableRows() const = 0;
 
 public slots:
     /*!

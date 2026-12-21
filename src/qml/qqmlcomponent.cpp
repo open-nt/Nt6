@@ -39,8 +39,10 @@ using QtQmlPrivate::EngineData;
     createObject().
 
     \differences
-    Loading is always synchronous, and only local files and resources can be loaded: there are no network
-    URLs, no incubators and no \c createObject() with an incubation mode.
+    Loading is always synchronous: a document at an \c http or \c https URL is fetched with
+    QQmlEngine::networkAccessManager() while the call waits, and the component is then \c Ready or \c Error,
+    never \c Loading. Types in the folder of a document on the network are not found by name, as there is no
+    \c qmldir lookup there. There are no incubators and no \c createObject() with an incubation mode.
     \enddifferences
 
     \sa QQmlEngine, QQmlContext
@@ -386,7 +388,8 @@ QObject *QQmlComponent::createObject(QObject *parent, const QVariantMap &propert
     \c{Qt.quit()} and \c{Qt.exit()} in documents quit the application.
 
     \differences
-    There are no file selectors (setExtraFileSelectors() keeps them), no translations and no network URLs.
+    There are no file selectors (setExtraFileSelectors() keeps them) and no translations. A document at an
+    \c http or \c https URL loads synchronously.
     \enddifferences
 
     \sa QQmlEngine, QQmlComponent

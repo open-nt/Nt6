@@ -1,0 +1,2 @@
+#include "qwebchannel.h"
+#include "qwebchannelabstracttransport.h"

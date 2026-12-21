@@ -185,11 +185,89 @@
 
     The module is part of Nt Qml (also \c Qt6::QmlWorkerScript).
 
+    \section1 XmlListModel
+
+    \c{import QtQml.XmlListModel} gives a list model whose rows are the elements of an XML document that
+    \c query, an absolute path of element names, selects. Each \c XmlListModelRole names a value of the rows:
+    the text of an element below the row's element (\c elementName, a path such as \c{author/name}), or one of
+    its attributes (\c attributeName); with no \c elementName, the row's element itself.
+
+    \code
+    import QtQuick
+    import QtQml.XmlListModel
+
+    ListView {
+        width: 300; height: 400
+        model: XmlListModel {
+            source: "feed.xml"
+            query: "/rss/channel/item"
+            XmlListModelRole { name: "title"; elementName: "title" }
+            XmlListModelRole { name: "thumbnail"; elementName: "media:thumbnail"; attributeName: "url" }
+        }
+        delegate: Text { text: title }
+    }
+    \endcode
+
+    The document comes from \c source, a local file, a resource or an \c http or \c https URL, or from the text
+    \c xml, which is used when both are set. \c status, \c progress, \c errorString(), \c count, \c get() and
+    \c reload() are as in Qt. The model is part of Nt Qml (also \c Qt6::QmlXmlListModel). The document is parsed
+    in the thread of the model, not in a thread of its own.
+
+    \section1 The Network
+
+    Scripts talk HTTP with \c XMLHttpRequest, as on the web. It goes through the engine's
+    QQmlEngine::networkAccessManager(), which a QQmlNetworkAccessManagerFactory can supply, and a relative URL
+    is resolved against the document of the script:
+
+    \code
+    function loadStations() {
+        var xhr = new XMLHttpRequest()
+        xhr.responseType = "json"
+        xhr.onload = function() {
+            if (xhr.status === 200)
+                stations.model = xhr.response.stations
+        }
+        xhr.onerror = function() { console.warn("offline") }
+        xhr.open("GET", "https://example.com/api/stations")
+        xhr.timeout = 5000
+        xhr.send()
+    }
+    \endcode
+
+    \c open(), \c setRequestHeader(), \c send() with a string or an object (sent as JSON), \c abort(),
+    \c getResponseHeader() and \c getAllResponseHeaders(); \c readyState and its constants, \c status,
+    \c statusText, \c responseText, \c response (text, or parsed with \c{responseType = "json"}),
+    \c responseURL and \c timeout; and the handlers \c onreadystatechange, \c onload, \c onerror,
+    \c onabort, \c ontimeout, \c onprogress and \c onloadend. A request runs until it ends, also when no
+    script holds it. \c qrc: URLs are read, and local files when the environment variable
+    \c QML_XHR_ALLOW_FILE_READ is \c 1, as in Qt. There is no \c responseXML document (it is \c null) and no
+    binary response types; \c open() with \c async set to \c false waits in a local event loop.
+
+    Documents load from \c http and \c https URLs too, with QQmlComponent or \c{Qt.createComponent()}:
+    they are fetched while the call waits, and relative URLs in them resolve against their own URL.
+
+    \c{import QtNetwork} gives the \c NetworkInformation singleton, QNetworkInformation for documents:
+    \c reachability, \c transportMedium, \c isBehindCaptivePortal, \c isMetered and \c backendName, with
+    their enumerations in both forms (\c{NetworkInformation.Online} and
+    \c{NetworkInformation.Reachability.Online}):
+
+    \code
+    import QtQuick
+    import QtNetwork
+
+    Text {
+        text: NetworkInformation.reachability === NetworkInformation.Reachability.Online ? "Online" : "Offline"
+    }
+    \endcode
+
+    These are part of Nt Qml (also \c Qt6::QmlNetwork), which links Nt Network.
+
     \section1 Not Yet Supported
 
     \c Binding, JavaScript files imported by documents, JavaScript modules (\c .mjs) and \c ListModel in a
     WorkerScript, the \c Settings of Qt.labs.settings, required properties being
-    checked, translations, and network URLs. Documents are interpreted, not compiled to C++. The visual
+    checked, translations, and the types in the folder of a document on the network (no \c qmldir is read
+    there). Documents are interpreted, not compiled to C++. The visual
     types, \c Loader, \c Repeater and \c Behavior come with Nt Quick: see \l{Using Nt Quick}.
 
     The \c hello_qml example runs a document with a C++ type, a Timer and bindings.

@@ -155,6 +155,7 @@ struct ObjectData {
     std::vector<Function *> onCompleted;
     std::vector<Function *> onDestruction;
     std::vector<QMetaObject::Connection> connections; // handlers of C++ signals
+    QMetaObject::Connection destroyedConnection;      // forgets this data when the object goes
     std::vector<Value> retained;                      // values the object keeps alive, such as custom bindings
     ~ObjectData();
     DeclaredProperty *property(const QString &name);
@@ -182,6 +183,10 @@ public:
     QStringList importPaths;
     QUrl baseUrl;
     bool outputWarnings = true;
+    // The network access of QML (XMLHttpRequest, documents on the network): made by the factory, or a plain
+    // QNetworkAccessManager, the first time it is needed.
+    QQmlNetworkAccessManagerFactory *networkFactory = nullptr;
+    QNetworkAccessManager *networkManager = nullptr;
     QHash<QString, std::shared_ptr<const ProgramData>> documents; // parsed documents, by URL
 
     // Objects made by QML, and what they have in QML.
@@ -270,6 +275,7 @@ private:
     QHash<QString, QSet<Binding *>> m_dependents;
     QHash<QQmlContext *, Object *> m_contextScopes;
     QHash<QQmlContext *, Env *> m_contextEnvs;
+    QHash<QQmlContext *, QMetaObject::Connection> m_contextGuards; // forget a context's scope when it goes
     std::vector<Function *> m_callLater;
     bool m_callLaterQueued = false;
     QSet<Binding *> m_parked; // bindings taken away by takeBinding()
@@ -316,6 +322,8 @@ private:
                       QObject *root);
     void resolveAlias(QObject *owner, const QString &name, QObject *target, const QString &property);
     void addToDefault(QObject *parent, QObject *child, int line);
+    // Adds `child` to the list `name` of `parent`, or sets that property to it; follows an alias to its target.
+    void addToProperty(QObject *parent, const QString &name, QObject *child, int line);
     // The name of the default property of `object`, or an empty string.
     QString defaultPropertyName(QObject *object) const;
     // True if the property `name` of `object` holds a Component: an object declared for it is then wrapped in

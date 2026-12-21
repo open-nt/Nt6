@@ -73,6 +73,16 @@ Rectangle {
         }
     }
 
+    Scores { id: scores }
+
+    Column {
+        x: 20; y: 150
+        Repeater {
+            model: scores
+            Rectangle { width: model.points; height: 10; color: "lime" }
+        }
+    }
+
     Timer {
         interval: 500; running: true; repeat: true
         onTriggered: { if (root.counter < 3) root.bump(1) }

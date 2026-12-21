@@ -202,8 +202,9 @@
 
     \section1 Image Files
 
-    QImage and QPixmap load and save PNG, BMP and JPEG files. The format of a file
-    is found from its contents when it is loaded and from the suffix of its name
+    QImage and QPixmap load and save PNG, JPEG, BMP and GIF files, and those of the other formats of Qt GUI and
+    Qt Image Formats: WebP, TIFF, ICO, ICNS, TGA, WBMP and the Netpbm and X11 formats
+    (QImageReader::supportedImageFormats() lists them). The format of a file is found from its contents when it is loaded and from the suffix of its name
     when it is saved (or from the \a format argument):
 
     \code

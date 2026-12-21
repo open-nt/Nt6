@@ -88,7 +88,7 @@ QColor QQuickItemDelegate::defaultLabelColor() const {
 QRectF QQuickItemDelegate::contentRect() const {
     // The button's own rectangle makes room for an indicator on the left; a delegate keeps it on the right.
     QRectF rect = QQuickControl::contentRect(); // NOLINT(bugprone-parent-virtual-call)
-    if (m_indicator && m_indicator->isVisible())
+    if (indicatorShown())
         rect.setRight(std::max(rect.left(), rect.right() - m_indicator->width() - spacing()));
     return rect;
 }

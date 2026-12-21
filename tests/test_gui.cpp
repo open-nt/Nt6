@@ -82,6 +82,8 @@ static void testColor() {
     CHECK(QColor("#80ff0000").alpha() == 0x80);
     CHECK(QColor("Red") == QColor(Qt::red));
     CHECK(QColor("white") == QColor(255, 255, 255));
+    CHECK(QColor("steelblue") == QColor(0x46, 0x82, 0xb4) && QColor("LightSteelBlue") == QColor(0xb0, 0xc4, 0xde));
+    CHECK(QColor("aliceblue").isValid() && QColor("yellowgreen").isValid() && QColor("transparent").alpha() == 0);
     CHECK(!QColor("nonsense").isValid());
     CHECK(!QColor("#12").isValid());
     CHECK(!QColor("#gggggg").isValid());

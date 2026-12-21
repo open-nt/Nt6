@@ -1926,7 +1926,14 @@ void QPainter::drawImage(const QRectF &target, const QImage &image, const QRectF
         return;
     }
     const QRect src = source.isNull() ? image.rect() : source.toAlignedRect();
-    const QRect device = toDevice.mapRect(target).toRect();
+    const QRectF exact = toDevice.mapRect(target);
+    // A smooth scale samples between the pixels, as Qt does; the raster engine does that for transformed images.
+    if ((d->state.hints & SmoothPixmapTransform) && d->engine->type() == QPaintEngine::Raster &&
+        (std::abs(exact.width() - src.width()) > 0.01 || std::abs(exact.height() - src.height()) > 0.01)) {
+        d->engine->drawTransformedImage(target, image, source.isNull() ? QRectF(image.rect()) : source);
+        return;
+    }
+    const QRect device = exact.toRect();
     if (device.isEmpty())
         return;
     d->engine->drawImage(device, image, src);

@@ -42,7 +42,7 @@ The same list, with each platform's guide, is on the [Supported Devices](https:/
 |---|---|---|
 | **NXP MIMXRT1170-EVKB** (i.MX RT1176, revision B; `mimxrt1170_evk/mimxrt1176/cm7`) | Zephyr 4.5 | Primary embedded target. Runs Nt GPIO (the user LEDs `led0`/`led1` and button `sw0`, any pin as `gpio9:3`) and Nt Multimedia audio: headphones and a headset microphone on its WM8962 codec through `QAudioHeadset` (bias, gain, impedance matching, microphone and button sensing). Nt Core and Nt Network build for it, Nt GUI and Nt Widgets build for it with NXP's RK055HDMIPI4MA0 MIPI panel and its touch screen (not yet run on the panel), and Nt Tsn runs on its ENET controller with gPTP, following ptp4l on a PC or acting as grandmaster. On a direct link a 1 ms `QTsnCycleTimer` wakes within 36 µs in 99.9% of cycles, and a talker loses no datagrams. The real-time thread keeps the schedule, because Zephyr's driver offloads none of 802.1Qbv, 802.1Qav or launch time, so `setLaunchTime()` is refused. The [`zephyr/tsn-probe`](https://github.com/open-nt/nt6-examples/tree/main/zephyr/tsn-probe) sample lets Nt TSN Planner's Diagnostics tab test the board over the network. See [Zephyr](#zephyr-embedded-headless) and [Using Nt Tsn](https://open-nt.github.io/Nt6/nt-tsn.html). |
 | NXP MIMXRT1170-EVK (revision A; `mimxrt1170_evk@A/mimxrt1176/cm7`) | Zephyr 4.5 | Nt Multimedia audio builds for its WM8960, untested, without `QAudioHeadset`. |
-| Arm MPS2 AN385 in QEMU (`mps2/an385`) | Zephyr 4.5 | Runs the self-checking [`zephyr/qemu`](https://github.com/open-nt/nt6-examples/tree/main/zephyr/qemu) sample, without audio. |
+| Arm MPS2 AN385 in QEMU (`mps2/an385`) | Zephyr 4.5 | Runs the self-checking [`zephyr/qemu`](https://github.com/open-nt/nt6-examples/tree/main/zephyr/qemu) sample, without audio, and the DTLS test (`tests/zephyr/dtls`): `QDtls` on Mbed TLS over the loopback interface. |
 | Arm MPS3 AN547 in QEMU (`mps3/corstone300/an547`) | Zephyr 4.5 | Runs the self-checking GUI test (`tests/zephyr/gui`): widgets on a display held in RAM, touched, typed on and clicked through Zephyr's input subsystem. |
 | **Generic Linux**: x86-64 and arm64 PCs and boards | Linux | All modules; audio through ALSA (and PipeWire or PulseAudio), cameras through Video4Linux2. Nt Tsn runs a gate schedule in software on any multi-queue network card, and in hardware on cards that offload it: Intel i210 (launch time, `TxTimeAssist`) and Intel i225 and i226 (the whole schedule, `FullOffload`). |
 | **NXP i.MX 95** (Cortex-A55) | Linux | The arm64 packages. Nt Tsn uses gPTP and offloads `taprio` and `cbs` to the ENETC ports and the NETC switch (`FullOffload`). Its Cortex-M cores, under Zephyr, can run 802.1Qbv on the NETC switch's DSA ports (`CONFIG_NET_QBV`). See [Using Nt Tsn](https://open-nt.github.io/Nt6/nt-tsn.html). |
@@ -180,7 +180,9 @@ Known limits: `QDataStream` has no 64-bit container sizes; `QDir` name filters a
 | `QNetworkDatagram` | data, sender, destination, `makeReply` |
 | `QHostInfo` | blocking `fromName`, asynchronous `lookupHost` (functor, with optional context object), `abortHostLookup`, local host and domain names |
 | `QNetworkInterface`, `QNetworkAddressEntry` | list interfaces, flags, type, MTU, hardware address, addresses, netmask, broadcast (Linux) |
+| `QNetworkInformation` | reachability and transport medium from the kernel's routing tables, with changes from its routing netlink socket (Linux, backend `netlink`); no captive portal or metered detection |
 | `QSslSocket`, `QSslServer`, `QSslConfiguration`, `QSslCertificate`, `QSslKey`, `QSslCipher`, `QSslError` | TLS with the system's OpenSSL (built when OpenSSL 1.1.1 or newer is found, `-DNT_USE_OPENSSL=OFF` to leave it out), or with Mbed TLS 4 on Zephyr (`CONFIG_NT_TLS`); `https:` in `QNetworkAccessManager`; the ciphers of a connection restricted with `setCiphers()`, and key exchange groups and other OpenSSL settings with `setBackendConfigurationOption()`, where a restriction that cannot be applied fails the handshake |
+| `QDtls`, `QDtlsClientVerifier` | DTLS 1.2 over `QUdpSocket` with the system's OpenSSL, or with Mbed TLS on Zephyr (`CONFIG_NT_DTLS`): client and server handshakes, the cookie exchange of RFC 6347 (stateless, in the verifier, or in a server-side `QDtls`), certificate verification with `ignoreVerificationErrors()`/`resumeHandshake()`, retransmission on `handshakeTimeout()`, an MTU hint, `close_notify`. No pre-shared keys |
 | `QLocalSocket`, `QLocalServer` | Unix domain sockets: event-driven and `waitFor*` APIs, access options, stale-socket recovery |
 | `QHttpHeaders` | ordered, case-insensitive header fields; names and values are validated, so CR/LF cannot be injected |
 | `QNetworkAccessManager`, `QNetworkRequest`, `QNetworkReply`, `QAuthenticator` | HTTP/1.1 and HTTP/2 client (HTTP/2 over TLS when the server picks it in ALPN, or with `Http2DirectAttribute`, prior knowledge over `http`; HPACK written in-tree, `QHttp2Configuration`): `GET`/`HEAD`/`POST`/`PUT`/`DELETE`/custom verbs, chunked and fixed-length bodies, redirects with policies, inactivity timeouts; Basic and Digest (MD5) authentication from the URL, from credentials that worked before, or from `authenticationRequired()`; known headers typed as in Qt (`QString`, `qint64`, `QUrl`, `QDateTime`). No cache, cookie jar or proxy |
@@ -189,7 +191,7 @@ Differences from Qt: `QAbstractSocket::connectToHost` resolves names synchronous
 
 ### Nt Network: not implemented yet
 
-`QDnsLookup`, `QNetworkProxy`, DTLS, `QSctpSocket`, `QNetworkCookie`/`QNetworkCookieJar`, `QHttpMultiPart`, the `h2c` upgrade of HTTP/2, connection reuse and response compression.
+`QDnsLookup`, `QNetworkProxy`, `QSctpSocket`, `QNetworkCookie`/`QNetworkCookieJar`, `QHttpMultiPart`, the `h2c` upgrade of HTTP/2, connection reuse and response compression.
 
 ### Nt SQL: implemented
 
@@ -301,7 +303,8 @@ Nt GUI is layered like Qt GUI: a `QGuiApplication` loads a platform integration 
 | `QVulkanInstance`, `QVulkanFunctions`, `QVulkanDeviceFunctions`, `QVulkanWindow`, `QVulkanWindowRenderer` | Vulkan through the loader, opened at run time: layers, extensions and the API version (1.3 by default), the core 1.0 to 1.3 functions of an instance and a device, validation output through `qWarning()` with filters, `surfaceForWindow()` on `xcb` and `android`; a window with device and queue selection, swapchain, depth-stencil, default render pass, multisampling, per-frame synchronization, `grab()` and swapchain recreation on resize. The [`rtriangle`](https://github.com/open-nt/nt6-examples/blob/main/vulkan/rtriangle.cpp) example traces rays with `VK_KHR_ray_tracing_pipeline` (see [Using Nt Vulkan](https://open-nt.github.io/Nt6/nt-vulkan.html)); needs `vulkan/vulkan.h` to build, `QT_CONFIG(vulkan)` tells |
 | `QFont`, `QFontMetrics` | families found with fontconfig, point or pixel size, weight, italic; metrics, also for a paint device's resolution; `elidedText()`, `drawText()` with alignment, word wrap and clipping, or a `QTextOption`; glyphs are anti-aliased by FreeType; a point is a point on devices of other resolutions, such as a `QPdfWriter`; Hebrew and Arabic in bidirectional order, and Arabic, the Indic scripts, Thai and other complex scripts shaped with HarfBuzz on Linux |
 | `QPdfWriter`, `QPagedPaintDevice`, `QPageLayout`, `QPageSize` | PDF documents painted with `QPainter`, page by page: paths, pens with caps, joins and dashes, linear and radial gradients as shadings, images with alpha, opacity, clipping; text as glyph outlines (sharp at any zoom, not selectable); A, B and US page sizes, orientation, margins in any unit; title and creator; Flate compression with zlib |
-| `QImage`, `QPixmap`, `QColor`, `QRgb`, `QPen`, `QBrush`, `QRegion` | 32-bit images (`RGB32`, `ARGB32`, `ARGB32_Premultiplied`) with implicit sharing, loading and saving of PNG, BMP and JPEG files, colors with `#rgb` and CSS names, solid pens and brushes, rectangle-list regions |
+| `QImage`, `QPixmap`, `QColor`, `QRgb`, `QPen`, `QBrush`, `QRegion` | 32-bit images (`RGB32`, `ARGB32`, `ARGB32_Premultiplied`) with implicit sharing, loading and saving of PNG, JPEG, BMP, GIF (read, with animations through `QImageReader`), ICO, CUR, PBM/PGM/PPM, XBM and XPM files, colors with `#rgb` and CSS names, solid pens and brushes, rectangle-list regions |
+| `QImageReader`, `QImageWriter`, `QMovie` | image files by signature, name or suffix, files of several images (frames of animated GIF and WebP, TIFF pages, icon sizes) with their delays and loop counts, and animations played by `QMovie`, also in a `QLabel` (`setMovie()`) |
 | `QInputMethod`, `QInputMethodEvent`, `QInputMethodQueryEvent` | input methods: text that is composed before it is committed (preedit) in `QLineEdit`, `QPlainTextEdit` and `QTextEdit`, the queries a widget answers for the cursor, the surrounding text and its hints, and the on-screen keyboard shown and hidden for the widget with the focus; the input method is a module named by `QT_IM_MODULE`, as [Nt Virtual Keyboard](https://open-nt.github.io/Nt6/nt-virtualkeyboard.html) |
 | `QUndoCommand`, `QUndoStack`, `QUndoGroup` | undo and redo: commands with children and merging, a stack with a clean state, macros, an undo limit and obsolete commands, undo and redo actions that follow it, and a group of stacks of which one is active |
 | `QAction`, `QActionGroup`, `QKeySequence`, `QActionEvent` | what a user can do, shared by menus and shortcuts: text, check state, enabled and visible, a shortcut (a key with modifiers, from a string or a standard key), exclusive groups, and the events for widgets that show actions. No icons, and one key per sequence |
@@ -454,7 +457,7 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::Icons Nt6::BrandIcons Nt6::F
 
 ## Qt 6 modules and their Nt names
 
-The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (for example `Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::Pdf`, `Nt::PdfWidgets`, `Nt::PrintSupport`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Quick`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Location`, `Nt::LocationWidgets`, `Nt::Concurrent`, `Nt::Xml`, `Nt::Test` and `Nt::QuickTest` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
+The library is called **Nt**, not Qt: modules are `Nt Core`, `Nt Network`, and so on, and CMake targets are `Nt::<Module>` (for example `Nt::Core`, `Nt::Network`, `Nt::SerialPort`, `Nt::DBus`, `Nt::HttpServer`, `Nt::WebSockets`, `Nt::Gui`, `Nt::Widgets`, `Nt::Svg`, `Nt::SvgWidgets`, `Nt::Pdf`, `Nt::PdfWidgets`, `Nt::PrintSupport`, `Nt::Charts`, `Nt::OpenGL`, `Nt::OpenGLWidgets`, `Nt::Qml`, `Nt::Quick`, `Nt::Multimedia`, `Nt::MultimediaWidgets`, `Nt::Location`, `Nt::LocationWidgets`, `Nt::Concurrent`, `Nt::Xml`, `Nt::Test`, `Nt::QuickTest` and `Nt::QuickWidgets` today). The C++ API keeps Qt's class names and headers (`QObject`, `<QtCore/QTimer>`) so Qt code compiles unchanged; `Qt6::Core` remains as an alias of `Nt::Core`.
 
 ✔ = Nt has a version (partial unless noted). Blank = not started. Module list checked against the Qt 6 module overview.
 
@@ -704,7 +707,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
 
-Differences from Qt: no `PathView` or the groups of `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate`, calendar types, `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no shader effects, layers, particles, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
+Differences from Qt: no `PathView` or the groups of `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate`, calendar types, `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no `ShaderEffect`, `ShaderEffectSource` or `CustomParticle`, shapes or `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt Quick 3D: 3D scenes in QML
 
@@ -788,19 +791,19 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | (none, [Nt Only](#nt-only)) | Nt Flags | ✔ (partial) |
 | Qt Bluetooth | Nt Bluetooth |  |
 | Qt Canvas Painter | Nt Canvas Painter |  |
-| Qt CoAP | Nt CoAP |  |
+| Qt CoAP | Nt CoAP | ✔ (`QCoapClient` with GET, PUT, POST and DELETE, confirmable messages retransmitted with back-off, separate responses, Block1 and Block2 transfers (RFC 7959), observation with freshness checks (RFC 7641), discovery at a server or a multicast group (RFC 6690) and forward proxies; checked against aiocoap. No DTLS: `coaps` and the secure modes are refused. |
 | Qt Concurrent | Nt Concurrent | ✔ |
 | (none, [Nt Only](#nt-only)) | Nt FM | ✔ (see Status) |
 | Qt Gamepad (Qt 5 only, [Nt Only](#nt-only)) | Nt Gamepad | ✔ (Linux) |
 | (none, [Nt Only](#nt-only)) | Nt GPIO | ✔ |
-| Qt Graphs | Nt Graphs |  |
+| Qt Graphs | Nt Graphs | ✔ 2D (part of Nt Quick, also `Qt6::Graphs`: `GraphsView` with value, category and date axes, line, spline, scatter, area, bar and pie series, `GraphsTheme` and its themes, delegates, selection, dragging, pan and zoom, and the model mappers; colours and layout matched to what Qt Graphs draws; QML only, as the C++ class names are those of Nt Charts; no 3D) |
 | Qt GRPC | Nt GRPC | ✔ (clients: `QGrpcHttp2Channel` over Nt's own HTTP/2 (`http` with prior knowledge, `https` with ALPN, `unix` sockets), `QGrpcClientBase`, `QGrpcCallReply`, `QGrpcServerStream`, `QGrpcClientStream`, `QGrpcBidiStream`, `QGrpcStatus`, `QGrpcCallOptions`, `QGrpcChannelOptions` (deadlines, metadata, TLS), `QGrpcSerializationFormat` (binary and JSON), `QAbstractGrpcChannel` for channels of your own; `ntgrpcgen` with `qt_add_grpc()` generating the clients of the services of `.proto` files without `protoc`. No server, compression or QML. Guide: [Using Nt GRPC](https://open-nt.github.io/Nt6/nt-grpc.html)) |
 | Qt Help | Nt Help |  |
 | Qt HTTP Server | Nt HTTP Server | ✔ (see Status) |
-| Qt Image Formats | Nt Image Formats |  |
+| Qt Image Formats | Nt Image Formats | ✔ (built into Nt GUI rather than plugins: TIFF (pages, strips and tiles, none/PackBits/LZW/Deflate, read and write), WebP (still and animated, through the system's libwebp loaded at run time), ICNS, TGA (read) and WBMP; `QImageReader` reads files of several images (`imageCount()`, `nextImageDelay()`, `loopCount()`). No MNG or JPEG 2000) |
 | Qt Lottie Animation | Nt Lottie Animation |  |
 | Qt Multimedia | Nt Multimedia | ✔ (audio and cameras, Linux; see Status) |
-| Qt Network Authorization | Nt Network Authorization |  |
+| Qt Network Authorization | Nt Network Authorization | ✔ (OAuth 2.0: `QOAuth2AuthorizationCodeFlow` with PKCE, `QOAuth2DeviceAuthorizationFlow` (RFC 8628), `QAbstractOAuth2` (refresh, auto refresh, OpenID Connect nonce and ID token, request modifiers), `QOAuthHttpServerReplyHandler`, `QOAuthOobReplyHandler`. No OAuth 1 or URI scheme handler. Guide: [Using Nt Network Authorization](https://open-nt.github.io/Nt6/nt-networkauth.html)) |
 | Qt NFC | Nt NFC |  |
 | Qt OPC UA | Nt OPC UA |  |
 | Qt OpenGL | Nt OpenGL | ✔ (see Status) |
@@ -810,14 +813,14 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Protobuf | Nt Protobuf | ✔ (`QProtobufMessage`, `QProtobufSerializer` (binary, byte-compatible with `protoc`, unknown fields kept), `QProtobufJsonSerializer` (proto3 JSON mapping), the `QtProtobuf` scalar types, and `ntprotobufgen` with `qt_add_protobuf()` generating Qt-style message classes from proto2 and proto3 files without needing `protoc`: nested types, enums, repeated, packed, maps, oneof, optional, imports; the well-known types built in (`Nt Protobuf Well-Known Types`: `Timestamp`, `Duration`, `QtProtobuf::Any`, `Struct`/`Value`, `FieldMask`, wrappers, with their JSON forms), `property()` on every field and `QProtobufRepeatedIterator`; no QML yet (gRPC is Nt GRPC). Guide: [Using Nt Protobuf](https://open-nt.github.io/Nt6/nt-protobuf.html)) |
 | Qt Qml Compiler | Nt Qml Compiler |  |
 | Qt Qml Design Support | Nt Qml Design Support |  |
-| Qt Qml Network | Nt Qml Network |  |
-| Qt Qml XmlListModel | Nt Qml XmlListModel |  |
+| Qt Qml Network | Nt Qml Network | ✔ (part of Nt Qml, also `Qt6::QmlNetwork`: `XMLHttpRequest`, `QQmlNetworkAccessManagerFactory` and `QQmlEngine::networkAccessManager()`, documents and `XmlListModel` sources at http(s) URLs, and the `NetworkInformation` singleton of `import QtNetwork`; documents are fetched synchronously, no `responseXML` or binary responses) |
+| Qt Qml XmlListModel | Nt Qml XmlListModel | ✔ (part of Nt Qml: `XmlListModel`, `XmlListModelRole`; local files, resources, http(s) URLs and text) |
 | Qt Quick 3D | Nt Quick 3D | ✔ (partial: `View3D`, `SceneEnvironment`, `Node`, `Model` with the built-in meshes or C++ geometry (`QQuick3DGeometry`), the perspective, orthographic and custom cameras, directional, point and spot lights, `PrincipledMaterial`, `DefaultMaterial`, `Texture` with image files or C++ texture data (`QQuick3DTextureData`), picking, and `RuntimeLoader` for glTF files; drawn in software, with no shadows, image-based lighting, effects or custom materials. Guide: [Using Nt Quick 3D](https://open-nt.github.io/Nt6/nt-quick3d.html)) |
 | Qt Quick 3D Physics | Nt Quick 3D Physics |  |
-| Qt Quick Effects | Nt Quick Effects |  |
-| Qt Quick Particles | Nt Quick Particles |  |
-| Qt Quick Timeline | Nt Quick Timeline |  |
-| Qt Quick Widgets | Nt Quick Widgets |  |
+| Qt Quick Effects | Nt Quick Effects | ✔ (part of Nt Quick, also `Qt6::QuickEffects`: `MultiEffect` with colour changes, blur, shadow and masks, and `RectangularShadow`, computed on the CPU with blur widths matched to Qt's; `layer.enabled` and `layer.effect` on every item, and `Qt.vector2d/3d/4d()`; no custom shaders) |
+| Qt Quick Particles | Nt Quick Particles | ✔ (part of Nt Quick, also `Qt6::QuickParticles`: `ParticleSystem`, groups, emitters and trails, directions and shapes, `ImageParticle` with colours, rotation, sprites and entry effects, `ItemParticle`, and the affectors including scripted ones; simulated on the CPU, with the motion of the affectors and the look of the particles matched to Qt's; no `CustomParticle`) |
+| Qt Quick Timeline | Nt Quick Timeline | ✔ (part of Nt Quick: `Timeline`, `KeyframeGroup`, `Keyframe`, `TimelineAnimation` with `pingPong`; no `keyframeSource`) |
+| Qt Quick Widgets | Nt Quick Widgets | ✔ (`QQuickWidget`; the scene is drawn in software into the widget) |
 | Qt Remote Objects | Nt Remote Objects | ✔ (`QRemoteObjectNode`, `QRemoteObjectHost`, `QRemoteObjectRegistryHost` and `QRemoteObjectRegistry`, replicas generated by `ntrepc` from `.rep` files with `qt_add_repc_sources()`, `qt_add_repc_replicas()` and `qt_add_repc_merged()` (`PROP` with every modifier, `SLOT`, `SIGNAL`, `ENUM`, `POD`), `QRemoteObjectDynamicReplica` with a meta-object built at run time, any QObject as a source, `QRemoteObjectPendingReply`, `QRemoteObjectPendingCallWatcher`, persisted properties and heartbeats; `tcp://` and `local:` addresses or any `QIODevice`. Nodes speak a protocol of Nt's own, not Qt's. No model replicas, `CLASS` sub-objects, proxies or QML. Guide: [Using Nt Remote Objects](https://open-nt.github.io/Nt6/nt-remoteobjects.html)) |
 | Qt SCXML | Nt SCXML | ✔ (`QScxmlStateMachine` reading W3C SCXML documents at run time with `fromFile()`/`fromData()`: `<state>`, `<parallel>`, `<final>`, `<history>`, `<initial>`, `<transition>`, `<onentry>`/`<onexit>`, `<datamodel>`, `<donedata>` and the executable content `<raise>`, `<send>` (delays, `#_internal`, `qt:signal`), `<log>`, `<assign>`, `<cancel>`, `<if>`, `<foreach>`, `<script>`; the null and ECMAScript data models (`QScxmlNullDataModel`, `QScxmlEcmaScriptDataModel` on the JavaScript engine of Nt Qml), early and late binding, `connectToState()`, `connectToEvent()`, `submitEvent()`, `QScxmlEvent`, `QScxmlError`. No `<invoke>`, `qscxmlc`, C++ data model or QML. Guide: [Using Nt State Machine and Nt SCXML](https://open-nt.github.io/Nt6/nt-statemachine.html)) |
 | Qt Sensors | Nt Sensors | ✔ (all 18 sensor types of Qt 6 with their readings and filters, `QSensorManager` and `QSensorBackend` for sensors of your own; Linux Industrial I/O devices and the ACPI lid, Android sensors and Zephyr sensor drivers; orientation, tilt, rotation, compass, altimeter and light level computed from the base sensors where the platform has none; polled at the data rate, no gestures, plugins or QML. Guide: [Using Nt Sensors](https://open-nt.github.io/Nt6/nt-sensors.html)) |
@@ -842,7 +845,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Linguist | Nt Linguist | ✔ (`ntlinguist`, `ntlupdate`, `ntlrelease`, `ntlconvert`; see [Nt Linguist](#nt-linguist-implemented)) |
 | Qt Virtual Keyboard | Nt Virtual Keyboard | ✔ (`QVirtualKeyboardInputContext`, `QVirtualKeyboardInputEngine`, `QVirtualKeyboardAbstractInputMethod`, `QVirtualKeyboardSelectionListModel`; an on-screen keyboard for touch screens, loaded with `QT_IM_MODULE=qtvirtualkeyboard` and the default on Zephyr with `CONFIG_NT_VIRTUALKEYBOARD`: English, Korean (Hangul composed as it is typed), Arabic, Hebrew, Greek and Russian keys, symbols, digits for number fields, other letters on a long press, and the window made shorter above the keys. No QML types, handwriting or word prediction. Guide: [Using Nt Virtual Keyboard](https://open-nt.github.io/Nt6/nt-virtualkeyboard.html)) |
 | Qt Wayland Compositor | Nt Wayland Compositor | ✔ (core and xdg-shell; see [Using Nt Wayland Compositor](https://open-nt.github.io/Nt6/nt-waylandcompositor.html)) |
-| Qt WebChannel | Nt WebChannel |  |
+| Qt WebChannel | Nt WebChannel | ✔ (`QWebChannel` and `QWebChannelAbstractTransport` speaking the protocol of Qt WebChannel, an own `qwebchannel.js` with the same API at `:/qtwebchannel/qwebchannel.js` (callbacks or promises), QObjects handed over by reference, batched property updates; `import QtWebChannel` with `WebChannel` and `WebChannel.id` in Nt WebChannel Quick. No QWebEngine integration. Guide: [Using Nt WebChannel](https://open-nt.github.io/Nt6/nt-webchannel.html)) |
 | Qt WebSockets | Nt WebSockets | ✔ (see Status) |
 | Qt WebView | Nt WebView |  |
 | Qt XML | Nt XML | ✔ (see Status) |
@@ -853,11 +856,11 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 
 | Qt module | Nt library | Done |
 |---|---|---|
-| Qt Labs Platform | Nt Labs Platform |  |
+| Qt Labs Platform | Nt Labs Platform | ✔ (`import Qt.labs.platform`: `Menu`, `MenuItem`, `MenuSeparator`, `MenuItemGroup`, `MenuBar`, `SystemTrayIcon`, the five dialogs and `StandardPaths`, shown by Nt Widgets as Qt does where the platform has no native ones; needs a QApplication. `MenuBar` is kept but not shown, as with Qt on a desktop without a global menu bar. Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html)) |
 | Qt Labs StyleKit | Nt Labs StyleKit |  |
 | Qt Location | Nt Location | ✔ (`QGeoServiceProvider` with a built-in OpenStreetMap provider (Nominatim and OSRM) and `registerServiceProvider()`, `QGeoCodingManager`, `QGeoRoutingManager` and their engines and replies, `QGeoRoute`, `QGeoRouteSegment`, `QGeoManeuver`, `QGeoRouteRequest`; no places, navigation or QML. Maps in Widgets applications with the Nt-only `QGeoMapWidget`. Guide: [Using Nt Location](https://open-nt.github.io/Nt6/nt-location.html)) |
 | Qt OpenAPI | Nt OpenAPI |  |
-| Qt TaskTree | Nt TaskTree |  |
+| Qt TaskTree | Nt TaskTree | ✔ (`QTaskTree` running recipes of a `Group` in the seven workflow policies, in sequence, in parallel or with a limit; `Storage`, setup and done handlers, `For`, `Forever`, `If`, `When`, the operators, `withTimeout()`, `withCancel()`, `withAccept()` and `withLog()`; tasks for processes, thread functions, network requests, TCP sockets, timeouts, barriers, signals and nested trees, `QCustomTask` for others, and the four runners. Guide: [Using Nt TaskTree](https://open-nt.github.io/Nt6/nt-tasktree.html)) |
 
 ### Deprecated add-ons
 
@@ -1047,6 +1050,8 @@ west build -b mimxrt1170_evk/mimxrt1176/cm7 zephyr/headset -- -DNT_ROOT=/path/to
 ```
 
 With `CONFIG_NT_GUI=y` (and `CONFIG_DISPLAY`, `CONFIG_INPUT`), `Nt::Gui` and `Nt::Widgets` draw on the display that the devicetree chooses as `zephyr,display`, with touches, keys and a mouse from Zephyr's input subsystem; dialogs sit over the window that fills the screen, as on Android. [`tests/zephyr/gui`](tests/zephyr/gui) checks it in QEMU, and [`tests/zephyr/gui_demo`](tests/zephyr/gui_demo) builds for the MIMXRT1170-EVKB with its MIPI panel (`--shield rk055hdmipi4ma0`); see [Nt on Zephyr](https://open-nt.github.io/Nt6/nt-zephyr.html).
+
+With `CONFIG_NT_TLS=y`, Nt Network has `QSslSocket` and `https:` on Zephyr's Mbed TLS, and with `CONFIG_NT_DTLS=y` also `QDtls` and `QDtlsClientVerifier`, DTLS 1.2 over `QUdpSocket`. [`tests/zephyr/dtls`](tests/zephyr/dtls) runs a DTLS server and client against each other in QEMU and builds for the i.MX RT1170 EVK (not yet run on the board).
 
 With `CONFIG_NT_SENSORS=y` (and `CONFIG_SENSOR`), `Nt::Sensors` reads the sensors that devicetree aliases such as `accel0` or `ambient-temp0` name; [`zephyr/sensors`](https://github.com/open-nt/nt6-examples/tree/main/zephyr/sensors) lists and reads them. The MIMXRT1170-EVKB itself has no such sensor, so add one on its Arduino header or I2C bus.
 

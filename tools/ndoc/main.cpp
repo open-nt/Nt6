@@ -1055,11 +1055,15 @@ private:
                 continue;
             }
             if (isMacroName(t)) {
+                // A macro that marks the declaration after it (Q_INVOKABLE virtual int f() = 0;) leaves the
+                // comment above it to that declaration.
+                if (t == "Q_INVOKABLE" || t == "Q_SCRIPTABLE" || t == "Q_REVISION" || startsWith(t, "Q_DECL_"))
+                    carried = doc;
                 ++i;
                 if (T(i) == "(")
                     i = matchParen(i) + 1;
-                else
-                    carried = doc; // a bare marker such as Q_INVOKABLE: the comment is the declaration's after it
+                else if (T(i) != ";" && T(i) != "}")
+                    carried = std::move(doc); // a specifier such as Q_INVOKABLE: the comment is the declaration's
                 continue;
             }
             std::string tmpl;

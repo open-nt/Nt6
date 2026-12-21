@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include "qqmlmodels_p.h"
 
+#include "qqmlengine_p.h"
+
 #include <QtCore/qdebug.h>
 #include <QtQml/qqml.h>
 
@@ -92,6 +94,29 @@ QVariantMap ModelAdaptor::entry(int index) const {
     }
     props.insert(QStringLiteral("model"), model);
     return props;
+}
+
+QStringList requiredProperties(QObject *object) {
+    QStringList names;
+    QtQmlPrivate::EngineData *data = QtQmlPrivate::EngineData::of(object);
+    QtQmlPrivate::ObjectData *od = data ? data->objects.value(object) : nullptr;
+    if (!od)
+        return names;
+    for (const QtQmlPrivate::DeclaredProperty &p : od->properties)
+        if (p.required)
+            names.append(p.name);
+    return names;
+}
+
+void setRequiredProperties(QQmlComponent *delegate, QObject *object, const QVariantMap &entry) {
+    if (!delegate || !object)
+        return;
+    QVariantMap values;
+    for (const QString &name : requiredProperties(object))
+        if (entry.contains(name))
+            values.insert(name, entry.value(name));
+    if (!values.isEmpty())
+        delegate->setInitialProperties(object, values);
 }
 
 } // namespace QtQuickPrivate

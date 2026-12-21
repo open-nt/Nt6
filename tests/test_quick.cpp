@@ -5,6 +5,8 @@
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qeventloop.h>
 #include <QtCore/qtimer.h>
+#include <QtCore/qtemporarydir.h>
+#include <QtCore/qfile.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qimage.h>
@@ -96,6 +98,38 @@ Item {
     CHECK(prop(root.get(), "key").toInt() == Qt::Key_Return);
     CHECK(prop(root.get(), "same").toBool());
     CHECK(!prop(root.get(), "name").toString().isEmpty());
+}
+
+// The children that a component is written with go to the default property of its base type, and those of its users
+// to the default property it declares.
+static void testDefaultPropertyOfComponent() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"(
+import QtQuick
+Item {
+    component Holder: Item {
+        default property alias content: inner.data
+        Item { id: inner; objectName: "inner" }
+        Item { objectName: "beside" }
+    }
+    component Keeper: Item {
+        default property list<QtObject> things
+        Item { objectName: "own" }
+    }
+    Holder { objectName: "holder"; Item { objectName: "given" } }
+    Keeper { objectName: "keeper"; property int kept: things.length; Item { objectName: "kept" } }
+}
+)"));
+    CHECK(root != nullptr);
+    QQuickItem *holder = child(root.get(), "holder");
+    QQuickItem *inner = child(root.get(), "inner");
+    QQuickItem *given = child(root.get(), "given");
+    CHECK(holder && holder->childItems().size() == 2);
+    CHECK(inner && inner->parentItem() == holder);
+    CHECK(given && given->parentItem() == inner);
+    QQuickItem *keeper = child(root.get(), "keeper");
+    CHECK(keeper && keeper->childItems().size() == 1);
+    CHECK(prop(keeper, "kept").toInt() == 1);
 }
 
 static void testPositioners() {
@@ -244,16 +278,41 @@ Rectangle {
     delete item;
 }
 
+// A view that follows the root item, or the other way round, starts at the size of the item.
+static void testViewInitialSize() {
+    QTemporaryDir dir;
+    QFile file(dir.path() + QStringLiteral("/sized.qml"));
+    CHECK(file.open(QIODevice::WriteOnly));
+    file.write("import QtQuick\nItem { width: 90; height: 70 }\n");
+    file.close();
+    for (const QQuickView::ResizeMode mode : {QQuickView::SizeViewToRootObject, QQuickView::SizeRootObjectToView}) {
+        QQuickView view;
+        view.setResizeMode(mode);
+        view.setSource(QUrl::fromLocalFile(file.fileName()));
+        CHECK(view.size() == QSize(90, 70));
+        view.show();
+        CHECK(view.size() == QSize(90, 70));
+    }
+    QQuickView view;
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.resize(120, 100);
+    view.setSource(QUrl::fromLocalFile(file.fileName()));
+    CHECK(view.size() == QSize(120, 100));
+    CHECK(view.rootObject() && view.rootObject()->width() == 120);
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     QGuiApplication app(argc, argv);
     testItems();
     testQtObject();
+    testDefaultPropertyOfComponent();
     testPositioners();
     testLoader();
     testStates();
     testAnimation();
     testView();
+    testViewInitialSize();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

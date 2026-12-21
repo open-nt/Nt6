@@ -8,6 +8,7 @@
 class QSGOpacityNode;
 class QSGClipNode;
 class QQuickStateGroup;
+class QQuickItemLayer;
 
 // Sees the key events of an item before or after the item: Keys and KeyNavigation.
 class QQuickItemKeyFilter {
@@ -119,6 +120,9 @@ public:
 
     // Scene graph nodes; the scene graph is rebuilt from these each frame.
     void releaseNodes();
+    // Brings the paint node of an item with contents up to date through updatePaintNode() and returns it; null for
+    // an item that draws nothing. `transformNode` is passed on in UpdatePaintNodeData.
+    QSGNode *ensurePaintNode(QSGTransformNode *transformNode);
 
     struct Listener {
         QQuickItemChangeListener *listener;
@@ -185,6 +189,9 @@ public:
     QSGOpacityNode *opacityNode = nullptr;
     QSGClipNode *clipNode = nullptr;
     QSGNode *paintNode = nullptr;
+    // Item.layer, made when QML first uses it, and the node that paints a layer without an effect.
+    mutable QQuickItemLayer *layer = nullptr;
+    QSGNode *layerNode = nullptr;
 };
 
 // The anchors of an item: what its edges and centers follow.

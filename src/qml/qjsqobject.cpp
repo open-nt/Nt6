@@ -9,6 +9,7 @@
 #include <QtCore/qdatetime.h>
 #include <QtCore/qitemselectionmodel.h>
 #include <QtQml/qjsengine.h>
+#include <QtQml/qqmllist.h>
 #include <QtCore/qline.h>
 #include <QtCore/qmetaobject.h>
 #include <QtCore/qobject.h>
@@ -206,6 +207,17 @@ bool QObjectWrapper::getOwn(Runtime &runtime, const QString &name, const Value &
                 *out = Value::number(value);
                 return true;
             }
+        }
+        // An enumeration by its name, for the scoped form: Singleton.Enum.Key.
+        for (int i = 0; i < mo->enumeratorCount(); ++i) {
+            const QMetaEnum e = mo->enumerator(i);
+            if (enumKey != e.name())
+                continue;
+            Object *keys = runtime.newObject();
+            for (int k = 0; k < e.keyCount(); ++k)
+                keys->setOwn(QString::fromLatin1(e.key(k)), Value::number(e.value(k)));
+            *out = Value::object(keys);
+            return true;
         }
         return false;
     }
@@ -427,9 +439,10 @@ Object *Runtime::modelIndexPrototype() {
         return modelIndexProto;
     modelIndexProto = newObject();
     const auto accessor = [this](const char *name, const std::function<Value(Runtime &, const QModelIndex &)> &fn) {
-        Function *getter = newNative(QLatin1String(name), 0, [fn](Runtime &rt, const Value &self, const Values &, Object *) {
-            return fn(rt, modelIndexOfThis(self));
-        });
+        Function *getter =
+            newNative(QLatin1String(name), 0, [fn](Runtime &rt, const Value &self, const Values &, Object *) {
+                return fn(rt, modelIndexOfThis(self));
+            });
         Property &p = modelIndexProto->defineOwn(QLatin1String(name));
         p.accessor = true;
         p.getter = getter;
@@ -438,11 +451,14 @@ Object *Runtime::modelIndexPrototype() {
     accessor("row", [](Runtime &, const QModelIndex &i) { return Value::number(i.row()); });
     accessor("column", [](Runtime &, const QModelIndex &i) { return Value::number(i.column()); });
     accessor("valid", [](Runtime &, const QModelIndex &i) { return Value::boolean(i.isValid()); });
-    accessor("internalId", [](Runtime &, const QModelIndex &i) { return Value::number(static_cast<double>(i.internalId())); });
-    accessor("parent", [](Runtime &rt, const QModelIndex &i) { return rt.fromVariant(QVariant::fromValue(i.parent())); });
+    accessor("internalId",
+             [](Runtime &, const QModelIndex &i) { return Value::number(static_cast<double>(i.internalId())); });
+    accessor("parent",
+             [](Runtime &rt, const QModelIndex &i) { return rt.fromVariant(QVariant::fromValue(i.parent())); });
     accessor("model", [](Runtime &rt, const QModelIndex &i) {
-        return i.model() ? rt.wrapQObject(const_cast<QAbstractItemModel *>(i.model())) // NOLINT(cppcoreguidelines-pro-type-const-cast): scripts see models as QObjects
-                         : Value::null();
+        // Scripts see models as QObjects, which they may call.
+        auto *model = const_cast<QAbstractItemModel *>(i.model()); // NOLINT(cppcoreguidelines-pro-type-const-cast)
+        return model ? rt.wrapQObject(model) : Value::null();
     });
     addMethod(*this, modelIndexProto, QStringLiteral("toString"), 0,
               [](Runtime &, const Value &self, const Values &, Object *) {
@@ -470,6 +486,24 @@ Value Runtime::fromVariant(const QVariant &variant) {
         Values items;
         for (const QModelIndex &index : variant.value<QModelIndexList>())
             items.push_back(fromVariant(QVariant::fromValue(index)));
+        return Value::object(newArray(items));
+    }
+    if (type == QMetaType::fromType<QList<QUrl>>()) {
+        Values items;
+        for (const QUrl &url : variant.value<QList<QUrl>>())
+            items.push_back(Value::string(url.toString()));
+        return Value::object(newArray(items));
+    }
+    // A list property reads as an array of its objects, as it is when read.
+    if (type.name() && QByteArray(type.name()).startsWith("QQmlListProperty<")) {
+        const auto *list = static_cast<const QQmlListProperty<QObject> *>(variant.constData());
+        Values items;
+        if (list && list->count && list->at) {
+            auto *mutableList = const_cast<QQmlListProperty<QObject> *>(list); // NOLINT(*-const-cast)
+            const qsizetype count = list->count(mutableList);
+            for (qsizetype i = 0; i < count; ++i)
+                items.push_back(wrapQObject(list->at(mutableList, i)));
+        }
         return Value::object(newArray(items));
     }
     switch (type.id()) {

@@ -15,24 +15,6 @@
 #include <cmath>
 #include <utility>
 
-namespace {
-
-// The names of the properties an object declares with "required property": a view sets those of them that its
-// model has from the model, as Qt does.
-QStringList requiredProperties(QObject *object) {
-    QStringList names;
-    QtQmlPrivate::EngineData *data = QtQmlPrivate::EngineData::of(object);
-    QtQmlPrivate::ObjectData *od = data ? data->objects.value(object) : nullptr;
-    if (!od)
-        return names;
-    for (const QtQmlPrivate::DeclaredProperty &p : od->properties)
-        if (p.required)
-            names.append(p.name);
-    return names;
-}
-
-} // namespace
-
 // QQuickItemViewAttached
 
 QQuickItemViewAttached::QQuickItemViewAttached(QObject *parent) : QObject(parent) {}
@@ -273,8 +255,7 @@ void QQuickItemView::componentComplete() {
     recreateFooter();
     recreateHighlight();
     refreshCount();
-    if (m_currentIndex >= m_count)
-        m_currentIndex = m_count - 1;
+    // An index that was set waits for its entry: a model may fill later than the view completes.
     if (m_currentIndex < 0 && !m_currentIndexSet && m_count > 0) {
         m_currentIndex = 0;
         emit currentIndexChanged();
@@ -283,7 +264,7 @@ void QQuickItemView::componentComplete() {
     layout();
     setViewStart(minExtent());
     layout();
-    if (m_currentIndex > 0 && m_highlightFollows)
+    if (m_currentIndex > 0 && m_currentIndex < m_count && m_highlightFollows)
         positionViewAtIndex(m_currentIndex, Contain);
     updateCurrent();
     updateHighlight(true);
@@ -308,9 +289,13 @@ void QQuickItemView::disposeItem(QQuickItem *item) {
 }
 
 void QQuickItemView::flushDisposed() {
+    // Later, from the event loop: a delegate can be disposed of while it handles an event, as when a click on it
+    // changes the model, and deleting it now would pull it out from under its own handler.
     const QList<QPointer<QQuickItem>> items = std::exchange(m_disposed, {});
-    for (const QPointer<QQuickItem> &item : items)
-        delete item.data();
+    for (const QPointer<QQuickItem> &item : items) {
+        if (item)
+            item->deleteLater();
+    }
 }
 
 void QQuickItemView::requestLayout() {
@@ -381,16 +366,7 @@ void QQuickItemView::setEntry(FxItem *fx) {
     const QVariantMap props = entry(fx->index);
     for (auto it = props.cbegin(); it != props.cend(); ++it)
         fx->context->setContextProperty(it.key(), it.value());
-    const QStringList required = requiredProperties(fx->item);
-    QQmlComponent *delegate = effectiveDelegate();
-    if (required.isEmpty() || !delegate)
-        return;
-    QVariantMap values;
-    for (const QString &name : required)
-        if (props.contains(name))
-            values.insert(name, props.value(name));
-    if (!values.isEmpty())
-        delegate->setInitialProperties(fx->item, values);
+    QtQuickPrivate::setRequiredProperties(effectiveDelegate(), fx->item, props);
 }
 
 void QQuickItemView::refreshCount() {
@@ -451,15 +427,7 @@ QQuickItemView::FxItem *QQuickItemView::itemFor(int index, bool create) {
         return nullptr;
     }
     context->setParent(item);
-    const QStringList required = requiredProperties(item);
-    if (!required.isEmpty()) {
-        QVariantMap values;
-        for (const QString &name : required)
-            if (props.contains(name))
-                values.insert(name, props.value(name));
-        if (!values.isEmpty())
-            delegate->setInitialProperties(item, values);
-    }
+    QtQuickPrivate::setRequiredProperties(delegate, item, props);
     if (QQuickItemViewAttached *attached = attachedFor(item)) {
         attached->setView(this);
         attached->setIsCurrentItem(index == m_currentIndex);
@@ -580,7 +548,8 @@ void QQuickItemView::updateHighlight(bool immediate) {
     m_highlightItem->setSize(rect.size());
     const QPointF target = rect.topLeft();
     const QPointF now = m_highlightItem->position();
-    if (m_highlightAnimation && m_highlightAnimation->state() == QAbstractAnimation::Running && target == m_highlightTo)
+    if (!immediate && m_highlightAnimation && m_highlightAnimation->state() == QAbstractAnimation::Running &&
+        target == m_highlightTo)
         return;
     const qreal distance = QLineF(now, target).length();
     int duration = m_highlightMoveDuration;
@@ -642,7 +611,10 @@ void QQuickItemView::onRowsInserted(int first, int last) {
     refreshCount();
     if (!isComponentComplete())
         return;
-    if (m_currentIndex >= first) {
+    const bool waiting = m_currentIndex >= oldCount && m_currentIndexSet;
+    if (waiting) {
+        // The index was set before the model had such an entry, so nothing current has moved.
+    } else if (m_currentIndex >= first) {
         m_currentIndex += n;
         emit currentIndexChanged();
     } else if (m_currentIndex < 0 && !m_currentIndexSet && m_count > 0) {
@@ -654,6 +626,14 @@ void QQuickItemView::onRowsInserted(int first, int last) {
         if (fx->index >= first)
             setEntry(fx);
     layout();
+    if (waiting && m_currentIndex < m_count) {
+        // The entry is there now: it is current at once, and the highlight does not travel to it.
+        if (m_highlightFollows)
+            positionViewAtIndex(m_currentIndex, Contain);
+        updateCurrent();
+        updateHighlight(true);
+        return;
+    }
     updateHighlight(false);
 }
 

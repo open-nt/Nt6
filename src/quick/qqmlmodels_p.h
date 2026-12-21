@@ -38,6 +38,12 @@ private:
     QPersistentModelIndex m_root;
 };
 
+// The names of the properties an object declares with "required property".
+QStringList requiredProperties(QObject *object);
+// Sets the required properties of `object`, a delegate made by `delegate`, that `entry` (from
+// ModelAdaptor::entry()) has a value for, as Qt does.
+void setRequiredProperties(QQmlComponent *delegate, QObject *object, const QVariantMap &entry);
+
 } // namespace QtQuickPrivate
 
 class QQmlObjectModel;

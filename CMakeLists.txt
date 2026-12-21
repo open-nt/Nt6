@@ -445,6 +445,7 @@ add_library(NtNetwork
     src/network/qhttp2connection.cpp
     src/network/qhttpheaders.cpp
     src/network/qnetworkaccessmanager.cpp
+    src/network/qnetworkinformation.cpp
     src/network/qnetworkinterface.cpp
     src/network/qtcpserver.cpp
     src/network/qudpsocket.cpp
@@ -510,9 +511,21 @@ if(NT_USE_OPENSSL)
         message(WARNING "OpenSSL 1.1.1 or newer was not found: building Nt Network without TLS")
     endif()
 endif()
+# NT_USE_MBEDTLS builds the Mbed TLS backend of Zephyr on the host, against an Mbed TLS 4 that CMake finds
+# (MbedTLS_DIR), so that the TLS and DTLS tests can run on it. It is for testing that backend; OpenSSL, when it is
+# found, is then used by the tests only, to make their certificates.
+option(NT_USE_MBEDTLS "Build TLS with Mbed TLS 4 instead of OpenSSL, to test the backend of Zephyr on the host" OFF)
 set(NT_HAVE_MBEDTLS OFF)
+set(NT_MBEDTLS_DTLS OFF)
 if(NT_ZEPHYR AND CONFIG_NT_TLS)
     set(NT_HAVE_MBEDTLS ON)
+    if(CONFIG_NT_DTLS)
+        set(NT_MBEDTLS_DTLS ON)
+    endif()
+elseif(NT_USE_MBEDTLS AND NOT NT_ZEPHYR)
+    find_package(MbedTLS 4 CONFIG REQUIRED)
+    set(NT_HAVE_MBEDTLS ON)
+    set(NT_MBEDTLS_DTLS ON)
 endif()
 set(NT_HAVE_TLS OFF)
 if(NT_HAVE_OPENSSL OR NT_HAVE_MBEDTLS)
@@ -521,16 +534,26 @@ if(NT_HAVE_OPENSSL OR NT_HAVE_MBEDTLS)
         src/network/qssl.cpp
         src/network/qsslserver.cpp
         src/network/qsslsocket.cpp)
-    if(NT_HAVE_OPENSSL)
+    if(NT_HAVE_MBEDTLS)
+        target_sources(NtNetwork PRIVATE src/network/qtlsbackend_mbedtls.cpp)
+        if(NT_ZEPHYR)
+            # The interface library of Zephyr's Mbed TLS module.
+            target_link_libraries(NtNetwork PRIVATE mbedTLS)
+        else()
+            target_link_libraries(NtNetwork PRIVATE MbedTLS::mbedtls)
+        endif()
+    else()
         target_sources(NtNetwork PRIVATE src/network/qtlsbackend_openssl.cpp)
         target_link_libraries(NtNetwork PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    endif()
+    # QDtls: always with OpenSSL; with Mbed TLS where it is asked for (CONFIG_NT_DTLS on Zephyr, doc/zephyr.h).
+    if(NOT NT_HAVE_MBEDTLS OR NT_MBEDTLS_DTLS)
+        target_sources(NtNetwork PRIVATE src/network/qdtls.cpp)
     else()
-        # The interface library of Zephyr's Mbed TLS module.
-        target_sources(NtNetwork PRIVATE src/network/qtlsbackend_mbedtls.cpp)
-        target_link_libraries(NtNetwork PRIVATE mbedTLS)
+        target_compile_definitions(NtNetwork PUBLIC QT_NO_DTLS)
     endif()
 else()
-    target_compile_definitions(NtNetwork PUBLIC QT_NO_SSL)
+    target_compile_definitions(NtNetwork PUBLIC QT_NO_SSL QT_NO_DTLS)
 endif()
 nt_set_compile_options(NtNetwork)
 
@@ -826,6 +849,63 @@ target_link_libraries(NtHttpServer PUBLIC NtNetwork NtWebSockets)
 nt_set_compile_options(NtHttpServer)
 
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_HTTPSERVER
+
+# Nt Network Authorization: OAuth 2.0 on Nt Network.
+if(NOT NT_ZEPHYR)
+add_library(NtNetworkAuth
+    src/networkauth/qabstractoauth.cpp
+    src/networkauth/qabstractoauth2.cpp
+    src/networkauth/qoauth2authorizationcodeflow.cpp
+    src/networkauth/qoauth2deviceauthorizationflow.cpp
+    src/networkauth/qoauthreplyhandlers.cpp
+)
+add_library(Nt::NetworkAuth ALIAS NtNetworkAuth)
+add_library(Qt6::NetworkAuth ALIAS NtNetworkAuth)
+target_include_directories(NtNetworkAuth
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtNetworkAuth>
+        $<INSTALL_INTERFACE:include/nt6/QtNetworkAuth>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/networkauth
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtNetworkAuth PUBLIC NtNetwork)
+nt_set_compile_options(NtNetworkAuth)
+
+# Nt WebChannel: QObjects published to JavaScript clients, and their client, qwebchannel.js, as a resource.
+add_library(NtWebChannel src/webchannel/qwebchannel.cpp)
+add_library(Nt::WebChannel ALIAS NtWebChannel)
+add_library(Qt6::WebChannel ALIAS NtWebChannel)
+target_include_directories(NtWebChannel
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtWebChannel>
+        $<INSTALL_INTERFACE:include/nt6/QtWebChannel>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannel
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtWebChannel PUBLIC NtCore)
+nt_set_compile_options(NtWebChannel)
+
+# Nt CoAP: a client of the Constrained Application Protocol (RFC 7252) on Nt Network.
+add_library(NtCoap
+    src/coap/qcoapclient.cpp
+    src/coap/qcoapmessage.cpp
+    src/coap/qcoapprotocol.cpp
+)
+add_library(Nt::Coap ALIAS NtCoap)
+add_library(Qt6::Coap ALIAS NtCoap)
+target_include_directories(NtCoap
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtCoap>
+        $<INSTALL_INTERFACE:include/nt6/QtCoap>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/coap
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtCoap PUBLIC NtNetwork)
+nt_set_compile_options(NtCoap)
+endif() # NOT NT_ZEPHYR
 
 # Nt Device (Nt only): QWatchdog and QFirmwareUpdate. Linux and Android use /dev/watchdog and a file or partition;
 # Zephyr (CONFIG_NT_DEVICE) its watchdog drivers and MCUboot.
@@ -1217,13 +1297,24 @@ add_library(NtGui
     src/gui/qicon.cpp
     src/gui/qimage.cpp
     src/gui/qimagebmp.cpp
+    src/gui/qimagegif.cpp
+    src/gui/qimageicns.cpp
+    src/gui/qimageico.cpp
     src/gui/qimageio.cpp
     src/gui/qimagejpeg.cpp
     src/gui/qimagepng.cpp
+    src/gui/qimagepnm.cpp
+    src/gui/qimagetga.cpp
+    src/gui/qimagetiff.cpp
+    src/gui/qimagewbmp.cpp
+    src/gui/qimagewebp.cpp
+    src/gui/qimagexbm.cpp
+    src/gui/qimagexpm.cpp
     src/gui/qimagereader.cpp
     src/gui/qimagewriter.cpp
     src/gui/qkeysequence.cpp
     src/gui/qmatrix4x4.cpp
+    src/gui/qmovie.cpp
     src/gui/qoffscreensurface.cpp
     src/gui/qopenglcontext.cpp
     src/gui/qopenglextrafunctions.cpp
@@ -1489,6 +1580,22 @@ endif()
 if(NT_HAVE_ZLIB)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_ZLIB)
     target_link_libraries(NtGui PRIVATE ZLIB::ZLIB)
+endif()
+
+# WebP images are read and written with libwebp, loaded when first needed (dlopen), so programs do not link it: only
+# its headers are needed to build.
+option(NT_USE_WEBP "Read and write WebP images in Nt GUI with the system's libwebp, loaded at run time" ON)
+set(NT_HAVE_WEBP OFF)
+if(NT_USE_WEBP AND NOT WIN32 AND NOT NT_ANDROID AND NOT NT_WASM AND NOT NT_ZEPHYR)
+    find_path(NT_WEBP_INCLUDE_DIR NAMES webp/decode.h webp/demux.h webp/encode.h)
+    if(NT_WEBP_INCLUDE_DIR AND EXISTS "${NT_WEBP_INCLUDE_DIR}/webp/demux.h")
+        set(NT_HAVE_WEBP ON)
+        target_compile_definitions(NtGui PRIVATE NT_HAVE_WEBP)
+        target_include_directories(NtGui SYSTEM PRIVATE ${NT_WEBP_INCLUDE_DIR})
+        target_link_libraries(NtGui PRIVATE ${CMAKE_DL_LIBS})
+    else()
+        message(STATUS "The libwebp headers were not found: building Nt GUI without WebP images")
+    endif()
 endif()
 
 # The ssd1322 platform shows the windows on an SSD1322 OLED panel over SPI, through Nt GPIO. It
@@ -2161,14 +2268,18 @@ add_library(NtQml
     src/qml/qqmlcoretypes.cpp
     src/qml/qqmlcreator.cpp
     src/qml/qqmlengine.cpp
+    src/qml/qqmlnetwork.cpp
     src/qml/qqmlproperty.cpp
     src/qml/qqmltypes.cpp
     src/qml/qqmlworkerscript.cpp
+    src/qml/qqmlxmllistmodel.cpp
 )
 add_library(Nt::Qml ALIAS NtQml)
 add_library(Qt6::Qml ALIAS NtQml)
 add_library(Qt6::QmlCore ALIAS NtQml)
 add_library(Qt6::QmlWorkerScript ALIAS NtQml)
+add_library(Qt6::QmlXmlListModel ALIAS NtQml)
+add_library(Qt6::QmlNetwork ALIAS NtQml)
 target_include_directories(NtQml
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQml>
@@ -2176,8 +2287,29 @@ target_include_directories(NtQml
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
 )
-target_link_libraries(NtQml PUBLIC NtCore)
+target_link_libraries(NtQml PUBLIC NtCore NtNetwork)
 nt_set_compile_options(NtQml)
+
+# Nt WebChannel Quick: the QtWebChannel QML module.
+if(TARGET NtWebChannel)
+    add_library(NtWebChannelQuick src/webchannelquick/qqmlwebchannel.cpp)
+    add_library(Nt::WebChannelQuick ALIAS NtWebChannelQuick)
+    add_library(Qt6::WebChannelQuick ALIAS NtWebChannelQuick)
+    target_include_directories(NtWebChannelQuick
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtWebChannelQuick>
+            $<INSTALL_INTERFACE:include/nt6/QtWebChannelQuick>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannelquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtWebChannelQuick PUBLIC NtWebChannel NtQml)
+    nt_set_compile_options(NtWebChannelQuick)
+    # The module registers itself with every QML engine: keep the file that does it in a static link.
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtWebChannelQuick INTERFACE "LINKER:--undefined=nt_webchannel_qml_types")
+    endif()
+endif()
 
 # Nt Quick: QQuickItem, QQuickWindow and QQuickView, a scene graph drawn with OpenGL or in software, and the
 # QtQuick QML module (Item, Rectangle, Text, Image, MouseArea, positioners, states and animations).
@@ -2193,6 +2325,8 @@ add_library(NtQuick
     src/quick/qquickdialogsmodule.cpp
     src/quick/qquickdelegates.cpp
     src/quick/qquickflickable.cpp
+    src/quick/qquickgraphs.cpp
+    src/quick/qquickgraphsview.cpp
     src/quick/qquickimage.cpp
     src/quick/qquickitem.cpp
     src/quick/qquickitemview.cpp
@@ -2211,6 +2345,12 @@ add_library(NtQuick
     src/quick/qquickscrollbar.cpp
     src/quick/qquickstate.cpp
     src/quick/qquicktext.cpp
+    src/quick/qquicktimeline.cpp
+    src/quick/qquickeffects.cpp
+    src/quick/qquickitemlayer.cpp
+    src/quick/qquickparticlepainters.cpp
+    src/quick/qquickparticles.cpp
+    src/quick/qquicksprite.cpp
     src/quick/qquicktypes.cpp
     src/quick/qquickvaluetypes.cpp
     src/quick/qquickview.cpp
@@ -2225,6 +2365,11 @@ add_library(Qt6::QuickLayouts ALIAS NtQuick)
 add_library(Qt6::QuickControls2 ALIAS NtQuick)
 add_library(Qt6::QmlModels ALIAS NtQuick)
 add_library(Qt6::QuickDialogs2 ALIAS NtQuick)
+add_library(Qt6::QuickTimeline ALIAS NtQuick)
+add_library(Qt6::QuickEffects ALIAS NtQuick)
+add_library(Qt6::QuickParticles ALIAS NtQuick)
+# Qt Graphs, its 2D part; Nt Charts, whose class names Qt Graphs shares, stays a library of its own.
+add_library(Qt6::Graphs ALIAS NtQuick)
 target_include_directories(NtQuick
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>
@@ -2243,7 +2388,11 @@ if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
     target_link_options(NtQuick INTERFACE "LINKER:--undefined=nt_quick_qml_types"
                                           "LINKER:--undefined=nt_quick_layouts_qml_types"
                                           "LINKER:--undefined=nt_quick_controls_qml_types"
-                                          "LINKER:--undefined=nt_quick_dialogs_qml_types")
+                                          "LINKER:--undefined=nt_quick_dialogs_qml_types"
+                                          "LINKER:--undefined=nt_quick_timeline_qml_types"
+                                          "LINKER:--undefined=nt_quick_effects_qml_types"
+                                          "LINKER:--undefined=nt_quick_particles_qml_types"
+                                          "LINKER:--undefined=nt_quick_graphs_qml_types")
 endif()
 
 # The QML compiler of Nt Quick Ultralite. It reads QML with the parser of Nt Qml, and bakes fonts and images with Nt GUI.
@@ -2698,6 +2847,32 @@ target_include_directories(NtConcurrent
 target_link_libraries(NtConcurrent PUBLIC NtCore)
 nt_set_compile_options(NtConcurrent)
 
+# Nt TaskTree: recipes of asynchronous tasks (processes, requests, thread functions, timeouts) and the trees that run
+# them.
+if(TARGET NtNetwork AND NOT NT_ZEPHYR)
+    add_library(NtTaskTree
+        src/tasktree/qbarriertask.cpp
+        src/tasktree/qconditional.cpp
+        src/tasktree/qnetworkwrappertask.cpp
+        src/tasktree/qprocesstask.cpp
+        src/tasktree/qtasktree.cpp
+        src/tasktree/qtasktreerunner.cpp
+        src/tasktree/qtcpsocketwrappertask.cpp
+        src/tasktree/qthreadfunctiontask.cpp
+    )
+    add_library(Nt::TaskTree ALIAS NtTaskTree)
+    add_library(Qt6::TaskTree ALIAS NtTaskTree)
+    target_include_directories(NtTaskTree
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtTaskTree>
+            $<INSTALL_INTERFACE:include/nt6/QtTaskTree>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tasktree
+    )
+    target_link_libraries(NtTaskTree PUBLIC NtNetwork NtConcurrent)
+    nt_set_compile_options(NtTaskTree)
+endif()
+
 add_library(NtXml
     src/xml/qdom.cpp
     src/xml/qdom_p.cpp
@@ -2801,6 +2976,41 @@ if(TARGET NtQuick)
     nt_set_compile_options(NtQuickTest)
 endif()
 
+# Nt Quick Widgets: QQuickWidget, a Qt Quick scene among widgets.
+if(TARGET NtQuick AND TARGET NtWidgets)
+    add_library(NtQuickWidgets src/quickwidgets/qquickwidget.cpp)
+    add_library(Nt::QuickWidgets ALIAS NtQuickWidgets)
+    add_library(Qt6::QuickWidgets ALIAS NtQuickWidgets)
+    target_include_directories(NtQuickWidgets
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuickWidgets>
+            $<INSTALL_INTERFACE:include/nt6/QtQuickWidgets>
+    )
+    target_link_libraries(NtQuickWidgets PUBLIC NtQuick NtWidgets)
+    nt_set_compile_options(NtQuickWidgets)
+endif()
+
+# Nt Labs Platform: the Qt.labs.platform QML module, menus, a system tray icon and dialogs shown by Nt Widgets.
+if(TARGET NtQuick AND TARGET NtWidgets)
+    add_library(NtLabsPlatform
+        src/labsplatform/qquicklabsplatformdialogs.cpp
+        src/labsplatform/qquicklabsplatformmenu.cpp
+    )
+    add_library(Nt::LabsPlatform ALIAS NtLabsPlatform)
+    add_library(Qt6::LabsPlatform ALIAS NtLabsPlatform)
+    target_include_directories(NtLabsPlatform
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/labsplatform
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtLabsPlatform PUBLIC NtQuick NtWidgets)
+    nt_set_compile_options(NtLabsPlatform)
+    # The module registers itself with every QML engine: keep the file that does it in a static link.
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtLabsPlatform INTERFACE "LINKER:--undefined=nt_labs_platform_qml_types")
+    endif()
+endif()
+
 endif() # NOT NT_ZEPHYR
 
 # Moc replacement and its CMake helpers. A cross build runs the tools on the build machine, so it
@@ -2886,6 +3096,9 @@ nt_moc_library(NtWebSockets include/QtWebSockets)
 set(NT_MOC_DEFINES)
 nt_moc_library(NtHttpServer include/QtHttpServer)
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_HTTPSERVER
+if(NOT NT_ZEPHYR)
+nt_moc_library(NtNetworkAuth include/QtNetworkAuth)
+endif()
 if(NOT NT_ZEPHYR OR CONFIG_NT_GUI)
 if(WIN32 OR NT_WASM OR NT_MACOS OR NT_ZEPHYR)
     nt_moc_library(NtGui include/QtGui) # src/gui/qpa only declares the desktop portal as a QObject
@@ -2937,6 +3150,22 @@ if(TARGET NtPrintSupport)
 endif()
 nt_moc_library(NtCharts include/QtCharts)
 nt_moc_library(NtQml include/QtQml src/qml)
+if(TARGET NtWebChannel)
+    nt_moc_library(NtWebChannel include/QtWebChannel)
+endif()
+if(TARGET NtCoap)
+    nt_moc_library(NtCoap include/QtCoap)
+endif()
+if(TARGET NtTaskTree)
+    if(NOT NT_HAVE_TLS)
+        set(NT_MOC_DEFINES -DQT_NO_SSL)
+    endif()
+    nt_moc_library(NtTaskTree include/QtTaskTree)
+    set(NT_MOC_DEFINES)
+endif()
+if(TARGET NtWebChannelQuick)
+    nt_moc_library(NtWebChannelQuick include/QtWebChannelQuick src/webchannelquick)
+endif()
 if(TARGET NtRemoteObjects)
     nt_moc_library(NtRemoteObjects include/QtRemoteObjects src/remoteobjects)
 endif()
@@ -2984,10 +3213,21 @@ if(TARGET NtQuick)
     nt_add_resources(NtQuick ntquickdialogs PREFIX /nt/quickdialogs BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick/dialogs
         FILES ${_nt_quick_dialogs})
 endif()
+if(TARGET NtQuickWidgets)
+    nt_moc_library(NtQuickWidgets include/QtQuickWidgets src/quickwidgets)
+endif()
+if(TARGET NtLabsPlatform)
+    nt_moc_library(NtLabsPlatform src/labsplatform)
+endif()
 if(TARGET NtQuickTest)
     nt_moc_library(NtQuickTest include/QtQuickTest src/quicktest)
     nt_add_resources(NtQuickTest ntquicktest PREFIX /nt/quicktest BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest
         FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest/TestCase.qml ${CMAKE_CURRENT_SOURCE_DIR}/src/quicktest/SignalSpy.qml)
+endif()
+if(TARGET NtWebChannel)
+    # qwebchannel.js, at the path where Qt serves it.
+    nt_add_resources(NtWebChannel ntwebchannel PREFIX /qtwebchannel BASE ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannel
+        FILES ${CMAKE_CURRENT_SOURCE_DIR}/src/webchannel/qwebchannel.js)
 endif()
 
 # User interface compiler and its CMake helpers. It reads the .ui tree of Nt UI Tools and needs Nt Core only.
@@ -3608,6 +3848,13 @@ if(NT_BUILD_TESTS)
         target_link_libraries(nt_ssl_tests PRIVATE Nt::Network OpenSSL::SSL OpenSSL::Crypto)
         add_test(NAME nt_ssl_tests COMMAND nt_ssl_tests)
         nt_set_compile_options(nt_ssl_tests)
+
+        # QDtls; includes src/network/qdtls_p.h.
+        add_executable(nt_dtls_tests tests/test_dtls.cpp)
+        target_include_directories(nt_dtls_tests PRIVATE tests src/network)
+        target_link_libraries(nt_dtls_tests PRIVATE Nt::Network OpenSSL::SSL OpenSSL::Crypto)
+        add_test(NAME nt_dtls_tests COMMAND nt_dtls_tests)
+        nt_set_compile_options(nt_dtls_tests)
     endif()
 
     add_executable(nt_network_tests tests/test_network.cpp)
@@ -3624,6 +3871,13 @@ if(NT_BUILD_TESTS)
     endif()
     add_test(NAME nt_http2_tests COMMAND nt_http2_tests)
     nt_set_compile_options(nt_http2_tests)
+
+    # QNetworkInformation: the state worked out from routing tables (src/network, private), and the live backend.
+    add_executable(nt_networkinformation_tests tests/test_networkinformation.cpp)
+    target_include_directories(nt_networkinformation_tests PRIVATE src/network)
+    target_link_libraries(nt_networkinformation_tests PRIVATE Nt::Network)
+    add_test(NAME nt_networkinformation_tests COMMAND nt_networkinformation_tests)
+    nt_set_compile_options(nt_networkinformation_tests)
 
     add_executable(nt_sql_tests tests/test_sql.cpp)
     target_link_libraries(nt_sql_tests PRIVATE Nt::Sql)
@@ -3917,6 +4171,11 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_httpserver_tests COMMAND nt_httpserver_tests)
     nt_set_compile_options(nt_httpserver_tests)
 
+    add_executable(nt_networkauth_tests tests/test_networkauth.cpp)
+    target_link_libraries(nt_networkauth_tests PRIVATE Nt::NetworkAuth)
+    add_test(NAME nt_networkauth_tests COMMAND nt_networkauth_tests)
+    nt_set_compile_options(nt_networkauth_tests)
+
     # The TLS tests make their certificates with OpenSSL (tests/test_certificates.h).
     foreach(tls_test nt_websockets_tests nt_httpserver_tests)
         if(NT_HAVE_OPENSSL)
@@ -3944,6 +4203,24 @@ if(NT_BUILD_TESTS)
     endif()
     add_test(NAME nt_gui_tests COMMAND nt_gui_tests)
     set_tests_properties(nt_gui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # The image file formats: each codec against files made by an independent encoder, and QImageReader/Writer.
+    add_executable(nt_imageformats_tests
+        tests/test_imageformats.cpp
+        tests/imageformats/test_gif_ico.cpp
+        tests/imageformats/test_simple.cpp
+        tests/imageformats/test_tiff_icns.cpp
+    )
+    target_include_directories(nt_imageformats_tests PRIVATE src/gui tests/imageformats)
+    target_link_libraries(nt_imageformats_tests PRIVATE Nt::Widgets)
+    foreach(feature ZLIB JPEG WEBP)
+        if(NT_HAVE_${feature})
+            target_compile_definitions(nt_imageformats_tests PRIVATE NT_HAVE_${feature})
+        endif()
+    endforeach()
+    add_test(NAME nt_imageformats_tests COMMAND nt_imageformats_tests)
+    set_tests_properties(nt_imageformats_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_imageformats_tests)
     nt_set_compile_options(nt_gui_tests)
 
     # The ssd1322 platform, with the SPI and GPIO backends of Nt GPIO replaced by fakes.
@@ -4457,6 +4734,40 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_qml_tests COMMAND nt_qml_tests)
     nt_set_compile_options(nt_qml_tests)
 
+    # Qml Network: XMLHttpRequest against a server on 127.0.0.1, the network access manager factory and
+    # NetworkInformation.
+    add_executable(nt_qmlnetwork_tests tests/test_qml_network.cpp)
+    target_link_libraries(nt_qmlnetwork_tests PRIVATE Nt::Qml)
+    add_test(NAME nt_qmlnetwork_tests COMMAND nt_qmlnetwork_tests)
+    nt_set_compile_options(nt_qmlnetwork_tests)
+
+    # Nt WebChannel: the protocol with a client in C++, qwebchannel.js in QJSEngine, and the QtWebChannel module.
+    if(TARGET NtWebChannelQuick)
+        add_executable(nt_webchannel_tests tests/test_webchannel.cpp)
+        target_link_libraries(nt_webchannel_tests PRIVATE Nt::WebChannelQuick)
+        nt_enable_automoc(nt_webchannel_tests)
+        add_test(NAME nt_webchannel_tests COMMAND nt_webchannel_tests)
+        nt_set_compile_options(nt_webchannel_tests)
+    endif()
+
+    # Nt CoAP: the wire format, and the client against a CoAP server written in the test, on 127.0.0.1.
+    if(TARGET NtCoap)
+        add_executable(nt_coap_tests tests/test_coap.cpp)
+        target_link_libraries(nt_coap_tests PRIVATE Nt::Coap)
+        target_include_directories(nt_coap_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/coap)
+        add_test(NAME nt_coap_tests COMMAND nt_coap_tests)
+        nt_set_compile_options(nt_coap_tests)
+    endif()
+
+    # Nt TaskTree: recipes, policies, loops, conditions, storages, the ready-made tasks and the runners.
+    if(TARGET NtTaskTree)
+        add_executable(nt_tasktree_tests tests/test_tasktree.cpp)
+        target_link_libraries(nt_tasktree_tests PRIVATE Nt::TaskTree)
+        add_test(NAME nt_tasktree_tests COMMAND nt_tasktree_tests)
+        nt_set_compile_options(nt_tasktree_tests)
+        nt_enable_automoc(nt_tasktree_tests)
+    endif()
+
     # Nt FM: patches, the synthesiser rendered offline, the real-time command path and a fake output.
     add_executable(nt_fm_tests tests/test_fm.cpp)
     target_include_directories(nt_fm_tests PRIVATE src/fm)
@@ -4506,6 +4817,14 @@ nt_set_compile_options(nt_glassstyle_tests)
         nt_set_compile_options(nt_quicktest_tests)
     endif()
 
+    # Nt Quick Widgets: a document in a QQuickWidget, painted and given clicks and keys.
+    if(TARGET NtQuickWidgets)
+        add_executable(nt_quickwidgets_tests tests/test_quickwidgets.cpp)
+        target_link_libraries(nt_quickwidgets_tests PRIVATE Nt::QuickWidgets)
+        add_test(NAME nt_quickwidgets_tests COMMAND nt_quickwidgets_tests)
+        nt_set_compile_options(nt_quickwidgets_tests)
+    endif()
+
     # Qt Quick Controls, driven by mouse and keys on the offscreen platform.
     add_executable(nt_quick_controls_tests tests/test_quick_controls.cpp)
     target_link_libraries(nt_quick_controls_tests PRIVATE Nt::Quick)
@@ -4517,6 +4836,43 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_dialogs_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_dialogs_tests COMMAND nt_quick_dialogs_tests)
     nt_set_compile_options(nt_quick_dialogs_tests)
+
+    # QtQuick.Timeline: keyframes and TimelineAnimation.
+    add_executable(nt_quick_timeline_tests tests/test_quick_timeline.cpp)
+    target_link_libraries(nt_quick_timeline_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_timeline_tests COMMAND nt_quick_timeline_tests)
+    nt_set_compile_options(nt_quick_timeline_tests)
+
+    # QtQuick.Effects: MultiEffect and RectangularShadow, read back from the pixels they paint; Qt.vector2d().
+    add_executable(nt_quick_effects_tests tests/test_quick_effects.cpp)
+    target_link_libraries(nt_quick_effects_tests PRIVATE Nt::Quick)
+    target_include_directories(nt_quick_effects_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
+                                                              ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
+    add_test(NAME nt_quick_effects_tests COMMAND nt_quick_effects_tests)
+    nt_set_compile_options(nt_quick_effects_tests)
+
+    # QtGraphs, the 2D part: series, axes and themes, and the pixels that GraphsView paints.
+    add_executable(nt_quick_graphs_tests tests/test_quick_graphs.cpp)
+    target_link_libraries(nt_quick_graphs_tests PRIVATE Nt::Quick)
+    target_include_directories(nt_quick_graphs_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
+                                                             ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
+    add_test(NAME nt_quick_graphs_tests COMMAND nt_quick_graphs_tests)
+    nt_set_compile_options(nt_quick_graphs_tests)
+    if(TARGET NtLabsPlatform)
+        # Qt.labs.platform: menus, groups, the tray icon and the dialogs, shown by Nt Widgets.
+        add_executable(nt_labs_platform_tests tests/test_labs_platform.cpp)
+        target_link_libraries(nt_labs_platform_tests PRIVATE Nt::LabsPlatform)
+        target_include_directories(nt_labs_platform_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/labsplatform
+                                                                  ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
+        add_test(NAME nt_labs_platform_tests COMMAND nt_labs_platform_tests)
+        nt_set_compile_options(nt_labs_platform_tests)
+    endif()
+    add_executable(nt_quick_particles_tests tests/test_quick_particles.cpp)
+    target_link_libraries(nt_quick_particles_tests PRIVATE Nt::Quick)
+    target_include_directories(nt_quick_particles_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
+                                                              ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
+    add_test(NAME nt_quick_particles_tests COMMAND nt_quick_particles_tests)
+    nt_set_compile_options(nt_quick_particles_tests)
 
     add_executable(nt_quick_controls2_tests tests/test_quick_controls2.cpp)
     target_link_libraries(nt_quick_controls2_tests PRIVATE Nt::Quick)

@@ -322,18 +322,18 @@ if(TARGET ntbinarycreator AND TARGET ntinstallerbase)
     # in none of them is under Additional Libraries. Each tool goes with the library it serves and is not shown.
     set(_nt_kinds Essentials Tools Graphics Icons Connectivity Multimedia Location Embedded Simulation Installer Additional)
     set(_nt_kind_Essentials_name "Essentials")
-    set(_nt_kind_Essentials Core Gui Widgets Network Concurrent Sql Xml StateMachine Scxml UiTools Test QuickTest)
+    set(_nt_kind_Essentials Core Gui Widgets Network Concurrent TaskTree Sql Xml StateMachine Scxml UiTools Test QuickTest)
     # The programs with a window or a workflow of their own: Nt Designer (shown by its library, NtDesigner),
     # Nt Linguist, which has no library: ntlupdate stands for it, and the other two tools go with it; its window,
     # ntlinguist, is shown beside it; the TSN Planner, nttsnplanner; and the Markdown Viewer, ntmarkdown.
     set(_nt_kind_Tools_name "Tools")
     set(_nt_kind_Tools Designer Tool_ntlupdate Tool_ntlinguist Tool_nttsnplanner Tool_ntmarkdown)
     set(_nt_kind_Graphics_name "Graphics and Charts")
-    set(_nt_kind_Graphics Svg SvgWidgets Pdf PdfWidgets OpenGL OpenGLWidgets Charts PrintSupport Qml Quick Quick3D Gltf Barcode)
+    set(_nt_kind_Graphics Svg SvgWidgets Pdf PdfWidgets OpenGL OpenGLWidgets Charts PrintSupport Qml Quick QuickWidgets LabsPlatform Quick3D Gltf Barcode)
     set(_nt_kind_Icons_name "Icons")
     set(_nt_kind_Icons Icons Flags MaterialSymbols BrandIcons FontAwesome IconPacks)
     set(_nt_kind_Connectivity_name "Connectivity")
-    set(_nt_kind_Connectivity DBus HttpServer WebSockets Mqtt Protobuf ProtobufWellKnownTypes Grpc RemoteObjects SerialPort SerialBus Cast)
+    set(_nt_kind_Connectivity DBus HttpServer WebSockets NetworkAuth WebChannel WebChannelQuick Coap Mqtt Protobuf ProtobufWellKnownTypes Grpc RemoteObjects SerialPort SerialBus Cast)
     set(_nt_kind_Multimedia_name "Multimedia")
     set(_nt_kind_Multimedia Multimedia MultimediaWidgets TextToSpeech FM FMQml Gamepad)
     set(_nt_kind_Location_name "Location and Sensors")

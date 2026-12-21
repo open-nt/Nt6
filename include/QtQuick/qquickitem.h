@@ -14,6 +14,7 @@
 
 class QQuickWindow;
 class QQuickAnchors;
+class QQuickItemLayer;
 class QQuickAnchorLine;
 class QQuickState;
 class QQuickTransition;
@@ -43,6 +44,7 @@ class QQuickItem : public QObject, public QQmlParserStatus {
     Q_PROPERTY(QString state READ state WRITE setState NOTIFY stateChanged)
     Q_PROPERTY(QRectF childrenRect READ childrenRect NOTIFY childrenRectChanged)
     Q_PROPERTY(QQuickAnchors *anchors READ anchors CONSTANT)
+    Q_PROPERTY(QQuickItemLayer *layer READ layer CONSTANT)
     Q_PROPERTY(QQuickAnchorLine left READ left CONSTANT)
     Q_PROPERTY(QQuickAnchorLine right READ right CONSTANT)
     Q_PROPERTY(QQuickAnchorLine horizontalCenter READ horizontalCenter CONSTANT)
@@ -256,6 +258,7 @@ public:
     QQmlListProperty<QQuickTransition> transitions();
 
     QQuickAnchors *anchors() const;
+    QQuickItemLayer *layer() const;
     QQuickAnchorLine left() const;
     QQuickAnchorLine right() const;
     QQuickAnchorLine horizontalCenter() const;

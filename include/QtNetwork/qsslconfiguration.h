@@ -54,11 +54,17 @@ public:
     static QList<QSslCertificate> systemCaCertificates();
     static void setDefaultConfiguration(const QSslConfiguration &configuration);
 
+    bool dtlsCookieVerificationEnabled() const;
+    void setDtlsCookieVerificationEnabled(bool enable);
+    static QSslConfiguration defaultDtlsConfiguration();
+    static void setDefaultDtlsConfiguration(const QSslConfiguration &configuration);
+
     friend bool operator==(const QSslConfiguration &a, const QSslConfiguration &b);
     friend bool operator!=(const QSslConfiguration &a, const QSslConfiguration &b) { return !(a == b); }
 
 private:
     friend class QSslSocket;
+    friend class QDtls;
 
     QSsl::SslProtocol m_protocol = QSsl::SecureProtocols;
     QSslSocket::PeerVerifyMode m_verifyMode = QSslSocket::AutoVerifyPeer;
@@ -75,4 +81,5 @@ private:
     QList<QSslCertificate> m_peerChain;
     QSslCipher m_cipher;
     QSsl::SslProtocol m_sessionProtocol = QSsl::UnknownProtocol;
+    bool m_dtlsCookies = true;
 };

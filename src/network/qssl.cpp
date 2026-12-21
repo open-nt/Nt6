@@ -49,6 +49,7 @@ QByteArray readDevice(QIODevice *device) { return device ? device->readAll() : Q
 
 QMutex g_defaultLock;
 QSslConfiguration *g_default = nullptr;
+QSslConfiguration *g_defaultDtls = nullptr; // set by setDefaultDtlsConfiguration()
 
 } // namespace
 
@@ -105,7 +106,8 @@ QSslConfiguration *g_default = nullptr;
 /*!
     \enum QSsl::SslProtocol
 
-    Selects TLS versions.
+    Selects TLS and DTLS versions. QSslSocket takes the TLS values and QDtls the DTLS ones; SecureProtocols
+    and AnyProtocol mean DTLS 1.2 or newer for QDtls.
 
     \value TlsV1_2 TLS 1.2 only.
     \value AnyProtocol Every supported version.
@@ -113,6 +115,9 @@ QSslConfiguration *g_default = nullptr;
     \value TlsV1_2OrLater TLS 1.2 or newer.
     \value TlsV1_3 TLS 1.3 only.
     \value TlsV1_3OrLater TLS 1.3 or newer.
+    \value DtlsV1_2 DTLS 1.2 only, for QDtls.
+    \value DtlsV1_2OrLater DTLS 1.2 or newer, for QDtls, which offers DTLS 1.2 only so far. The default of
+        QSslConfiguration::defaultDtlsConfiguration().
     \value UnknownProtocol The version is not known.
 */
 
@@ -705,7 +710,7 @@ QSsl::SslProtocol QSslCipher::protocol() const { return m_protocol; }
     backend option that OpenSSL does not accept makes the handshake fail,
     where Qt warns and goes on. The elliptic curves are set as the backend
     option \c Groups; \c setEllipticCurves() is absent, as are session
-    tickets, OCSP, Diffie-Hellman parameters and DTLS settings. With Mbed TLS,
+    tickets, OCSP and Diffie-Hellman parameters. Of the DTLS settings there is cookie verification. With Mbed TLS,
     on Zephyr, no backend option is accepted, and the system's certificate
     authorities are not used.
     \enddifferences
@@ -1063,10 +1068,60 @@ void QSslConfiguration::setDefaultConfiguration(const QSslConfiguration &configu
     *g_default = configuration;
 }
 
+/*!
+    \since 5.12
+    Returns \c true if a server-side QDtls asks a client that has not proved its address for a cookie before it
+    starts the handshake. This is the default.
+
+    \sa setDtlsCookieVerificationEnabled(), QDtlsClientVerifier
+*/
+bool QSslConfiguration::dtlsCookieVerificationEnabled() const { return m_dtlsCookies; }
+
+/*!
+    \since 5.12
+    Sets whether a server-side QDtls verifies the address of a client with a cookie to \a enable.
+
+    \sa dtlsCookieVerificationEnabled()
+*/
+void QSslConfiguration::setDtlsCookieVerificationEnabled(bool enable) { m_dtlsCookies = enable; }
+
+namespace {
+QSslConfiguration initialDtlsConfiguration() {
+    QSslConfiguration c;
+    c.setProtocol(QSsl::DtlsV1_2OrLater);
+    return c;
+}
+} // namespace
+
+/*!
+    \since 5.12
+    Returns the configuration that new QDtls objects start with. Unless setDefaultDtlsConfiguration() changed it, it
+    has the protocol QSsl::DtlsV1_2OrLater, cookie verification on and the other settings of QSslConfiguration().
+
+    \sa setDefaultDtlsConfiguration(), defaultConfiguration()
+*/
+QSslConfiguration QSslConfiguration::defaultDtlsConfiguration() {
+    QMutexLocker lock(&g_defaultLock);
+    return g_defaultDtls ? *g_defaultDtls : initialDtlsConfiguration();
+}
+
+/*!
+    \since 5.12
+    Sets the configuration that new QDtls objects start with to \a configuration.
+
+    \sa defaultDtlsConfiguration()
+*/
+void QSslConfiguration::setDefaultDtlsConfiguration(const QSslConfiguration &configuration) {
+    QMutexLocker lock(&g_defaultLock);
+    if (!g_defaultDtls)
+        g_defaultDtls = new QSslConfiguration;
+    *g_defaultDtls = configuration;
+}
+
 // Compares the settings, not the state of a finished session.
 bool operator==(const QSslConfiguration &a, const QSslConfiguration &b) {
     return a.m_protocol == b.m_protocol && a.m_verifyMode == b.m_verifyMode && a.m_verifyDepth == b.m_verifyDepth &&
            a.m_localChain == b.m_localChain && a.m_key == b.m_key && a.m_caCertificates == b.m_caCertificates &&
            a.m_useSystemCas == b.m_useSystemCas && a.m_alpn == b.m_alpn && a.m_ciphersSet == b.m_ciphersSet &&
-           a.m_ciphers == b.m_ciphers && a.m_backend == b.m_backend;
+           a.m_ciphers == b.m_ciphers && a.m_backend == b.m_backend && a.m_dtlsCookies == b.m_dtlsCookies;
 }

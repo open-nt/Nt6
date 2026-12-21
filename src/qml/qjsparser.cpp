@@ -1847,7 +1847,23 @@ QmlBinding *Parser::qmlBindingValue(const QString &name, int line) {
         QStringLiteral("if"),     QStringLiteral("for"),   QStringLiteral("while"), QStringLiteral("do"),
         QStringLiteral("switch"), QStringLiteral("try"),   QStringLiteral("throw"), QStringLiteral("var"),
         QStringLiteral("const"),  QStringLiteral("return")};
+    // "{" opens a block, unless a string and a colon follow it: then it is an object literal, as in
+    // "to: { \"next\": 1 }".
+    bool objectLiteral = false;
     if (isPunct("{")) {
+        const Lexer::State s = m_lexer.state();
+        const Token save = m_tok;
+        const Token prev = m_prev;
+        advance();
+        if (m_tok.type == Token::String) {
+            advance();
+            objectLiteral = isPunct(":");
+        }
+        m_lexer.restore(s);
+        m_tok = save;
+        m_prev = prev;
+    }
+    if (isPunct("{") && !objectLiteral) {
         b->block = block();
         f->body = b->block;
     } else if (m_tok.type == Token::Identifier && !m_tok.escaped && statementWords.contains(m_tok.text)) {

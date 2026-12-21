@@ -194,18 +194,29 @@
     \header \li Attached property \li Meaning
     \row \li \c Layout.minimumWidth, \c minimumHeight, \c preferredWidth, \c preferredHeight,
              \c maximumWidth, \c maximumHeight
-         \li the sizes the layout keeps the item within; a preferred size of -1 uses the implicit size
+         \li the sizes the layout keeps the item within; a preferred size of -1 uses the implicit size, and a layout
+             inside a layout takes the limits that it does not set from its items
     \row \li \c Layout.fillWidth, \c Layout.fillHeight
-         \li the item grows to share the room that is left, by its stretch factor
+         \li the item grows to share the room that is left; layouts inside a layout do so without being told
     \row \li \c Layout.alignment
-         \li where an item that does not fill its cell sits in it
+         \li where an item that does not fill its cell sits in it: at the left and centered vertically unless set,
+             and mirrored when \c layoutDirection is \c Qt.RightToLeft
     \row \li \c Layout.margins, \c leftMargin, \c topMargin, \c rightMargin, \c bottomMargin
          \li room kept around the item inside its cell
     \row \li \c Layout.row, \c column, \c rowSpan, \c columnSpan
          \li the cells of an item in a \c GridLayout
     \row \li \c Layout.horizontalStretchFactor, \c verticalStretchFactor
-         \li how filling items share the room that is left
+         \li how filling items share the room that is left. Without factors they grow in proportion to their
+             preferred sizes; with them, only the items that have a factor grow, until they reach their maximum sizes
     \endtable
+
+    A layout inside a layout grows only as far as its items can. A \c RowLayout of buttons in a \c ColumnLayout
+    keeps the height of the buttons, and leaves the rest to an item that sets \c Layout.fillHeight. If no item can
+    take the room that is left, the cells take it, and the items keep their sizes and are aligned in their cells.
+
+    Sizes follow Qt Quick Layouts to the pixel in most layouts. They can differ by some pixels where stretch factors
+    differ among three or more cells, and the implicit size of a layout with \c uniformCellSizes is always that of
+    its largest cell times their number.
 
     A \c StackLayout shows only the child at \c currentIndex, sized to the layout. Layouts lay out at once
     while they are outside a window, and before the next frame inside one.

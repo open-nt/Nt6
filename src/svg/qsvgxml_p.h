@@ -12,7 +12,7 @@
 namespace QtSvgPrivate {
 
 struct XmlElement {
-    // The name without the prefix "svg:". Character data is a child with the name "#text".
+    // The name without the prefix "svg:" or one that xmlns:prefix binds to the SVG namespace. Character data is a child with the name "#text".
     std::string name;
     std::string text;
     // The names lose the prefix "xlink:", so that both spellings of href are found.

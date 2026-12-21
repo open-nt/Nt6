@@ -1,7 +1,7 @@
 # Builds the CI image ghcr.io/open-nt/nt6: Ubuntu, AlmaLinux or Arch Linux with Nt 6 (development
 # files and tools), CMake, the C++ compiler, Ninja and Xvfb from packages.open-nt.org
-# (packaging/container/Dockerfile), for amd64 and arm64 (Arch Linux: amd64 only; AlmaLinux 10 has no
-# Xvfb, as Enterprise Linux 10 has no X server).
+# (packaging/container/Dockerfile), for amd64 and arm64 (Arch Linux and releases up to 6.0.4: amd64
+# only; AlmaLinux 10 has no Xvfb, as Enterprise Linux 10 has no X server).
 # Projects that build against Nt on GitHub's hosted runners then need no install step:
 #
 #   jobs:
@@ -69,6 +69,22 @@ jobs:
             arch) base=archlinux:latest; platforms=linux/amd64 ;;
             *) base=ubuntu:$OS ;;
           esac
+          # The first releases (up to 6.0.4) have amd64 packages only.
+          case "$OS" in
+            22.04) arm=$(curl -fsSL --retry 3 https://packages.open-nt.org/dists/jammy/main/binary-arm64/Packages) ;;
+            24.04) arm=$(curl -fsSL --retry 3 https://packages.open-nt.org/dists/noble/main/binary-arm64/Packages) ;;
+            26.04) arm=$(curl -fsSL --retry 3 https://packages.open-nt.org/dists/resolute/main/binary-arm64/Packages) ;;
+            alma*) arm=$(curl -fsSL --retry 3 "https://packages.open-nt.org/rpm/el${OS#alma}/aarch64/") ;;
+            *) arm= ;;
+          esac
+          case "$OS" in
+            alma*) has_arm=$(printf '%s\n' "$arm" | grep -c "nt6-devel-$ver-" || true) ;;
+            *) has_arm=$(printf '%s\n' "$arm" | grep -c "^Version: $ver-" || true) ;;
+          esac
+          if [ "$platforms" != linux/amd64 ] && [ "$has_arm" = 0 ]; then
+            echo "Nt $ver has no arm64 packages for $OS: building linux/amd64 only"
+            platforms=linux/amd64
+          fi
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
           # The newest final release whose version starts with $1 (6.2., 6., or nothing).
           newest() {

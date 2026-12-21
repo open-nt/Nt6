@@ -114,6 +114,32 @@ static void testTransformFuzzy() {
     CHECK(!real.isAffine() && real.type() == QTransform::TxProject);
 }
 
+// Text drawn under a transform that is a translation up to rounding looks the same as under the translation alone.
+static void testTextUnderRoundTripRotation() {
+    QImage a(100, 40, QImage::Format_ARGB32_Premultiplied), b = a;
+    a.fill(0);
+    b.fill(0);
+    {
+        QPainter p(&a);
+        p.setPen(Qt::white);
+        p.translate(10.3, 5.7);
+        p.drawText(QRectF(0, 0, 80, 30), Qt::AlignCenter, QStringLiteral("30"));
+    }
+    {
+        QPainter p(&b);
+        p.setPen(Qt::white);
+        p.translate(10.3, 5.7);
+        p.rotate(-70);
+        p.rotate(70);
+        p.drawText(QRectF(0, 0, 80, 30), Qt::AlignCenter, QStringLiteral("30"));
+    }
+    int differing = 0;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x)
+            differing += a.pixel(x, y) != b.pixel(x, y);
+    CHECK(differing == 0);
+}
+
 static void testPaths() {
     QPainterPath rect;
     rect.addRect(10, 10, 20, 10);
@@ -1031,6 +1057,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     testTransform();
     testTransformFuzzy();
+    testTextUnderRoundTripRotation();
     testPaths();
     testStroker();
     testPathSetOperations();

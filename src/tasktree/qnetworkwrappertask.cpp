@@ -83,7 +83,9 @@ void QNetworkReplyWrapper::start() {
         return;
     }
     connect(m_reply.data(), &QNetworkReply::downloadProgress, this, &QNetworkReplyWrapper::downloadProgress);
+#ifndef QT_NO_SSL
     connect(m_reply.data(), &QNetworkReply::sslErrors, this, &QNetworkReplyWrapper::sslErrors);
+#endif
     connect(m_reply.data(), &QNetworkReply::finished, this, [this] {
         QNetworkReply *reply = m_reply;
         reply->disconnect(this);

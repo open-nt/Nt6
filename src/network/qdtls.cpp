@@ -127,9 +127,12 @@ QByteArray transportId(const QHostAddress &address, quint16 port) {
 }
 
 QByteArray defaultSecret() {
+    // From the generator of the TLS library, which works wherever the handshake does: a Zephyr board can have
+    // Mbed TLS's random numbers and no entropy driver for QRandomGenerator::system().
     static const QByteArray secret = [] {
         quint32 words[4];
-        QRandomGenerator::system()->fillRange(words);
+        if (!Tls::randomBytes(words, sizeof words))
+            QRandomGenerator::system()->fillRange(words);
         return QByteArray(reinterpret_cast<const char *>(words), sizeof words);
     }();
     return secret;
@@ -364,7 +367,9 @@ struct QDtls::Private {
 
     \differences
     Only certificates are supported: there is no \c pskRequired() signal and no pre-shared keys. Only DTLS 1.2 is
-    supported, with OpenSSL, so QSsl::DtlsV1_2OrLater gives DTLS 1.2 also with OpenSSL 4, which has DTLS 1.3; Nt on Zephyr, whose TLS is Mbed TLS, has no QDtls yet. mtuHint() is the largest
+    supported, so QSsl::DtlsV1_2OrLater gives DTLS 1.2 also with OpenSSL 4, which has DTLS 1.3. On Zephyr QDtls runs on
+    Mbed TLS (\c CONFIG_NT_DTLS), whose client also takes a second HelloVerifyRequest, as from a server-side QDtls
+    whose cookie secret differs from the verifier's, where OpenSSL's client stops. mtuHint() is the largest
     datagram that the handshake writes, and \c 0 stands for 1200 bytes. Datagrams are sent with
     QUdpSocket::writeDatagram() to the address of setPeer() also when the socket is connected. dtlsConfiguration()
     has the peer's certificates, cipher and protocol once the handshake has finished.

@@ -4,7 +4,8 @@
 # and builds the widgets demo (tests/zephyr/gui_demo) for the i.MX RT1170 evaluation kit with NXP's MIPI panel, which
 # no runner can show. It does the same for Nt Quick Ultralite, the Qt for MCUs API (tests/qul/zephyr), whose QML the
 # ntqmltocpp of a host build compiles: it runs on the same emulated board and display, and is touched there, and it is
-# built for the MIMXRT1170-EVKB with the panel.
+# built for the MIMXRT1170-EVKB with the panel. The DTLS test (tests/zephyr/dtls) runs QDtls on Mbed TLS between a
+# server and a client over the loopback interface of an emulated Cortex-M3 board, and is built for the i.MX RT1170 EVK.
 name: Zephyr
 
 on:
@@ -23,7 +24,7 @@ env:
 
 jobs:
   zephyr:
-    name: ${{ matrix.qul && 'Quick Ultralite' || 'GUI' }} on Zephyr (${{ matrix.name }})
+    name: ${{ matrix.qul && 'Quick Ultralite' || matrix.dtls && 'DTLS' || 'GUI' }} on Zephyr (${{ matrix.name }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -58,6 +59,18 @@ jobs:
             run: false
             qul: true
             artifact: nt-qul-mimxrt1170-evkb
+          - name: QEMU mps2/an385
+            board: mps2/an385
+            app: tests/zephyr/dtls
+            args: ""
+            run: true
+            dtls: true
+          - name: i.MX RT1170 EVK
+            board: mimxrt1170_evk/mimxrt1176/cm7
+            app: tests/zephyr/dtls
+            args: ""
+            run: false
+            dtls: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -86,15 +99,15 @@ jobs:
           path: |
             zephyrproject
             zephyr-sdk-${{ env.ZEPHYR_SDK_VERSION }}
-          key: zephyr-${{ env.ZEPHYR_VERSION }}-sdk-${{ env.ZEPHYR_SDK_VERSION }}-arm-1
+          key: zephyr-${{ env.ZEPHYR_VERSION }}-sdk-${{ env.ZEPHYR_SDK_VERSION }}-arm-2
 
       - name: Fetch Zephyr
         run: |
           if [ ! -d zephyrproject/.west ]; then
               west init -m https://github.com/zephyrproject-rtos/zephyr --mr "$ZEPHYR_VERSION" zephyrproject
-              # Only the modules that the two boards need.
+              # Only the modules that the boards need; Mbed TLS 4 takes its cryptography from tf-psa-crypto.
               # west config writes the workspace's own settings, so it has to run inside the workspace.
-              (cd zephyrproject && west config manifest.project-filter -- '-.*,+cmsis,+cmsis_6,+hal_nxp,+littlefs,+mbedtls,+picolibc' && \
+              (cd zephyrproject && west config manifest.project-filter -- '-.*,+cmsis,+cmsis_6,+hal_nxp,+littlefs,+mbedtls,+picolibc,+tf-psa-crypto' && \
                   west update --narrow -o=--depth=1)
           fi
           pip install -r zephyrproject/zephyr/scripts/requirements-base.txt
@@ -119,8 +132,12 @@ jobs:
               "$GITHUB_WORKSPACE/nt/${{ matrix.app }}" -- ${NT_QMLTOCPP_ARGS:-}
 
       - name: Run in QEMU
-        if: matrix.run
+        if: matrix.run && !matrix.dtls
         run: nt/tests/zephyr/gui/run.sh build 300 "${{ matrix.verdict || 'Nt GUI on Zephyr' }}"
+
+      - name: Run the DTLS test in QEMU
+        if: matrix.run && matrix.dtls
+        run: nt/tests/zephyr/dtls/run.sh build 300
 
       - name: Keep the program for the kit
         if: matrix.artifact

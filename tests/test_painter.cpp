@@ -86,6 +86,34 @@ static void testTransform() {
     CHECK(nearPoint(QPointF(1, 2) * QTransform::fromTranslate(1, 1), QPointF(2, 3)));
 }
 
+// type() and the is...() functions compare with a tolerance (1e-12), as Qt does.
+static void testTransformFuzzy() {
+    QTransform t;
+    t.translate(100.3, 50.7);
+    t.rotate(-70);
+    t.translate(20, 10);
+    t.translate(-5, -5);
+    t.rotate(70);
+    CHECK(t.type() <= QTransform::TxTranslate && !t.isScaling() && !t.isRotating() && t.isTranslating());
+    QTransform r;
+    r.rotate(33);
+    r.rotate(-33);
+    CHECK(r.isIdentity() && r.type() == QTransform::TxNone && r.isAffine());
+    QTransform tiny;
+    tiny.scale(1.0 + 1e-14, 1.0 - 1e-14);
+    CHECK(tiny.type() == QTransform::TxNone);
+    QTransform scaled;
+    scaled.scale(1.000001, 1.0);
+    CHECK(scaled.type() == QTransform::TxScale);
+    QTransform rotated;
+    rotated.rotate(0.001);
+    CHECK(rotated.type() == QTransform::TxRotate);
+    QTransform proj(1, 0, 1e-14, 0, 1, 1e-14, 0, 0, 1);
+    CHECK(proj.isAffine());
+    QTransform real(1, 0, 0.01, 0, 1, 0, 0, 0, 1);
+    CHECK(!real.isAffine() && real.type() == QTransform::TxProject);
+}
+
 static void testPaths() {
     QPainterPath rect;
     rect.addRect(10, 10, 20, 10);
@@ -1002,6 +1030,7 @@ static void testClipPathsAtRatio() {
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     testTransform();
+    testTransformFuzzy();
     testPaths();
     testStroker();
     testPathSetOperations();

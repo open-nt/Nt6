@@ -9,6 +9,7 @@
 #include <QtCore/qdatetime.h>
 #include <QtCore/qitemselectionmodel.h>
 #include <QtQml/qjsengine.h>
+#include <QtQml/qqmllist.h>
 #include <QtCore/qline.h>
 #include <QtCore/qmetaobject.h>
 #include <QtCore/qobject.h>
@@ -485,6 +486,24 @@ Value Runtime::fromVariant(const QVariant &variant) {
         Values items;
         for (const QModelIndex &index : variant.value<QModelIndexList>())
             items.push_back(fromVariant(QVariant::fromValue(index)));
+        return Value::object(newArray(items));
+    }
+    if (type == QMetaType::fromType<QList<QUrl>>()) {
+        Values items;
+        for (const QUrl &url : variant.value<QList<QUrl>>())
+            items.push_back(Value::string(url.toString()));
+        return Value::object(newArray(items));
+    }
+    // A list property reads as an array of its objects, as it is when read.
+    if (type.name() && QByteArray(type.name()).startsWith("QQmlListProperty<")) {
+        const auto *list = static_cast<const QQmlListProperty<QObject> *>(variant.constData());
+        Values items;
+        if (list && list->count && list->at) {
+            auto *mutableList = const_cast<QQmlListProperty<QObject> *>(list); // NOLINT(*-const-cast)
+            const qsizetype count = list->count(mutableList);
+            for (qsizetype i = 0; i < count; ++i)
+                items.push_back(wrapQObject(list->at(mutableList, i)));
+        }
         return Value::object(newArray(items));
     }
     switch (type.id()) {

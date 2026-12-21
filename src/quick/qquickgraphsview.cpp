@@ -944,7 +944,8 @@ void QQuickGraphsView::attach(QQuickGraphsAbstractSeries *series) {
             Qt::UniqueConnection);
     connect(series, &QObject::destroyed, this, [this, series] {
         m_series.removeAll(series);
-        m_delegateItems.remove(series);
+        for (QQuickItem *item : m_delegateItems.take(series))
+            item->deleteLater();
         scheduleUpdate();
     });
     watchAxis(series->axisX());
@@ -1157,6 +1158,7 @@ QQuickItem *createDelegate(QQmlComponent *component, QQuickItem *parent) {
         delete object;
         return nullptr;
     }
+    item->setParent(parent); // the view owns it; a parent item alone does not
     item->setParentItem(parent);
     component->completeCreate();
     return item;

@@ -2815,6 +2815,32 @@ target_include_directories(NtConcurrent
 target_link_libraries(NtConcurrent PUBLIC NtCore)
 nt_set_compile_options(NtConcurrent)
 
+# Nt TaskTree: recipes of asynchronous tasks (processes, requests, thread functions, timeouts) and the trees that run
+# them.
+if(TARGET NtNetwork AND NOT NT_ZEPHYR)
+    add_library(NtTaskTree
+        src/tasktree/qbarriertask.cpp
+        src/tasktree/qconditional.cpp
+        src/tasktree/qnetworkwrappertask.cpp
+        src/tasktree/qprocesstask.cpp
+        src/tasktree/qtasktree.cpp
+        src/tasktree/qtasktreerunner.cpp
+        src/tasktree/qtcpsocketwrappertask.cpp
+        src/tasktree/qthreadfunctiontask.cpp
+    )
+    add_library(Nt::TaskTree ALIAS NtTaskTree)
+    add_library(Qt6::TaskTree ALIAS NtTaskTree)
+    target_include_directories(NtTaskTree
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtTaskTree>
+            $<INSTALL_INTERFACE:include/nt6/QtTaskTree>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/tasktree
+    )
+    target_link_libraries(NtTaskTree PUBLIC NtNetwork NtConcurrent)
+    nt_set_compile_options(NtTaskTree)
+endif()
+
 add_library(NtXml
     src/xml/qdom.cpp
     src/xml/qdom_p.cpp
@@ -2930,6 +2956,27 @@ if(TARGET NtQuick AND TARGET NtWidgets)
     )
     target_link_libraries(NtQuickWidgets PUBLIC NtQuick NtWidgets)
     nt_set_compile_options(NtQuickWidgets)
+endif()
+
+# Nt Labs Platform: the Qt.labs.platform QML module, menus, a system tray icon and dialogs shown by Nt Widgets.
+if(TARGET NtQuick AND TARGET NtWidgets)
+    add_library(NtLabsPlatform
+        src/labsplatform/qquicklabsplatformdialogs.cpp
+        src/labsplatform/qquicklabsplatformmenu.cpp
+    )
+    add_library(Nt::LabsPlatform ALIAS NtLabsPlatform)
+    add_library(Qt6::LabsPlatform ALIAS NtLabsPlatform)
+    target_include_directories(NtLabsPlatform
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/labsplatform
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtLabsPlatform PUBLIC NtQuick NtWidgets)
+    nt_set_compile_options(NtLabsPlatform)
+    # The module registers itself with every QML engine: keep the file that does it in a static link.
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtLabsPlatform INTERFACE "LINKER:--undefined=nt_labs_platform_qml_types")
+    endif()
 endif()
 
 endif() # NOT NT_ZEPHYR
@@ -3077,6 +3124,9 @@ endif()
 if(TARGET NtCoap)
     nt_moc_library(NtCoap include/QtCoap)
 endif()
+if(TARGET NtTaskTree)
+    nt_moc_library(NtTaskTree include/QtTaskTree)
+endif()
 if(TARGET NtWebChannelQuick)
     nt_moc_library(NtWebChannelQuick include/QtWebChannelQuick src/webchannelquick)
 endif()
@@ -3126,6 +3176,9 @@ if(TARGET NtQuick)
 endif()
 if(TARGET NtQuickWidgets)
     nt_moc_library(NtQuickWidgets include/QtQuickWidgets src/quickwidgets)
+endif()
+if(TARGET NtLabsPlatform)
+    nt_moc_library(NtLabsPlatform src/labsplatform)
 endif()
 if(TARGET NtQuickTest)
     nt_moc_library(NtQuickTest include/QtQuickTest src/quicktest)
@@ -4667,6 +4720,15 @@ nt_set_compile_options(nt_glassstyle_tests)
         nt_set_compile_options(nt_coap_tests)
     endif()
 
+    # Nt TaskTree: recipes, policies, loops, conditions, storages, the ready-made tasks and the runners.
+    if(TARGET NtTaskTree)
+        add_executable(nt_tasktree_tests tests/test_tasktree.cpp)
+        target_link_libraries(nt_tasktree_tests PRIVATE Nt::TaskTree)
+        add_test(NAME nt_tasktree_tests COMMAND nt_tasktree_tests)
+        nt_set_compile_options(nt_tasktree_tests)
+        nt_enable_automoc(nt_tasktree_tests)
+    endif()
+
     # Nt FM: patches, the synthesiser rendered offline, the real-time command path and a fake output.
     add_executable(nt_fm_tests tests/test_fm.cpp)
     target_include_directories(nt_fm_tests PRIVATE src/fm)
@@ -4746,6 +4808,15 @@ nt_set_compile_options(nt_glassstyle_tests)
                                                              ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
     add_test(NAME nt_quick_graphs_tests COMMAND nt_quick_graphs_tests)
     nt_set_compile_options(nt_quick_graphs_tests)
+    if(TARGET NtLabsPlatform)
+        # Qt.labs.platform: menus, groups, the tray icon and the dialogs, shown by Nt Widgets.
+        add_executable(nt_labs_platform_tests tests/test_labs_platform.cpp)
+        target_link_libraries(nt_labs_platform_tests PRIVATE Nt::LabsPlatform)
+        target_include_directories(nt_labs_platform_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/labsplatform
+                                                                  ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
+        add_test(NAME nt_labs_platform_tests COMMAND nt_labs_platform_tests)
+        nt_set_compile_options(nt_labs_platform_tests)
+    endif()
     add_executable(nt_quick_particles_tests tests/test_quick_particles.cpp)
     target_link_libraries(nt_quick_particles_tests PRIVATE Nt::Quick)
     target_include_directories(nt_quick_particles_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick

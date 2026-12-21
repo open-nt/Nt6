@@ -850,11 +850,11 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 
 | Qt module | Nt library | Done |
 |---|---|---|
-| Qt Labs Platform | Nt Labs Platform |  |
+| Qt Labs Platform | Nt Labs Platform | ✔ (`import Qt.labs.platform`: `Menu`, `MenuItem`, `MenuSeparator`, `MenuItemGroup`, `MenuBar`, `SystemTrayIcon`, the five dialogs and `StandardPaths`, shown by Nt Widgets as Qt does where the platform has no native ones; needs a QApplication. `MenuBar` is kept but not shown, as with Qt on a desktop without a global menu bar. Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html)) |
 | Qt Labs StyleKit | Nt Labs StyleKit |  |
 | Qt Location | Nt Location | ✔ (`QGeoServiceProvider` with a built-in OpenStreetMap provider (Nominatim and OSRM) and `registerServiceProvider()`, `QGeoCodingManager`, `QGeoRoutingManager` and their engines and replies, `QGeoRoute`, `QGeoRouteSegment`, `QGeoManeuver`, `QGeoRouteRequest`; no places, navigation or QML. Maps in Widgets applications with the Nt-only `QGeoMapWidget`. Guide: [Using Nt Location](https://open-nt.github.io/Nt6/nt-location.html)) |
 | Qt OpenAPI | Nt OpenAPI |  |
-| Qt TaskTree | Nt TaskTree |  |
+| Qt TaskTree | Nt TaskTree | ✔ (`QTaskTree` running recipes of a `Group` in the seven workflow policies, in sequence, in parallel or with a limit; `Storage`, setup and done handlers, `For`, `Forever`, `If`, `When`, the operators, `withTimeout()`, `withCancel()`, `withAccept()` and `withLog()`; tasks for processes, thread functions, network requests, TCP sockets, timeouts, barriers, signals and nested trees, `QCustomTask` for others, and the four runners. Guide: [Using Nt TaskTree](https://open-nt.github.io/Nt6/nt-tasktree.html)) |
 
 ### Deprecated add-ons
 

@@ -585,6 +585,76 @@
     \c LogValueAxis, \c CustomSeries, \c GraphTransition or animations of points, no shadows (\c shadowVisible
     is kept but not drawn), and the \c ColorStyle gradients of the theme are not drawn, as in 2D in Qt.
 
+    \section1 Labs Platform
+
+    \c{import Qt.labs.platform}, of Nt Labs Platform (\c Nt::LabsPlatform, also \c Qt6::LabsPlatform), gives
+    QML the menus, system tray icon and dialogs of the desktop. Qt shows those of the platform where it has
+    them and those of Qt Widgets where it does not; Nt always shows those of Nt Widgets (QMenu,
+    QSystemTrayIcon, QFileDialog, QColorDialog, QFontDialog and QMessageBox), so they take the widget style.
+    The application makes a QApplication, as Qt asks for this module:
+
+    \code
+    import QtQuick
+    import Qt.labs.platform
+
+    Item {
+        SystemTrayIcon {
+            visible: true
+            icon.name: "mail-unread"
+            tooltip: "Mail"
+            menu: Menu {
+                MenuItem { text: "Check now"; shortcut: "Ctrl+R"; onTriggered: mail.check() }
+                MenuSeparator {}
+                MenuItem { text: "Quit"; onTriggered: Qt.quit() }
+            }
+            onActivated: (reason) => { if (reason === SystemTrayIcon.Trigger) window.show() }
+        }
+        FileDialog {
+            id: open
+            nameFilters: ["Text files (*.txt *.md)", "All files (*)"]
+            onAccepted: editor.load(file)
+        }
+    }
+    \endcode
+
+    \table
+    \header \li Types \li Notes
+    \row \li \c Menu, \c MenuItem, \c MenuSeparator
+         \li \c title, \c items, submenus (a \c Menu in a \c Menu), \c enabled, \c visible, \c font, \c icon
+             (\c name from the icon theme, \c source, \c mask), \c minimumWidth, \c addItem(),
+             \c insertItem(), \c removeItem(), \c addMenu(), \c insertMenu(), \c removeMenu(), \c clear(),
+             \c open() at the mouse or at the top left corner of an item, \c close(), \c aboutToShow and
+             \c aboutToHide; items with \c text, \c shortcut (a key sequence or a standard key), \c checkable,
+             \c checked, \c toggle(), \c role, \c group, \c triggered and \c hovered
+    \row \li \c MenuItemGroup
+         \li \c items, \c exclusive, \c checkedItem, \c enabled and \c visible (which apply to the items),
+             \c addItem(), \c removeItem(), \c clear(), \c triggered(item) and \c hovered(item)
+    \row \li \c MenuBar
+         \li \c menus, \c window and the methods; kept, but not shown (see below)
+    \row \li \c SystemTrayIcon
+         \li \c visible, \c icon, \c tooltip, \c menu, \c available, \c supportsMessages, \c geometry,
+             \c show(), \c hide(), \c showMessage(), \c activated(reason) and \c messageClicked, through the
+             StatusNotifierItem of QSystemTrayIcon
+    \row \li \c FileDialog, \c FolderDialog, \c ColorDialog, \c FontDialog, \c MessageDialog
+         \li the \c Dialog base (\c title, \c visible, \c modality, \c parentWindow, \c result, \c open(),
+             \c close(), \c accept(), \c reject(), \c done(), \c accepted and \c rejected); \c file, \c files,
+             \c currentFile, \c folder, \c fileMode, \c nameFilters, \c selectedNameFilter (\c index, \c name,
+             \c extensions), \c defaultSuffix, the labels and \c options of the file dialogs; \c color and
+             \c currentColor; \c font and \c currentFont; \c text, \c informativeText, \c detailedText,
+             \c buttons, \c clicked(button) and a signal for each button (\c okClicked, \c yesClicked...).
+             A message button of the accept or yes role accepts (\c result \c Accepted), one of the reject or
+             no role rejects (\c Rejected), and the others only close, with the button as the \c result
+    \row \li \c StandardPaths
+         \li the singleton, with \c writableLocation(), \c standardLocations(), \c locate(), \c locateAll(),
+             \c findExecutable(), \c displayName() and \c setTestModeEnabled(), giving URLs
+    \endtable
+
+    A dialog opens without blocking. Without a QApplication the types keep their state but show nothing. A
+    \c MenuBar is shown nowhere: Qt shows it only where the platform has a menu bar of its own (macOS, or a
+    desktop with a global menu bar over D-Bus), and Nt has neither. \c Menu.type \c EditMenu does not add cut,
+    copy and paste. The dialogs and \c StandardPaths of this module are deprecated in Qt; QtQuick.Dialogs and
+    QtCore have their successors.
+
     \section1 Quick in Widgets
 
     QQuickWidget, of Nt Quick Widgets (\c Nt::QuickWidgets, also \c Qt6::QuickWidgets), shows a document among

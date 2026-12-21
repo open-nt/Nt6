@@ -24,6 +24,7 @@
 
 class QChildEvent;
 class QObject;
+class QRegularExpression;
 class QThread;
 using QObjectList = QList<QObject *>;
 
@@ -36,6 +37,9 @@ struct ObjectData;
 struct PointerData {
     std::atomic<QObject *> obj{nullptr};
 };
+
+// True if the object name of `o` matches `re` (a partial match is enough). Used by findChildren().
+bool objectNameMatches(const QObject *o, const QRegularExpression &re);
 
 struct Access {
     static ObjectData &d(const QObject *o);
@@ -204,6 +208,29 @@ public:
                 r.append(t);
             if (options.testFlag(Qt::FindChildrenRecursively))
                 r.append(c->findChildren<T>(name, options));
+        }
+        return r;
+    }
+    /*!
+        \overload
+        \since 5.0
+
+        Returns all children of this object that can be cast to \c T and whose object names match the regular
+        expression \a re (a partial match is enough, as with QRegularExpression::match()). \c T must be a pointer
+        type. Descendants are included if \a options contains \c Qt::FindChildrenRecursively (the default).
+
+        \sa findChild(), children()
+    */
+    template <typename T>
+    QList<T> findChildren(const QRegularExpression &re, Qt::FindChildOptions options = Qt::FindChildrenRecursively) const {
+        QList<T> r;
+        for (QObject *c : children()) {
+            if (!c)
+                continue;
+            if (T t = dynamic_cast<T>(c); t && QtPrivate::objectNameMatches(c, re))
+                r.append(t);
+            if (options.testFlag(Qt::FindChildrenRecursively))
+                r.append(c->findChildren<T>(re, options));
         }
         return r;
     }

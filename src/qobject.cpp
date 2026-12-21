@@ -300,6 +300,7 @@
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdebug.h>
+#include <QtCore/qregularexpression.h>
 
 #include <algorithm>
 
@@ -385,6 +386,8 @@ std::mutex &signalSlotLock() {
 } // namespace
 
 namespace QtPrivate {
+bool objectNameMatches(const QObject *o, const QRegularExpression &re) { return re.match(o->objectName()).hasMatch(); }
+
 ObjectData &Access::d(const QObject *o) { return *o->d_ptr; }
 
 std::shared_ptr<PointerData> Access::guard(const QObject *o) {

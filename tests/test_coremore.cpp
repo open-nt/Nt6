@@ -934,6 +934,31 @@ static void testQDirFromString(const QString &path) {
     CHECK(QFileInfo(path, "x").filePath() == QFileInfo(QDir(path), "x").filePath());
 }
 
+static void testFindChildrenByRegularExpression() {
+    QObject root;
+    auto make = [](const char *name, QObject *parent) {
+        auto *o = new QObject(parent);
+        o->setObjectName(QString::fromLatin1(name));
+        return o;
+    };
+    QObject *a1 = make("item-1", &root);
+    QObject *b = make("other", &root);
+    QObject *a2 = make("item-2", b);
+    make("", &root);
+
+    const QList<QObject *> all = root.findChildren<QObject *>(QRegularExpression("^item-\\d$"));
+    CHECK(all.size() == 2 && all.contains(a1) && all.contains(a2));
+    const QList<QObject *> direct =
+        root.findChildren<QObject *>(QRegularExpression("item"), Qt::FindDirectChildrenOnly);
+    CHECK(direct == QList<QObject *>({a1}));
+    CHECK(root.findChildren<QObject *>(QRegularExpression("nothing")).isEmpty());
+    // A partial match is enough; an empty pattern matches every name, including empty ones.
+    CHECK(root.findChildren<QObject *>(QRegularExpression("ther")) == QList<QObject *>({b}));
+    CHECK(root.findChildren<QObject *>(QRegularExpression()).size() == 4);
+    // The type filter still applies.
+    CHECK(root.findChildren<QTimer *>(QRegularExpression("item")).isEmpty());
+}
+
 int main(int argc, char **argv) {
     CHECK(QCoreApplication::startingUp() && !QCoreApplication::instanceExists() && !QCoreApplication::closingDown());
     {
@@ -954,6 +979,7 @@ int main(int argc, char **argv) {
         testSmallAdditions();
         testShowMessageAndExit();
         testQDirFromString(dir.path());
+        testFindChildrenByRegularExpression();
     }
     CHECK(QCoreApplication::closingDown() && !QCoreApplication::instanceExists() && !QCoreApplication::startingUp());
 

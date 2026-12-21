@@ -13,6 +13,7 @@
 #include <QtGui/qevent.h>
 #include <QtGui/qfont.h>
 #include <QtGui/qfontdatabase.h>
+#include <QtGui/qfontinfo.h>
 #include <QtGui/qfontmetrics.h>
 #include <QtGui/qimage.h>
 #include <QtGui/qaction.h>
@@ -66,6 +67,7 @@ class TestGuiAdditions : public QObject {
     Q_OBJECT
 private slots:
     void imageIsGrayscale();
+    void fontInfoFixedPitchIsTheMatchedFace();
     void windowFlagsScreenStacking();
     void offscreenConfigFile();
     void letterAndWordSpacing();
@@ -935,6 +937,28 @@ void TestGuiAdditions::imageIsGrayscale() {
     QVERIFY(!argb.isGrayscale());
     QVERIFY(!argb.convertToFormat(QImage::Format_RGBA8888).isGrayscale());
     QVERIFY(argb.convertToFormat(QImage::Format_Grayscale8).isGrayscale());
+}
+
+void TestGuiAdditions::fontInfoFixedPitchIsTheMatchedFace() {
+    QString mono;
+    QString proportional;
+    const QStringList families = QFontDatabase::families();
+    for (const QString &family : families) {
+        const QFontInfo info{QFont(family)};
+        if (info.family() != family)
+            continue;
+        if (mono.isEmpty() && QFontDatabase::isFixedPitch(family))
+            mono = family;
+        if (proportional.isEmpty() && !QFontDatabase::isFixedPitch(family))
+            proportional = family;
+    }
+    if (mono.isEmpty() || proportional.isEmpty())
+        QSKIP("needs a fixed pitch and a proportional font family");
+    // The QFont asks for nothing about the pitch: the matched face decides.
+    QFont monoFont(mono);
+    QVERIFY(!monoFont.fixedPitch());
+    QVERIFY(QFontInfo(monoFont).fixedPitch());
+    QVERIFY(!QFontInfo(QFont(proportional)).fixedPitch());
 }
 
 QTEST_MAIN(TestGuiAdditions)

@@ -172,11 +172,18 @@ qreal QFontInfo::pointSizeF() const { return QFontEngine::pixelSizeOf(m_font) * 
 */
 
 /*!
-    \fn bool QFontInfo::fixedPitch() const
     \since 6.0
 
-    Returns \c true if the font has a fixed pitch.
+    Returns \c true if the font that is drawn has a fixed pitch, that is, every glyph of the font file the font matched
+    has the same advance. This is a property of the matched font, not of the QFont, which can ask for a fixed pitch
+    and be given a proportional font, or the other way round. Without FreeType, returns the fixed pitch that the
+    QFont asks for.
 */
+bool QFontInfo::fixedPitch() const {
+    if (const std::shared_ptr<QFontEngine> engine = QFontEngine::create(m_font))
+        return engine->isFixedPitch();
+    return m_font.fixedPitch();
+}
 
 /*!
     \fn QFont::StyleHint QFontInfo::styleHint() const

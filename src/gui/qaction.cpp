@@ -602,6 +602,16 @@ void QAction::setActionGroup(QActionGroup *group) {
 */
 
 /*!
+    \fn template <typename T> void QAction::setMenu(T *menu)
+    \overload
+
+    Sets the menu of the action to \a menu, a pointer to a menu type such as \c{QMenu *}, as in
+    \c{action->setMenu(menu)}.
+
+    \sa menu()
+*/
+
+/*!
     Sets the menu of the action to \a menu, a QMenu. A menu bar and a menu show the action as a submenu. The action does not
     own the menu.
 

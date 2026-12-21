@@ -997,6 +997,25 @@ endif()
 nt_set_compile_options(NtMqtt)
 endif() # NOT NT_ZEPHYR OR CONFIG_NT_MQTT
 
+# Nt ZeroConf (the API of the QtZeroConf library): finds and publishes services on the local network with DNS-SD. The
+# Avahi daemon does the work, over D-Bus, so it is built for Linux only.
+if(NOT NT_ZEPHYR AND NOT NT_ANDROID AND NOT WIN32 AND NOT NT_WASM AND NOT NT_MACOS)
+add_library(NtZeroConf
+    src/zeroconf/qzeroconf.cpp
+    src/zeroconf/qzeroconf_avahi.cpp)
+add_library(Nt::ZeroConf ALIAS NtZeroConf)
+target_include_directories(NtZeroConf
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtZeroConf>
+        $<INSTALL_INTERFACE:include/nt6/QtZeroConf>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/zeroconf
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtZeroConf PUBLIC NtNetwork PRIVATE NtDBus)
+nt_set_compile_options(NtZeroConf)
+endif()
+
 # Nt Cast (Nt only): finds Cast devices on the network and plays media on them, on Nt Network. Cast devices take
 # only TLS connections, so it is built only when Nt Network has TLS (NT_HAVE_TLS). Not on Zephyr.
 if(NOT NT_ZEPHYR AND NT_HAVE_TLS)
@@ -3022,6 +3041,9 @@ endif()
 if(TARGET NtCast)
 nt_moc_library(NtCast include/QtCast)
 endif()
+if(TARGET NtZeroConf)
+nt_moc_library(NtZeroConf include/QtZeroConf src/zeroconf)
+endif()
 if(TARGET NtInstaller)
 set(NT_MOC_HEADER_GLOB "*.h")
 nt_moc_library(NtInstaller include/QtInstaller)
@@ -4808,6 +4830,7 @@ nt_set_compile_options(nt_glassstyle_tests)
 
     add_executable(nt_quick_controls2_tests tests/test_quick_controls2.cpp)
     target_link_libraries(nt_quick_controls2_tests PRIVATE Nt::Quick)
+    target_include_directories(nt_quick_controls2_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick)
     add_test(NAME nt_quick_controls2_tests COMMAND nt_quick_controls2_tests)
     nt_set_compile_options(nt_quick_controls2_tests)
 
@@ -4973,6 +4996,17 @@ nt_set_compile_options(nt_glassstyle_tests)
         set_tests_properties(nt_ntcast_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
         nt_set_compile_options(nt_ntcast_tests)
     endif()
+    # Nt ZeroConf against a fake Avahi daemon on a private bus, which dbus-daemon runs; skipped without it.
+    if(TARGET NtZeroConf)
+        add_executable(nt_zeroconf_tests tests/test_zeroconf.cpp)
+        target_link_libraries(nt_zeroconf_tests PRIVATE Nt::ZeroConf Nt::DBus Nt::Test)
+        if(NT_DBUS_DAEMON_EXECUTABLE)
+            target_compile_definitions(nt_zeroconf_tests PRIVATE NT_DBUS_DAEMON="${NT_DBUS_DAEMON_EXECUTABLE}")
+        endif()
+        add_test(NAME nt_zeroconf_tests COMMAND nt_zeroconf_tests)
+        nt_set_compile_options(nt_zeroconf_tests)
+    endif()
+
     # Nt Cast: the bytes of messages and mDNS packets, and Discovery, Device and MediaController against a fake
     # responder and a fake device inside the test.
     if(TARGET NtCast AND NT_HAVE_OPENSSL)

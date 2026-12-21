@@ -58,16 +58,23 @@ PixelFormat toQul(enum display_pixel_format format) {
 
 class ZephyrPlatform : public PlatformContext {
 public:
-    ZephyrPlatform() {
-        k_msgq_init(&m_touchQueue, reinterpret_cast<char *>(m_touchBuffer), sizeof(SinglePointTouchEvent),
-                    touchQueueLength);
-        k_sem_init(&m_wakeUp, 0, 1);
-    }
+    ZephyrPlatform() { k_sem_init(&m_wakeUp, 0, 1); }
 
-    // Called from the input thread.
+    // Called from the input thread. A touch controller reports a finger every few milliseconds, and many times while a
+    // frame is drawn: a move replaces the move that still waits before it, so that the queue has room for the release.
     void postTouch(const SinglePointTouchEvent &event) {
-        if (k_msgq_put(&m_touchQueue, &event, K_NO_WAIT) == 0)
-            k_sem_give(&m_wakeUp);
+        const k_spinlock_key_t key = k_spin_lock(&m_touchLock);
+        const bool move = event.pressed && m_lastPressed;
+        if (move && m_lastIsMove && m_touchCount > 0) {
+            m_touches[(m_touchHead + m_touchCount - 1) % touchQueueLength] = event;
+        } else if (m_touchCount < touchQueueLength) {
+            m_touches[(m_touchHead + m_touchCount) % touchQueueLength] = event;
+            ++m_touchCount;
+        }
+        m_lastPressed = event.pressed;
+        m_lastIsMove = move;
+        k_spin_unlock(&m_touchLock, key);
+        k_sem_give(&m_wakeUp);
     }
 
     void initializePlatform() override {
@@ -109,7 +116,7 @@ public:
 
     uint64_t update() override {
         SinglePointTouchEvent event;
-        while (k_msgq_get(&m_touchQueue, &event, K_NO_WAIT) == 0)
+        while (takeTouch(event))
             m_touch.dispatch(event);
         const uint64_t now = currentTimestamp();
         if (m_next <= now) {
@@ -252,9 +259,25 @@ public:
     }
 
 private:
+    bool takeTouch(SinglePointTouchEvent &event) {
+        const k_spinlock_key_t key = k_spin_lock(&m_touchLock);
+        const bool any = m_touchCount > 0;
+        if (any) {
+            event = m_touches[m_touchHead];
+            m_touchHead = (m_touchHead + 1) % touchQueueLength;
+            --m_touchCount;
+        }
+        k_spin_unlock(&m_touchLock, key);
+        return any;
+    }
+
     // Touch reports, from the input thread to the thread that runs the engine.
-    struct k_msgq m_touchQueue;
-    SinglePointTouchEvent m_touchBuffer[touchQueueLength];
+    struct k_spinlock m_touchLock = {};
+    SinglePointTouchEvent m_touches[touchQueueLength];
+    size_t m_touchHead = 0;
+    size_t m_touchCount = 0;
+    bool m_lastPressed = false;
+    bool m_lastIsMove = false;
     // Given when an update is due earlier than the main loop is waiting for, or a touch arrived.
     struct k_sem m_wakeUp;
     PlatformInterface::Screen m_screen{PlatformInterface::Size(0, 0), PixelFormat_RGB16};

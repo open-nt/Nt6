@@ -642,7 +642,10 @@ void MouseArea::touchCancel() {
 
 // Row and Column
 
-Positioner::Positioner(bool horizontal) : m_layout(this), m_horizontal(horizontal) { m_layout.schedule(); }
+Positioner::Positioner(bool horizontal) : m_layout(this), m_horizontal(horizontal) {
+    bindSizeToImplicitSize();
+    m_layout.schedule();
+}
 
 Positioner::~Positioner() = default;
 

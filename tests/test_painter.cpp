@@ -156,7 +156,8 @@ static void testTextRectangleRounding() {
     CHECK(draw(-1e-12) == exact);
     CHECK(draw(1e-12) == exact);
     // A translation by a fraction and a rectangle moved by it draw the same text.
-    for (const int flags : {int(Qt::AlignLeft | Qt::AlignTop), int(Qt::AlignCenter), int(Qt::AlignRight | Qt::AlignBottom)}) {
+    for (const int flags :
+         {int(Qt::AlignLeft | Qt::AlignTop), int(Qt::AlignCenter), int(Qt::AlignRight | Qt::AlignBottom)}) {
         for (const qreal d : {0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9}) {
             QImage viaTranslate(200, 100, QImage::Format_ARGB32_Premultiplied), viaRect = viaTranslate;
             viaTranslate.fill(0);

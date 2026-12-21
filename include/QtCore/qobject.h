@@ -222,7 +222,8 @@ public:
         \sa findChild(), children()
     */
     template <typename T>
-    QList<T> findChildren(const QRegularExpression &re, Qt::FindChildOptions options = Qt::FindChildrenRecursively) const {
+    QList<T> findChildren(const QRegularExpression &re,
+                          Qt::FindChildOptions options = Qt::FindChildrenRecursively) const {
         QList<T> r;
         for (QObject *c : children()) {
             if (!c)

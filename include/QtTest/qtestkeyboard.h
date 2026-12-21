@@ -138,11 +138,9 @@ inline void keyEventAt(QTest::KeyAction action, QWindow *window, int key, const 
         qWarning("QTest::keyEvent(): the window is null");
         return;
     }
-    keyEventWith(
-        [window](QEvent::Type type, int k, Qt::KeyboardModifiers m, const QString &t) {
-            sendKeyEvent(window, type, k, m, t);
-        },
-        action, key, text, modifiers, delay);
+    keyEventWith([window](QEvent::Type type, int k, Qt::KeyboardModifiers m,
+                          const QString &t) { sendKeyEvent(window, type, k, m, t); },
+                 action, key, text, modifiers, delay);
 }
 
 #ifdef QT_WIDGETS_LIB

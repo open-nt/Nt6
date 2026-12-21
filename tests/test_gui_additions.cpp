@@ -969,7 +969,8 @@ void TestGuiAdditions::strokedRoundedRectStaysInsideItsBounds() {
     for (const int scale : {1, 2, 3, 4}) {
         for (const qreal width : {1.0, 2.0, 3.0}) {
             for (const qreal radius : {2.0, 6.0, 10.0}) {
-                QImage image((100 + 2 * margin) * scale, (50 + 2 * margin) * scale, QImage::Format_ARGB32_Premultiplied);
+                QImage image((100 + 2 * margin) * scale, (50 + 2 * margin) * scale,
+                             QImage::Format_ARGB32_Premultiplied);
                 image.fill(Qt::transparent);
                 {
                     QPainter painter(&image);
@@ -978,8 +979,8 @@ void TestGuiAdditions::strokedRoundedRectStaysInsideItsBounds() {
                     painter.translate(margin, margin);
                     painter.setPen(QPen(QColor(20, 100, 20), width));
                     painter.setBrush(QColor(6, 32, 6));
-                    painter.drawRoundedRect(QRectF(0, 0, 100, 50).adjusted(width / 2, width / 2, -width / 2, -width / 2),
-                                            radius, radius);
+                    painter.drawRoundedRect(
+                        QRectF(0, 0, 100, 50).adjusted(width / 2, width / 2, -width / 2, -width / 2), radius, radius);
                 }
                 const QRect bounds(margin * scale, margin * scale, 100 * scale, 50 * scale);
                 int stray = 0;
@@ -988,7 +989,10 @@ void TestGuiAdditions::strokedRoundedRectStaysInsideItsBounds() {
                         if (!bounds.contains(x, y) && qAlpha(image.pixel(x, y)) != 0)
                             ++stray;
                 QVERIFY2(stray == 0, qPrintable(QStringLiteral("scale %1 width %2 radius %3: %4 stray pixels")
-                                                    .arg(scale).arg(width).arg(radius).arg(stray)));
+                                                    .arg(scale)
+                                                    .arg(width)
+                                                    .arg(radius)
+                                                    .arg(stray)));
             }
         }
     }

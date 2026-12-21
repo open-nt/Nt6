@@ -1979,8 +1979,8 @@ void QPainter::drawText(const QRectF &rectangle, int flags, const QString &text,
     const QTransform t = d->user();
     const QRectF mapped = t.mapRect(rectangle);
     const int left = qRound(mapped.left()), top = qRound(mapped.top());
-    const QRect device(QPoint(left, top), QSize(qMax(0, qRound(mapped.right()) - left),
-                                                 qMax(0, qRound(mapped.bottom()) - top)));
+    const QRect device(QPoint(left, top),
+                       QSize(qMax(0, qRound(mapped.right()) - left), qMax(0, qRound(mapped.bottom()) - top)));
     if (d->simple()) {
         drawText(device.translated(-QPoint(static_cast<int>(t.dx()), static_cast<int>(t.dy()))), flags, text,
                  boundingRect ? &covered : nullptr);

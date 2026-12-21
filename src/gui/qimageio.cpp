@@ -155,7 +155,8 @@ bool NtImageCodecs::looksLikeSvg(const uchar *data, std::size_t size) {
             continue;
         // The element may carry a namespace prefix: <prefix:svg ...>.
         std::size_t j = i + 1;
-        while (j < n && (std::isalnum(static_cast<unsigned char>(text[j])) || text[j] == '_' || text[j] == '-' || text[j] == '.'))
+        while (j < n && (std::isalnum(static_cast<unsigned char>(text[j])) || text[j] == '_' || text[j] == '-' ||
+                         text[j] == '.'))
             ++j;
         if (j > i + 1 && j < n && text[j] == ':')
             ++j;
@@ -164,7 +165,8 @@ bool NtImageCodecs::looksLikeSvg(const uchar *data, std::size_t size) {
         if (j + 3 > n || std::memcmp(text + j, "svg", 3) != 0)
             continue;
         const std::size_t end = j + 3;
-        if (end == n || text[end] == ' ' || text[end] == '>' || text[end] == '\n' || text[end] == '\r' || text[end] == '\t')
+        if (end == n || text[end] == ' ' || text[end] == '>' || text[end] == '\n' || text[end] == '\r' ||
+            text[end] == '\t')
             return true;
     }
     return false;

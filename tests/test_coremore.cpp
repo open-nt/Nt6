@@ -920,6 +920,20 @@ static void testShowMessageAndExit() {
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 3);
 }
 
+// A QString converts implicitly to a QDir, as in Qt 6.
+static QString dirPathOf(const QDir &dir) { return dir.path(); }
+
+static void testQDirFromString(const QString &path) {
+    static_assert(std::is_convertible_v<QString, QDir>, "a QString converts to a QDir");
+    CHECK(dirPathOf(path) == QDir(path).path());
+    const QDir viaCopyInit = path;
+    CHECK(viaCopyInit.path() == path);
+    QDir assigned;
+    assigned = QString(path);
+    CHECK(assigned == QDir(path));
+    CHECK(QFileInfo(path, "x").filePath() == QFileInfo(QDir(path), "x").filePath());
+}
+
 int main(int argc, char **argv) {
     CHECK(QCoreApplication::startingUp() && !QCoreApplication::instanceExists() && !QCoreApplication::closingDown());
     {
@@ -939,6 +953,7 @@ int main(int argc, char **argv) {
         testQtCompatibility(dir.path());
         testSmallAdditions();
         testShowMessageAndExit();
+        testQDirFromString(dir.path());
     }
     CHECK(QCoreApplication::closingDown() && !QCoreApplication::instanceExists() && !QCoreApplication::startingUp());
 

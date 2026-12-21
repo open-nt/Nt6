@@ -65,6 +65,7 @@ private:
 class TestGuiAdditions : public QObject {
     Q_OBJECT
 private slots:
+    void imageIsGrayscale();
     void windowFlagsScreenStacking();
     void offscreenConfigFile();
     void letterAndWordSpacing();
@@ -913,6 +914,27 @@ void TestGuiAdditions::offscreenConfigFile() {
              QRect(0, 0, 800, 600));
 
     QCOMPARE(QOffscreenScreen(QRect(0, 0, 1920, 1080)).geometry(), QRect(0, 0, 1920, 1080));
+}
+
+void TestGuiAdditions::imageIsGrayscale() {
+    QVERIFY(!QImage().isGrayscale());
+    QImage gray8(3, 2, QImage::Format_Grayscale8);
+    gray8.fill(Qt::red);
+    QVERIFY(gray8.isGrayscale());
+
+    QImage rgb(4, 4, QImage::Format_RGB32);
+    rgb.fill(QColor(10, 10, 10));
+    QVERIFY(rgb.isGrayscale());
+    rgb.setPixelColor(3, 3, QColor(10, 10, 11));
+    QVERIFY(!rgb.isGrayscale());
+
+    QImage argb(2, 2, QImage::Format_ARGB32);
+    argb.fill(QColor(200, 200, 200, 40));
+    QVERIFY(argb.isGrayscale());
+    argb.fill(Qt::red);
+    QVERIFY(!argb.isGrayscale());
+    QVERIFY(!argb.convertToFormat(QImage::Format_RGBA8888).isGrayscale());
+    QVERIFY(argb.convertToFormat(QImage::Format_Grayscale8).isGrayscale());
 }
 
 QTEST_MAIN(TestGuiAdditions)

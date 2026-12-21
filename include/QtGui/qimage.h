@@ -53,6 +53,7 @@ public:
     qsizetype bytesPerLine() const noexcept;
     qsizetype sizeInBytes() const noexcept;
     bool hasAlphaChannel() const noexcept;
+    bool isGrayscale() const;
     bool valid(int x, int y) const noexcept { return x >= 0 && y >= 0 && x < width() && y < height(); }
     bool valid(const QPoint &pt) const noexcept { return valid(pt.x(), pt.y()); }
 

@@ -317,6 +317,27 @@ qsizetype QImage::sizeInBytes() const noexcept { return d ? d->bytesPerLine * d-
 bool QImage::hasAlphaChannel() const noexcept { return d && !QtImageFormat::isOpaque(d->format); }
 
 /*!
+    Returns \c true if every color of the image is a shade of gray: the image has the format Format_Grayscale8, or the
+    red, green and blue components of every pixel are equal (the alpha is not looked at). A null image is not
+    grayscale. As in Qt, the check reads every pixel of an image that is not Format_Grayscale8, so it is slow for large
+    images. Nt has no color tables, so unlike Qt it has no palette to test instead.
+*/
+bool QImage::isGrayscale() const {
+    if (!d || d->format == Format_Invalid)
+        return false;
+    if (d->format == Format_Grayscale8)
+        return true;
+    for (int y = 0; y < d->height; ++y) {
+        for (int x = 0; x < d->width; ++x) {
+            const QRgb rgb = pixel(x, y);
+            if (qRed(rgb) != qGreen(rgb) || qGreen(rgb) != qBlue(rgb))
+                return false;
+        }
+    }
+    return true;
+}
+
+/*!
     \fn bool QImage::valid(int x, int y) const
 
     Returns \c true if the pixel at (\a x, \a y) lies inside the image.

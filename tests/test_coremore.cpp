@@ -959,6 +959,43 @@ static void testFindChildrenByRegularExpression() {
     CHECK(root.findChildren<QTimer *>(QRegularExpression("item")).isEmpty());
 }
 
+// The locations of the application end with the organization and application names; each part only if it is set.
+static void testStandardPathsAppNames() {
+    const QString oldOrg = QCoreApplication::organizationName();
+    const QString oldApp = QCoreApplication::applicationName();
+    const QString suffix = "/Example Org/Product/demo-app";
+    QCoreApplication::setOrganizationName("Example Org/Product");
+    QCoreApplication::setApplicationName("demo-app");
+
+    using SP = QStandardPaths;
+    CHECK(SP::writableLocation(SP::AppDataLocation) == SP::writableLocation(SP::GenericDataLocation) + suffix);
+    CHECK(SP::writableLocation(SP::AppLocalDataLocation) == SP::writableLocation(SP::AppDataLocation));
+    CHECK(SP::writableLocation(SP::AppConfigLocation) == SP::writableLocation(SP::GenericConfigLocation) + suffix);
+#if !defined(_WIN32) && !defined(__APPLE__)
+    CHECK(SP::writableLocation(SP::CacheLocation) == SP::writableLocation(SP::GenericCacheLocation) + suffix);
+    CHECK(SP::writableLocation(SP::StateLocation) == SP::writableLocation(SP::GenericStateLocation) + suffix);
+#endif
+    const QStringList data = SP::standardLocations(SP::AppDataLocation);
+    CHECK(!data.isEmpty() && data.first() == SP::writableLocation(SP::AppDataLocation));
+    for (const QString &dir : data)
+        CHECK(dir.endsWith(suffix));
+    for (const QString &dir : SP::standardLocations(SP::AppConfigLocation))
+        CHECK(dir.endsWith(suffix));
+    // The generic locations carry no suffix.
+    CHECK(!SP::writableLocation(SP::GenericDataLocation).endsWith("demo-app"));
+
+    QCoreApplication::setOrganizationName(QString());
+    CHECK(SP::writableLocation(SP::AppDataLocation) == SP::writableLocation(SP::GenericDataLocation) + "/demo-app");
+    CHECK(SP::writableLocation(SP::AppConfigLocation) == SP::writableLocation(SP::GenericConfigLocation) + "/demo-app");
+
+    QCoreApplication::setOrganizationName("Example Org");
+    CHECK(SP::writableLocation(SP::AppDataLocation) ==
+          SP::writableLocation(SP::GenericDataLocation) + "/Example Org/demo-app");
+
+    QCoreApplication::setOrganizationName(oldOrg);
+    QCoreApplication::setApplicationName(oldApp);
+}
+
 int main(int argc, char **argv) {
     CHECK(QCoreApplication::startingUp() && !QCoreApplication::instanceExists() && !QCoreApplication::closingDown());
     {
@@ -980,6 +1017,7 @@ int main(int argc, char **argv) {
         testShowMessageAndExit();
         testQDirFromString(dir.path());
         testFindChildrenByRegularExpression();
+        testStandardPathsAppNames();
     }
     CHECK(QCoreApplication::closingDown() && !QCoreApplication::instanceExists() && !QCoreApplication::startingUp());
 

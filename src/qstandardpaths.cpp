@@ -121,9 +121,19 @@ QString appName() {
 #endif
 }
 
+// The organization and application names below a base directory, each only if it is not empty. The organization
+// name may contain slashes, which nest directories. An application name that is not set is the executable's name.
 QString withApp(const QString &base) {
-    const QString app = appName();
-    return app.isEmpty() ? base : base + QChar(u'/') + app;
+    QString app = QCoreApplication::applicationName();
+    if (app.isEmpty())
+        app = appName();
+    const QString org = QCoreApplication::organizationName();
+    QString result = base;
+    if (!org.isEmpty())
+        result += QChar(u'/') + org;
+    if (!app.isEmpty())
+        result += QChar(u'/') + app;
+    return result;
 }
 
 // Looks up a key such as XDG_MUSIC_DIR in ~/.config/user-dirs.dirs.
@@ -203,14 +213,17 @@ bool existsAsSpecified(const QString &path, QStandardPaths::LocateOptions option
     \endcode
 
     \differences
-    Only the XDG layout of Linux and other POSIX systems is supported. The
-    application sub-directory is the executable's file name, not the
-    organization and application names.
+    Only the XDG layout of Linux and other POSIX systems is supported.
+    The locations of the application (AppDataLocation, AppLocalDataLocation,
+    AppConfigLocation, CacheLocation and StateLocation) end with the
+    organization name and the application name of QCoreApplication, each only
+    if it is not empty; an organization name with a slash nests directories.
+    If the application name is not set, the executable's file name takes its
+    place.
     displayName() returns untranslated English names.
 
     On Zephyr the locations are those of the XDG layout below QDir::homePath(),
-    \c CONFIG_NT_HOME_PATH, where \c CONFIG_NT_STORAGE mounts LittleFS, and the
-    application sub-directory is QCoreApplication::applicationName(). The
+    \c CONFIG_NT_HOME_PATH, where \c CONFIG_NT_STORAGE mounts LittleFS. The
     system-wide locations do not exist. See \l{Nt on Zephyr}.
 
     On macOS the user's locations are those of macOS below \c ~/Library, such as
@@ -321,8 +334,7 @@ QStringList QStandardPaths::standardLocations(StandardLocation type) {
         return dirs; // only the test directories, not the system-wide ones
     const QStringList dataDirs = dirList("XDG_DATA_DIRS", "/usr/local/share:/usr/share");
     const QStringList configDirs = dirList("XDG_CONFIG_DIRS", "/etc/xdg");
-    const QString app = appName();
-    auto withAppSuffix = [&](const QString &base) { return app.isEmpty() ? base : base + QChar(u'/') + app; };
+    auto withAppSuffix = [](const QString &base) { return withApp(base); };
     switch (type) {
     case FontsLocation:
         appendUnique(dirs, QDir::cleanPath(homeDir() + QString::fromUtf8("/.fonts")));

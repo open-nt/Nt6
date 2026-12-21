@@ -138,6 +138,14 @@ bool WidgetAccess::activateGrabbedShortcut(QWidget *top, int code, bool autoRepe
 
     \sa geometry(), frameSize()
 */
+/*!
+    Returns the position of the widget in its parent. For a window it is the position of its frame on the screen, the
+    top left corner of frameGeometry(), which is where move() puts it; geometry() is the area inside the frame.
+
+    \sa move(), frameGeometry(), geometry()
+*/
+QPoint QWidget::pos() const { return isWindow() ? frameGeometry().topLeft() : geometry().topLeft(); }
+
 QRect QWidget::frameGeometry() const {
     if (isWindow() && m_d->window)
         if (const QPlatformWindow *platform = QtPrivate::GuiAccess::platformWindow(m_d->window.get()))

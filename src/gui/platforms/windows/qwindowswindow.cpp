@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace {
 
@@ -214,7 +215,11 @@ HICON createIcon(const QImage &image) {
         std::memcpy(static_cast<uchar *>(bits) +
                         static_cast<std::size_t>(y) * static_cast<std::size_t>(argb.width()) * 4,
                     argb.constScanLine(y), static_cast<std::size_t>(argb.width()) * 4);
-    const HBITMAP mask = ::CreateBitmap(argb.width(), argb.height(), 1, 1, nullptr);
+    // All zero: where Windows draws the icon with the mask and not the alpha, a bit that is set shows the color
+    // inverted over what is behind. A bitmap made without bits has whatever was in memory. Rows are 16-bit aligned.
+    const std::vector<uchar> clear(static_cast<std::size_t>((argb.width() + 15) / 16 * 2) *
+                                   static_cast<std::size_t>(argb.height()));
+    const HBITMAP mask = ::CreateBitmap(argb.width(), argb.height(), 1, 1, clear.data());
     ICONINFO info{};
     info.fIcon = TRUE;
     info.hbmColor = color;
@@ -254,6 +259,14 @@ QWindowsWindow::QWindowsWindow(QWindow *window, QWindowsContext *context)
         QtPrivate::GuiAccess::applyGeometry(window, m_geometry);
         QtPrivate::GuiAccess::setPositionAutomatic(window, false);
     }
+    // QWidget::move() placed the window before it had a frame to measure: the position is the frame's.
+    if (window->property("_nt_framePosition").toBool() && !QtPrivate::GuiAccess::positionAutomatic(window) &&
+        !(style() & (WS_POPUP | WS_CHILD))) {
+        const QMargins margins = frameMargins();
+        m_geometry.translate(margins.left(), margins.top());
+        QtPrivate::GuiAccess::applyGeometry(window, m_geometry);
+    }
+    window->setProperty("_nt_framePosition", QVariant());
     const RECT frame = frameRect(m_geometry);
     // A window that the application has not placed would have its client area at (0, 0), and so its title bar
     // above the screen. Windows places such a window instead, as a window manager does on X11. Only an

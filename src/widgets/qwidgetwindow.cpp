@@ -234,7 +234,7 @@ template <typename Make> bool propagate(QWidget *target, const QPointF &startPos
             return true;
         if (w->testAttribute(Qt::WA_NoMousePropagation))
             return false;
-        pos += QPointF(w->pos());
+        pos += QPointF(w->geometry().topLeft());
     }
     return false;
 }
@@ -718,6 +718,6 @@ void QWidgetWindow::timerEvent(QTimerEvent *event) {
         QCoreApplication::sendEvent(w, &help);
         if (help.isAccepted())
             return;
-        pos += w->pos();
+        pos += w->geometry().topLeft();
     }
 }

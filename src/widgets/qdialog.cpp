@@ -202,7 +202,7 @@ void QDialog::setVisible(bool visible) {
             adjustSize();
             fitPlatformWidth();
         }
-        if (pos() == QPoint(0, 0))
+        if (geometry().topLeft() == QPoint(0, 0))
             adjustPosition(parentWidget());
     }
     // A sheet that goes leaves a picture of itself sliding back to its edge; the dialog itself is hidden now.

@@ -54,7 +54,7 @@ std::vector<QWidget *> WidgetAccess::childWidgets(const QWidget *w) {
 QPoint WidgetAccess::windowOffset(const QWidget *w) {
     QPoint offset;
     while (!w->isWindow()) {
-        offset += w->pos();
+        offset += w->geometry().topLeft();
         w = w->parentWidget();
     }
     return offset;
@@ -977,14 +977,6 @@ QRect QWidget::geometry() const { return m_d->geometry; }
 */
 
 /*!
-    \fn QPoint QWidget::pos() const
-
-    Returns the position of the widget in its parent, or on the screen for a window.
-
-    \sa move()
-*/
-
-/*!
     \fn QSize QWidget::size() const
 
     Returns the size of the widget.
@@ -1056,6 +1048,7 @@ void QWidget::setGeometry(const QRect &rect) {
     QRect r = rect.normalized();
     r.setSize(QtPrivate::boundedTo(QtPrivate::expandedTo(r.size(), m_d->minimumSize), m_d->maximumSize));
     m_d->geometrySet = true;
+    m_d->framePositionPending = false;
     if (isWindow() && m_d->window) {
         m_d->window->setGeometry(r);
         return;
@@ -1075,7 +1068,22 @@ void QWidget::setGeometry(const QRect &rect) {
 
     \sa pos(), setGeometry()
 */
-void QWidget::move(const QPoint &pos) { setGeometry(QRect(pos, size())); }
+void QWidget::move(const QPoint &pos) {
+    if (!isWindow()) {
+        setGeometry(QRect(pos, size()));
+        return;
+    }
+    // The position of a window is that of its frame, as pos() returns it; the geometry is inside the frame.
+    QPlatformWindow *platform = m_d->window ? QtPrivate::GuiAccess::platformWindow(m_d->window.get()) : nullptr;
+    if (platform) {
+        const QMargins frame = platform->frameMargins();
+        setGeometry(QRect(pos + QPoint(frame.left(), frame.top()), size()));
+        return;
+    }
+    // The frame is not known before there is a native window: the platform moves the window by it then.
+    setGeometry(QRect(pos, size()));
+    m_d->framePositionPending = true;
+}
 
 /*!
     \fn void QWidget::move(int x, int y)
@@ -1089,7 +1097,12 @@ void QWidget::move(const QPoint &pos) { setGeometry(QRect(pos, size())); }
 
     \sa size(), setGeometry()
 */
-void QWidget::resize(const QSize &size) { setGeometry(QRect(pos(), size)); }
+void QWidget::resize(const QSize &size) {
+    // Not a move: a position that move() gave before the window was shown stays one of the frame.
+    const bool framePosition = m_d->framePositionPending;
+    setGeometry(QRect(geometry().topLeft(), size));
+    m_d->framePositionPending = framePosition;
+}
 
 /*!
     \fn void QWidget::resize(int w, int h)
@@ -1345,7 +1358,7 @@ void QWidget::updateGeometry() {
 */
 QPoint QWidget::mapToGlobal(const QPoint &pos) const {
     const QWidget *top = window();
-    return pos + WidgetAccess::windowOffset(this) + top->pos();
+    return pos + WidgetAccess::windowOffset(this) + top->geometry().topLeft();
 }
 
 /*!
@@ -1355,7 +1368,7 @@ QPoint QWidget::mapToGlobal(const QPoint &pos) const {
 */
 QPoint QWidget::mapFromGlobal(const QPoint &pos) const {
     const QWidget *top = window();
-    return pos - WidgetAccess::windowOffset(this) - top->pos();
+    return pos - WidgetAccess::windowOffset(this) - top->geometry().topLeft();
 }
 
 /*!
@@ -1363,7 +1376,7 @@ QPoint QWidget::mapFromGlobal(const QPoint &pos) const {
 */
 QPointF QWidget::mapToGlobal(const QPointF &pos) const {
     const QWidget *top = window();
-    return pos + QPointF(WidgetAccess::windowOffset(this) + top->pos());
+    return pos + QPointF(WidgetAccess::windowOffset(this) + top->geometry().topLeft());
 }
 
 /*!
@@ -1371,7 +1384,7 @@ QPointF QWidget::mapToGlobal(const QPointF &pos) const {
 */
 QPointF QWidget::mapFromGlobal(const QPointF &pos) const {
     const QWidget *top = window();
-    return pos - QPointF(WidgetAccess::windowOffset(this) + top->pos());
+    return pos - QPointF(WidgetAccess::windowOffset(this) + top->geometry().topLeft());
 }
 
 /*!
@@ -1392,7 +1405,7 @@ QPointF QWidget::mapFromGlobal(const QPointF &pos) const {
 QPoint QWidget::mapTo(const QWidget *parent, const QPoint &pos) const {
     QPoint p = pos;
     for (const QWidget *w = this; w && w != parent; w = w->parentWidget())
-        p += w->pos();
+        p += w->geometry().topLeft();
     return p;
 }
 
@@ -1402,7 +1415,7 @@ QPoint QWidget::mapTo(const QWidget *parent, const QPoint &pos) const {
 QPoint QWidget::mapFrom(const QWidget *parent, const QPoint &pos) const {
     QPoint p = pos;
     for (const QWidget *w = this; w && w != parent; w = w->parentWidget())
-        p -= w->pos();
+        p -= w->geometry().topLeft();
     return p;
 }
 
@@ -1966,6 +1979,8 @@ void QWidget::setVisible(bool visible) {
             if (!m_d->geometrySet)
                 adjustSize();
             syncSizeLimits(this); // the layout has its widgets by now
+            m_d->window->setProperty("_nt_framePosition", m_d->framePositionPending);
+            m_d->framePositionPending = false;
             m_d->window->setGeometry(m_d->geometry);
             WidgetAccess::activateLayout(this);
             WidgetAccess::sendShowEvents(this);

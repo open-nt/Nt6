@@ -66,8 +66,8 @@
     user resizes it, a window of a fixed size has no sizing border and no maximize button, and window flags that
     name the buttons of the title bar are followed. QWidget::setWindowOpacity() blends the window. A modal window
     disables the windows it blocks, so that a click on them does not bring them in front of it.
-    QWidget::frameGeometry() includes the frame of Windows; QWidget::pos() and QWidget::move() are still those of the
-    client area, as on the other platforms of Nt, so \c{move(0, 0)} puts the title bar above the screen.
+    QWidget::frameGeometry() includes the frame of Windows, and QWidget::pos() and QWidget::move() are those of the
+    frame, so \c{move(0, 0)} puts the title bar at the top of the screen.
 
     QScreen::grabWindow() and QScreen::refreshRate() work, the double click interval and the cursor flash time are
     those of Windows, and QSystemTrayIcon shows an icon in the notification area, with its tool tip, menu and

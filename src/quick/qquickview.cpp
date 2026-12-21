@@ -61,6 +61,9 @@ void QQuickViewPrivate::load(QQmlComponent *loaded) {
         initialSize = QSize(qRound(item->width()), qRound(item->height()));
         QObject::connect(item, &QQuickItem::widthChanged, q, [this]() { updateSize(); });
         QObject::connect(item, &QQuickItem::heightChanged, q, [this]() { updateSize(); });
+        // A window that has no size yet starts at that of the item, in either mode.
+        if (q->size().isEmpty() && !initialSize.isEmpty())
+            q->resize(initialSize);
         updateSize();
     } else {
         qWarning("QQuickView: the root object is not an Item; use QQmlApplicationEngine for a Window");
@@ -113,7 +116,8 @@ void QQuickViewPrivate::updateSize() {
     Whether the view follows the size of the root item, or the root item the size of the view.
 
     \value SizeViewToRootObject The view takes the size of the root item; the default.
-    \value SizeRootObjectToView The root item takes the size of the view.
+    \value SizeRootObjectToView The root item takes the size of the view. A view without a size starts at that
+    of the root item.
 */
 
 /*!

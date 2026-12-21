@@ -649,6 +649,7 @@ protected:
     // What a click does to the check state; check boxes go on to the next state.
     virtual void nextCheckState();
     virtual void buttonChange();
+    bool indicatorShown() const;
     QRectF contentRect() const override;
     QSizeF implicitControlSize() const override;
     virtual void layoutIndicator();

@@ -322,6 +322,8 @@ private:
                       QObject *root);
     void resolveAlias(QObject *owner, const QString &name, QObject *target, const QString &property);
     void addToDefault(QObject *parent, QObject *child, int line);
+    // Adds `child` to the list `name` of `parent`, or sets that property to it; follows an alias to its target.
+    void addToProperty(QObject *parent, const QString &name, QObject *child, int line);
     // The name of the default property of `object`, or an empty string.
     QString defaultPropertyName(QObject *object) const;
     // True if the property `name` of `object` holds a Component: an object declared for it is then wrapped in

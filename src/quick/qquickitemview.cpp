@@ -255,8 +255,7 @@ void QQuickItemView::componentComplete() {
     recreateFooter();
     recreateHighlight();
     refreshCount();
-    if (m_currentIndex >= m_count)
-        m_currentIndex = m_count - 1;
+    // An index that was set waits for its entry: a model may fill later than the view completes.
     if (m_currentIndex < 0 && !m_currentIndexSet && m_count > 0) {
         m_currentIndex = 0;
         emit currentIndexChanged();
@@ -265,7 +264,7 @@ void QQuickItemView::componentComplete() {
     layout();
     setViewStart(minExtent());
     layout();
-    if (m_currentIndex > 0 && m_highlightFollows)
+    if (m_currentIndex > 0 && m_currentIndex < m_count && m_highlightFollows)
         positionViewAtIndex(m_currentIndex, Contain);
     updateCurrent();
     updateHighlight(true);
@@ -549,7 +548,8 @@ void QQuickItemView::updateHighlight(bool immediate) {
     m_highlightItem->setSize(rect.size());
     const QPointF target = rect.topLeft();
     const QPointF now = m_highlightItem->position();
-    if (m_highlightAnimation && m_highlightAnimation->state() == QAbstractAnimation::Running && target == m_highlightTo)
+    if (!immediate && m_highlightAnimation && m_highlightAnimation->state() == QAbstractAnimation::Running &&
+        target == m_highlightTo)
         return;
     const qreal distance = QLineF(now, target).length();
     int duration = m_highlightMoveDuration;
@@ -611,7 +611,10 @@ void QQuickItemView::onRowsInserted(int first, int last) {
     refreshCount();
     if (!isComponentComplete())
         return;
-    if (m_currentIndex >= first) {
+    const bool waiting = m_currentIndex >= oldCount && m_currentIndexSet;
+    if (waiting) {
+        // The index was set before the model had such an entry, so nothing current has moved.
+    } else if (m_currentIndex >= first) {
         m_currentIndex += n;
         emit currentIndexChanged();
     } else if (m_currentIndex < 0 && !m_currentIndexSet && m_count > 0) {
@@ -623,6 +626,14 @@ void QQuickItemView::onRowsInserted(int first, int last) {
         if (fx->index >= first)
             setEntry(fx);
     layout();
+    if (waiting && m_currentIndex < m_count) {
+        // The entry is there now: it is current at once, and the highlight does not travel to it.
+        if (m_highlightFollows)
+            positionViewAtIndex(m_currentIndex, Contain);
+        updateCurrent();
+        updateHighlight(true);
+        return;
+    }
     updateHighlight(false);
 }
 

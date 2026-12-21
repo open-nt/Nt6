@@ -148,6 +148,11 @@ Value colorValue(Runtime &rt, const QColor &color) {
     return Value::object(o);
 }
 
+// QML knows letter spacing in pixels only: a font spaced by a percentage, as fonts are by default, adds none.
+Value letterSpacingInPixels(const QFont &font) {
+    return Value::number(font.letterSpacingType() == QFont::AbsoluteSpacing ? font.letterSpacing() : 0);
+}
+
 // A font as QML sees it: an object with its fields.
 Value fontValue(Runtime &rt, const QFont &font) {
     Object *o = rt.heap.make<Object>(rt.objectProto, Object::Class::Host);
@@ -161,7 +166,7 @@ Value fontValue(Runtime &rt, const QFont &font) {
     o->setOwn(QStringLiteral("overline"), Value::boolean(font.overline()));
     o->setOwn(QStringLiteral("strikeout"), Value::boolean(font.strikeOut()));
     o->setOwn(QStringLiteral("weight"), Value::number(static_cast<int>(font.weight())));
-    o->setOwn(QStringLiteral("letterSpacing"), Value::number(font.letterSpacing()));
+    o->setOwn(QStringLiteral("letterSpacing"), letterSpacingInPixels(font));
     o->setOwn(QStringLiteral("wordSpacing"), Value::number(font.wordSpacing()));
     o->setOwn(QStringLiteral("kerning"), Value::boolean(font.kerning()));
     const QString text = font.toString();

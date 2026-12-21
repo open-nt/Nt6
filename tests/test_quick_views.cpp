@@ -516,6 +516,52 @@ ListView {
     CHECK(near(real(view, "contentHeight"), 80));
 }
 
+// An index set in the document is kept, though the model gets its entries later.
+static void testCurrentIndexBeforeModel() {
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    auto window = show(engine, R"(
+import QtQuick
+Item {
+    width: 100; height: 200
+    function fill() { late.append({ n: 1 }); late.append({ n: 2 }); late.append({ n: 3 }); }
+    property bool filled: false
+    onFilledChanged: fill()
+    ListModel { id: late }
+    ListView {
+        objectName: "written"
+        width: 100; height: 100
+        currentIndex: 1
+        highlight: Rectangle { color: "yellow" }
+        delegate: Item { width: 100; height: 20 }
+        model: ListModel { ListElement { n: 1 } ListElement { n: 2 } }
+    }
+    ListView {
+        objectName: "late"
+        y: 100; width: 100; height: 100
+        currentIndex: 1
+        delegate: Item { width: 100; height: 20 }
+        model: late
+    }
+}
+)",
+                       &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    auto *written = root->findChild<QQuickItem *>(QStringLiteral("written"));
+    CHECK(prop(written, "currentIndex").toInt() == 1);
+    CHECK(itemProp(written, "currentItem") && itemProp(written, "currentItem") == itemAtIndex(written, 1));
+    CHECK(itemProp(written, "highlightItem") && near(itemProp(written, "highlightItem")->y(), 20));
+    auto *lateView = root->findChild<QQuickItem *>(QStringLiteral("late"));
+    CHECK(prop(lateView, "currentIndex").toInt() == 1);
+    CHECK(!itemProp(lateView, "currentItem"));
+    root->setProperty("filled", true);
+    QCoreApplication::processEvents();
+    CHECK(prop(lateView, "currentIndex").toInt() == 1);
+    CHECK(itemProp(lateView, "currentItem") && itemProp(lateView, "currentItem") == itemAtIndex(lateView, 1));
+}
+
 static void testListViewCurrentAndHighlight() {
     QQmlEngine engine;
     QQuickItem *root = nullptr;
@@ -947,6 +993,7 @@ int main(int argc, char **argv) {
     testListViewVirtual();
     testListViewVariableSizes();
     testListViewModelChanges();
+    testCurrentIndexBeforeModel();
     testListViewCurrentAndHighlight();
     testListViewModels();
     testQmlModels();

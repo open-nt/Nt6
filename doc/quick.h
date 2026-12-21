@@ -59,6 +59,8 @@
     }
     \endcode
 
+    \image quick/window.png The window of the document above
+
     \section1 The QtQuick Types
 
     \table
@@ -121,6 +123,8 @@
          \li validators of \c TextInput
     \endtable
 
+    \image quick/types.png A rectangle with a gradient, rotated and translucent items, wrapped text, and a grid filled by a Repeater
+
     The \c Qt object gains \c Qt.rgba(), \c Qt.hsla(), \c Qt.hsva(), \c Qt.lighter(), \c Qt.darker(),
     \c Qt.alpha(), \c Qt.tint(), \c Qt.colorEqual() and \c Qt.font(); colors read in scripts have their
     \c r, \c g, \c b and \c a, and fonts their fields. Every engine also has the enumerations of the
@@ -155,6 +159,8 @@
     }
     \endcode
 
+    \image quick/lists.png A list with its highlight on the current row
+
     Entries added to or removed from the model appear and go at once; rows inserted above the part in view
     do not move what is shown, except at the top, where new entries show. Setting \c currentIndex scrolls
     the view so that the current item is visible while the highlight follows it. Rows that have not been
@@ -179,6 +185,10 @@
         Rectangle { Layout.preferredWidth: 24; Layout.preferredHeight: 24; Layout.alignment: Qt.AlignTop }
     }
     \endcode
+
+    Below, a \c RowLayout above a \c GridLayout, each cell named after the property that sizes it:
+
+    \image quick/layouts.png Cells of a RowLayout and a GridLayout with implicit, filling, preferred, spanning and stretched sizes
 
     \table
     \header \li Attached property \li Meaning
@@ -224,6 +234,8 @@
         Dialog { id: confirm; title: "Apply?"; standardButtons: Dialog.Ok | Dialog.Cancel; modal: true }
     }
     \endcode
+
+    \image quick/controls.png The settings of the document above: a tool bar, a switch, a slider, a combo box and a button
 
     \table
     \header \li Types \li Notes
@@ -271,6 +283,12 @@
              resize them, sized by \c{SplitView.preferredWidth}, the minimum and maximum, and \c fillWidth
     \endtable
 
+    \image quick/controls-buttons.png Buttons, check boxes, radio buttons, switches and a delay button, in their states
+    \image quick/controls-ranges.png Sliders, a progress bar, a spin box, text fields, a combo box, a dial and a tumbler
+    \image quick/containers.png A tab bar over a swipe view with its page indicator, a group box and a split view
+
+    Menus, a list of delegates with a scroll bar, and a drawer:
+
     \code
     import QtQuick
     import QtQuick.Controls
@@ -294,6 +312,9 @@
         Drawer { id: drawer; width: 160 }
     }
     \endcode
+
+    \image quick/menus.png The menu bar with the File menu open above the list
+    \image quick/drawer.png A drawer open over the list, which is dimmed
 
     \section1 Dialogs
 
@@ -344,6 +365,11 @@
          \li \c currentFolder and \c selectedFolder
     \endtable
 
+    \image quick/dialog-message.png A MessageDialog with Save, Discard and Cancel
+    \image quick/dialog-file.png A FileDialog that lists routes
+    \image quick/dialog-color.png A ColorDialog with hue, saturation and value sliders
+    \image quick/dialog-font.png A FontDialog with its list of families and a sample
+
     The dialogs are drawn with the controls, in the window: there are no native dialogs, and \c flags and
     \c modality other than modal or not have no effect. A file dialog lists local folders only, without
     previews, sidebars or the \c selectedNameFilter object.
@@ -382,6 +408,10 @@
     }
     \endcode
 
+    An item moved and coloured by two keyframe groups, drawn at five values of \c currentFrame:
+
+    \image quick/timeline.png A square that moves to the right and turns from blue to orange between frames 0 and 1000
+
     Numbers, colors, points, sizes and rectangles are interpolated; other values change at the keyframe. Setting
     \c enabled to \c false gives the properties back the values they had before the timeline changed them.
     There is no \c keyframeSource (keyframes read from a file) and no \c KeyframeGroup.resetDefaultValue().
@@ -415,6 +445,8 @@
         Rectangle { id: card; x: 120; width: 100; height: 60; radius: 8 }
     }
     \endcode
+
+    \image quick/effects.png An item as it is, and with a shadow, a blur, colorization, no saturation and a round mask
 
     \c RectangularShadow draws the blurred shadow of a rounded rectangle the size of the item, grown by
     \c spread and moved by \c offset, a \c vector2d (\c{Qt.vector2d()}, \c{"x,y"}, or \c{offset.x} and
@@ -468,6 +500,9 @@
         }
     }
     \endcode
+
+    \image quick/particles.png The flame that the document above draws
+    \image quick/particles-stars.png Stars thrown in every direction that fall under a Gravity affector
 
     \table
     \header \li Types \li Notes
@@ -532,6 +567,8 @@
     }
     \endcode
 
+    \image graphs/first.png The graph of the document above: a line and two points in the dark scheme
+
     \table
     \header \li Types \li Notes
     \row \li \c GraphsView
@@ -579,6 +616,64 @@
     a slice) and \c legendData, and emit \c pressed, \c released, \c clicked and \c doubleClicked. The colours,
     the layout (a band of 60 for the vertical axis and 40 for the horizontal one, ticks of 15, bars with rounded
     corners) and the fonts (the application's) are those that Qt Graphs draws, measured from it.
+
+    \section2 Lines and Points
+
+    A \c LineSeries joins its points with straight lines and a \c SplineSeries with a smooth curve; a
+    \c ScatterSeries draws the points, here also with a \c pointDelegate that turns them.
+
+    \image graphs/line-light.png Two line series over a day, in the light scheme
+    \image graphs/line-dark.png The same in the dark scheme
+    \image graphs/spline-light.png A spline series with its points, in the light scheme
+    \image graphs/spline-dark.png The same in the dark scheme
+    \image graphs/scatter-light.png Two scatter series, one with squares and one with diamonds, in the light scheme
+    \image graphs/scatter-dark.png The same in the dark scheme
+
+    \section2 Areas
+
+    An \c AreaSeries fills the band between two line series, which need not be visible themselves.
+
+    \image graphs/area-light.png An area between two lines, in the light scheme
+    \image graphs/area-dark.png The same in the dark scheme
+
+    \section2 Bars
+
+    A \c BarSeries sets the bars of its \c BarSet objects side by side, on top of each other or as parts of a
+    hundred by \c barsType, and \c{orientation: Qt.Horizontal} of the view turns them on their side.
+
+    \image graphs/bars-light.png Bars in groups, in the light scheme
+    \image graphs/bars-dark.png The same in the dark scheme
+    \image graphs/bars-stacked-light.png Stacked bars with labels, in the light scheme
+    \image graphs/bars-stacked-dark.png The same in the dark scheme
+    \image graphs/bars-percent-light.png Bars stacked to a hundred percent, in the light scheme
+    \image graphs/bars-percent-dark.png The same in the dark scheme
+    \image graphs/bars-horizontal-light.png Horizontal bars, in the light scheme
+    \image graphs/bars-horizontal-dark.png The same in the dark scheme
+
+    \section2 Pies
+
+    A \c PieSeries with \c labelVisible slices, one of them \c exploded, and one with a \c holeSize.
+
+    \image graphs/pie-light.png A pie with labels on arms and a slice pulled out, in the light scheme
+    \image graphs/pie-dark.png The same in the dark scheme
+    \image graphs/donut-light.png A donut with a text in its middle, in the light scheme
+    \image graphs/donut-dark.png The same in the dark scheme
+
+    \section2 Dates
+
+    A \c DateTimeAxis labels its ticks by \c labelFormat, here \c{"d MMM"}.
+
+    \image graphs/dates-light.png A line over four months, in the light scheme
+    \image graphs/dates-dark.png The same in the dark scheme
+
+    \section2 Themes
+
+    The series colours of each \c GraphsTheme.theme:
+
+    \image graphs/themes-light.png Five bars in each of the eight themes, in the light scheme
+    \image graphs/themes-dark.png The same in the dark scheme
+
+    \section2 Differences from Qt Graphs
 
     The C++ classes of Qt Graphs are not part of Nt: their names (QLineSeries, QBarSet...) are those of Nt
     Charts, whose widgets draw charts in C++. There is no 3D (\c Bars3D, \c Scatter3D, \c Surface3D), no
@@ -684,6 +779,13 @@
     the window has an OpenGL ES context and into the window's backing store otherwise. Set
     \c QT_QUICK_BACKEND to \c software, or call QQuickWindow::setGraphicsApi(), to draw in software. On
     Zephyr and on linuxfb, Nt Quick draws in software.
+
+    \section1 Examples
+
+    The \l{https://github.com/open-nt/nt6-examples/tree/main/quick}{quick} folder of the examples repository has
+    \c quick_gallery, a window of controls, \c quick_graphs, live graphs, and \c quick_effects, particles, a
+    timeline and effects. The pictures on this page are drawn by \c render_quick, also there, from one QML document
+    each: \c{render_quick doc/images} in a checkout of Nt draws them again.
 
     \section1 Not Yet Supported
 

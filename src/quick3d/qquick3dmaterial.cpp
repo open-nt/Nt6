@@ -54,10 +54,10 @@ QtQuick3DPrivate::TexturePtr QQuick3DTexture::texture() const {
     const double angle = qDegreesToRadians(static_cast<double>(m_rotationUV));
     const double c = std::cos(angle);
     const double s = std::sin(angle);
-    const double su = m_scaleU;
-    const double sv = m_scaleV;
-    const double pu = m_pivotU;
-    const double pv = m_pivotV;
+    const auto su = static_cast<double>(m_scaleU);
+    const auto sv = static_cast<double>(m_scaleV);
+    const auto pu = static_cast<double>(m_pivotU);
+    const auto pv = static_cast<double>(m_pivotV);
     double row0[3] = {c * su, -s * sv, -c * pu + s * pv + pu + static_cast<double>(m_positionU)};
     double row1[3] = {s * su, c * sv, -s * pu - c * pv + pv + static_cast<double>(m_positionV)};
     if (m_flipU) {

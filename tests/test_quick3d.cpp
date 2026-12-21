@@ -46,7 +46,10 @@ static QObject *make(QQmlEngine &engine, const QByteArray &qml,
     return o;
 }
 
-static bool near(double a, double b, double tolerance = 0.01) { return std::abs(a - b) <= tolerance; }
+// Takes float and double alike: clang warns where a float is converted without a cast.
+template <typename A, typename B> static bool near(A a, B b, double tolerance = 0.01) {
+    return std::abs(static_cast<double>(a) - static_cast<double>(b)) <= tolerance;
+}
 
 static bool nearVec(const QVector3D &a, const QVector3D &b, float tolerance = 0.01f) {
     return (a - b).length() <= tolerance;

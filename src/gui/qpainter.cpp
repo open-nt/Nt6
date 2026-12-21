@@ -1973,12 +1973,25 @@ void QPainter::drawText(const QPointF &position, const QString &text) {
 */
 void QPainter::drawText(const QRectF &rectangle, int flags, const QString &text, QRectF *boundingRect) {
     QRect covered;
-    // The edges are rounded to the nearest pixel, as Qt places text drawn in a real-valued rectangle, so that a
-    // rectangle that differs by rounding error draws the same.
-    const int left = qRound(rectangle.left()), top = qRound(rectangle.top());
-    const QRect device(QPoint(left, top), QSize(qMax(0, qRound(rectangle.right()) - left),
-                                                 qMax(0, qRound(rectangle.bottom()) - top)));
-    drawText(device, flags, text, boundingRect ? &covered : nullptr);
+    // The edges are rounded to the nearest pixel in device space, after the transformation, as Qt places text drawn
+    // in a real-valued rectangle, so that a rectangle moved by a fraction and a translation by the same fraction draw
+    // the same, and a rectangle that differs by rounding error draws the same.
+    const QTransform t = d->user();
+    const QRectF mapped = t.mapRect(rectangle);
+    const int left = qRound(mapped.left()), top = qRound(mapped.top());
+    const QRect device(QPoint(left, top), QSize(qMax(0, qRound(mapped.right()) - left),
+                                                 qMax(0, qRound(mapped.bottom()) - top)));
+    if (d->simple()) {
+        drawText(device.translated(-QPoint(static_cast<int>(t.dx()), static_cast<int>(t.dy()))), flags, text,
+                 boundingRect ? &covered : nullptr);
+    } else {
+        const Data::Upright upright(*d);
+        drawText(device, flags, text, boundingRect ? &covered : nullptr);
+        if (boundingRect && !covered.isNull()) {
+            *boundingRect = t.inverted().mapRect(QRectF(covered));
+            return;
+        }
+    }
     if (boundingRect)
         *boundingRect = QRectF(covered);
 }

@@ -155,6 +155,30 @@ static void testTextRectangleRounding() {
     const QImage exact = draw(0);
     CHECK(draw(-1e-12) == exact);
     CHECK(draw(1e-12) == exact);
+    // A translation by a fraction and a rectangle moved by it draw the same text.
+    for (const int flags : {int(Qt::AlignLeft | Qt::AlignTop), int(Qt::AlignCenter), int(Qt::AlignRight | Qt::AlignBottom)}) {
+        for (const qreal d : {0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9}) {
+            QImage viaTranslate(200, 100, QImage::Format_ARGB32_Premultiplied), viaRect = viaTranslate;
+            viaTranslate.fill(0);
+            viaRect.fill(0);
+            QFont font(QStringLiteral("Sans Serif"), 11);
+            font.setBold(true);
+            {
+                QPainter p(&viaTranslate);
+                p.setPen(Qt::white);
+                p.setFont(font);
+                p.translate(d, d);
+                p.drawText(QRectF(60, 50, 40.3, 20.4), flags, QStringLiteral("30"));
+            }
+            {
+                QPainter p(&viaRect);
+                p.setPen(Qt::white);
+                p.setFont(font);
+                p.drawText(QRectF(60 + d, 50 + d, 40.3, 20.4), flags, QStringLiteral("30"));
+            }
+            CHECK(viaTranslate == viaRect);
+        }
+    }
 }
 
 static void testPaths() {

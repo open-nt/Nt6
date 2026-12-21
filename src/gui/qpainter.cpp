@@ -1973,7 +1973,12 @@ void QPainter::drawText(const QPointF &position, const QString &text) {
 */
 void QPainter::drawText(const QRectF &rectangle, int flags, const QString &text, QRectF *boundingRect) {
     QRect covered;
-    drawText(rectangle.toAlignedRect(), flags, text, boundingRect ? &covered : nullptr);
+    // The edges are rounded to the nearest pixel, as Qt places text drawn in a real-valued rectangle, so that a
+    // rectangle that differs by rounding error draws the same.
+    const int left = qRound(rectangle.left()), top = qRound(rectangle.top());
+    const QRect device(QPoint(left, top), QSize(qMax(0, qRound(rectangle.right()) - left),
+                                                 qMax(0, qRound(rectangle.bottom()) - top)));
+    drawText(device, flags, text, boundingRect ? &covered : nullptr);
     if (boundingRect)
         *boundingRect = QRectF(covered);
 }

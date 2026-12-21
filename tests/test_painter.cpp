@@ -140,6 +140,23 @@ static void testTextUnderRoundTripRotation() {
     CHECK(differing == 0);
 }
 
+// A text rectangle that differs by rounding error draws the same text (as in Qt), for the rectangle and point forms.
+static void testTextRectangleRounding() {
+    auto draw = [](qreal delta) {
+        QImage image(200, 100, QImage::Format_ARGB32_Premultiplied);
+        image.fill(0);
+        QPainter p(&image);
+        p.setPen(Qt::white);
+        p.drawText(QRectF(60 + delta, 50 + delta, 40, 20), Qt::AlignLeft | Qt::AlignTop, QStringLiteral("30"));
+        p.drawText(QRectF(60 + delta, 10 + delta, 40, 20), Qt::AlignCenter, QStringLiteral("30"));
+        p.drawText(QPointF(120 + delta, 70 + delta), QStringLiteral("30"));
+        return image;
+    };
+    const QImage exact = draw(0);
+    CHECK(draw(-1e-12) == exact);
+    CHECK(draw(1e-12) == exact);
+}
+
 static void testPaths() {
     QPainterPath rect;
     rect.addRect(10, 10, 20, 10);
@@ -1058,6 +1075,7 @@ int main(int argc, char *argv[]) {
     testTransform();
     testTransformFuzzy();
     testTextUnderRoundTripRotation();
+    testTextRectangleRounding();
     testPaths();
     testStroker();
     testPathSetOperations();

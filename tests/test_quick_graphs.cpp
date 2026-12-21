@@ -4,6 +4,7 @@
 // JavaScript API of the series, the layout of GraphsView, the pixels it paints (not those of text, which a build
 // without FreeType draws differently) and the clicks on what it shows.
 #include <QtCore/qcoreapplication.h>
+#include <QtCore/qpointer.h>
 #include <QtCore/qtemporarydir.h>
 #include <QtGui/qcolor.h>
 #include <QtGui/qevent.h>
@@ -413,6 +414,25 @@ static void testDelegatesAndMappers() {
     CHECK(b->count() == 2 && b->at(1)->values() == QList<qreal>({0, 7, 4}));
     xym->setModel(nullptr);
     bm->setModel(nullptr);
+    // The delegates go with their series, and with the view.
+    QPointer<QQuickItem> dot = dots.value(0);
+    CHECK(dot);
+    delete l;
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    CHECK(!dot && g->series().size() == 1);
+
+    auto view = std::make_unique<Scene>("GraphsView { objectName: \"g\"; anchors.fill: parent\n"
+                                        "  axisX: ValueAxis { labelDelegate: Item { objectName: \"label\" } }\n"
+                                        "  axisY: ValueAxis {} }");
+    view->grab();
+    QPointer<QQuickItem> label;
+    if (auto *labelled = view->find<QQuickGraphsView>("g"))
+        for (QQuickItem *child : labelled->childItems())
+            if (child->objectName() == QStringLiteral("label"))
+                label = child;
+    CHECK(label);
+    view.reset();
+    CHECK(!label);
 }
 
 int main(int argc, char **argv) {

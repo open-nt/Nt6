@@ -384,17 +384,25 @@ static void testServerCookies() {
         CHECK(waitFor([&] { return client.dtls.isConnectionEncrypted(); }));
         CHECK(server.dtls && server.dtls->isConnectionEncrypted());
     }
-    // A verifier whose secret the server's QDtls does not have: the server's QDtls does not accept the cookie, and
-    // the client, which has had its HelloVerifyRequest, does not take a second one.
+    // A verifier whose secret the server's QDtls does not have: the server's QDtls does not accept the cookie and
+    // asks for its own. A client on OpenSSL, which has had its HelloVerifyRequest, does not take a second one; one
+    // on Mbed TLS does, and the handshake then finishes with the cookie of the server's QDtls.
     {
+        const bool mbedTls = QSslSocket::sslLibraryVersionString().startsWith(QString("Mbed TLS"));
         Server server;
         server.verifier.setCookieGeneratorParameters({QCryptographicHash::Sha256, "verifier only"});
         Client client(server.port());
         CHECK(client.dtls.doHandshake(&client.socket));
-        CHECK(!waitFor([&] { return client.dtls.isConnectionEncrypted(); }, 800));
-        CHECK(client.dtls.handshakeState() == QDtls::HandshakeInProgress);
-        CHECK(server.dtls && !server.dtls->isConnectionEncrypted());
-        client.dtls.abortHandshake(&client.socket);
+        if (mbedTls) {
+            CHECK(waitFor([&] { return client.dtls.isConnectionEncrypted(); }));
+            CHECK(server.helloVerifyRequests == 1);
+            CHECK(server.dtls && server.dtls->isConnectionEncrypted());
+        } else {
+            CHECK(!waitFor([&] { return client.dtls.isConnectionEncrypted(); }, 800));
+            CHECK(client.dtls.handshakeState() == QDtls::HandshakeInProgress);
+            CHECK(server.dtls && !server.dtls->isConnectionEncrypted());
+            client.dtls.abortHandshake(&client.socket);
+        }
     }
 }
 

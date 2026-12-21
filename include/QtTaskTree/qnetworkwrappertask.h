@@ -65,11 +65,13 @@ signals:
     void downloadProgress(qint64 bytesReceived, qint64 bytesTotal) {
         emitSignal(&QNetworkReplyWrapper::downloadProgress, bytesReceived, bytesTotal);
     }
+#ifndef QT_NO_SSL
     /*!
         This signal is emitted when the TLS connection of the reply has \a errors. Call
         QNetworkReply::ignoreSslErrors() of reply() in a slot to go on.
     */
     void sslErrors(const QList<QSslError> &errors) { emitSignal(&QNetworkReplyWrapper::sslErrors, errors); }
+#endif
     /*!
         This signal is emitted when the reply has finished with \a result. The reply is destroyed after it.
     */

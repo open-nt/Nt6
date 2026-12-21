@@ -271,9 +271,14 @@ check_tsan() {
         fi
     done
     out="$build_root/tsan-output.log"
+    # nt_multimedia_tests decodes with the system's FFmpeg, which is not built with ThreadSanitizer: the atomics that
+    # guard its reference counted buffers are invisible, and its decoder threads are reported as racing in
+    # av_buffer_unref() and the like. Only that test ignores what libraries without instrumentation do.
+    local options="halt_on_error=1 suppressions=$root/.tsan-suppressions"
     configure "$build_root/tsan" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNT_HARDENING=OFF -DNT_SANITIZE=thread && \
         "${run[@]}" cmake --build "$build_root/tsan" -j "$jobs" --target nt_thread_tests nt_future_tests nt_eventdispatcher_tests nt_concurrent_tests nt_fm_tests nt_multimedia_tests nt_multimedia_capture_tests > "$out" 2>&1 && \
-        TSAN_OPTIONS="halt_on_error=1 suppressions=$root/.tsan-suppressions" "${run[@]}" ctest --test-dir "$build_root/tsan" -R '^nt_(thread|future|eventdispatcher|concurrent|fm|multimedia|multimedia_capture)_tests$' --output-on-failure >> "$out" 2>&1
+        TSAN_OPTIONS="$options" "${run[@]}" ctest --test-dir "$build_root/tsan" -R '^nt_(thread|future|eventdispatcher|concurrent|fm|multimedia_capture)_tests$' --output-on-failure >> "$out" 2>&1 && \
+        TSAN_OPTIONS="$options ignore_noninstrumented_modules=1" "${run[@]}" ctest --test-dir "$build_root/tsan" -R '^nt_multimedia_tests$' --output-on-failure >> "$out" 2>&1
     status=$?
     cat "$out" 2>/dev/null
     if [ "$status" -ne 0 ] && grep -q "$layout" "$out" 2>/dev/null; then

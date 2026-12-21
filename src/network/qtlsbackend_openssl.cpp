@@ -13,11 +13,13 @@
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
+#include <openssl/rand.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
 #include <algorithm>
+#include <climits>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -702,6 +704,11 @@ QByteArray keyToPem(const QByteArray &der, QSsl::KeyType type) {
 QList<QSslCipher> defaultCiphers() { return listCiphers(nullptr); }
 
 QList<QSslCipher> supportedCiphers() { return listCiphers("ALL:@SECLEVEL=0"); }
+
+bool randomBytes(void *out, std::size_t size) {
+    return size <= static_cast<std::size_t>(INT_MAX) &&
+           RAND_bytes(static_cast<unsigned char *>(out), static_cast<int>(size)) == 1;
+}
 
 long libraryVersionNumber() { return static_cast<long>(OpenSSL_version_num()); }
 

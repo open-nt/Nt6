@@ -276,6 +276,17 @@ config NT_TLS
 	  random numbers from PSA, which needs an entropy source on the board, and it checks the
 	  dates of certificates only with CONFIG_MBEDTLS_HAVE_TIME_DATE and a clock that is set.
 
+config NT_DTLS
+	bool "DTLS for Nt Network, with Mbed TLS"
+	depends on NT_TLS
+	select MBEDTLS_SSL_PROTO_DTLS
+	help
+	  Builds QDtls and QDtlsClientVerifier on the DTLS 1.2 of Mbed TLS, which secure UDP
+	  datagrams as QSslSocket secures TCP. Without this option QT_NO_DTLS is defined and the
+	  classes are absent. It turns on DTLS in Mbed TLS (CONFIG_MBEDTLS_SSL_PROTO_DTLS), with
+	  the protection against replayed records and the cookies of HelloVerifyRequest; the
+	  ciphers and certificates are those of CONFIG_NT_TLS.
+
 config NT_GUI
 	bool "Nt GUI on the display of the board"
 	# Painting and text work in floating point.

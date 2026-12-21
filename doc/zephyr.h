@@ -494,6 +494,36 @@
     The sample for QEMU runs a TLS server and client against each other over the loopback
     interface, and checks that a client that trusts no certificate refuses the server.
 
+    \c CONFIG_NT_DTLS adds QDtls and QDtlsClientVerifier, DTLS 1.2 over QUdpSocket, on the same
+    certificates and ciphers. It turns on DTLS in Mbed TLS (\c CONFIG_MBEDTLS_SSL_PROTO_DTLS),
+    with the protection against replayed records and the cookies of HelloVerifyRequest, which
+    are made as on Linux, so a QDtlsClientVerifier and a server-side QDtls agree. The secret of
+    the cookies, when none is set, comes from the random numbers of Mbed TLS, so a board needs no
+    entropy driver for it. Mbed TLS 4 has its cryptography in a module of its own, so a west
+    workspace that lists its modules needs \c tf-psa-crypto beside \c mbedtls.
+
+    \code
+    # prj.conf
+    CONFIG_NT_TLS=y
+    CONFIG_NT_DTLS=y
+    CONFIG_NET_UDP=y
+    \endcode
+
+    \c tests/zephyr/dtls in this repository runs a DTLS server and client against each other over
+    the loopback interface of the emulated \c mps2/an385, with a QDtlsClientVerifier and with the
+    cookie exchange of a server-side QDtls, in datagrams of 300 bytes, and prints
+    \c{Nt DTLS on Zephyr: PASS}:
+
+    \code
+    west build -b mps2/an385 tests/zephyr/dtls -d build-dtls
+    tests/zephyr/dtls/run.sh build-dtls
+    \endcode
+
+    It also builds for \c mimxrt1170_evk/mimxrt1176/cm7, at about 1.1 MB of code, but has not run
+    on the board yet. A handshake there computes the same elliptic curves as TLS, and Mbed TLS
+    sends a flight again when no answer has come after one second, waiting twice as long each
+    time, so a slow peer can see a flight twice, which DTLS expects.
+
     \list
         \li \b Trust. Zephyr has no store of certificate authorities, so the certificates to trust
             have to be named with QSslConfiguration::setCaCertificates() or addCaCertificate(),
@@ -539,8 +569,7 @@
         \li QStorageInfo (\c QT_NO_STORAGEINFO)
         \li QLocalSocket (\c QT_NO_LOCALSOCKET) and QLocalServer (\c QT_NO_LOCALSERVER)
         \li QSslSocket and \c https: (\c QT_NO_SSL), unless \c CONFIG_NT_TLS is set
-        \li QDtls and QDtlsClientVerifier (\c QT_NO_DTLS): Mbed TLS can do DTLS, but Nt does not use it for that
-            yet
+        \li QDtls and QDtlsClientVerifier (\c QT_NO_DTLS), unless \c CONFIG_NT_DTLS is set
         \li Nt HTTP Server and Nt WebSockets, unless \c CONFIG_NT_HTTPSERVER is set; they serve
             on TCP and, with TLS, QSslServer, but QAbstractHttpServer::bind() takes no
             QLocalServer there

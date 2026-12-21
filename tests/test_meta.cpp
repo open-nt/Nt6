@@ -1549,7 +1549,8 @@ static void testNotifyAndChildren() {
         QObject context;
         QObject::connect(&a, &Listened::pong, &context, [] {});
     }
-    CHECK(a.notes == QStringList({"+pong", "-pong"}) && !a.connectedInDisconnectNotify);
+    // (the earlier context-free functor connection to pong is still there, so pong stays connected)
+    CHECK(a.notes == QStringList({"+pong", "-pong"}) && a.connectedInDisconnectNotify);
     // A sender that is destroyed is not notified, and another receiver keeps the signal connected.
     a.notes.clear();
     {

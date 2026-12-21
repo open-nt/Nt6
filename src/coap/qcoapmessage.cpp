@@ -844,8 +844,10 @@ void QCoapSecurityConfiguration::swap(QCoapSecurityConfiguration &other) noexcep
     m_identity.swap(other.m_identity);
     m_preSharedKey.swap(other.m_preSharedKey);
     m_cipherString.swap(other.m_cipherString);
+#ifndef QT_NO_SSL
     m_caCertificates.swap(other.m_caCertificates);
     m_localChain.swap(other.m_localChain);
+#endif
     m_privateKey.swap(other.m_privateKey);
 }
 

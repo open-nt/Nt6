@@ -2375,6 +2375,7 @@ add_library(NtQuick
     src/quick/qquickparticles.cpp
     src/quick/qquicksprite.cpp
     src/quick/qquicktypes.cpp
+    src/quick/qquickvaluetypes.cpp
     src/quick/qquickview.cpp
     src/quick/qquickwindow.cpp
     src/quick/qquickwindowmodule.cpp
@@ -2503,6 +2504,37 @@ target_include_directories(NtGltf
 )
 target_link_libraries(NtGltf PUBLIC NtCore NtGui)
 nt_set_compile_options(NtGltf)
+
+# Nt Quick 3D: the QtQuick3D QML module (View3D, Node, Model, cameras, lights, materials and textures) and
+# QtQuick3D.AssetUtils (RuntimeLoader, which shows glTF files through Nt glTF), drawn by a software renderer of its own
+# (src/quick3d/qquick3drenderer_p.h).
+add_library(NtQuick3D
+    src/quick3d/qquick3dgeometry.cpp
+    src/quick3d/qquick3dmaterial.cpp
+    src/quick3d/qquick3dmeshes.cpp
+    src/quick3d/qquick3dmodule.cpp
+    src/quick3d/qquick3dnode.cpp
+    src/quick3d/qquick3dobject.cpp
+    src/quick3d/qquick3drenderer.cpp
+    src/quick3d/qquick3dviewport.cpp)
+add_library(Nt::Quick3D ALIAS NtQuick3D)
+add_library(Qt6::Quick3D ALIAS NtQuick3D)
+add_library(Qt6::Quick3DAssetUtils ALIAS NtQuick3D)
+target_include_directories(NtQuick3D
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick3D>
+        $<INSTALL_INTERFACE:include/nt6/QtQuick3D>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/quick3d
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+)
+target_link_libraries(NtQuick3D PUBLIC NtQuick PRIVATE NtGltf)
+nt_set_compile_options(NtQuick3D)
+# The QtQuick3D module registers itself with every QML engine: keep the file that does it in a static link.
+if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+    target_link_options(NtQuick3D INTERFACE "LINKER:--undefined=nt_quick3d_qml_types")
+endif()
 
 # Nt Barcode: encodes QR Code, Data Matrix, Aztec and linear barcodes as images, SVG or painter output.
 add_library(NtBarcode
@@ -3170,6 +3202,9 @@ if(TARGET NtStateMachine)
     nt_moc_library(NtScxml include/QtScxml src/scxml)
 endif()
 nt_moc_library(NtQuick include/QtQuick src/quick)
+if(TARGET NtQuick3D)
+    nt_moc_library(NtQuick3D include/QtQuick3D src/quick3d)
+endif()
 nt_moc_library(NtFMQml include/QtFMQml)
 if(NOT NT_ANDROID)
 nt_moc_library(NtGamepad include/QtGamepad)
@@ -4788,6 +4823,17 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_views_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_views_tests COMMAND nt_quick_views_tests)
     nt_set_compile_options(nt_quick_views_tests)
+
+    # Qt Quick 3D: the renderer, the QtQuick3D types, picking and RuntimeLoader.
+    if(TARGET NtQuick3D)
+        nt_wrap_cpp(quick3d_test_sources tests/quick3d_classes.h)
+        add_executable(nt_quick3d_tests tests/test_quick3d.cpp ${quick3d_test_sources})
+        target_link_libraries(nt_quick3d_tests PRIVATE Nt::Quick3D)
+        target_include_directories(nt_quick3d_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick3d
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        add_test(NAME nt_quick3d_tests COMMAND nt_quick3d_tests)
+        nt_set_compile_options(nt_quick3d_tests)
+    endif()
 
     # Nt Quick Test: the QML tests of tests/quicktest, run by quick_test_main().
     if(TARGET NtQuickTest)

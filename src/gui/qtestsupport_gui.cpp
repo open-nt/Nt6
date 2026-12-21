@@ -2,6 +2,7 @@
 #include <QtGui/qtestsupport_gui.h>
 
 #include "qpa/qwindowsysteminterface_p.h"
+#include "qshortcut_p.h"
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qeventloop.h>
@@ -54,6 +55,10 @@ void sendWheelEvent(QWindow *window, const QPointF &local, const QPoint &angleDe
 
 void sendKeyEvent(QWindow *window, QEvent::Type type, int key, Qt::KeyboardModifiers modifiers, const QString &text) {
     QWindowSystemInterface::handleKeyEvent(window, type, key, modifiers, text, false);
+}
+
+bool sendShortcutPress(QWindow *window, int key, Qt::KeyboardModifiers modifiers) {
+    return QtPrivate::tryShortcut(window, key, modifiers, false);
 }
 
 } // namespace QTestPrivate

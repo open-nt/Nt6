@@ -210,8 +210,16 @@ void TestQtestWidgets::typeInLineEdit() {
     QTest::keyClick(&edit, '?');
     QCOMPARE(edit.text(), QString::fromLatin1("Hello, Nt 6?"));
 
-    // Keys go to the widget with the focus, whichever widget of the window is named.
-    QTest::keyClick(&top, 'x');
+    // Keys go to the widget that is named, whichever widget has the focus; the window overloads go to the focus.
+    QLineEdit other(&top);
+    other.setGeometry(220, 10, 70, 30);
+    other.show();
+    QTest::keyClicks(&other, QString::fromLatin1("ab"));
+    QTest::keyClick(&other, 'C');
+    QCOMPARE(other.text(), QString::fromLatin1("abC"));
+    QCOMPARE(edit.text(), QString::fromLatin1("Hello, Nt 6?"));
+    QVERIFY(edit.hasFocus());
+    QTest::keyClick(top.windowHandle(), 'x');
     QCOMPARE(edit.text(), QString::fromLatin1("Hello, Nt 6?x"));
 
     box.setFocus();

@@ -5,6 +5,8 @@
 #include <QtCore/qnamespace.h>
 #include <QtCore/qstring.h>
 #include <QtCore/qtenvironmentvariables.h>
+#include <QtCore/qcoreapplication.h>
+#include <QtGui/qevent.h>
 #include <QtGui/qkeysequence.h>
 #include <QtGui/qtestsupport_gui.h>
 #include <QtGui/qwindow.h>
@@ -87,14 +89,12 @@ inline QString keyToText(int key, Qt::KeyboardModifiers modifiers) {
     return QString(QChar(char16_t(key)));
 }
 
-// Simulates `action` for `key`, typing `text`, in `window` with `modifiers` held, after `delay` milliseconds (the
+// Simulates `action` for `key`, typing `text`, through `send` with `modifiers` held, after `delay` milliseconds (the
 // default delay if negative). The modifier keys are pressed before the key and released after it.
-inline void keyEventAt(QTest::KeyAction action, QWindow *window, int key, const QString &text,
-                       Qt::KeyboardModifiers modifiers, int delay) {
-    if (!window) {
-        qWarning("QTest::keyEvent(): the window is null");
-        return;
-    }
+// `send(type, key, modifiers, text)` delivers one key event to the target.
+template <typename Send>
+inline void keyEventWith(Send send, QTest::KeyAction action, int key, const QString &text,
+                         Qt::KeyboardModifiers modifiers, int delay) {
     if (delay < 0 || delay < QTest::defaultKeyDelay())
         delay = QTest::defaultKeyDelay();
     if (delay > 0)
@@ -114,25 +114,56 @@ inline void keyEventAt(QTest::KeyAction action, QWindow *window, int key, const 
         for (const ModifierKey &m : kModifierKeys) {
             if (modifiers & m.modifier) {
                 held |= m.modifier;
-                sendKeyEvent(window, QEvent::KeyPress, m.key, held, QString());
+                send(QEvent::KeyPress, m.key, held, QString());
             }
         }
-        sendKeyEvent(window, QEvent::KeyPress, key, modifiers, text);
+        send(QEvent::KeyPress, key, modifiers, text);
     }
     if (release) {
-        sendKeyEvent(window, QEvent::KeyRelease, key, modifiers, text);
+        send(QEvent::KeyRelease, key, modifiers, text);
         Qt::KeyboardModifiers held = modifiers;
         for (int i = 3; i >= 0; --i) {
             const ModifierKey &m = kModifierKeys[i];
             if (modifiers & m.modifier) {
                 held &= ~Qt::KeyboardModifiers(m.modifier);
-                sendKeyEvent(window, QEvent::KeyRelease, m.key, held, QString());
+                send(QEvent::KeyRelease, m.key, held, QString());
             }
         }
     }
 }
 
+inline void keyEventAt(QTest::KeyAction action, QWindow *window, int key, const QString &text,
+                       Qt::KeyboardModifiers modifiers, int delay) {
+    if (!window) {
+        qWarning("QTest::keyEvent(): the window is null");
+        return;
+    }
+    keyEventWith(
+        [window](QEvent::Type type, int k, Qt::KeyboardModifiers m, const QString &t) {
+            sendKeyEvent(window, type, k, m, t);
+        },
+        action, key, text, modifiers, delay);
+}
+
 #ifdef QT_WIDGETS_LIB
+// Sends the key to `widget` itself, whichever widget has the focus.
+inline void keyEventAt(QTest::KeyAction action, QWidget *widget, int key, const QString &text,
+                       Qt::KeyboardModifiers modifiers, int delay, const char *function) {
+    if (!widget) {
+        qWarning("QTest::%s(): the widget is null", function);
+        return;
+    }
+    keyEventWith(
+        [widget](QEvent::Type type, int k, Qt::KeyboardModifiers m, const QString &t) {
+            // As for a key from the window system, a QShortcut takes a key press before the widget sees it.
+            if (type == QEvent::KeyPress && sendShortcutPress(widget->window()->windowHandle(), k, m))
+                return;
+            QKeyEvent event(type, k, m, t);
+            QCoreApplication::sendEvent(widget, &event);
+        },
+        action, key, text, modifiers, delay);
+}
+
 // The window of `widget`, or null with a warning that names `function` if it has none.
 inline QWindow *windowOfWidget(QWidget *widget, const char *function) {
     if (!widget) {
@@ -272,31 +303,31 @@ inline void keySequence(QWindow *window, const QKeySequence &keySequence) {
 /*!
     \overload
 
-    Simulates \a action for \a key in the window of \a widget, with \a modifier held, after \a delay
-    milliseconds. The key goes to the widget that has the focus in that window.
+    Simulates \a action for \a key in \a widget, with \a modifier held, after \a delay
+    milliseconds. The key goes to \a widget itself, whichever widget has the focus.
 */
 inline void keyEvent(KeyAction action, QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modifier = Qt::NoModifier,
                      int delay = -1) {
-    if (QWindow *window = QTestPrivate::windowOfWidget(widget, "keyEvent"))
-        keyEvent(action, window, key, modifier, delay);
+    QTestPrivate::keyEventAt(action, widget, key, QTestPrivate::keyToText(key, modifier), modifier, delay, "keyEvent");
 }
 
 /*!
     \overload
 
-    Simulates \a action for the key that types \a ascii in the window of \a widget, with \a modifier held,
+    Simulates \a action for the key that types \a ascii in \a widget, with \a modifier held,
     after \a delay milliseconds.
 */
 inline void keyEvent(KeyAction action, QWidget *widget, char ascii, Qt::KeyboardModifiers modifier = Qt::NoModifier,
                      int delay = -1) {
-    if (QWindow *window = QTestPrivate::windowOfWidget(widget, "keyEvent"))
-        keyEvent(action, window, ascii, modifier, delay);
+    QTestPrivate::keyEventAt(action, widget, QTestPrivate::asciiToKey(ascii), QString(QChar::fromLatin1(ascii)),
+                             modifier | (ascii >= 'A' && ascii <= 'Z' ? Qt::ShiftModifier : Qt::NoModifier), delay,
+                             "keyEvent");
 }
 
 /*!
     \overload
 
-    Simulates clicking \a key in the window of \a widget with \a modifier held, after \a delay milliseconds.
+    Simulates clicking \a key in \a widget with \a modifier held, after \a delay milliseconds.
 */
 inline void keyClick(QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modifier = Qt::NoModifier, int delay = -1) {
     keyEvent(Click, widget, key, modifier, delay);
@@ -305,7 +336,7 @@ inline void keyClick(QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modifie
 /*!
     \overload
 
-    Simulates clicking the key that types \a ascii in the window of \a widget with \a modifier held, after
+    Simulates clicking the key that types \a ascii in \a widget with \a modifier held, after
     \a delay milliseconds.
 */
 inline void keyClick(QWidget *widget, char ascii, Qt::KeyboardModifiers modifier = Qt::NoModifier, int delay = -1) {
@@ -315,7 +346,7 @@ inline void keyClick(QWidget *widget, char ascii, Qt::KeyboardModifiers modifier
 /*!
     \overload
 
-    Simulates pressing \a key in the window of \a widget with \a modifier held, after \a delay milliseconds.
+    Simulates pressing \a key in \a widget with \a modifier held, after \a delay milliseconds.
 */
 inline void keyPress(QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modifier = Qt::NoModifier, int delay = -1) {
     keyEvent(Press, widget, key, modifier, delay);
@@ -324,7 +355,7 @@ inline void keyPress(QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modifie
 /*!
     \overload
 
-    Simulates pressing the key that types \a ascii in the window of \a widget with \a modifier held, after
+    Simulates pressing the key that types \a ascii in \a widget with \a modifier held, after
     \a delay milliseconds.
 */
 inline void keyPress(QWidget *widget, char ascii, Qt::KeyboardModifiers modifier = Qt::NoModifier, int delay = -1) {
@@ -334,7 +365,7 @@ inline void keyPress(QWidget *widget, char ascii, Qt::KeyboardModifiers modifier
 /*!
     \overload
 
-    Simulates releasing \a key in the window of \a widget with \a modifier held, after \a delay milliseconds.
+    Simulates releasing \a key in \a widget with \a modifier held, after \a delay milliseconds.
 */
 inline void keyRelease(QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modifier = Qt::NoModifier, int delay = -1) {
     keyEvent(Release, widget, key, modifier, delay);
@@ -343,7 +374,7 @@ inline void keyRelease(QWidget *widget, Qt::Key key, Qt::KeyboardModifiers modif
 /*!
     \overload
 
-    Simulates releasing the key that types \a ascii in the window of \a widget with \a modifier held, after
+    Simulates releasing the key that types \a ascii in \a widget with \a modifier held, after
     \a delay milliseconds.
 */
 inline void keyRelease(QWidget *widget, char ascii, Qt::KeyboardModifiers modifier = Qt::NoModifier, int delay = -1) {
@@ -353,23 +384,35 @@ inline void keyRelease(QWidget *widget, char ascii, Qt::KeyboardModifiers modifi
 /*!
     \overload
 
-    Simulates typing \a sequence in the window of \a widget, with \a modifier held and \a delay milliseconds
+    Simulates typing \a sequence in \a widget, with \a modifier held and \a delay milliseconds
     before each key.
 */
 inline void keyClicks(QWidget *widget, const QString &sequence, Qt::KeyboardModifiers modifier = Qt::NoModifier,
                       int delay = -1) {
-    if (QWindow *window = QTestPrivate::windowOfWidget(widget, "keyClicks"))
-        keyClicks(window, sequence, modifier, delay);
+    for (qsizetype i = 0; i < sequence.size(); ++i) {
+        const QChar ch = sequence.at(i);
+        const char ascii = ch.toLatin1();
+        Qt::KeyboardModifiers mods = modifier;
+        if (ascii >= 'A' && ascii <= 'Z')
+            mods |= Qt::ShiftModifier;
+        const int key = ascii != '\0' ? QTestPrivate::asciiToKey(ascii) : int(Qt::Key_unknown);
+        QTestPrivate::keyEventAt(Click, widget, key, QString(ch), mods, delay, "keyClicks");
+    }
 }
 
 /*!
     \overload
 
-    Simulates clicking the key of \a keySequence, with its modifiers, in the window of \a widget.
+    Simulates clicking the key of \a keySequence, with its modifiers, in \a widget.
 */
 inline void keySequence(QWidget *widget, const QKeySequence &keySequence) {
-    if (QWindow *window = QTestPrivate::windowOfWidget(widget, "keySequence"))
-        QTest::keySequence(window, keySequence);
+    constexpr int kModifierMask =
+        Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::KeypadModifier;
+    for (int i = 0; i < keySequence.count(); ++i) {
+        const int code = keySequence[static_cast<uint>(i)];
+        keyClick(widget, static_cast<Qt::Key>(code & ~kModifierMask),
+                 Qt::KeyboardModifiers::fromInt(code & kModifierMask));
+    }
 }
 
 #endif // QT_WIDGETS_LIB

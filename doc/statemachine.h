@@ -46,6 +46,10 @@
     \li History: a QHistoryState returns to the children that were active when its parent was left.
     \li Events of your own: post them with QStateMachine::postEvent() or postDelayedEvent(), and give a
         subclass of QAbstractTransition an eventTest() for them.
+    \li When a transition runs: a signal emitted in the thread of the machine moves it before the emission
+        returns. A signal emitted while a transition is running waits until that transition is complete.
+        Events from QStateMachine::postEvent(), and QStateMachine::start() itself, wait for the event loop; a
+        signal emitted before the machine has started is not kept.
     \li Properties and animations: QState::assignProperty() sets properties on entry; a QPropertyAnimation
         added to the transition, or as a default animation, animates them.
     \li Errors: a missing initial state, or a history state without a default state, sends the machine to the

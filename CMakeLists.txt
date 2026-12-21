@@ -2337,6 +2337,7 @@ add_library(NtQuick
     src/quick/qquickanchors.cpp
     src/quick/qquickanimation.cpp
     src/quick/qquickbuttons.cpp
+    src/quick/qquickcanvas.cpp
     src/quick/qquickcontainer.cpp
     src/quick/qquickcontrol.cpp
     src/quick/qquickcontrolsmodule.cpp
@@ -2356,12 +2357,15 @@ add_library(NtQuick
     src/quick/qquickmenu.cpp
     src/quick/qquickmousearea.cpp
     src/quick/qquickpainteditem.cpp
+    src/quick/qquickpath.cpp
     src/quick/qquickpopup.cpp
     src/quick/qquickpositioners.cpp
     src/quick/qquickrangecontrols.cpp
     src/quick/qquickrectangle.cpp
     src/quick/qquickrepeater.cpp
     src/quick/qquickscrollbar.cpp
+    src/quick/qquickshapes.cpp
+    src/quick/qquickshapesmodule.cpp
     src/quick/qquickstate.cpp
     src/quick/qquicktext.cpp
     src/quick/qquicktimeline.cpp
@@ -2380,6 +2384,7 @@ add_library(NtQuick
 add_library(Nt::Quick ALIAS NtQuick)
 add_library(Qt6::Quick ALIAS NtQuick)
 add_library(Qt6::QuickLayouts ALIAS NtQuick)
+add_library(Qt6::QuickShapes ALIAS NtQuick)
 add_library(Qt6::QuickControls2 ALIAS NtQuick)
 add_library(Qt6::QmlModels ALIAS NtQuick)
 add_library(Qt6::QuickDialogs2 ALIAS NtQuick)
@@ -2410,7 +2415,8 @@ if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
                                           "LINKER:--undefined=nt_quick_timeline_qml_types"
                                           "LINKER:--undefined=nt_quick_effects_qml_types"
                                           "LINKER:--undefined=nt_quick_particles_qml_types"
-                                          "LINKER:--undefined=nt_quick_graphs_qml_types")
+                                          "LINKER:--undefined=nt_quick_graphs_qml_types"
+                                          "LINKER:--undefined=nt_quick_shapes_qml_types")
 endif()
 
 # The QML compiler of Nt Quick Ultralite. It reads QML with the parser of Nt Qml, and bakes fonts and images with Nt GUI.
@@ -4855,6 +4861,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_include_directories(nt_quick_controls2_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick)
     add_test(NAME nt_quick_controls2_tests COMMAND nt_quick_controls2_tests)
     nt_set_compile_options(nt_quick_controls2_tests)
+
+    # Path, Qt Quick Shapes and Canvas, drawn on the offscreen platform.
+    add_executable(nt_quick_shapes_tests tests/test_quick_shapes.cpp)
+    target_link_libraries(nt_quick_shapes_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_shapes_tests COMMAND nt_quick_shapes_tests)
+    nt_set_compile_options(nt_quick_shapes_tests)
 
     # The QML types of Nt FM, through documents run offline.
     add_executable(nt_fmqml_tests tests/test_fmqml.cpp)

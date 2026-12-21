@@ -146,7 +146,7 @@ endif()
 # Qt modules whose types are part of Nt Quick.
 if(TARGET Nt6::Quick)
     foreach(_nt_part QmlModels QuickLayouts QuickControls2 QuickDialogs2 QuickTimeline QuickEffects QuickParticles
-                     Graphs)
+                     QuickShapes Graphs)
         if(NOT TARGET Qt6::${_nt_part})
             add_library(Qt6::${_nt_part} ALIAS Nt6::Quick)
         endif()

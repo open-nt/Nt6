@@ -1463,6 +1463,16 @@ static void testImageReader() {
     CHECK(broken.open(QIODevice::ReadOnly));
     QImageReader brokenReader(&broken);
     CHECK(brokenReader.read().isNull());
+    // The format named, as "svg" or "SVG", for a device with no file name, and a size asked for.
+    QBuffer named;
+    named.setData(svg);
+    CHECK(named.open(QIODevice::ReadOnly));
+    QImageReader byName(&named, "svg");
+    byName.setScaledSize(QSize(80, 40));
+    const QImage scaled = byName.read();
+    CHECK(!scaled.isNull() && scaled.size() == QSize(80, 40) && scaled.pixelColor(5, 5) == QColor(255, 0, 0));
+    QImage viaLoad;
+    CHECK(viaLoad.loadFromData(svg, "SVG") && viaLoad.size() == QSize(40, 20));
     QFile::remove(path);
 }
 

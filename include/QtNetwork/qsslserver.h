@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #pragma once
+#ifndef QT_NO_SSL
 
 #include <QtNetwork/qsslconfiguration.h>
 #include <QtNetwork/qsslsocket.h>
@@ -42,3 +43,5 @@ private:
     QSslConfiguration m_configuration;
     int m_timeout = 5000;
 };
+
+#endif // QT_NO_SSL

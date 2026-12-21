@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #pragma once
+#ifndef QT_NO_SSL
 
 #include <QtCore/qstring.h>
 #include <QtNetwork/qssl.h>
@@ -31,3 +32,5 @@ private:
     QString m_protocolString;
     QSsl::SslProtocol m_protocol = QSsl::UnknownProtocol;
 };
+
+#endif // QT_NO_SSL

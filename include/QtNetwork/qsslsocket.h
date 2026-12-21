@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #pragma once
+#ifndef QT_NO_SSL
 
 #include <QtCore/qlist.h>
 #include <QtNetwork/qssl.h>
@@ -120,3 +121,5 @@ private:
 
     std::unique_ptr<Private> d;
 };
+
+#endif // QT_NO_SSL

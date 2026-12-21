@@ -16,8 +16,8 @@
 #include "qnetworkrequest.h"
 #include "qhttpheaders.h"
 #include "qhttp2configuration.h"
-#ifndef QT_NO_SSL
 #include "qssl.h"
+#ifndef QT_NO_SSL
 #include "qsslcertificate.h"
 #include "qsslcipher.h"
 #include "qsslconfiguration.h"

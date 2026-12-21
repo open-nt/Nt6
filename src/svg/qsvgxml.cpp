@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include "qsvgxml_p.h"
 
+#include <algorithm>
+
 #include <cstdlib>
 #include <cstring>
 
@@ -239,9 +241,25 @@ private:
         std::string tag;
         if (!name(tag))
             return false;
-        e.name = tag.compare(0, 4, "svg:") == 0 ? tag.substr(4) : tag;
         if (!attributes(e))
             return false;
+        // Prefixes that stand for the SVG namespace here (xmlns:p="http://www.w3.org/2000/svg") end when the element
+        // does; the elements that use one are matched on their local name.
+        struct Scope {
+            std::vector<std::string> &prefixes;
+            std::size_t size;
+            ~Scope() { prefixes.resize(size); }
+        } scope{m_svgPrefixes, m_svgPrefixes.size()};
+        for (const auto &attribute : e.attributes) {
+            if (attribute.first.compare(0, 6, "xmlns:") == 0 && attribute.second == "http://www.w3.org/2000/svg")
+                m_svgPrefixes.push_back(attribute.first.substr(6));
+        }
+        e.name = tag;
+        if (const std::size_t colon = tag.find(':'); colon != std::string::npos) {
+            const std::string prefix = tag.substr(0, colon);
+            if (prefix == "svg" || std::find(m_svgPrefixes.begin(), m_svgPrefixes.end(), prefix) != m_svgPrefixes.end())
+                e.name = tag.substr(colon + 1);
+        }
         if (*m_p == '/') {
             ++m_p;
             if (m_p >= m_end || *m_p != '>')
@@ -294,6 +312,7 @@ private:
 
     const char *m_p;
     const char *m_end;
+    std::vector<std::string> m_svgPrefixes;
 };
 
 } // namespace

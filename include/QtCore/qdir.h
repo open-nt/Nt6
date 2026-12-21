@@ -54,7 +54,7 @@ public:
     };
     Q_DECLARE_FLAGS(SortFlags, SortFlag)
 
-    explicit QDir(const QString &path = QString());
+    QDir(const QString &path = QString());
     QDir(const QString &path, const QString &nameFilter, SortFlags sort = SortFlags(SortFlag(Name | IgnoreCase)), Filters filter = AllEntries);
 #ifdef NT_HAS_STD_FILESYSTEM
     /*!

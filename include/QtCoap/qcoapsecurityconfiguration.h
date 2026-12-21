@@ -6,7 +6,9 @@
 #include <QtCore/qmetatype.h>
 #include <QtCore/qstring.h>
 #include <QtNetwork/qssl.h>
+#ifndef QT_NO_SSL
 #include <QtNetwork/qsslcertificate.h>
+#endif
 
 class QCoapPrivateKey {
 public:
@@ -54,10 +56,12 @@ public:
     QByteArray preSharedKey() const;
     void setDefaultCipherString(const QString &cipherString);
     QString defaultCipherString() const;
+#ifndef QT_NO_SSL
     void setCaCertificates(const QList<QSslCertificate> &certificates);
     QList<QSslCertificate> caCertificates() const;
     void setLocalCertificateChain(const QList<QSslCertificate> &localChain);
     QList<QSslCertificate> localCertificateChain() const;
+#endif
     void setPrivateKey(const QCoapPrivateKey &key);
     QCoapPrivateKey privateKey() const;
 
@@ -65,8 +69,10 @@ private:
     QByteArray m_identity;
     QByteArray m_preSharedKey;
     QString m_cipherString;
+#ifndef QT_NO_SSL
     QList<QSslCertificate> m_caCertificates;
     QList<QSslCertificate> m_localChain;
+#endif
     QCoapPrivateKey m_privateKey;
 };
 

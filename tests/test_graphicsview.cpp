@@ -100,6 +100,7 @@ QImage grab(QGraphicsView &view) { return QOffscreenBackingStore::imageOf(view.w
 class TestGraphicsView : public QObject {
     Q_OBJECT
 private slots:
+    void acceptedPressStartsNoDrag();
     void itemTreeAndTransforms();
     void itemChangeAndSignals();
     void sceneItemsAndHitTests();
@@ -801,6 +802,61 @@ void TestGraphicsView::rotationIsAboutTheOriginBeforeTheTransform() {
     item.setScale(0.5);
     QCOMPARE(item.mapToScene(QPointF(0, 0)), QPointF(10 + 50, 20 + 50));
     QCOMPARE(item.mapRectToScene(item.rect()), QRectF(60, 70, 100, 100));
+}
+
+namespace {
+
+// A scene that takes the press itself, with no item, and counts the moves and the releases.
+class PressTakingScene : public QGraphicsScene {
+public:
+    bool takePress = true;
+    int presses = 0, moves = 0, releases = 0;
+
+protected:
+    void mousePressEvent(QGraphicsSceneMouseEvent *event) override {
+        ++presses;
+        if (takePress)
+            event->accept();
+        else
+            event->ignore();
+    }
+    void mouseMoveEvent(QGraphicsSceneMouseEvent *) override { ++moves; }
+    void mouseReleaseEvent(QGraphicsSceneMouseEvent *) override { ++releases; }
+};
+
+} // namespace
+
+// A press that the scene accepts is the scene's, so the drag mode starts nothing; one it ignores starts the drag.
+void TestGraphicsView::acceptedPressStartsNoDrag() {
+    for (const QGraphicsView::DragMode mode : {QGraphicsView::RubberBandDrag, QGraphicsView::ScrollHandDrag}) {
+        PressTakingScene scene;
+        scene.setSceneRect(0, 0, 300, 300);
+        QGraphicsView view(&scene);
+        view.setDragMode(mode);
+        view.show();
+        QTest::qWait(20);
+        const QPoint from(60, 60);
+        QSignalSpy band(&view, &QGraphicsView::rubberBandChanged);
+
+        QTest::mousePress(view.viewport(), Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(view.viewport(), from + QPoint(20, 20));
+        QTest::mouseMove(view.viewport(), from + QPoint(30, 30));
+        QTest::mouseRelease(view.viewport(), Qt::LeftButton, Qt::NoModifier, from + QPoint(30, 30));
+        QCOMPARE(scene.presses, 1);
+        QCOMPARE(scene.moves, 2);
+        QCOMPARE(scene.releases, 1);
+        QCOMPARE(band.count(), 0);
+
+        // The same press ignored: the drag mode takes it, and the scene sees no move.
+        scene.takePress = false;
+        scene.moves = 0;
+        QTest::mousePress(view.viewport(), Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(view.viewport(), from + QPoint(20, 20));
+        QTest::mouseRelease(view.viewport(), Qt::LeftButton, Qt::NoModifier, from + QPoint(20, 20));
+        QCOMPARE(scene.moves, 0);
+        if (mode == QGraphicsView::RubberBandDrag)
+            QVERIFY(band.count() > 0);
+    }
 }
 
 QTEST_MAIN(TestGraphicsView)

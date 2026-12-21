@@ -809,6 +809,13 @@ raster::Path QtRasterPrivate::toRasterPath(const QPainterPath &path) {
                 const QPainterPath::Element c2 = path.elementAt(i + 1), end = path.elementAt(i + 2);
                 out.cubicTo({e.x, e.y}, {c2.x, c2.y}, {end.x, end.y});
                 i += 2;
+                // A curve back to the start that ends the subpath closes it, as a line does: its corner gets a join
+                // and not two caps, which a square cap would push out of the shape.
+                if (open && QPointF(end.x, end.y) == start &&
+                    (i + 1 == path.elementCount() || path.elementAt(i + 1).type == QPainterPath::MoveToElement)) {
+                    out.close();
+                    open = false;
+                }
             }
             break;
         case QPainterPath::CurveToDataElement:

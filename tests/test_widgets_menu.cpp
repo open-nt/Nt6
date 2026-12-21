@@ -245,6 +245,18 @@ void testShortcuts() {
     CHECK(edit->text() == "a");
 }
 
+void testActionMenuDefaultType() {
+    QMenu menu;
+    QAction action("Sub");
+    CHECK(action.menu() == nullptr);
+    action.setMenu(&menu);
+    QMenu *got = action.menu();
+    CHECK(got == &menu);
+    CHECK(action.menu<QObject *>() == &menu);
+    action.setMenu(nullptr);
+    CHECK(action.menu() == nullptr);
+}
+
 void testMenuGeometry() {
     Host host;
     host.show();
@@ -881,6 +893,7 @@ int main(int argc, char **argv) {
     app.styleHints()->setColorScheme(Qt::ColorScheme::Light);
     testWidgetActions();
     testShortcuts();
+    testActionMenuDefaultType();
     testMenuGeometry();
     testMenuPopup();
     testMenuMouse();

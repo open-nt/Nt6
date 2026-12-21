@@ -27,7 +27,7 @@ public:
     QTransform(qreal h11, qreal h12, qreal h21, qreal h22, qreal dx, qreal dy);
     QTransform(qreal h11, qreal h12, qreal h13, qreal h21, qreal h22, qreal h23, qreal h31, qreal h32, qreal h33);
 
-    bool isAffine() const { return a13 == 0.0 && a23 == 0.0 && a33 == 1.0; }
+    bool isAffine() const { return qFuzzyIsNull(a13) && qFuzzyIsNull(a23) && qFuzzyIsNull(a33 - 1.0); }
     bool isIdentity() const { return type() == TxNone; }
     bool isInvertible() const { return determinant() != 0.0; }
     bool isScaling() const { return type() >= TxScale; }

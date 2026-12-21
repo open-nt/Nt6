@@ -1463,6 +1463,34 @@ static void testImageReader() {
     CHECK(broken.open(QIODevice::ReadOnly));
     QImageReader brokenReader(&broken);
     CHECK(brokenReader.read().isNull());
+    // The format named, as "svg" or "SVG", for a device with no file name, and a size asked for.
+    QBuffer named;
+    named.setData(svg);
+    CHECK(named.open(QIODevice::ReadOnly));
+    QImageReader byName(&named, "svg");
+    byName.setScaledSize(QSize(80, 40));
+    const QImage scaled = byName.read();
+    CHECK(!scaled.isNull() && scaled.size() == QSize(80, 40) && scaled.pixelColor(5, 5) == QColor(255, 0, 0));
+    QImage viaLoad;
+    CHECK(viaLoad.loadFromData(svg, "SVG") && viaLoad.size() == QSize(40, 20));
+    // The elements may carry a prefix bound to the SVG namespace; the document is the same as with the default one.
+    const QByteArray plain =
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 200\" width=\"400\" height=\"200\">"
+        "<g transform=\"translate(100,50) scale(10,10)\"><rect width=\"10\" height=\"5\" fill=\"#102030\"/></g></svg>";
+    const QByteArray prefixed =
+        "<n1:svg xmlns:n1=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 200\" width=\"400\" height=\"200\">"
+        "<n2:g xmlns:n2=\"http://www.w3.org/2000/svg\" transform=\"translate(100,50) scale(10,10)\">"
+        "<n2:rect width=\"10\" height=\"5\" fill=\"#102030\"/></n2:g></n1:svg>";
+    QBuffer prefixedBuffer;
+    prefixedBuffer.setData(prefixed);
+    CHECK(prefixedBuffer.open(QIODevice::ReadOnly));
+    QImageReader prefixedReader(&prefixedBuffer, "svg");
+    CHECK(prefixedReader.canRead());
+    const QImage a = QImage::fromData(plain);
+    const QImage b = QImage::fromData(prefixed);
+    CHECK(!a.isNull() && a.size() == QSize(400, 200) && a == b && b.pixelColor(150, 75) == QColor(0x10, 0x20, 0x30));
+    // An element of another namespace that has the same local name is not an SVG element.
+    CHECK(QImage::fromData(QByteArray("<x:svg xmlns:x=\"urn:other\" width=\"4\" height=\"4\"/>")).isNull());
     QFile::remove(path);
 }
 

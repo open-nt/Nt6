@@ -86,6 +86,101 @@ static void testTransform() {
     CHECK(nearPoint(QPointF(1, 2) * QTransform::fromTranslate(1, 1), QPointF(2, 3)));
 }
 
+// type() and the is...() functions compare with a tolerance (1e-12), as Qt does.
+static void testTransformFuzzy() {
+    QTransform t;
+    t.translate(100.3, 50.7);
+    t.rotate(-70);
+    t.translate(20, 10);
+    t.translate(-5, -5);
+    t.rotate(70);
+    CHECK(t.type() <= QTransform::TxTranslate && !t.isScaling() && !t.isRotating() && t.isTranslating());
+    QTransform r;
+    r.rotate(33);
+    r.rotate(-33);
+    CHECK(r.isIdentity() && r.type() == QTransform::TxNone && r.isAffine());
+    QTransform tiny;
+    tiny.scale(1.0 + 1e-14, 1.0 - 1e-14);
+    CHECK(tiny.type() == QTransform::TxNone);
+    QTransform scaled;
+    scaled.scale(1.000001, 1.0);
+    CHECK(scaled.type() == QTransform::TxScale);
+    QTransform rotated;
+    rotated.rotate(0.001);
+    CHECK(rotated.type() == QTransform::TxRotate);
+    QTransform proj(1, 0, 1e-14, 0, 1, 1e-14, 0, 0, 1);
+    CHECK(proj.isAffine());
+    QTransform real(1, 0, 0.01, 0, 1, 0, 0, 0, 1);
+    CHECK(!real.isAffine() && real.type() == QTransform::TxProject);
+}
+
+// Text drawn under a transform that is a translation up to rounding looks the same as under the translation alone.
+static void testTextUnderRoundTripRotation() {
+    QImage a(100, 40, QImage::Format_ARGB32_Premultiplied), b = a;
+    a.fill(0);
+    b.fill(0);
+    {
+        QPainter p(&a);
+        p.setPen(Qt::white);
+        p.translate(10.3, 5.7);
+        p.drawText(QRectF(0, 0, 80, 30), Qt::AlignCenter, QStringLiteral("30"));
+    }
+    {
+        QPainter p(&b);
+        p.setPen(Qt::white);
+        p.translate(10.3, 5.7);
+        p.rotate(-70);
+        p.rotate(70);
+        p.drawText(QRectF(0, 0, 80, 30), Qt::AlignCenter, QStringLiteral("30"));
+    }
+    int differing = 0;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x)
+            differing += a.pixel(x, y) != b.pixel(x, y);
+    CHECK(differing == 0);
+}
+
+// A text rectangle that differs by rounding error draws the same text (as in Qt), for the rectangle and point forms.
+static void testTextRectangleRounding() {
+    auto draw = [](qreal delta) {
+        QImage image(200, 100, QImage::Format_ARGB32_Premultiplied);
+        image.fill(0);
+        QPainter p(&image);
+        p.setPen(Qt::white);
+        p.drawText(QRectF(60 + delta, 50 + delta, 40, 20), Qt::AlignLeft | Qt::AlignTop, QStringLiteral("30"));
+        p.drawText(QRectF(60 + delta, 10 + delta, 40, 20), Qt::AlignCenter, QStringLiteral("30"));
+        p.drawText(QPointF(120 + delta, 70 + delta), QStringLiteral("30"));
+        return image;
+    };
+    const QImage exact = draw(0);
+    CHECK(draw(-1e-12) == exact);
+    CHECK(draw(1e-12) == exact);
+    // A translation by a fraction and a rectangle moved by it draw the same text.
+    for (const int flags : {int(Qt::AlignLeft | Qt::AlignTop), int(Qt::AlignCenter), int(Qt::AlignRight | Qt::AlignBottom)}) {
+        for (const qreal d : {0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9}) {
+            QImage viaTranslate(200, 100, QImage::Format_ARGB32_Premultiplied), viaRect = viaTranslate;
+            viaTranslate.fill(0);
+            viaRect.fill(0);
+            QFont font(QStringLiteral("Sans Serif"), 11);
+            font.setBold(true);
+            {
+                QPainter p(&viaTranslate);
+                p.setPen(Qt::white);
+                p.setFont(font);
+                p.translate(d, d);
+                p.drawText(QRectF(60, 50, 40.3, 20.4), flags, QStringLiteral("30"));
+            }
+            {
+                QPainter p(&viaRect);
+                p.setPen(Qt::white);
+                p.setFont(font);
+                p.drawText(QRectF(60 + d, 50 + d, 40.3, 20.4), flags, QStringLiteral("30"));
+            }
+            CHECK(viaTranslate == viaRect);
+        }
+    }
+}
+
 static void testPaths() {
     QPainterPath rect;
     rect.addRect(10, 10, 20, 10);
@@ -1002,6 +1097,9 @@ static void testClipPathsAtRatio() {
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     testTransform();
+    testTransformFuzzy();
+    testTextUnderRoundTripRotation();
+    testTextRectangleRounding();
     testPaths();
     testStroker();
     testPathSetOperations();

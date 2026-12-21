@@ -715,23 +715,38 @@ QListWidgetItem *QListWidget::currentItem() const { return item(m_current); }
 */
 
 /*!
-    Makes \a item the current item, which selects it if the list allows that, and scrolls it into view. Does nothing
-    if \a item is not in this list, or the user cannot make it current.
+    Makes \a item the current item, which selects it if the list allows that, and scrolls it into view. If \a item is
+    \c nullptr, the list has no current item afterwards (and, in the single and extended selection modes, no selected
+    item), as for setCurrentRow() with a row that does not exist. Does nothing if \a item is not in this list, or the
+    user cannot make it current.
 
     \sa currentItem()
 */
 void QListWidget::setCurrentItem(QListWidgetItem *item) {
-    if (item && item->m_list == this)
+    if (!item)
+        setCurrentRow(-1);
+    else if (item->m_list == this)
         setCurrentRow(row(item));
 }
 
 /*!
     Makes the item at \a row the current item, which selects it if the list allows that, and scrolls it into view.
-    Does nothing if there is no such row, or the user cannot make it current.
+    If there is no such row (for example -1), the list has no current item afterwards, and in the single and extended
+    selection modes no selected item, like an invalid index given to the selection model of Qt. Does nothing if the
+    user cannot make the item current.
 
     \sa currentRow()
 */
 void QListWidget::setCurrentRow(int row) {
+    if (!item(row)) {
+        moveCurrent(-1);
+        if (selectionMode() == SingleSelection || selectionMode() == ExtendedSelection) {
+            clearSelection(-1);
+            m_anchor = -1;
+            finishSelection();
+        }
+        return;
+    }
     if (!enabled(row))
         return;
     moveCurrent(row);

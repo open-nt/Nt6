@@ -22,7 +22,7 @@ public:
     bool underline() const { return m_font.underline(); }
     bool overline() const { return m_font.overline(); }
     bool strikeOut() const { return m_font.strikeOut(); }
-    bool fixedPitch() const { return m_font.fixedPitch(); }
+    bool fixedPitch() const;
     QFont::StyleHint styleHint() const { return m_font.styleHint(); }
     bool exactMatch() const;
 

@@ -13,6 +13,7 @@
 #include <QtGui/qevent.h>
 #include <QtGui/qfont.h>
 #include <QtGui/qfontdatabase.h>
+#include <QtGui/qfontinfo.h>
 #include <QtGui/qfontmetrics.h>
 #include <QtGui/qimage.h>
 #include <QtGui/qaction.h>
@@ -65,6 +66,9 @@ private:
 class TestGuiAdditions : public QObject {
     Q_OBJECT
 private slots:
+    void strokedRoundedRectStaysInsideItsBounds();
+    void imageIsGrayscale();
+    void fontInfoFixedPitchIsTheMatchedFace();
     void windowFlagsScreenStacking();
     void offscreenConfigFile();
     void letterAndWordSpacing();
@@ -913,6 +917,81 @@ void TestGuiAdditions::offscreenConfigFile() {
              QRect(0, 0, 800, 600));
 
     QCOMPARE(QOffscreenScreen(QRect(0, 0, 1920, 1080)).geometry(), QRect(0, 0, 1920, 1080));
+}
+
+void TestGuiAdditions::imageIsGrayscale() {
+    QVERIFY(!QImage().isGrayscale());
+    QImage gray8(3, 2, QImage::Format_Grayscale8);
+    gray8.fill(Qt::red);
+    QVERIFY(gray8.isGrayscale());
+
+    QImage rgb(4, 4, QImage::Format_RGB32);
+    rgb.fill(QColor(10, 10, 10));
+    QVERIFY(rgb.isGrayscale());
+    rgb.setPixelColor(3, 3, QColor(10, 10, 11));
+    QVERIFY(!rgb.isGrayscale());
+
+    QImage argb(2, 2, QImage::Format_ARGB32);
+    argb.fill(QColor(200, 200, 200, 40));
+    QVERIFY(argb.isGrayscale());
+    argb.fill(Qt::red);
+    QVERIFY(!argb.isGrayscale());
+    QVERIFY(!argb.convertToFormat(QImage::Format_RGBA8888).isGrayscale());
+    QVERIFY(argb.convertToFormat(QImage::Format_Grayscale8).isGrayscale());
+}
+
+void TestGuiAdditions::fontInfoFixedPitchIsTheMatchedFace() {
+    QString mono;
+    QString proportional;
+    const QStringList families = QFontDatabase::families();
+    for (const QString &family : families) {
+        const QFontInfo info{QFont(family)};
+        if (info.family() != family)
+            continue;
+        if (mono.isEmpty() && QFontDatabase::isFixedPitch(family))
+            mono = family;
+        if (proportional.isEmpty() && !QFontDatabase::isFixedPitch(family))
+            proportional = family;
+    }
+    if (mono.isEmpty() || proportional.isEmpty())
+        QSKIP("needs a fixed pitch and a proportional font family");
+    // The QFont asks for nothing about the pitch: the matched face decides.
+    QFont monoFont(mono);
+    QVERIFY(!monoFont.fixedPitch());
+    QVERIFY(QFontInfo(monoFont).fixedPitch());
+    QVERIFY(!QFontInfo(QFont(proportional)).fixedPitch());
+}
+
+// A rounded rectangle is a closed shape: its stroke, with the default square cap, must not reach past the outer edge
+// of the pen, whatever the radius, the pen width and the scale.
+void TestGuiAdditions::strokedRoundedRectStaysInsideItsBounds() {
+    const int margin = 12;
+    for (const int scale : {1, 2, 3, 4}) {
+        for (const qreal width : {1.0, 2.0, 3.0}) {
+            for (const qreal radius : {2.0, 6.0, 10.0}) {
+                QImage image((100 + 2 * margin) * scale, (50 + 2 * margin) * scale, QImage::Format_ARGB32_Premultiplied);
+                image.fill(Qt::transparent);
+                {
+                    QPainter painter(&image);
+                    painter.setRenderHint(QPainter::Antialiasing);
+                    painter.scale(scale, scale);
+                    painter.translate(margin, margin);
+                    painter.setPen(QPen(QColor(20, 100, 20), width));
+                    painter.setBrush(QColor(6, 32, 6));
+                    painter.drawRoundedRect(QRectF(0, 0, 100, 50).adjusted(width / 2, width / 2, -width / 2, -width / 2),
+                                            radius, radius);
+                }
+                const QRect bounds(margin * scale, margin * scale, 100 * scale, 50 * scale);
+                int stray = 0;
+                for (int y = 0; y < image.height(); ++y)
+                    for (int x = 0; x < image.width(); ++x)
+                        if (!bounds.contains(x, y) && qAlpha(image.pixel(x, y)) != 0)
+                            ++stray;
+                QVERIFY2(stray == 0, qPrintable(QStringLiteral("scale %1 width %2 radius %3: %4 stray pixels")
+                                                    .arg(scale).arg(width).arg(radius).arg(stray)));
+            }
+        }
+    }
 }
 
 QTEST_MAIN(TestGuiAdditions)

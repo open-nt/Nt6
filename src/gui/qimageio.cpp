@@ -9,6 +9,7 @@
 #include <QtCore/qiodevice.h>
 
 #include <atomic>
+#include <cctype>
 #include <cstring>
 
 namespace NtImageCodecs {
@@ -150,9 +151,20 @@ bool NtImageCodecs::looksLikeSvg(const uchar *data, std::size_t size) {
     const std::size_t n = size < 4096 ? size : 4096;
     const char *text = reinterpret_cast<const char *>(data);
     for (std::size_t i = 0; i + 4 <= n; ++i) {
-        if (text[i] == '<' && std::memcmp(text + i, "<svg", 4) == 0 &&
-            (i + 4 == n || text[i + 4] == ' ' || text[i + 4] == '>' || text[i + 4] == '\n' || text[i + 4] == '\r' ||
-             text[i + 4] == '\t'))
+        if (text[i] != '<')
+            continue;
+        // The element may carry a namespace prefix: <prefix:svg ...>.
+        std::size_t j = i + 1;
+        while (j < n && (std::isalnum(static_cast<unsigned char>(text[j])) || text[j] == '_' || text[j] == '-' || text[j] == '.'))
+            ++j;
+        if (j > i + 1 && j < n && text[j] == ':')
+            ++j;
+        else
+            j = i + 1;
+        if (j + 3 > n || std::memcmp(text + j, "svg", 3) != 0)
+            continue;
+        const std::size_t end = j + 3;
+        if (end == n || text[end] == ' ' || text[end] == '>' || text[end] == '\n' || text[end] == '\r' || text[end] == '\t')
             return true;
     }
     return false;

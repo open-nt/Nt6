@@ -127,20 +127,23 @@ QTransform::QTransform(qreal h11, qreal h12, qreal h13, qreal h21, qreal h22, qr
 */
 
 /*!
-    Returns what the transformation does.
+    Returns what the transformation does. As in Qt, the entries are compared with qFuzzyIsNull(), which has a tolerance
+    of 1e-12, so a matrix that is the identity or a translation up to rounding, such as the one that rotate(-70) followed
+    by rotate(70) leaves, is TxNone or TxTranslate. The same tolerance decides isAffine(), isIdentity(), isScaling(),
+    isRotating() and isTranslating().
 */
 QTransform::TransformationType QTransform::type() const {
     if (!isAffine())
         return TxProject;
-    if (a12 != 0.0 || a21 != 0.0) {
+    if (!qFuzzyIsNull(a12) || !qFuzzyIsNull(a21)) {
         // A rotation keeps the axes perpendicular and the same length.
         const qreal dot = a11 * a21 + a12 * a22;
         const qreal len1 = a11 * a11 + a12 * a12, len2 = a21 * a21 + a22 * a22;
         return std::fabs(dot) < 1e-12 && std::fabs(len1 - len2) < 1e-12 * std::max(1.0, len1) ? TxRotate : TxShear;
     }
-    if (a11 != 1.0 || a22 != 1.0)
+    if (!qFuzzyIsNull(a11 - 1.0) || !qFuzzyIsNull(a22 - 1.0))
         return TxScale;
-    if (a31 != 0.0 || a32 != 0.0)
+    if (!qFuzzyIsNull(a31) || !qFuzzyIsNull(a32))
         return TxTranslate;
     return TxNone;
 }

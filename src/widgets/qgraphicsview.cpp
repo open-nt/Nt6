@@ -894,9 +894,8 @@ void QGraphicsView::sendMouse(QMouseEvent *event, QEvent::Type type) {
 */
 void QGraphicsView::mousePressEvent(QMouseEvent *event) {
     sendMouse(event, QEvent::GraphicsSceneMousePress);
-    // A press that no item takes starts the drag of the drag mode.
-    const bool free = !d->scene || !d->scene->mouseGrabberItem();
-    if (event->button() != Qt::LeftButton || !free)
+    // A press that the scene accepts is the scene's; only one it ignores starts the drag of the drag mode.
+    if (event->button() != Qt::LeftButton || event->isAccepted())
         return;
     if (d->dragMode == RubberBandDrag && d->interactive) {
         d->rubberBanding = true;

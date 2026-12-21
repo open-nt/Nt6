@@ -47,4 +47,9 @@ void sendWheelEvent(QWindow *window, const QPointF &local, const QPoint &angleDe
 // by the QTest::keyClick() family of Nt Test.
 void sendKeyEvent(QWindow *window, QEvent::Type type, int key, Qt::KeyboardModifiers modifiers, const QString &text);
 
+// Offers a key press for `key` with `modifiers` to the QShortcut objects of `window` (as the window system's key
+// press does before the window sees it); returns whether one took it. Used for keys that QTest::keyClick() sends
+// to a widget itself.
+bool sendShortcutPress(QWindow *window, int key, Qt::KeyboardModifiers modifiers);
+
 } // namespace QTestPrivate

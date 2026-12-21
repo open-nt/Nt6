@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #pragma once
+#ifndef QT_NO_SSL
 
 #include <QtCore/qlist.h>
 #include <QtCore/qstring.h>
@@ -53,3 +54,5 @@ private:
     SslError m_error = NoError;
     QSslCertificate m_certificate;
 };
+
+#endif // QT_NO_SSL

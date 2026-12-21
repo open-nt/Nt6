@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #pragma once
+#ifndef QT_NO_SSL
 
 #include <QtCore/qbytearray.h>
 #include <QtNetwork/qssl.h>
@@ -31,3 +32,5 @@ private:
     QSsl::KeyAlgorithm m_algorithm = QSsl::Opaque;
     int m_length = -1;
 };
+
+#endif // QT_NO_SSL

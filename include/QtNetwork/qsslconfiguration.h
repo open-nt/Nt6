@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #pragma once
+#ifndef QT_NO_SSL
 
 #include <QtCore/qbytearray.h>
 #include <QtCore/qlist.h>
@@ -83,3 +84,5 @@ private:
     QSsl::SslProtocol m_sessionProtocol = QSsl::UnknownProtocol;
     bool m_dtlsCookies = true;
 };
+
+#endif // QT_NO_SSL

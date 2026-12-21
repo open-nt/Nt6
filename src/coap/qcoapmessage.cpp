@@ -881,6 +881,7 @@ void QCoapSecurityConfiguration::setDefaultCipherString(const QString &cipherStr
 */
 QString QCoapSecurityConfiguration::defaultCipherString() const { return m_cipherString; }
 
+#ifndef QT_NO_SSL
 /*!
     Sets the certificates that the server's certificate is checked against to \a certificates.
 */
@@ -904,6 +905,8 @@ void QCoapSecurityConfiguration::setLocalCertificateChain(const QList<QSslCertif
     Returns the client's certificate chain.
 */
 QList<QSslCertificate> QCoapSecurityConfiguration::localCertificateChain() const { return m_localChain; }
+
+#endif // QT_NO_SSL
 
 /*!
     Sets the client's private key to \a key.

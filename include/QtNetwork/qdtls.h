@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #pragma once
+#ifndef QT_NO_DTLS
 
 #include <QtCore/qbytearray.h>
 #include <QtCore/qcryptographichash.h>
@@ -127,3 +128,5 @@ private:
     void setError(QDtlsError error, const QString &text);
     void clearError();
 };
+
+#endif // QT_NO_DTLS

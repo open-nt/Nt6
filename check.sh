@@ -162,6 +162,15 @@ check_headers() {
             fi
             rm -f /tmp/nt-hdr-$$-$h.log' _ {})
     [ -z "$out" ] || { printf '%s\n' "$out"; return 1; }
+    # Without TLS, QT_NO_SSL and QT_NO_DTLS are defined for consumers; the headers must still compile.
+    out=$(repo_files 'include/*.h' | grep -E '^include/Qt(Network|WebSockets|Grpc|Mqtt|Coap|HttpServer|Cast)/q[a-z0-9_]+\.h$' \
+        | xargs -r -P "$jobs" -I{} bash -c '
+            h=$(basename "$1")
+            if ! printf "#include \"%s\"\n" "$h" | $cxx -std=c++17 -fsyntax-only -Wall -Wextra -Werror -DQT_NO_SSL -DQT_NO_DTLS $dirs -x c++ - 2> /tmp/nt-hdr-nossl-$$-$h.log; then
+                echo "$1 is not self-contained with QT_NO_SSL:"; head -n 5 /tmp/nt-hdr-nossl-$$-$h.log
+            fi
+            rm -f /tmp/nt-hdr-nossl-$$-$h.log' _ {})
+    [ -z "$out" ] || { printf '%s\n' "$out"; return 1; }
 }
 
 configure() { # <dir> [cmake args...]

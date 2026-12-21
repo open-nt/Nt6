@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #pragma once
+#ifndef QT_NO_SSL
 
 #include <QtCore/qbytearray.h>
 #include <QtCore/qcryptographichash.h>
@@ -60,3 +61,5 @@ private:
 };
 
 std::size_t qHash(const QSslCertificate &certificate, std::size_t seed = 0) noexcept;
+
+#endif // QT_NO_SSL

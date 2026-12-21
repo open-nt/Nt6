@@ -1477,6 +1477,32 @@ static void testItemWidgetExtras() {
     list.addItem(QStringLiteral("banana"));
     CHECK(list.item(1)->text() == QStringLiteral("apple") && list.item(2)->text() == QStringLiteral("banana"));
     list.setSortingEnabled(false);
+    // A null item or a row that does not exist clears the current item and, in single selection, the selection.
+    {
+        QListWidget clearing;
+        clearing.addItems({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+        QSignalSpy rowSpy(&clearing, &QListWidget::currentRowChanged);
+        clearing.setCurrentRow(1);
+        CHECK(clearing.currentItem() == clearing.item(1) && clearing.selectedItems().size() == 1);
+        clearing.setCurrentItem(nullptr);
+        CHECK(clearing.currentItem() == nullptr && clearing.currentRow() == -1 && clearing.selectedItems().isEmpty());
+        CHECK(rowSpy.count() == 2 && rowSpy.last().at(0).toInt() == -1);
+        clearing.setCurrentRow(2);
+        clearing.setCurrentRow(-1);
+        CHECK(clearing.currentItem() == nullptr && clearing.selectedItems().isEmpty());
+        clearing.setCurrentRow(0);
+        clearing.setCurrentRow(7);
+        CHECK(clearing.currentRow() == -1);
+        clearing.setCurrentRow(1);
+        for (int i = 0; i < clearing.count(); ++i)
+            clearing.item(i)->setHidden(true);
+        clearing.setCurrentItem(nullptr);
+        CHECK(clearing.currentItem() == nullptr);
+        QListWidgetItem foreign(QStringLiteral("x"));
+        clearing.setCurrentRow(0);
+        clearing.setCurrentItem(&foreign);
+        CHECK(clearing.currentRow() == 0);
+    }
     QSignalSpy changed(&list, &QListWidget::itemChanged);
     list.item(0)->setText(QStringLiteral("Plums"));
     CHECK(changed.count() == 1);

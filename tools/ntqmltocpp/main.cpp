@@ -2363,7 +2363,8 @@ void declareClass(Cls *cls) {
     for (auto &owned : cls->objs) {
         Obj *o = owned.get();
         const Role role = o->type->effectiveRole();
-        if (role == Role::ListModel) {
+        // A model of an interface header is a C++ class that has its items, unlike the ListModel of QML.
+        if (role == Role::ListModel && o->type->header.empty()) {
             declareListModel(o);
             continue;
         }
@@ -2754,7 +2755,7 @@ void compileObject(Cls *cls, Obj *o) {
     const TypeInfo *info = infoOf(o);
     if (o->noMember && role != Role::Connections)
         return;
-    if (role == Role::ListModel)
+    if (role == Role::ListModel && o->type->header.empty())
         return;
     Ctx ctx = ctxFor(o);
     const std::string lv = role == Role::Connections ? std::string() : lvIn(o, cls, line);

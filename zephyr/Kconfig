@@ -389,6 +389,14 @@ config NT_QUL
 
 if NT_QUL
 
+# The input thread of Zephyr has the lowest priority by default, so it would not run while a frame is drawn, and the
+# input subsystem would drop touches.
+configdefault INPUT_THREAD_PRIORITY_OVERRIDE
+	default y
+
+configdefault INPUT_THREAD_PRIORITY
+	default -1
+
 config NT_QUL_FRAMEBUFFERS
 	int "Whole framebuffers (0 draws the screen in strips)"
 	range 0 2

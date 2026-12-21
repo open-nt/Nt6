@@ -103,7 +103,9 @@
     \endtable
 
     On the MIMXRT1170-EVKB with the RK055HDMIPI4MA0 panel, set \c CONFIG_MCUX_ELCDIF_FB_NUM=0, so that the display
-    driver keeps no frame buffers of its own beside the engine's:
+    driver keeps no frame buffers of its own beside the engine's, and \c CONFIG_MCUX_ELCDIF_START_ON_INIT=y, which is
+    off without them: the panel takes its setup commands only while the eLCDIF runs, and the board hangs before
+    \c main() otherwise:
 
     \badcode
     west build -b mimxrt1170_evk@B/mimxrt1176/cm7 --shield rk055hdmipi4ma0 tests/qul/zephyr -d build-qul

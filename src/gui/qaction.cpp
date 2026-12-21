@@ -25,8 +25,9 @@
     it has been added to a widget of the window that has the focus, with QWidget::addAction() or to a menu.
 
     \differences
-    \c menu() is a template that takes the pointer type to cast to, as in Qt 6, and setMenu() takes a \c QObject so
-    that QtGui does not depend on QtWidgets. priority() is kept for the application: tool bars do not use it.
+    \c menu() is a template that takes the pointer type to cast to, as in Qt 6, and returns a \c{QMenu *} when it is
+    given none (include \c qmenu.h to call it); setMenu() takes a \c QObject, or any pointer to a class derived from
+    it, so that QtGui does not depend on QtWidgets. priority() is kept for the application: tool bars do not use it.
     resetEnabled() enables the action; it does not look at the action group.
     \enddifferences
 
@@ -593,7 +594,8 @@ void QAction::setActionGroup(QActionGroup *group) {
 /*!
     \fn template <typename T> T QAction::menu() const
 
-    Returns the menu of the action cast to the pointer type \c T, as in \c{action->menu<QMenu *>()}. It is \c nullptr if
+    Returns the menu of the action cast to the pointer type \c T, which is \c{QMenu *} by default, as in \c{action->menu()} or
+    \c{action->menu<QMenu *>()}. It is \c nullptr if
     the action has no menu, or if it is not a \c T.
 
     \sa setMenu()

@@ -22,7 +22,9 @@
 # hyphen) of that series, so rebuilding an older release by hand leaves them where they are.
 # Pin a project to <major>.<minor>-<os> to get the fixes of that series and no new minor
 # version, or to <version>-<os> to keep one release. slsa.yml calls this after r2-repos.yml has put a final release on
-# packages.open-nt.org; run it by hand to rebuild, for example for a new Ubuntu base image.
+# packages.open-nt.org; run it by hand to rebuild, for example for a new Ubuntu base image, or to
+# build the image of an older release (version 6.0.3); every final release on packages.open-nt.org has
+# one (6.2.2 was never published).
 # After the first push, make the package public once (org Packages > nt6 > Package settings).
 name: CI image
 
@@ -44,6 +46,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      version: ${{ steps.tags.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -116,13 +120,17 @@ jobs:
       fail-fast: false
       matrix:
         os: ['22.04', '24.04', '26.04', alma9, alma10, arch]
+    # The image just built, not the newest one, and the consumer of that release, so that rebuilding
+    # an older release tests it.
     container:
-      image: ghcr.io/${{ github.repository_owner }}/nt6:${{ matrix.os }}
+      image: ghcr.io/${{ github.repository_owner }}/nt6:${{ needs.image.outputs.version }}-${{ matrix.os }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: v${{ needs.image.outputs.version }}
       - run: |
           cmake -S packaging/consumer -B build -G Ninja
           cmake --build build

@@ -16,6 +16,7 @@
 #include <rhi/qrhigles2.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -2111,7 +2112,8 @@ bool GlesCommandBuffer::prepareDraw() {
 void GlesCommandBuffer::setViewport(const QRhiViewport &viewport) {
     const std::array<float, 4> v = viewport.viewport();
     GlFunctions &f = gles()->gl;
-    f.Viewport(qRound(v[0]), qRound(v[1]), qRound(v[2]), qRound(v[3]));
+    const auto px = [](float x) { return static_cast<GLint>(std::lround(x)); };
+    f.Viewport(px(v[0]), px(v[1]), px(v[2]), px(v[3]));
     if (f.DepthRangef)
         f.DepthRangef(viewport.minDepth(), viewport.maxDepth());
     else if (f.DepthRange)

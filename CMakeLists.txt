@@ -2595,6 +2595,7 @@ if(TARGET NtPositioning AND TARGET NtNetwork)
         src/location/qgeoreply.cpp
         src/location/qgeoroute.cpp
         src/location/qgeoserviceprovider.cpp
+        src/location/qgeotilefetcher.cpp
     )
     add_library(Nt::Location ALIAS NtLocation)
     add_library(Qt6::Location ALIAS NtLocation)
@@ -2617,9 +2618,79 @@ if(TARGET NtPositioning AND TARGET NtNetwork)
             PUBLIC
                 $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtLocationWidgets>
                 $<INSTALL_INTERFACE:include/nt6/QtLocationWidgets>
+            PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/location
         )
         target_link_libraries(NtLocationWidgets PUBLIC NtLocation NtWidgets)
         nt_set_compile_options(NtLocationWidgets)
+    endif()
+endif()
+
+# Nt Positioning Quick, Nt Location Quick and Nt Sensors Quick: the QtPositioning, QtLocation and QtSensors QML
+# modules, which register themselves with every QML engine. A target that links Nt Positioning, Nt Location or Nt
+# Sensors and Nt Qml or Nt Quick gets them (see the end of this file), as an application written for Qt does.
+if(TARGET NtPositioning AND TARGET NtQml)
+    add_library(NtPositioningQuick
+        src/positioningquick/qdeclarativepositioning.cpp
+        src/positioningquick/qgeovaluetypes.cpp
+        src/positioningquick/qpositioningquickmodule.cpp
+    )
+    add_library(Nt::PositioningQuick ALIAS NtPositioningQuick)
+    add_library(Qt6::PositioningQuick ALIAS NtPositioningQuick)
+    target_include_directories(NtPositioningQuick
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/positioningquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtPositioningQuick PUBLIC NtPositioning NtQml)
+    # The NMEA sources of PositionSource and SatelliteSource read from sockets and serial ports too.
+    if(TARGET NtNetwork)
+        target_link_libraries(NtPositioningQuick PRIVATE NtNetwork)
+        target_compile_definitions(NtPositioningQuick PRIVATE NT_POSITIONINGQUICK_HAVE_NETWORK)
+    endif()
+    if(TARGET NtSerialPort)
+        target_link_libraries(NtPositioningQuick PRIVATE NtSerialPort)
+        target_compile_definitions(NtPositioningQuick PRIVATE NT_POSITIONINGQUICK_HAVE_SERIALPORT)
+    endif()
+    nt_set_compile_options(NtPositioningQuick)
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtPositioningQuick INTERFACE "LINKER:--undefined=nt_positioning_qml_types")
+    endif()
+endif()
+if(TARGET NtLocation AND TARGET NtPositioningQuick AND TARGET NtQuick)
+    add_library(NtLocationQuick
+        src/locationquick/qdeclarativelocation.cpp
+        src/locationquick/qlocationquickmodule.cpp
+    )
+    add_library(Nt::LocationQuick ALIAS NtLocationQuick)
+    target_include_directories(NtLocationQuick
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/locationquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/location
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/positioningquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtLocationQuick PUBLIC NtLocation NtPositioningQuick NtQuick)
+    nt_set_compile_options(NtLocationQuick)
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtLocationQuick INTERFACE "LINKER:--undefined=nt_location_qml_types")
+    endif()
+endif()
+if(TARGET NtSensors AND TARGET NtQml)
+    add_library(NtSensorsQuick
+        src/sensorsquick/qsensorsquickmodule.cpp
+    )
+    add_library(Nt::SensorsQuick ALIAS NtSensorsQuick)
+    add_library(Qt6::SensorsQuick ALIAS NtSensorsQuick)
+    target_include_directories(NtSensorsQuick
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/sensorsquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtSensorsQuick PUBLIC NtSensors NtQml)
+    nt_set_compile_options(NtSensorsQuick)
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtSensorsQuick INTERFACE "LINKER:--undefined=nt_sensors_qml_types")
     endif()
 endif()
 
@@ -3172,6 +3243,15 @@ if(TARGET NtLocation)
 endif()
 if(TARGET NtLocationWidgets)
     nt_moc_library(NtLocationWidgets include/QtLocationWidgets)
+endif()
+if(TARGET NtPositioningQuick)
+    nt_moc_library(NtPositioningQuick src/positioningquick)
+endif()
+if(TARGET NtLocationQuick)
+    nt_moc_library(NtLocationQuick src/locationquick)
+endif()
+if(TARGET NtSensorsQuick)
+    nt_moc_library(NtSensorsQuick src/sensorsquick)
 endif()
 if(TARGET NtPrintSupport)
     nt_moc_library(NtPrintSupport include/QtPrintSupport)
@@ -5124,6 +5204,29 @@ nt_set_compile_options(nt_glassstyle_tests)
         nt_set_compile_options(nt_location_tests)
     endif()
 
+    # The QtPositioning and QtSensors QML modules: PositionSource against a source of the test's own and an NMEA log,
+    # SatelliteSource, the value types from scripts, and the sensors against a fake backend. The test links Nt
+    # Positioning, Nt Sensors and Nt Quick only: the QML modules come with them.
+    if(TARGET NtPositioningQuick AND TARGET NtSensorsQuick AND TARGET NtQuick)
+        add_executable(nt_positioning_quick_tests tests/test_positioning_quick.cpp)
+        target_include_directories(nt_positioning_quick_tests PRIVATE src/sensors)
+        target_link_libraries(nt_positioning_quick_tests PRIVATE Nt::Positioning Nt::Sensors Nt::Quick)
+        add_test(NAME nt_positioning_quick_tests COMMAND nt_positioning_quick_tests)
+        set_tests_properties(nt_positioning_quick_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_positioning_quick_tests)
+    endif()
+
+    # The QtLocation QML module on the offscreen platform: Map with tiles from an offline directory and from a tile
+    # server played by the test, the map items, MapView's panning and zooming, and GeocodeModel and RouteModel
+    # against a provider of the test's own.
+    if(TARGET NtLocationQuick)
+        add_executable(nt_location_quick_tests tests/test_location_quick.cpp)
+        target_link_libraries(nt_location_quick_tests PRIVATE Nt::Location Nt::Quick)
+        add_test(NAME nt_location_quick_tests COMMAND nt_location_quick_tests)
+        set_tests_properties(nt_location_quick_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_location_quick_tests)
+    endif()
+
     # Nt TextToSpeech: QVoice, and QTextToSpeech with the speechd engine against a speech-dispatcher played by the
     # test on a socket of its own (queue, words, pause and resume, voices, settings, a lost daemon).
     if(UNIX AND NOT APPLE AND NOT NT_ANDROID)
@@ -5199,3 +5302,21 @@ nt_set_compile_options(nt_glassstyle_tests)
     endforeach()
 endif()
 
+# A target that links Nt Positioning, Nt Location or Nt Sensors and Nt Qml or Nt Quick gets the QML module of each,
+# as an application written for Qt does when it links Qt6::Positioning and Qt6::Quick. Only in the build tree, and
+# after cmake/NtInstall.cmake has read the libraries' links: Nt6Config.cmake does the same for an installed Nt.
+set(_nt_links "$<TARGET_PROPERTY:LINK_LIBRARIES>")
+set(_nt_qml "$<OR:$<IN_LIST:NtQuick,${_nt_links}>,$<IN_LIST:Nt::Quick,${_nt_links}>,$<IN_LIST:Qt6::Quick,${_nt_links}>,$<IN_LIST:Qt6::QuickControls2,${_nt_links}>,$<IN_LIST:NtQml,${_nt_links}>,$<IN_LIST:Nt::Qml,${_nt_links}>,$<IN_LIST:Qt6::Qml,${_nt_links}>>")
+set(_nt_quick "$<OR:$<IN_LIST:NtQuick,${_nt_links}>,$<IN_LIST:Nt::Quick,${_nt_links}>,$<IN_LIST:Qt6::Quick,${_nt_links}>,$<IN_LIST:Qt6::QuickControls2,${_nt_links}>>")
+foreach(_nt_pair Positioning:PositioningQuick:qml Location:LocationQuick:quick Sensors:SensorsQuick:qml)
+    string(REPLACE ":" ";" _nt_pair "${_nt_pair}")
+    list(GET _nt_pair 0 _nt_base)
+    list(GET _nt_pair 1 _nt_module)
+    list(GET _nt_pair 2 _nt_needs)
+    if(TARGET Nt${_nt_module})
+        set(_nt_other "$<NOT:$<STREQUAL:$<TARGET_PROPERTY:NAME>,Nt${_nt_module}>>")
+        set(_nt_with "${_nt_${_nt_needs}}")
+        set_property(TARGET Nt${_nt_base} APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+                     "$<BUILD_INTERFACE:$<$<AND:${_nt_with},${_nt_other}>:Nt${_nt_module}>>")
+    endif()
+endforeach()

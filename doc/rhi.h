@@ -7,12 +7,14 @@
     \page nt-rhi.html
     \title Using Nt QRhi
     \ingroup guides
-    \brief How to draw and compute on the GPU with QRhi, over Vulkan, and how to make shaders for it.
+    \brief How to draw and compute on the GPU with QRhi, over Vulkan and OpenGL, offscreen and in a window, and how to
+    make shaders for it.
 
     QRhi is the rendering hardware interface of Nt GUI: buffers, textures, pipelines and render passes that look the same
     on every backend. The application makes resources, records a frame, and reads the result back. The Null backend, which
     keeps the bytes of its buffers and textures and clears render targets, runs the same program without a GPU; the Vulkan
-    backend runs it on a Vulkan device, Mesa's lavapipe included.
+    backend runs it on a Vulkan device, Mesa's lavapipe included, and the OpenGLES2 backend on OpenGL ES 3.0 or OpenGL 3.3
+    and later, through a QOpenGLContext.
 
     \section1 Shaders
 
@@ -27,6 +29,27 @@
     \code
     QShader vertex = QShader::fromSerialized(readFile(":/shaders/color.vert.nsb"));
     \endcode
+
+    The OpenGLES2 backend reads GLSL instead of SPIR-V: GLSL ES 3.00 for OpenGL ES, and desktop GLSL, or the same GLSL ES
+    3.00 source, for OpenGL. Write the binding points as for Vulkan, with \c{layout(binding = N)} on the uniform blocks
+    and the samplers; the backend takes them out of the source, since GLSL ES 3.00 does not have them, and binds block
+    \c N to the uniform buffer of binding \c N and the sampler to texture unit \c N:
+
+    \code
+    QShader fragment;
+    fragment.setStage(QShader::FragmentStage);
+    fragment.setShader(QShaderKey(QShader::GlslShader, QShaderVersion(300, QShaderVersion::GlslEs)),
+                       QShaderCode(R"(#version 300 es
+    precision mediump float;
+    in vec3 v_color;
+    layout(location = 0) out vec4 fragColor;
+    layout(std140, binding = 0) uniform Block { vec4 tint; } ub;
+    layout(binding = 1) uniform sampler2D tex;
+    void main() { fragColor = vec4(v_color, 1.0) * ub.tint * texture(tex, vec2(0.5)); }
+    )"));
+    \endcode
+
+    A QShader can hold the SPIR-V and the GLSL of a stage side by side, so the same pipeline runs on both backends.
 
     \section1 A Frame
 
@@ -65,8 +88,40 @@
     Uploads, copies and read backs go in a QRhiResourceUpdateBatch that is given to \c beginPass() or \c endPass(). A
     projection matrix made for OpenGL is multiplied with QRhi::clipSpaceCorrMatrix() to work on every backend.
 
+    \section1 Drawing in a Window
+
+    A QRhiSwapChain shows the frames in a QWindow. With the OpenGLES2 backend the window needs the surface type
+    QSurface::OpenGLSurface:
+
+    \code
+    window->setSurfaceType(QSurface::OpenGLSurface);
+    QRhiGles2InitParams params;
+    params.fallbackSurface = QRhiGles2InitParams::newFallbackSurface();
+    params.window = window;
+    std::unique_ptr<QRhi> rhi(QRhi::create(QRhi::OpenGLES2, &params));
+
+    QRhiSwapChain *sc = rhi->newSwapChain();
+    sc->setWindow(window);
+    QRhiRenderPassDescriptor *pass = sc->newCompatibleRenderPassDescriptor();
+    sc->setRenderPassDescriptor(pass);
+    sc->createOrResize();
+
+    // for each frame:
+    if (rhi->beginFrame(sc) == QRhi::FrameOpSwapChainOutOfDate) {
+        sc->createOrResize(); // the window was resized
+        rhi->beginFrame(sc);
+    }
+    QRhiCommandBuffer *cb = sc->currentFrameCommandBuffer();
+    cb->beginPass(sc->currentFrameRenderTarget(), Qt::black, {1.0f, 0});
+    // ... the draws ...
+    cb->endPass();
+    rhi->endFrame(sc);
+    \endcode
+
     \section1 What Nt Has
 
-    The frames are offscreen and synchronous, and only the Null and Vulkan backends exist. Swap chains for windows, the
-    OpenGL backend and ray tracing follow. Each class lists its differences from Qt; see QRhi.
+    The frames are synchronous. The Null, Vulkan and OpenGLES2 backends exist; swap chains work with OpenGLES2 and Null,
+    and not yet with Vulkan. OpenGLES2 has no compute, storage buffers or images, multisample textures (use a
+    multisample QRhiRenderBuffer with a resolve texture) or per-target blending. Each class lists its differences from
+    Qt; see QRhi.
 */

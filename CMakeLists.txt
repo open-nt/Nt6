@@ -1385,6 +1385,7 @@ add_library(NtGui
     src/gui/qvulkaninstance.cpp
     src/gui/qvulkanwindow.cpp
     src/gui/rhi/qrhi.cpp
+    src/gui/rhi/qrhigles2.cpp
     src/gui/rhi/qrhinull.cpp
     src/gui/rhi/qrhivulkan.cpp
     src/gui/rhi/qshader.cpp
@@ -1428,6 +1429,11 @@ if(NT_MACOS)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_COCOA)
     target_link_libraries(NtGui PRIVATE "-framework AppKit" "-framework QuartzCore" "-framework CoreGraphics"
                                         "-framework CoreFoundation")
+endif()
+if(NOT NT_ZEPHYR)
+    # The OpenGLES2 backend of QRhi (qrhigles2.cpp) draws through QOpenGLContext; boards without OpenGL
+    # leave it out.
+    target_compile_definitions(NtGui PRIVATE NT_HAVE_RHI_GLES2)
 endif()
 if(NT_ZEPHYR)
     # The platform of Zephyr: the display that the devicetree chooses (zephyr,display), with touch, keys and a pointer
@@ -4648,6 +4654,15 @@ nt_set_compile_options(nt_glassstyle_tests)
     set_tests_properties(nt_rhi_tests PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;NT_NTSB=$<TARGET_FILE:ntsb>;NT_SHADER_DIR=${CMAKE_CURRENT_SOURCE_DIR}/tests/vulkan/shaders")
     nt_set_compile_options(nt_rhi_tests)
+
+    # The OpenGLES2 backend of QRhi and its swap chain, on OpenGL ES and desktop OpenGL through EGL (Mesa's llvmpipe, in
+    # software, works); what it does to GLSL is checked without OpenGL, and the rest is skipped where there is none.
+    add_executable(nt_rhi_gles2_tests tests/test_rhi_gles2.cpp)
+    target_include_directories(nt_rhi_gles2_tests PRIVATE src/gui/rhi)
+    target_link_libraries(nt_rhi_gles2_tests PRIVATE Nt::Gui)
+    add_test(NAME nt_rhi_gles2_tests COMMAND nt_rhi_gles2_tests)
+    set_tests_properties(nt_rhi_gles2_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_rhi_gles2_tests)
 
     # Vulkan in Nt GUI: the instance and its functions, a device, QVulkanWindow without a surface, and a triangle
     # traced with VK_KHR_ray_tracing_pipeline into an image, headless, on the offscreen platform. The tests report a skip

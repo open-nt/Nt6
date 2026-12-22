@@ -199,6 +199,12 @@ public:
     QRhiTextureRenderTarget *createTextureRenderTarget(const QRhiTextureRenderTargetDescription &desc,
                                                        QRhiTextureRenderTarget::Flags targetFlags) override;
 
+    QRhiSwapChain *createSwapChain() override;
+    QRhi::FrameOpResult beginFrame(QRhiSwapChain *, QRhi::BeginFrameFlags) override {
+        qWarning("QRhi::beginFrame: the Vulkan backend has no swap chains yet");
+        return QRhi::FrameOpError;
+    }
+    QRhi::FrameOpResult endFrame(QRhiSwapChain *, QRhi::EndFrameFlags) override { return QRhi::FrameOpError; }
     QRhi::FrameOpResult beginOffscreenFrame(QRhiCommandBuffer **out, QRhi::BeginFrameFlags) override;
     QRhi::FrameOpResult endOffscreenFrame(QRhi::EndFrameFlags) override;
     QRhi::FrameOpResult finish() override {
@@ -543,6 +549,25 @@ QRhiSampler *VulkanRhi::createSampler(QRhiSampler::Filter mag, QRhiSampler::Filt
                                       QRhiSampler::AddressMode w) {
     return new VulkanSampler(this, mag, min, mip, u, v, w);
 }
+// What newSwapChain() returns until the backend presents to windows: createOrResize() fails.
+class VulkanSwapChain final : public QRhiSwapChain {
+public:
+    explicit VulkanSwapChain(QRhiImplementation *rhi) : QRhiSwapChain(rhi) {}
+    ~VulkanSwapChain() override { destroy(); }
+    QRhiResource::Type resourceType() const override { return QRhiResource::SwapChain; }
+    void destroy() override {}
+    QRhiCommandBuffer *currentFrameCommandBuffer() override { return nullptr; }
+    QRhiRenderTarget *currentFrameRenderTarget() override { return nullptr; }
+    QSize surfacePixelSize() override { return QSize(); }
+    QRhiRenderPassDescriptor *newCompatibleRenderPassDescriptor() override { return nullptr; }
+    bool createOrResize() override {
+        qWarning("QRhiSwapChain::createOrResize: the Vulkan backend has no swap chains yet");
+        return false;
+    }
+};
+
+QRhiSwapChain *VulkanRhi::createSwapChain() { return new VulkanSwapChain(this); }
+
 QRhiTextureRenderTarget *VulkanRhi::createTextureRenderTarget(const QRhiTextureRenderTargetDescription &desc,
                                                               QRhiTextureRenderTarget::Flags targetFlags) {
     return new VulkanTextureRenderTarget(this, desc, targetFlags);
@@ -1966,6 +1991,11 @@ void VulkanRhi::executeUpdates(QRhiCommandBuffer *cbase, QRhiResourceUpdateBatch
             transition(src, srcBefore == VK_IMAGE_LAYOUT_UNDEFINED ? restingLayout(src) : srcBefore);
             transition(dst, restingLayout(dst));
         } else if (op.type == Op::Read) {
+            if (!op.read.texture()) {
+                qWarning(
+                    "QRhiResourceUpdateBatch::readBackTexture: no texture (the Vulkan backend has no swap chains)");
+                continue;
+            }
             auto *tex = static_cast<VulkanTexture *>(op.read.texture());
             if (tex->image == VK_NULL_HANDLE) {
                 qWarning("QRhiResourceUpdateBatch::readBackTexture: the texture was not created");

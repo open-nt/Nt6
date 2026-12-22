@@ -42,6 +42,8 @@ class QRhiSampler;
 class QRhiCommandBuffer;
 class QRhiResourceUpdateBatch;
 class QRhiResourceUpdateBatchPrivate;
+class QRhiSwapChain;
+class QWindow;
 
 struct QRhiInitParams {
     /*! Destroys the parameters. */
@@ -743,6 +745,121 @@ private:
     Flags m_flags;
 };
 Q_DECLARE_OPERATORS_FOR_FLAGS(QRhiTextureRenderTarget::Flags)
+
+class QRhiSwapChainRenderTarget : public QRhiRenderTarget {
+public:
+    /*! Returns the swap chain that the target belongs to. */
+    QRhiSwapChain *swapChain() const { return m_swapChain; }
+
+protected:
+    /*! \\internal */
+    QRhiSwapChainRenderTarget(QRhiImplementation *rhi, QRhiSwapChain *swapChain)
+        : QRhiRenderTarget(rhi), m_swapChain(swapChain) {}
+
+private:
+    QRhiSwapChain *m_swapChain;
+};
+
+class QRhiSwapChain : public QRhiResource {
+public:
+    /*! \\enum QRhiSwapChain::Flag
+
+        Options of the swap chain. Flags is a typedef for \\c{QFlags<Flag>}.
+
+        \\value SurfaceHasPreMulAlpha The window is composited with premultiplied alpha.
+        \\value SurfaceHasNonPreMulAlpha The window is composited with straight alpha.
+        \\value sRGB The buffers are sRGB, where the backend can make them so.
+        \\value UsedAsTransferSource The buffers can be read back with an empty QRhiReadbackDescription.
+        \\value NoVSync Frames are shown as soon as they end, without waiting for the vertical blank.
+        \\value MinimalBufferCount As few buffers as the backend can have.
+    */
+    enum Flag {
+        SurfaceHasPreMulAlpha = 1 << 0,
+        SurfaceHasNonPreMulAlpha = 1 << 1,
+        sRGB = 1 << 2,
+        UsedAsTransferSource = 1 << 3,
+        NoVSync = 1 << 4,
+        MinimalBufferCount = 1 << 5
+    };
+    Q_DECLARE_FLAGS(Flags, Flag)
+
+    /*! \\enum QRhiSwapChain::Format
+
+        The color format of the buffers. Only SDR is supported.
+
+        \\value SDR 8 bits per channel.
+        \\value HDRExtendedSrgbLinear Not supported.
+        \\value HDR10 Not supported.
+        \\value HDRExtendedDisplayP3Linear Not supported.
+    */
+    enum Format { SDR, HDRExtendedSrgbLinear, HDR10, HDRExtendedDisplayP3Linear };
+
+    /*! \\enum QRhiSwapChain::StereoTargetBuffer
+
+        The buffer of a stereo swap chain. Nt has no stereo, so both are the one buffer.
+
+        \\value LeftBuffer The left eye.
+        \\value RightBuffer The right eye.
+    */
+    enum StereoTargetBuffer { LeftBuffer, RightBuffer };
+
+    /*! Returns the window that the swap chain shows its frames in. */
+    QWindow *window() const { return m_window; }
+    /*! Sets the window that the swap chain shows its frames in to \\a window. */
+    void setWindow(QWindow *window) { m_window = window; }
+    /*! Returns the flags. */
+    Flags flags() const { return m_flags; }
+    /*! Sets the flags to \\a f. */
+    void setFlags(Flags f) { m_flags = f; }
+    /*! Returns the color format, SDR by default. */
+    Format format() const { return m_format; }
+    /*! Sets the color format to \\a f. */
+    void setFormat(Format f) { m_format = f; }
+    /*! Returns the depth and stencil buffer of the swap chain, or \\c nullptr. */
+    QRhiRenderBuffer *depthStencil() const { return m_depthStencil; }
+    /*! Sets the depth and stencil buffer to \\a ds; createOrResize() resizes it to the window. */
+    void setDepthStencil(QRhiRenderBuffer *ds) { m_depthStencil = ds; }
+    /*! Returns the number of samples, 1 by default. */
+    int sampleCount() const { return m_sampleCount; }
+    /*! Sets the number of samples to \\a samples. */
+    void setSampleCount(int samples) { m_sampleCount = samples; }
+    /*! Returns the render pass descriptor, or \\c nullptr. */
+    QRhiRenderPassDescriptor *renderPassDescriptor() const { return m_renderPassDesc; }
+    /*! Sets the render pass descriptor to \\a desc, which newCompatibleRenderPassDescriptor() makes. */
+    void setRenderPassDescriptor(QRhiRenderPassDescriptor *desc) { m_renderPassDesc = desc; }
+    /*! Returns the size of the buffers in pixels, as of the last createOrResize(). */
+    QSize currentPixelSize() const { return m_currentPixelSize; }
+
+    virtual QRhiCommandBuffer *currentFrameCommandBuffer() = 0;
+    virtual QRhiRenderTarget *currentFrameRenderTarget() = 0;
+    /*! Returns the render target of the frame for \\a targetBuffer. Nt has no stereo: both buffers are
+        currentFrameRenderTarget(). */
+    QRhiRenderTarget *currentFrameRenderTarget(StereoTargetBuffer targetBuffer) {
+        (void)targetBuffer;
+        return currentFrameRenderTarget();
+    }
+    virtual QSize surfacePixelSize() = 0;
+    /*! Returns \\c true if the color format \\a f can be used: only SDR. */
+    virtual bool isFormatSupported(Format f) { return f == SDR; }
+    virtual QRhiRenderPassDescriptor *newCompatibleRenderPassDescriptor() = 0;
+    virtual bool createOrResize() = 0;
+
+protected:
+    /*! \\internal */
+    explicit QRhiSwapChain(QRhiImplementation *rhi) : QRhiResource(rhi) {}
+
+    /*! \\internal The size of the buffers, which createOrResize() of a backend sets. */
+    QSize m_currentPixelSize;
+
+private:
+    QWindow *m_window = nullptr;
+    Flags m_flags;
+    Format m_format = SDR;
+    QRhiRenderBuffer *m_depthStencil = nullptr;
+    int m_sampleCount = 1;
+    QRhiRenderPassDescriptor *m_renderPassDesc = nullptr;
+};
+Q_DECLARE_OPERATORS_FOR_FLAGS(QRhiSwapChain::Flags)
 ''')
 
 open('/tmp/rhi_gen_part2.h','w').write('\n'.join(out2))
@@ -1580,12 +1697,12 @@ class QRhi {
 public:
     /*! \\enum QRhi::Implementation
 
-        The graphics API of a backend. Nt has Null and Vulkan; the others exist so that code that names them compiles, and
-        create() returns \\c nullptr for them.
+        The graphics API of a backend. Nt has Null, Vulkan and OpenGLES2; the others exist so that code that names them
+        compiles, and create() returns \\c nullptr for them.
 
         \\value Null A backend that records nothing and draws nothing.
         \\value Vulkan Vulkan.
-        \\value OpenGLES2 OpenGL or OpenGL ES.
+        \\value OpenGLES2 OpenGL ES 3.0 or later, or OpenGL 3.3 or later, through QOpenGLContext.
         \\value D3D11 Direct3D 11; not available.
         \\value Metal Metal; not available.
         \\value D3D12 Direct3D 12; not available.
@@ -1719,11 +1836,12 @@ public:
 
     /*! \\enum QRhi::EndFrameFlag
 
-        Options of endFrame(). EndFrameFlags is a typedef for \\c{QFlags<EndFrameFlag>}. There are none yet.
+        Options of endFrame(). EndFrameFlags is a typedef for \\c{QFlags<EndFrameFlag>}.
 
         \\value NoEndFrameFlags No option.
+        \\value SkipPresent The frame is submitted but not shown in the window.
     */
-    enum EndFrameFlag { NoEndFrameFlags = 0 };
+    enum EndFrameFlag { NoEndFrameFlags = 0, SkipPresent = 1 << 0 };
     Q_DECLARE_FLAGS(EndFrameFlags, EndFrameFlag)
 
     /*! \\enum QRhi::FrameOpResult
@@ -1799,6 +1917,11 @@ public:
     QRhiTextureRenderTarget *newTextureRenderTarget(const QRhiTextureRenderTargetDescription &desc,
                                                     QRhiTextureRenderTarget::Flags flags = QRhiTextureRenderTarget::Flags());
 
+    QRhiSwapChain *newSwapChain();
+
+    QRhi::FrameOpResult beginFrame(QRhiSwapChain *swapChain, BeginFrameFlags flags = BeginFrameFlags());
+    QRhi::FrameOpResult endFrame(QRhiSwapChain *swapChain, EndFrameFlags flags = EndFrameFlags());
+    bool isRecordingFrame() const;
     QRhi::FrameOpResult beginOffscreenFrame(QRhiCommandBuffer **cb, BeginFrameFlags flags = BeginFrameFlags());
     QRhi::FrameOpResult endOffscreenFrame(EndFrameFlags flags = EndFrameFlags());
     QRhi::FrameOpResult finish();

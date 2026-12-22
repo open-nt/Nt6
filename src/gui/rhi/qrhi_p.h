@@ -65,6 +65,10 @@ public:
     virtual QRhiTextureRenderTarget *createTextureRenderTarget(const QRhiTextureRenderTargetDescription &desc,
                                                                QRhiTextureRenderTarget::Flags flags) = 0;
 
+    virtual QRhiSwapChain *createSwapChain() = 0;
+
+    virtual QRhi::FrameOpResult beginFrame(QRhiSwapChain *swapChain, QRhi::BeginFrameFlags flags) = 0;
+    virtual QRhi::FrameOpResult endFrame(QRhiSwapChain *swapChain, QRhi::EndFrameFlags flags) = 0;
     virtual QRhi::FrameOpResult beginOffscreenFrame(QRhiCommandBuffer **cb, QRhi::BeginFrameFlags flags) = 0;
     virtual QRhi::FrameOpResult endOffscreenFrame(QRhi::EndFrameFlags flags) = 0;
     virtual QRhi::FrameOpResult finish() = 0;
@@ -109,9 +113,13 @@ public:
     std::vector<std::unique_ptr<QRhiResourceUpdateBatch>> batchPool;
     std::vector<bool> batchInUse;
     bool inDestructor = false;
+    bool recordingFrame = false; // between beginFrame() or beginOffscreenFrame() and the end of the frame
 };
 
 QRhiImplementation *createNullRhi(QRhiInitParams *params);
+#if defined(NT_HAVE_RHI_GLES2)
+QRhiImplementation *createGles2Rhi(QRhiInitParams *params, QRhiNativeHandles *importDevice);
+#endif
 #if QT_CONFIG(vulkan)
 QRhiImplementation *createVulkanRhi(QRhiInitParams *params, QRhiNativeHandles *importDevice);
 #endif

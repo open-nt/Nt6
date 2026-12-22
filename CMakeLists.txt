@@ -436,17 +436,24 @@ endif()
 nt_set_compile_options(NtCore)
 
 add_library(NtNetwork
+    src/network/qabstractnetworkcache.cpp
     src/network/qabstractsocket.cpp
     src/network/qauthenticator.cpp
+    src/network/qdnslookup.cpp
     src/network/qhostaddress.cpp
     src/network/qhostinfo.cpp
     src/network/qhpack.cpp
     src/network/qhttp2configuration.cpp
     src/network/qhttp2connection.cpp
     src/network/qhttpheaders.cpp
+    src/network/qhttpmultipart.cpp
     src/network/qnetworkaccessmanager.cpp
+    src/network/qnetworkcookie.cpp
+    src/network/qnetworkcookiejar.cpp
+    src/network/qnetworkdiskcache.cpp
     src/network/qnetworkinformation.cpp
     src/network/qnetworkinterface.cpp
+    src/network/qnetworkproxy.cpp
     src/network/qtcpserver.cpp
     src/network/qudpsocket.cpp
 )
@@ -3892,6 +3899,16 @@ if(NT_BUILD_TESTS)
     add_executable(nt_network_tests tests/test_network.cpp)
     target_link_libraries(nt_network_tests PRIVATE Nt::Network)
     add_test(NAME nt_network_tests COMMAND nt_network_tests)
+
+    # Cookies, the HTTP cache, proxies, multipart uploads and DNS lookups, against local servers.
+    add_executable(nt_network_depth_tests tests/test_network_depth.cpp)
+    target_include_directories(nt_network_depth_tests PRIVATE tests)
+    target_link_libraries(nt_network_depth_tests PRIVATE Nt::Network)
+    if(NT_HAVE_OPENSSL)
+        target_link_libraries(nt_network_depth_tests PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    endif()
+    add_test(NAME nt_network_depth_tests COMMAND nt_network_depth_tests)
+    nt_set_compile_options(nt_network_depth_tests)
 
     # HTTP/2: HPACK, the connection of src/network (whose private headers the test includes) and
     # QNetworkAccessManager over it.

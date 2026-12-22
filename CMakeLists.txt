@@ -1100,15 +1100,26 @@ endif()
 nt_set_compile_options(NtInstaller)
 endif()
 
-# Nt SerialBus: the CAN part of Qt Serial Bus. It needs Nt Core only. Linux has SocketCAN, Zephyr (CONFIG_NT_SERIALBUS)
-# its CAN drivers, and every platform the virtual bus inside the process.
+# Nt SerialBus: CAN, the CAN frame processor and DBC files, and Modbus. CAN needs Nt Core only. Linux has SocketCAN,
+# Zephyr (CONFIG_NT_SERIALBUS) its CAN drivers, and every platform the virtual bus inside the process.
 if(NOT NT_ZEPHYR OR CONFIG_NT_SERIALBUS)
 add_library(NtSerialBus
     src/serialbus/qcanbus.cpp
     src/serialbus/qcanbus_virtual.cpp
     src/serialbus/qcanbusdevice.cpp
     src/serialbus/qcanbusdeviceinfo.cpp
-    src/serialbus/qcanbusframe.cpp)
+    src/serialbus/qcanbusframe.cpp
+    src/serialbus/qcandbcfileparser.cpp
+    src/serialbus/qcanframeprocessor.cpp
+    src/serialbus/qcanmessagedescription.cpp
+    src/serialbus/qcansignaldescription.cpp
+    src/serialbus/qcanuniqueiddescription.cpp
+    src/serialbus/qmodbusclient.cpp
+    src/serialbus/qmodbusdataunit.cpp
+    src/serialbus/qmodbusdevice.cpp
+    src/serialbus/qmodbuspdu.cpp
+    src/serialbus/qmodbusreply.cpp
+    src/serialbus/qmodbusserver.cpp)
 add_library(Nt::SerialBus ALIAS NtSerialBus)
 add_library(Qt6::SerialBus ALIAS NtSerialBus)
 target_include_directories(NtSerialBus
@@ -1120,6 +1131,19 @@ target_include_directories(NtSerialBus
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(NtSerialBus PUBLIC NtCore)
+# Modbus TCP needs Nt Network and Modbus RTU Nt SerialPort; a build without them (Android has no Nt SerialPort, Zephyr
+# needs CONFIG_NT_NETWORK and CONFIG_NT_SERIALPORT) leaves those classes out.
+if(TARGET NtNetwork AND (NOT NT_ZEPHYR OR CONFIG_NT_NETWORK))
+    target_sources(NtSerialBus PRIVATE src/serialbus/qmodbustcpclient.cpp src/serialbus/qmodbustcpserver.cpp)
+    target_link_libraries(NtSerialBus PUBLIC NtNetwork)
+endif()
+if(TARGET NtSerialPort)
+    target_sources(NtSerialBus PRIVATE
+        src/serialbus/qmodbusrtu.cpp
+        src/serialbus/qmodbusrtuserialclient.cpp
+        src/serialbus/qmodbusrtuserialserver.cpp)
+    target_link_libraries(NtSerialBus PUBLIC NtSerialPort)
+endif()
 set(_nt_socketcan 0)
 set(_nt_zephyrcan 0)
 if(NT_ZEPHYR)
@@ -5034,6 +5058,15 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_serialbus_vcan_tests COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/serialbus_vcan.sh
                                                   $<TARGET_FILE:nt_serialbus_tests>)
     nt_set_compile_options(nt_serialbus_tests)
+    # The CAN frame processor and DBC files, and Modbus over TCP on the loopback and over RTU on pseudo-terminals.
+    add_executable(nt_canframeprocessor_tests tests/test_canframeprocessor.cpp)
+    target_link_libraries(nt_canframeprocessor_tests PRIVATE Nt::SerialBus)
+    add_test(NAME nt_canframeprocessor_tests COMMAND nt_canframeprocessor_tests)
+    nt_set_compile_options(nt_canframeprocessor_tests)
+    add_executable(nt_modbus_tests tests/test_modbus.cpp)
+    target_link_libraries(nt_modbus_tests PRIVATE Nt::SerialBus)
+    add_test(NAME nt_modbus_tests COMMAND nt_modbus_tests)
+    nt_set_compile_options(nt_modbus_tests)
 
     # Nt Device: QWatchdog and QFirmwareUpdate against fake backends, and an image written to a file.
     if(TARGET NtDevice)

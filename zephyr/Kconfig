@@ -174,7 +174,8 @@ config NT_SERIALBUS
 	  drivers of Zephyr (the backend zephyrcan) and on a virtual bus inside the application
 	  (virtualcan). A controller is named "canbus" for the one that zephyr,canbus chooses, by an
 	  alias can0 to can3, or by its device name, such as can@40c3c000. Link the application with
-	  Nt::SerialBus.
+	  Nt::SerialBus. It also has QCanFrameProcessor and QCanDbcFileParser, and the Modbus clients
+	  and servers: over TCP with NT_NETWORK, over a serial line (RTU) with NT_SERIALPORT.
 
 config NT_SENSORS
 	bool "Nt Sensors"

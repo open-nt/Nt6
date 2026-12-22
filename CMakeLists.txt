@@ -715,6 +715,10 @@ if(NT_SQLITE_IS_BUNDLED)
     # An object library of its own, so that the C code does not get the C++ warning options of Nt.
     add_library(NtSqliteBundled OBJECT ${NT_SQLITE_SOURCE})
     set_target_properties(NtSqliteBundled PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+    # The hardening and sanitizers still apply (not the warnings): this object goes into libNtSql.a, and a
+    # program that links it is CET-marked only if every object it links is. GCC on Ubuntu enables
+    # -fcf-protection by default; on AlmaLinux and Arch only these flags add it.
+    target_compile_options(NtSqliteBundled PRIVATE ${_nt_hardening_flags} ${_nt_sanitize_flags})
     # R*Tree: the spatial index GeoPackage files use (gpkg_rtree_index), as the system SQLite of the Linux
     # distributions has it.
     target_compile_definitions(NtSqliteBundled PRIVATE

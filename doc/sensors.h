@@ -116,8 +116,26 @@
 
     Readings are polled from the event loop; there is no buffering or batching, so rates above a few
     hundred a second are not practical. The computed sensors are not fused with a gyroscope, and taps
-    and holsters come only from a QSensorBackend. There are no sensor plugins, configuration file,
-    gestures or QML types.
+    and holsters come only from a QSensorBackend. There are no sensor plugins, configuration file or
+    gestures.
+
+    \section1 Sensors in QML
+
+    \c{import QtSensors} has every sensor by its QML name (Accelerometer, Compass, TiltSensor and the
+    rest), its reading, and the QmlSensors singleton, which lists the sensor types and backends. A
+    target that links \c Nt::Sensors and \c Nt::Qml or \c Nt::Quick gets the module:
+
+    \code
+    Accelerometer {
+        id: accelerometer
+        active: true
+        dataRate: 25
+    }
+    Text { text: accelerometer.reading ? accelerometer.reading.x.toFixed(2) : "-" }
+    \endcode
+
+    The QML types are the C++ classes themselves, so a reading's values change in place and a binding
+    is evaluated again on the sensor's readingChanged signal.
 
     \sa {Nt Sensors C++ Classes}, {Nt on Zephyr}
 */

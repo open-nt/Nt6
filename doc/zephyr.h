@@ -269,7 +269,8 @@
     of the board, named \c canbus for the one that \c zephyr,canbus chooses (FlexCAN3 on the
     MIMXRT1170-EVKB); see \l{Using Nt SerialBus}. \c zephyr/can in the \l{Nt Examples}{examples
     repository} sends a frame every second in loopback mode, which needs no transceiver, and prints
-    what comes back.
+    what comes back. QCanFrameProcessor and QCanDbcFileParser decode signals there as on Linux, and
+    Modbus comes along: TCP with \c CONFIG_NT_NETWORK, RTU with \c CONFIG_NT_SERIALPORT.
 
     \section1 Sensors
 

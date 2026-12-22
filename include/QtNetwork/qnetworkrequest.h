@@ -13,6 +13,10 @@
 #include <chrono>
 #include <utility>
 
+namespace QtPrivate {
+class HttpReply;
+}
+
 class QNetworkRequest {
 public:
     enum KnownHeaders {
@@ -104,10 +108,12 @@ public:
     friend bool operator!=(const QNetworkRequest &a, const QNetworkRequest &b) { return !(a == b); }
 
 private:
+    friend class QtPrivate::HttpReply;
     QUrl m_url;
     QList<std::pair<QByteArray, QByteArray>> m_headers;
     QList<std::pair<int, QVariant>> m_attributes;
     RedirectPolicy m_policy = NoLessSafeRedirectPolicy;
+    bool m_policySet = false; // set with setRedirectPolicy(), else the manager's policy applies
     int m_maxRedirects = 50;
     int m_timeout = 0;
     QHttp2Configuration m_http2Configuration;

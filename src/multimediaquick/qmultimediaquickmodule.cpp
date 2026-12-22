@@ -35,8 +35,8 @@ Value formatValue(Runtime &rt, const QCameraFormat &format) {
     Object *o = hostValue(rt, QVariant::fromValue(format));
     o->setOwn(QStringLiteral("resolution"), rt.fromVariant(QVariant::fromValue(format.resolution())));
     o->setOwn(QStringLiteral("pixelFormat"), Value::number(static_cast<int>(format.pixelFormat())));
-    o->setOwn(QStringLiteral("minFrameRate"), Value::number(format.minFrameRate()));
-    o->setOwn(QStringLiteral("maxFrameRate"), Value::number(format.maxFrameRate()));
+    o->setOwn(QStringLiteral("minFrameRate"), Value::number(static_cast<double>(format.minFrameRate())));
+    o->setOwn(QStringLiteral("maxFrameRate"), Value::number(static_cast<double>(format.maxFrameRate())));
     return Value::object(o);
 }
 

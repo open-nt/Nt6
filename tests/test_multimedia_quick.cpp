@@ -379,7 +379,7 @@ void testPlayer(const QTemporaryDir &dir) {
     if (!player || !out || !audio)
         return;
     CHECK(player->property("autoPlay").toBool());
-    CHECK(qFuzzyCompare(audio->property("volume").toFloat(), 0.25f));
+    CHECK(qFuzzyCompare(audio->property("volume").toDouble(), 0.25));
     CHECK(player->videoSink() == out->property("videoSink").value<QVideoSink *>());
     // autoPlay started it once every property was set.
     CHECK(waitFor([&] { return player->playbackState() == QMediaPlayer::PlayingState; }));

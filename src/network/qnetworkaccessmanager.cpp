@@ -5,11 +5,16 @@
 #include <QtCore/qpointer.h>
 #include <QtCore/qstringlist.h>
 #include <QtCore/qtimer.h>
+#include <QtNetwork/qabstractnetworkcache.h>
 #include <QtNetwork/qhostinfo.h>
+#include <QtNetwork/qhttpmultipart.h>
 #include <QtNetwork/qnetworkaccessmanager.h>
+#include <QtNetwork/qnetworkcookie.h>
+#include <QtNetwork/qnetworkcookiejar.h>
 #include <QtNetwork/qtcpsocket.h>
 
 #include "qhttp2connection_p.h"
+#include "qnetworkheaders_p.h"
 
 #ifndef QT_NO_SSL
 #include <QtNetwork/qsslsocket.h>
@@ -192,7 +197,7 @@ QDateTime parseHttpDate(const QByteArray &text) {
 }
 
 // The value of a known header as Qt 6 types it: text as QString, lengths as qint64, locations as QUrl, dates as
-// QDateTime and the entity tags of If-Match as a QStringList. Cookies stay a QByteArray: Nt has no QNetworkCookie.
+// QDateTime, the entity tags of If-Match as a QStringList and cookies as a QList<QNetworkCookie>.
 QVariant headerValue(QNetworkRequest::KnownHeaders header, const QByteArray &raw) {
     switch (header) {
     case QNetworkRequest::ContentLengthHeader: {
@@ -213,9 +218,17 @@ QVariant headerValue(QNetworkRequest::KnownHeaders header, const QByteArray &raw
             tags.append(QString::fromLatin1(tag.trimmed()));
         return tags;
     }
-    case QNetworkRequest::CookieHeader:
+    case QNetworkRequest::CookieHeader: {
+        QList<QNetworkCookie> cookies;
+        for (const QByteArray &pair : raw.split(';')) {
+            const qsizetype eq = pair.indexOf('=');
+            if (eq > 0)
+                cookies.append(QNetworkCookie(pair.left(eq).trimmed(), pair.mid(eq + 1).trimmed()));
+        }
+        return QVariant::fromValue(cookies);
+    }
     case QNetworkRequest::SetCookieHeader:
-        return raw;
+        return QVariant::fromValue(QNetworkCookie::parseCookies(raw));
     case QNetworkRequest::ContentTypeHeader:
     case QNetworkRequest::ContentDispositionHeader:
     case QNetworkRequest::UserAgentHeader:
@@ -231,6 +244,21 @@ QVariant headerValue(QNetworkRequest::KnownHeaders header, const QByteArray &raw
 QByteArray headerBytes(QNetworkRequest::KnownHeaders header, const QVariant &value) {
     if (!value.isValid())
         return QByteArray();
+    const bool cookie = header == QNetworkRequest::CookieHeader || header == QNetworkRequest::SetCookieHeader;
+    if (cookie && (value.metaType() == QMetaType::fromType<QList<QNetworkCookie>>() ||
+                   value.metaType() == QMetaType::fromType<QNetworkCookie>())) {
+        const QList<QNetworkCookie> cookies = value.metaType() == QMetaType::fromType<QNetworkCookie>()
+                                                  ? QList<QNetworkCookie>{value.value<QNetworkCookie>()}
+                                                  : value.value<QList<QNetworkCookie>>();
+        QByteArray out;
+        for (const QNetworkCookie &c : cookies) {
+            if (!out.isEmpty())
+                out += header == QNetworkRequest::CookieHeader ? "; " : ", ";
+            out += c.toRawForm(header == QNetworkRequest::CookieHeader ? QNetworkCookie::NameAndValueOnly
+                                                                       : QNetworkCookie::Full);
+        }
+        return out;
+    }
     switch (value.typeId()) {
     case QMetaType::QUrl:
         return value.toUrl().toEncoded();
@@ -346,6 +374,17 @@ QNetworkReply::NetworkError errorForStatus(int status) {
 
 namespace QtPrivate {
 
+QByteArray networkHeaderName(QNetworkRequest::KnownHeaders header) { return headerName(header); }
+QByteArray networkHeaderBytes(QNetworkRequest::KnownHeaders header, const QVariant &value) {
+    return headerBytes(header, value);
+}
+QVariant networkHeaderValue(QNetworkRequest::KnownHeaders header, const QByteArray &raw) {
+    return headerValue(header, raw);
+}
+QByteArray networkHttpDate(const QDateTime &dateTime) { return httpDate(dateTime); }
+QDateTime networkParseHttpDate(const QByteArray &text) { return parseHttpDate(text); }
+bool networkSameHeaderName(const QByteArray &a, const QByteArray &b) { return sameName(a, b); }
+
 // One HTTP/1.1 exchange per connection, plus any redirects it follows.
 class HttpReply : public QNetworkReply {
 public:
@@ -356,11 +395,30 @@ public:
         m_request = request;
         m_url = request.url();
         m_timeoutMs = request.transferTimeout() > 0 ? request.transferTimeout() : defaultTimeout;
+        const QVariant policy = request.attribute(QNetworkRequest::RedirectPolicyAttribute);
+        if (policy.isValid())
+            m_policy = static_cast<QNetworkRequest::RedirectPolicy>(policy.toInt());
+        else if (request.m_policySet || !manager)
+            m_policy = request.redirectPolicy();
+        else
+            m_policy = manager->m_redirectPolicy;
+        const QVariant autoDelete = request.attribute(QNetworkRequest::AutoDeleteReplyOnFinishAttribute);
+        m_autoDelete = autoDelete.isValid() ? autoDelete.toBool() : (manager && manager->m_autoDelete);
+        if (manager)
+            m_cache = manager->m_cache;
         QIODevice::open(ReadOnly | Unbuffered);
         QTimer::singleShot(0, this, [this] { begin(); }); // signals never fire inside get()
     }
 
+    ~HttpReply() override { dropCacheDevice(); }
+
     void abort() override { finish(OperationCanceledError, QString("Operation canceled")); }
+
+    // Makes the reply fail as soon as it starts, for a request that cannot be sent.
+    void failOnStart(NetworkError error, const QString &text) {
+        m_startError = error;
+        m_startErrorText = text;
+    }
 
 #ifndef QT_NO_SSL
     void ignoreSslErrors() override { m_ignoreAll = true; }
@@ -377,6 +435,8 @@ public:
             finished();
         if (guard && m_manager)
             m_manager->finished(this);
+        if (guard && m_autoDelete)
+            deleteLater();
     }
 
 private:
@@ -385,6 +445,10 @@ private:
     void begin() {
         if (m_finished)
             return;
+        if (m_startError != NoError) {
+            finish(m_startError, m_startErrorText);
+            return;
+        }
         if (!m_url.isValid() || m_url.host().isEmpty()) {
             finish(ProtocolUnknownError, QString("Invalid URL"));
             return;
@@ -403,19 +467,27 @@ private:
                 return;
             }
         }
+        if (loadFromCache())
+            return;
+        if (!chooseProxy())
+            return;
         armTimeout();
-        const QHostAddress literal(m_url.host());
+        const QString host = m_route == Direct ? m_url.host() : m_proxy.hostName();
+        const QHostAddress literal(host);
         if (!literal.isNull()) {
             m_addresses = {literal};
             connectNext();
             return;
         }
-        m_lookup = QHostInfo::lookupHost(m_url.host(), this, [this](const QHostInfo &info) {
+        m_lookup = QHostInfo::lookupHost(host, this, [this, host](const QHostInfo &info) {
             m_lookup = -1;
             if (m_finished)
                 return;
             if (info.error() != QHostInfo::NoError) {
-                finish(HostNotFoundError, QString("Host ") + m_url.host() + QString(" not found"));
+                if (m_route == Direct)
+                    finish(HostNotFoundError, QString("Host ") + host + QString(" not found"));
+                else
+                    finish(ProxyNotFoundError, QString("Proxy ") + host + QString(" not found"));
                 return;
             }
             m_addresses = info.addresses();
@@ -443,7 +515,12 @@ private:
             secure->setSslConfiguration(configuration);
             secure->setPeerVerifyName(m_url.host());
             secure->ignoreSslErrors(m_ignoreList);
-            QObject::connect(secure, &QAbstractSocket::connected, this, [secure] { secure->startClientEncryption(); });
+            QObject::connect(secure, &QAbstractSocket::connected, this, [this, secure] {
+                if (m_route == Direct)
+                    secure->startClientEncryption();
+                else
+                    startTunnel();
+            });
             QObject::connect(secure, &QSslSocket::sslErrors, this,
                              [this, secure](const QList<QSslError> &errors) { onSslErrors(secure, errors); });
             QObject::connect(secure, &QSslSocket::encrypted, this, [this, secure] { onEncrypted(secure); });
@@ -453,7 +530,9 @@ private:
         {
             m_socket = new QTcpSocket(this);
             QObject::connect(m_socket, &QAbstractSocket::connected, this, [this] {
-                if (http2Direct())
+                if (m_route == HttpTunnel || m_route == Socks)
+                    startTunnel();
+                else if (http2Direct())
                     startHttp2();
                 else
                     sendRequest();
@@ -464,7 +543,8 @@ private:
         QObject::connect(m_socket, &QAbstractSocket::disconnected, this, [this] { onClosed(); });
         QObject::connect(m_socket, &QAbstractSocket::errorOccurred, this,
                          [this](QAbstractSocket::SocketError e) { onSocketError(e); });
-        m_socket->connectToHost(address, static_cast<quint16>(m_url.port(defaultPort(m_url))));
+        const int port = m_route == Direct ? m_url.port(defaultPort(m_url)) : int(m_proxy.port());
+        m_socket->connectToHost(address, static_cast<quint16>(port));
     }
 
 #ifndef QT_NO_SSL
@@ -543,6 +623,9 @@ private:
         const bool hasBody = !m_upload.isEmpty() || m_verb == "POST" || m_verb == "PUT";
         if (hasBody)
             headers.append(Hpack::HeaderField("content-length", QByteArray::number(m_upload.size())));
+        const QByteArray jarCookies = cookieHeader();
+        if (!jarCookies.isEmpty())
+            headers.append(Hpack::HeaderField("cookie", jarCookies));
         for (const QByteArray &name : m_request.rawHeaderList()) {
             const QByteArray lower = name.toLower();
             // Connection-specific fields have no place in HTTP/2 (RFC 9113, 8.2.2).
@@ -595,6 +678,9 @@ private:
         m_reason.clear();
         m_headers = fields;
         m_h2Final = true;
+        storeCookies();
+        if (revalidated())
+            return;
         qint64 total = -1;
         for (const auto &h : m_headers) {
             if (sameName(h.first, "Content-Length") && !parseLength(h.second, &total))
@@ -608,6 +694,7 @@ private:
         }
         if (m_status == 401 && authenticate())
             return;
+        prepareCacheDevice();
         QPointer<QNetworkReply> guard(this);
         metaDataChanged();
         if (!guard || m_finished)
@@ -653,7 +740,7 @@ private:
     }
 
     void sendRequest() {
-        const QByteArray target = requestTarget();
+        const QByteArray target = m_route == HttpForward ? absoluteTarget() : requestTarget();
 
         QByteArray host = m_url.host(QUrl::FullyEncoded).toUtf8();
         if (m_url.port() >= 0 && m_url.port() != defaultPort(m_url))
@@ -676,6 +763,11 @@ private:
             if (!sameName(name, "Content-Length") && !sameName(name, "Host"))
                 out += name + ": " + m_request.rawHeader(name) + "\r\n";
         }
+        const QByteArray jarCookies = cookieHeader();
+        if (!jarCookies.isEmpty())
+            out += "Cookie: " + jarCookies + "\r\n";
+        if (m_route == HttpForward)
+            out += proxyHeaders();
         out += "\r\n";
         m_headerBytesLeft = out.size();
         m_uploaded = 0;
@@ -706,6 +798,15 @@ private:
             return;
         }
         const QString text = m_socket ? m_socket->errorString() : QString();
+        if (m_route != Direct && (m_tunnelling || (m_socket && m_socket->state() != QAbstractSocket::ConnectedState))) {
+            if (e == QAbstractSocket::ConnectionRefusedError)
+                finish(ProxyConnectionRefusedError, text);
+            else if (e == QAbstractSocket::SocketTimeoutError)
+                finish(ProxyTimeoutError, text);
+            else
+                finish(UnknownProxyError, text);
+            return;
+        }
         if (e == QAbstractSocket::SslHandshakeFailedError || e == QAbstractSocket::SslInvalidUserDataError ||
             e == QAbstractSocket::SslInternalError) {
             finish(SslHandshakeFailedError, text);
@@ -722,6 +823,10 @@ private:
     void onClosed() {
         if (m_finished || m_phase == Done)
             return;
+        if (m_tunnelling) {
+            finish(ProxyConnectionClosedError, QString("The proxy closed the connection"));
+            return;
+        }
         if (m_h2) {
             m_h2->deviceClosed(QString("Connection closed"));
             if (!m_finished && m_phase != Done)
@@ -742,6 +847,10 @@ private:
     void onData() {
         if (m_finished || !m_socket || m_h2) // an HTTP/2 connection reads the socket itself
             return;
+        if (m_tunnelling) {
+            tunnelData();
+            return;
+        }
         m_in += m_socket->readAll();
         m_receivedAny = true;
         armTimeout();
@@ -934,11 +1043,20 @@ private:
         const bool noBody = m_verb == "HEAD" || m_status == 204 || m_status == 304;
         m_expected = chunked || noBody ? (noBody ? 0 : -1) : total;
 
+        if (m_status == 407 && m_route == HttpForward) {
+            if (!proxyAuthenticate())
+                finish(ProxyAuthenticationRequiredError, QString("Proxy requires authentication"));
+            return false;
+        }
+        storeCookies();
+        if (revalidated())
+            return false;
         if (followsRedirect())
             return redirect();
         if (m_status == 401 && authenticate())
             return false;
 
+        prepareCacheDevice();
         QPointer<QNetworkReply> guard(this);
         metaDataChanged();
         if (!guard || m_finished)
@@ -961,8 +1079,7 @@ private:
     bool followsRedirect() const {
         const bool redirectStatus =
             m_status == 301 || m_status == 302 || m_status == 303 || m_status == 307 || m_status == 308;
-        return redirectStatus && m_request.redirectPolicy() != QNetworkRequest::ManualRedirectPolicy &&
-               hasRawHeader("Location");
+        return redirectStatus && m_policy != QNetworkRequest::ManualRedirectPolicy && hasRawHeader("Location");
     }
 
     bool redirect() {
@@ -976,7 +1093,7 @@ private:
             return false;
         }
         const bool sameOrigin = originOf(target) == originOf(m_url);
-        if (m_request.redirectPolicy() == QNetworkRequest::SameOriginRedirectPolicy && !sameOrigin) {
+        if (m_policy == QNetworkRequest::SameOriginRedirectPolicy && !sameOrigin) {
             finish(InsecureRedirectError, QString("Redirect leaves the origin"));
             return false;
         }
@@ -984,8 +1101,8 @@ private:
             finish(InsecureRedirectError, QString("Redirect to an unsupported scheme"));
             return false;
         }
-        if (m_request.redirectPolicy() == QNetworkRequest::NoLessSafeRedirectPolicy &&
-            m_url.scheme() == QString("https") && target.scheme() != QString("https")) {
+        if (m_policy == QNetworkRequest::NoLessSafeRedirectPolicy && m_url.scheme() == QString("https") &&
+            target.scheme() != QString("https")) {
             finish(InsecureRedirectError, QString("Redirect from https to http"));
             return false;
         }
@@ -1149,6 +1266,12 @@ private:
 
     // Sends the request again on a new connection: after a redirect, or with credentials.
     void restart() {
+        for (const QByteArray &name : std::as_const(m_addedConditionals))
+            m_request.setRawHeader(name, QByteArray());
+        m_addedConditionals.clear();
+        m_revalidating = false;
+        m_tunnelling = false;
+        m_tunnelIn.clear();
         m_in.clear();
         m_inPos = 0;
         m_phase = StatusLine;
@@ -1175,6 +1298,8 @@ private:
             return;
         m_body.append(data, qsizetype(n));
         m_downloaded += n;
+        if (m_cacheDevice)
+            m_cacheDevice->write(data, n);
         QPointer<QNetworkReply> guard(this);
         downloadProgress(m_downloaded, m_expected);
         if (guard && !m_finished) {
@@ -1188,7 +1313,16 @@ private:
         m_phase = Done;
         if (m_status != 401)
             rememberCredentials();
+        rememberProxyCredentials();
         const NetworkError e = errorForStatus(m_status);
+        if (m_cacheDevice && m_cache) {
+            QIODevice *device = m_cacheDevice;
+            m_cacheDevice = nullptr;
+            if (e == NoError)
+                m_cache->insert(device);
+            else
+                m_cache->remove(m_url);
+        }
         finish(e, e == NoError ? QString() : QString("Server replied: ") + QString::fromUtf8(m_reason));
     }
 
@@ -1201,6 +1335,7 @@ private:
             setErrorString(text);
         m_phase = Done;
         m_timer.stop();
+        dropCacheDevice();
         if (m_lookup >= 0) {
             QHostInfo::abortHostLookup(m_lookup);
             m_lookup = -1;
@@ -1215,11 +1350,599 @@ private:
             return;
         if (m_timer.interval() != m_timeoutMs) {
             m_timer.setSingleShot(true);
-            QObject::connect(&m_timer, &QTimer::timeout, this,
-                             [this] { finish(TimeoutError, QString("Operation timed out")); });
+            QObject::connect(&m_timer, &QTimer::timeout, this, [this] {
+                if (m_tunnelling)
+                    finish(ProxyTimeoutError, QString("The proxy did not answer in time"));
+                else
+                    finish(TimeoutError, QString("Operation timed out"));
+            });
         }
         m_timer.start(m_timeoutMs);
     }
+
+    // ---- Cookies
+
+    // The Cookie header from the cookie jar, unless the request sets its own or CookieLoadControlAttribute is Manual.
+    QByteArray cookieHeader() const {
+        if (!m_manager || m_request.hasRawHeader("Cookie"))
+            return QByteArray();
+        if (m_request.attribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Automatic).toInt() ==
+            QNetworkRequest::Manual)
+            return QByteArray();
+        QByteArray out;
+        for (const QNetworkCookie &cookie : m_manager->cookieJar()->cookiesForUrl(m_url)) {
+            if (!out.isEmpty())
+                out += "; ";
+            out += cookie.toRawForm(QNetworkCookie::NameAndValueOnly);
+        }
+        return safeValue(out) ? out : QByteArray();
+    }
+
+    // Stores the cookies that the response sets in the cookie jar, unless CookieSaveControlAttribute is Manual.
+    void storeCookies() {
+        if (!m_manager ||
+            m_request.attribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Automatic).toInt() ==
+                QNetworkRequest::Manual)
+            return;
+        QList<QNetworkCookie> cookies;
+        for (const auto &h : std::as_const(m_headers)) {
+            if (sameName(h.first, "Set-Cookie"))
+                cookies += QNetworkCookie::parseCookies(h.second);
+        }
+        if (!cookies.isEmpty())
+            m_manager->cookieJar()->setCookiesFromUrl(cookies, m_url);
+    }
+
+    // ---- Cache
+
+    bool cacheApplies() const { return m_cache && m_verb == "GET"; }
+
+    // Answers the request from the cache if CacheLoadControlAttribute and the freshness of the stored response
+    // allow it, and otherwise adds the validators of a stale response, so that a 304 can be answered from it.
+    // Returns true if the reply is answered (or failed) without the network.
+    bool loadFromCache() {
+        if (!cacheApplies())
+            return false;
+        const int control =
+            m_request.attribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferNetwork).toInt();
+        if (control == QNetworkRequest::AlwaysNetwork)
+            return false;
+        const QNetworkCacheMetaData meta = m_cache->metaData(m_url);
+        if (!meta.isValid()) {
+            if (control != QNetworkRequest::AlwaysCache)
+                return false;
+            finish(ContentNotFoundError, QString("Item not found in the cache"));
+            return true;
+        }
+        const bool fresh = meta.expirationDate().isValid() && meta.expirationDate() > QDateTime::currentDateTimeUtc();
+        if (control == QNetworkRequest::PreferCache || control == QNetworkRequest::AlwaysCache || fresh) {
+            if (serveFromCache(meta))
+                return true;
+            if (control == QNetworkRequest::AlwaysCache) {
+                finish(ContentNotFoundError, QString("Item not found in the cache"));
+                return true;
+            }
+            return false;
+        }
+        if (m_request.hasRawHeader("If-None-Match") || m_request.hasRawHeader("If-Modified-Since"))
+            return false; // the application validates itself
+        for (const auto &h : meta.rawHeaders()) {
+            if (sameName(h.first, "ETag") && !h.second.isEmpty()) {
+                m_request.setRawHeader("If-None-Match", h.second);
+                m_addedConditionals.append("If-None-Match");
+            } else if (sameName(h.first, "Last-Modified") && !h.second.isEmpty()) {
+                m_request.setRawHeader("If-Modified-Since", h.second);
+                m_addedConditionals.append("If-Modified-Since");
+            }
+        }
+        m_revalidating = !m_addedConditionals.isEmpty();
+        m_staleMeta = meta;
+        return false;
+    }
+
+    // Finishes the reply with the response stored for `meta`. False if the cache has no body for it.
+    bool serveFromCache(const QNetworkCacheMetaData &meta) {
+        QIODevice *device = m_cache ? m_cache->data(meta.url()) : nullptr;
+        if (!device)
+            return false;
+        const QByteArray body = device->readAll();
+        delete device;
+        dropSocket();
+        const QNetworkCacheMetaData::AttributesMap attributes = meta.attributes();
+        m_status = attributes.value(QNetworkRequest::HttpStatusCodeAttribute, 200).toInt();
+        m_reason = attributes.value(QNetworkRequest::HttpReasonPhraseAttribute).toByteArray();
+        m_headers = meta.rawHeaders();
+        m_fromCache = true;
+        m_expected = body.size();
+        m_phase = Done;
+        QPointer<QNetworkReply> guard(this);
+        metaDataChanged();
+        if (!guard || m_finished)
+            return true;
+        deliverBytes(body.constData(), body.size());
+        if (!guard || m_finished)
+            return true;
+        complete();
+        return true;
+    }
+
+    // Answers a 304 to a revalidation from the cache, with the stored metadata updated. False if this was not one.
+    bool revalidated() {
+        if (!m_revalidating || m_status != 304 || !m_cache)
+            return false;
+        m_revalidating = false;
+        QNetworkCacheMetaData::RawHeaderList merged = m_staleMeta.rawHeaders();
+        for (const auto &h : std::as_const(m_headers)) {
+            if (!storableHeader(h.first) || sameName(h.first, "Content-Length"))
+                continue;
+            merged.removeIf([&](const QNetworkCacheMetaData::RawHeader &old) { return sameName(old.first, h.first); });
+        }
+        for (const auto &h : std::as_const(m_headers)) {
+            if (storableHeader(h.first) && !sameName(h.first, "Content-Length"))
+                merged.append(h);
+        }
+        QNetworkCacheMetaData meta = m_staleMeta;
+        meta.setRawHeaders(merged);
+        fillFreshness(&meta, merged);
+        m_cache->updateMetaData(meta);
+        return serveFromCache(meta);
+    }
+
+    static bool storableHeader(const QByteArray &name) {
+        static const char *const dropped[] = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+                                              "te",         "trailer",    "transfer-encoding",  "upgrade",
+                                              "set-cookie", "set-cookie2"};
+        const QByteArray lower = name.toLower();
+        for (const char *d : dropped) {
+            if (lower == d)
+                return false;
+        }
+        return true;
+    }
+
+    // Sets the last-modified and expiration dates of `meta` from `headers` (RFC 9111, 4.2): max-age, else Expires,
+    // else a tenth of the time since the last modification. no-cache leaves no expiration, so the response is
+    // always revalidated.
+    static void fillFreshness(QNetworkCacheMetaData *meta, const QNetworkCacheMetaData::RawHeaderList &headers) {
+        QByteArray cacheControl, pragma, expires, date, lastModified;
+        for (const auto &h : headers) {
+            if (sameName(h.first, "Cache-Control"))
+                cacheControl += (cacheControl.isEmpty() ? "" : ",") + h.second.toLower();
+            else if (sameName(h.first, "Pragma"))
+                pragma += h.second.toLower();
+            else if (sameName(h.first, "Expires"))
+                expires = h.second;
+            else if (sameName(h.first, "Date"))
+                date = h.second;
+            else if (sameName(h.first, "Last-Modified"))
+                lastModified = h.second;
+        }
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        meta->setLastModified(parseHttpDate(lastModified));
+        bool noCache = pragma.contains("no-cache");
+        qint64 maxAge = -1;
+        for (const QByteArray &directive : cacheControl.split(',')) {
+            const QByteArray d = directive.trimmed();
+            if (d == "no-cache" || d.startsWith("no-cache="))
+                noCache = true;
+            if (d == "no-store")
+                meta->setSaveToDisk(false);
+            if (d.startsWith("max-age=")) {
+                bool ok = false;
+                const qint64 v = d.mid(8).trimmed().replace("\"", "").toLongLong(&ok);
+                if (ok)
+                    maxAge = qMax<qint64>(0, v);
+            }
+        }
+        QDateTime expiration; // invalid: revalidate every time
+        if (noCache) {
+            // stays invalid
+        } else if (maxAge >= 0) {
+            expiration = now.addSecs(maxAge);
+        } else if (!expires.isEmpty()) {
+            const QDateTime e = parseHttpDate(expires);
+            const QDateTime d = parseHttpDate(date);
+            if (!e.isValid())
+                expiration = now; // an invalid date means already expired
+            else if (d.isValid())
+                expiration = now.addSecs(d.secsTo(e));
+            else
+                expiration = e;
+        } else if (meta->lastModified().isValid() && meta->lastModified() < now) {
+            expiration = now.addSecs(meta->lastModified().secsTo(now) / 10);
+        }
+        meta->setExpirationDate(expiration);
+    }
+
+    // Opens the cache device that the body of a 200 response to a GET is written to, if it may be stored.
+    void prepareCacheDevice() {
+        if (!cacheApplies() || m_status != 200 || m_cacheDevice)
+            return;
+        if (!m_request.attribute(QNetworkRequest::CacheSaveControlAttribute, true).toBool())
+            return;
+        QNetworkCacheMetaData meta;
+        meta.setUrl(m_url);
+        QNetworkCacheMetaData::RawHeaderList headers;
+        for (const auto &h : std::as_const(m_headers)) {
+            if (storableHeader(h.first))
+                headers.append(h);
+        }
+        meta.setRawHeaders(headers);
+        fillFreshness(&meta, headers);
+        QNetworkCacheMetaData::AttributesMap attributes;
+        attributes.insert(QNetworkRequest::HttpStatusCodeAttribute, m_status);
+        if (!m_reason.isEmpty())
+            attributes.insert(QNetworkRequest::HttpReasonPhraseAttribute, m_reason);
+        meta.setAttributes(attributes);
+        m_cacheDevice = m_cache->prepare(meta);
+    }
+
+    void dropCacheDevice() {
+        if (!m_cacheDevice)
+            return;
+        m_cacheDevice = nullptr;
+        if (m_cache)
+            m_cache->remove(m_url);
+    }
+
+    // ---- Proxies
+
+    // Picks the first proxy of the manager's list that can carry the request, and the route through it. False,
+    // with the reply failed, if there is none.
+    bool chooseProxy() {
+        const QList<QNetworkProxy> proxies =
+            m_manager ? m_manager->proxiesFor(m_url) : QNetworkProxyFactory::proxyForQuery(QNetworkProxyQuery(m_url));
+        const bool secure = m_url.scheme() == QString("https");
+        for (QNetworkProxy proxy : proxies) {
+            if (proxy.type() == QNetworkProxy::DefaultProxy)
+                proxy = QNetworkProxy::applicationProxy();
+            switch (proxy.type()) {
+            case QNetworkProxy::DefaultProxy:
+            case QNetworkProxy::NoProxy:
+                m_route = Direct;
+                m_proxy = QNetworkProxy(QNetworkProxy::NoProxy);
+                return true;
+            case QNetworkProxy::HttpProxy:
+            case QNetworkProxy::HttpCachingProxy: {
+                const bool tunnel = secure || http2Direct();
+                if (proxy.hostName().isEmpty() ||
+                    (tunnel && !proxy.capabilities().testFlag(QNetworkProxy::TunnelingCapability)))
+                    continue;
+                m_route = tunnel ? HttpTunnel : HttpForward;
+                break;
+            }
+            case QNetworkProxy::Socks5Proxy:
+                if (proxy.hostName().isEmpty())
+                    continue;
+                m_route = Socks;
+                break;
+            case QNetworkProxy::FtpCachingProxy:
+                continue;
+            }
+            const bool sameProxy = m_proxy.hostName() == proxy.hostName() && m_proxy.port() == proxy.port();
+            m_proxy = proxy;
+            if (!sameProxy || m_proxyUser.isEmpty()) {
+                m_proxyUser = proxy.user();
+                m_proxyPassword = proxy.password();
+            }
+            if (m_proxyUser.isEmpty() && m_manager) {
+                for (const auto &c : std::as_const(m_manager->m_proxyCredentials)) {
+                    if (c.origin == proxyKey()) {
+                        m_proxyUser = c.user;
+                        m_proxyPassword = c.password;
+                        m_proxyTriedCache = true;
+                        break;
+                    }
+                }
+            }
+            return true;
+        }
+        finish(ProxyNotFoundError, QString("No proxy can carry this request"));
+        return false;
+    }
+
+    QString proxyKey() const { return m_proxy.hostName().toLower() + QChar(u':') + QString::number(m_proxy.port()); }
+
+    QByteArray authority() const {
+        QByteArray host = m_url.host(QUrl::FullyEncoded).toUtf8();
+        if (host.contains(':'))
+            host = '[' + host + ']';
+        return host + ':' + QByteArray::number(m_url.port(defaultPort(m_url)));
+    }
+
+    // The request target in absolute form, for a request forwarded by an HTTP proxy.
+    QByteArray absoluteTarget() const {
+        QByteArray host = m_url.host(QUrl::FullyEncoded).toUtf8();
+        if (host.contains(':'))
+            host = '[' + host + ']';
+        if (m_url.port() >= 0 && m_url.port() != defaultPort(m_url))
+            host += ':' + QByteArray::number(m_url.port());
+        return m_url.scheme().toLatin1() + "://" + host + requestTarget();
+    }
+
+    // The headers for an HTTP proxy: its credentials and the headers set on the QNetworkProxy.
+    QByteArray proxyHeaders() const {
+        QByteArray out;
+        if (!m_proxyUser.isEmpty())
+            out += "Proxy-Authorization: Basic " + (m_proxyUser + QChar(u':') + m_proxyPassword).toUtf8().toBase64() +
+                   "\r\n";
+        for (const QByteArray &name : m_proxy.rawHeaderList()) {
+            const QByteArray value = m_proxy.rawHeader(name);
+            if (isToken(name) && safeValue(value) && !sameName(name, "Proxy-Authorization"))
+                out += name + ": " + value + "\r\n";
+        }
+        return out;
+    }
+
+    // Opens the tunnel to the server through the proxy, once connected to the proxy.
+    void startTunnel() {
+        m_tunnelling = true;
+        m_tunnelIn.clear();
+        m_tunnelStep = 0;
+        armTimeout();
+        if (m_route == HttpTunnel) {
+            QByteArray out = "CONNECT " + authority() + " HTTP/1.1\r\nHost: " + authority() + "\r\n";
+            if (!m_proxy.hasRawHeader("User-Agent"))
+                out += "User-Agent: Nt/6\r\n";
+            out += proxyHeaders() + "\r\n";
+            m_socket->write(out);
+            return;
+        }
+        // SOCKS 5 (RFC 1928): offer no authentication, and user name and password (RFC 1929) if there are some.
+        QByteArray greeting("\x05", 1);
+        if (m_proxyUser.isEmpty())
+            greeting += QByteArray("\x01\x00", 2);
+        else
+            greeting += QByteArray("\x02\x00\x02", 3);
+        m_socket->write(greeting);
+    }
+
+    void tunnelData() {
+        m_tunnelIn += m_socket->readAll();
+        armTimeout();
+        if (m_route == HttpTunnel)
+            httpTunnelData();
+        else
+            socksData();
+    }
+
+    void httpTunnelData() {
+        const qsizetype end = m_tunnelIn.indexOf("\r\n\r\n");
+        if (end < 0) {
+            if (m_tunnelIn.size() > kMaxHeaderBytes)
+                finish(UnknownProxyError, QString("The proxy's response is too large"));
+            return;
+        }
+        const QList<QByteArray> lines = m_tunnelIn.left(end).split('\n');
+        const QByteArray status = lines.first().trimmed();
+        if (!status.startsWith("HTTP/1.") || status.size() < 12) {
+            finish(UnknownProxyError, QString("Invalid response from the proxy"));
+            return;
+        }
+        const int code = status.mid(9, 3).toInt();
+        const QByteArray rest = m_tunnelIn.mid(end + 4);
+        if (code >= 200 && code < 300) {
+            tunnelUp(rest);
+            return;
+        }
+        if (code == 407) {
+            m_headers.clear();
+            for (qsizetype i = 1; i < lines.size(); ++i) {
+                const QByteArray line = lines.at(i).trimmed();
+                const qsizetype colon = line.indexOf(':');
+                if (colon > 0)
+                    m_headers.append({line.left(colon), line.mid(colon + 1).trimmed()});
+            }
+            if (!proxyAuthenticate())
+                finish(ProxyAuthenticationRequiredError, QString("Proxy requires authentication"));
+            return;
+        }
+        if (code == 403 || code == 405)
+            finish(ProxyConnectionRefusedError, QString("The proxy refused the tunnel: ") + QString::fromUtf8(status));
+        else
+            finish(UnknownProxyError, QString("The proxy could not open the tunnel: ") + QString::fromUtf8(status));
+    }
+
+    void socksData() {
+        const auto byte = [this](qsizetype i) { return quint8(m_tunnelIn.at(i)); };
+        if (m_tunnelStep == 0) { // the method the proxy chose
+            if (m_tunnelIn.size() < 2)
+                return;
+            if (byte(0) != 5) {
+                finish(UnknownProxyError, QString("The proxy is not a SOCKS 5 proxy"));
+                return;
+            }
+            const quint8 method = byte(1);
+            m_tunnelIn.remove(0, 2);
+            if (method == 0) {
+                socksConnect();
+            } else if (method == 2 && !m_proxyUser.isEmpty()) {
+                const QByteArray user = m_proxyUser.toUtf8().left(255);
+                const QByteArray password = m_proxyPassword.toUtf8().left(255);
+                QByteArray out("\x01", 1);
+                out += char(user.size());
+                out += user;
+                out += char(password.size());
+                out += password;
+                m_tunnelStep = 1;
+                m_socket->write(out);
+            } else if (!proxyAuthenticate()) {
+                finish(ProxyAuthenticationRequiredError, QString("The SOCKS proxy requires authentication"));
+            }
+            return;
+        }
+        if (m_tunnelStep == 1) { // the result of the authentication
+            if (m_tunnelIn.size() < 2)
+                return;
+            const bool accepted = byte(1) == 0;
+            m_tunnelIn.remove(0, 2);
+            if (accepted)
+                socksConnect();
+            else if (!proxyAuthenticate())
+                finish(ProxyAuthenticationRequiredError, QString("The SOCKS proxy refused the credentials"));
+            return;
+        }
+        // The reply to CONNECT: version, reply, reserved, address type, address, port.
+        if (m_tunnelIn.size() < 5)
+            return;
+        if (byte(0) != 5) {
+            finish(UnknownProxyError, QString("Invalid reply from the SOCKS proxy"));
+            return;
+        }
+        const quint8 reply = byte(1);
+        if (reply != 0) {
+            switch (reply) {
+            case 2:
+                finish(ProxyConnectionRefusedError, QString("The SOCKS proxy does not allow the connection"));
+                break;
+            case 3:
+            case 4:
+                finish(HostNotFoundError, QString("The SOCKS proxy could not reach the host"));
+                break;
+            case 5:
+                finish(ConnectionRefusedError, QString("The server refused the connection"));
+                break;
+            case 6:
+                finish(TimeoutError, QString("The SOCKS proxy timed out connecting to the host"));
+                break;
+            default:
+                finish(UnknownProxyError, QString("The SOCKS proxy failed to connect"));
+                break;
+            }
+            return;
+        }
+        qsizetype length = 0;
+        switch (byte(3)) {
+        case 1:
+            length = 4 + 4 + 2;
+            break;
+        case 4:
+            length = 4 + 16 + 2;
+            break;
+        case 3:
+            length = 4 + 1 + byte(4) + 2;
+            break;
+        default:
+            finish(UnknownProxyError, QString("Invalid reply from the SOCKS proxy"));
+            return;
+        }
+        if (m_tunnelIn.size() < length)
+            return;
+        tunnelUp(m_tunnelIn.mid(length));
+    }
+
+    void socksConnect() {
+        QByteArray out("\x05\x01\x00", 3);
+        const QString host = m_url.host();
+        const QHostAddress literal(host);
+        if (!literal.isNull() && literal.protocol() == QAbstractSocket::IPv4Protocol) {
+            out += '\x01';
+            const quint32 ip = literal.toIPv4Address();
+            out += char(ip >> 24);
+            out += char((ip >> 16) & 0xff);
+            out += char((ip >> 8) & 0xff);
+            out += char(ip & 0xff);
+        } else if (!literal.isNull()) {
+            out += '\x04';
+            const Q_IPV6ADDR ip = literal.toIPv6Address();
+            out += QByteArray(reinterpret_cast<const char *>(&ip), 16);
+        } else {
+            const QByteArray name = m_url.host(QUrl::FullyEncoded).toUtf8();
+            if (name.size() > 255) {
+                finish(HostNotFoundError, QString("Host name too long for SOCKS"));
+                return;
+            }
+            out += '\x03';
+            out += char(name.size());
+            out += name;
+        }
+        const int port = m_url.port(defaultPort(m_url));
+        out += char((port >> 8) & 0xff);
+        out += char(port & 0xff);
+        m_tunnelStep = 2;
+        m_socket->write(out);
+    }
+
+    // The tunnel is open: speak to the server through it, with TLS for https.
+    void tunnelUp(const QByteArray &rest) {
+        m_tunnelling = false;
+        m_tunnelIn.clear();
+        m_proxyWorked = true;
+        m_in = rest;
+        m_inPos = 0;
+#ifndef QT_NO_SSL
+        if (m_url.scheme() == QString("https")) {
+            static_cast<QSslSocket *>(m_socket)->startClientEncryption();
+            return;
+        }
+#endif
+        if (http2Direct())
+            startHttp2();
+        else
+            sendRequest();
+    }
+
+    // Answers a proxy that asks for credentials: those that worked before for it, or those that a slot of
+    // proxyAuthenticationRequired() gives, then connects again. False if there are none.
+    bool proxyAuthenticate() {
+        if (!m_manager || ++m_proxyAuthAttempts > 8)
+            return false;
+        bool have = false;
+        if (!m_proxyTriedCache) {
+            m_proxyTriedCache = true;
+            for (const auto &c : std::as_const(m_manager->m_proxyCredentials)) {
+                if (c.origin == proxyKey() && (c.user != m_proxyUser || c.password != m_proxyPassword)) {
+                    m_proxyUser = c.user;
+                    m_proxyPassword = c.password;
+                    have = true;
+                    break;
+                }
+            }
+        }
+        if (!have) {
+            QAuthenticator authenticator;
+            for (const auto &h : std::as_const(m_headers)) {
+                if (sameName(h.first, "Proxy-Authenticate")) {
+                    const Challenge c = parseChallenge(h.second);
+                    authenticator.setRealm(QString::fromUtf8(c.params.value("realm")));
+                    for (auto it = c.params.cbegin(); it != c.params.cend(); ++it)
+                        authenticator.setOption(QString::fromLatin1(it.key()), QString::fromUtf8(it.value()));
+                }
+            }
+            const QString failedUser = m_proxyUser;
+            const QString failedPassword = m_proxyPassword;
+            QPointer<QNetworkReply> guard(this);
+            m_manager->proxyAuthenticationRequired(m_proxy, &authenticator);
+            if (!guard)
+                return true; // deleted by a slot
+            if (m_finished || authenticator.user().isEmpty())
+                return false;
+            if (authenticator.user() == failedUser && authenticator.password() == failedPassword)
+                return false;
+            m_proxyUser = authenticator.user();
+            m_proxyPassword = authenticator.password();
+        }
+        m_headers.clear();
+        m_status = 0;
+        restart();
+        return true;
+    }
+
+    void rememberProxyCredentials() {
+        if (!m_manager || (!m_proxyWorked && m_route != HttpForward) || m_route == Direct || m_proxyUser.isEmpty())
+            return;
+        const QString key = proxyKey();
+        for (auto &c : m_manager->m_proxyCredentials) {
+            if (c.origin == key) {
+                c.user = m_proxyUser;
+                c.password = m_proxyPassword;
+                return;
+            }
+        }
+        m_manager->m_proxyCredentials.append({key, QString(), m_proxyUser, m_proxyPassword});
+    }
+
+    enum Route { Direct, HttpForward, HttpTunnel, Socks };
 
     QByteArray m_verb;
     QByteArray m_upload;
@@ -1251,6 +1974,27 @@ private:
     QString m_authRealm;
     NetworkError m_lastConnectError = ConnectionRefusedError;
     QString m_lastConnectText = QString("Could not connect");
+    QNetworkRequest::RedirectPolicy m_policy = QNetworkRequest::NoLessSafeRedirectPolicy;
+    bool m_autoDelete = false;
+    NetworkError m_startError = NoError;
+    QString m_startErrorText;
+    // Cache
+    QPointer<QAbstractNetworkCache> m_cache;
+    QIODevice *m_cacheDevice = nullptr; // owned by the cache
+    bool m_revalidating = false;
+    QNetworkCacheMetaData m_staleMeta;
+    QList<QByteArray> m_addedConditionals;
+    // Proxy
+    Route m_route = Direct;
+    QNetworkProxy m_proxy{QNetworkProxy::NoProxy};
+    QString m_proxyUser;
+    QString m_proxyPassword;
+    bool m_proxyTriedCache = false;
+    bool m_proxyWorked = false;
+    int m_proxyAuthAttempts = 0;
+    bool m_tunnelling = false;
+    int m_tunnelStep = 0;
+    QByteArray m_tunnelIn;
 #ifndef QT_NO_SSL
     bool m_ignoreAll = false;
     QList<QSslError> m_ignoreList;
@@ -1265,12 +2009,9 @@ private:
     headers and transfer settings.
 
     \differences
-    Apart from the HTTP/2 attributes, attributes are stored and returned, but none of them changes how the
-    request is sent; setRedirectPolicy(),
-    setMaximumRedirectsAllowed() and setTransferTimeout() cover the common
-    settings. There is no cache, so every request goes to the network whatever
-    \c CacheLoadControlAttribute says. Cookie headers are a QByteArray, as Nt has
-    no \c QNetworkCookie. There is no priority setting and no
+    The attributes that change how a request is sent are those of HTTP/2, of the cache, of cookies, the redirect
+    policy and AutoDeleteReplyOnFinishAttribute; the others are stored and returned only. There is no priority
+    setting and no
     \c UserVerifiedRedirectPolicy. HTTP/2 over plain \c http is used only with \c Http2DirectAttribute: the
     \c{Upgrade: h2c} of \c Http2CleartextAllowedAttribute is not sent.
     \enddifferences
@@ -1322,11 +2063,13 @@ private:
 /*!
     \enum QNetworkRequest::CacheLoadControl
 
-    The values of \c CacheLoadControlAttribute: whether a response may come from the cache. Nt has no cache, so
-    every request goes to the network.
+    The values of \c CacheLoadControlAttribute: whether a \c GET request may be answered from the cache of the
+    manager (QNetworkAccessManager::setCache()).
 
-    \value AlwaysNetwork Always from the network.
-    \value PreferNetwork From the network, or from the cache if it is fresh; the default in Qt.
+    \value AlwaysNetwork Always from the network. The response is still stored.
+    \value PreferNetwork From the cache if the stored response is fresh, else from the network, asking the server
+    whether the stored response is still good when it has a validator (\c ETag or \c Last-Modified). The
+    default.
     \value PreferCache From the cache if it has the response, else from the network.
     \value AlwaysCache Only from the cache.
 */
@@ -1458,23 +2201,26 @@ void QNetworkRequest::setRawHeader(const QByteArray &headerName, const QByteArra
 
     Keys for the values attached to a request with setAttribute() or reported
     on a reply with QNetworkReply::attribute(). Only the first group is
-    produced by a reply; the rest are stored on a request but have no effect.
+    produced by a reply; of the rest, those described as stored only have no effect.
 
     \value HttpStatusCodeAttribute The HTTP status code, as an \c int. Reply only.
     \value HttpReasonPhraseAttribute The HTTP reason phrase, as a QByteArray. Reply only.
     \value RedirectionTargetAttribute The \c Location of a redirect that was not followed, as a QUrl, possibly relative. Reply only.
     \value ConnectionEncryptedAttribute \c true if the reply came over TLS. Reply only.
-    \value SourceIsFromCacheAttribute Always \c false, as there is no cache. Reply only.
+    \value SourceIsFromCacheAttribute \c true if the reply came from the cache of the manager. Reply only.
     \value HttpPipeliningWasUsedAttribute Always \c false. Reply only.
     \value Http2WasUsedAttribute \c true if the reply came over HTTP/2. Reply only.
-    \value CacheLoadControlAttribute Stored only.
-    \value CacheSaveControlAttribute Stored only.
+    \value CacheLoadControlAttribute A CacheLoadControl, as an \c int: whether the reply may come from the cache.
+    PreferNetwork if unset.
+    \value CacheSaveControlAttribute If \c false, the response is not stored in the cache. \c true if unset.
     \value DoNotBufferUploadDataAttribute Stored only.
     \value HttpPipeliningAllowedAttribute Stored only.
     \value CustomVerbAttribute Stored only.
-    \value CookieLoadControlAttribute Stored only.
+    \value CookieLoadControlAttribute A LoadControl, as an \c int: with Manual, the cookies of the cookie jar are
+    not sent. Automatic if unset.
     \value AuthenticationReuseAttribute Stored only.
-    \value CookieSaveControlAttribute Stored only.
+    \value CookieSaveControlAttribute A LoadControl, as an \c int: with Manual, the cookies of the response are
+    not stored in the cookie jar. Automatic if unset.
     \value MaximumDownloadBufferSizeAttribute Stored only.
     \value DownloadBufferAttribute Stored only.
     \value SynchronousRequestAttribute Stored only.
@@ -1483,12 +2229,14 @@ void QNetworkRequest::setRawHeader(const QByteArray &headerName, const QByteArra
     \value Http2AllowedAttribute Whether an \c https request offers HTTP/2 in the TLS handshake (ALPN); the
     server chooses it or HTTP/1.1. \c true unless set to \c false.
     \value OriginalContentLengthAttribute Stored only.
-    \value RedirectPolicyAttribute Stored only; use setRedirectPolicy().
+    \value RedirectPolicyAttribute A RedirectPolicy, as an \c int, that overrides setRedirectPolicy() and the
+    manager's policy.
     \value Http2DirectAttribute If \c true, the request is sent with HTTP/2 without asking the server first:
     over \c http with the connection preface of HTTP/2 (prior knowledge), and over \c https with only HTTP/2
     offered in the TLS handshake.
     \value ResourceTypeAttribute Stored only.
-    \value AutoDeleteReplyOnFinishAttribute Stored only.
+    \value AutoDeleteReplyOnFinishAttribute If \c true, the reply deletes itself with deleteLater() once it has
+    emitted finished(); if unset, QNetworkAccessManager::autoDeleteReplies() decides.
     \value ConnectionCacheExpiryTimeoutSecondsAttribute Stored only.
     \value Http2CleartextAllowedAttribute Stored only; use \c Http2DirectAttribute for HTTP/2 over \c http.
     \value UseCredentialsAttribute Stored only.
@@ -1526,7 +2274,8 @@ void QNetworkRequest::setAttribute(Attribute code, const QVariant &value) {
 }
 
 /*!
-    Returns the redirect policy. The default is NoLessSafeRedirectPolicy.
+    Returns the redirect policy. The default is NoLessSafeRedirectPolicy. Unless setRedirectPolicy() or the
+    RedirectPolicyAttribute was set, the request follows QNetworkAccessManager::redirectPolicy() instead.
 
     \sa setRedirectPolicy()
 */
@@ -1537,7 +2286,10 @@ QNetworkRequest::RedirectPolicy QNetworkRequest::redirectPolicy() const { return
 
     \sa redirectPolicy()
 */
-void QNetworkRequest::setRedirectPolicy(RedirectPolicy policy) { m_policy = policy; }
+void QNetworkRequest::setRedirectPolicy(RedirectPolicy policy) {
+    m_policy = policy;
+    m_policySet = true;
+}
 
 /*!
     Returns the most redirects that are followed. The default is \c 50.
@@ -1687,6 +2439,14 @@ void QNetworkRequest::setHttp2Configuration(const QHttp2Configuration &configura
     \value TooManyRedirectsError The redirect limit was reached.
     \value InsecureRedirectError The redirect policy refused a redirect.
     \value UnknownNetworkError Another network error occurred.
+    \value ProxyConnectionRefusedError The proxy refused the connection.
+    \value ProxyConnectionClosedError The proxy closed the connection before the tunnel or the reply was complete.
+    \value ProxyNotFoundError The host name of the proxy could not be resolved, or no proxy that can carry the
+           request was given.
+    \value ProxyTimeoutError The proxy did not answer in time.
+    \value ProxyAuthenticationRequiredError The proxy asked for credentials that were not given or not accepted.
+    \value UnknownProxyError The proxy refused the connection to the server, or answered with something
+           unexpected.
     \value ContentAccessDenied The server replied 403.
     \value ContentOperationNotPermittedError The server replied 405.
     \value ContentNotFoundError The server replied 404.
@@ -1792,6 +2552,7 @@ QVariant QNetworkReply::attribute(QNetworkRequest::Attribute code) const {
     case QNetworkRequest::ConnectionEncryptedAttribute:
         return answered ? QVariant(m_url.scheme().compare(QString("https"), Qt::CaseInsensitive) == 0) : QVariant();
     case QNetworkRequest::SourceIsFromCacheAttribute:
+        return answered ? QVariant(m_fromCache) : QVariant();
     case QNetworkRequest::HttpPipeliningWasUsedAttribute:
         return answered ? QVariant(false) : QVariant();
     case QNetworkRequest::Http2WasUsedAttribute:
@@ -1970,14 +2731,21 @@ qint64 QNetworkReply::writeData(const char *data, qint64 maxSize) {
     worked before for the server and realm, or with those that a slot of
     authenticationRequired() gives.
 
+    Cookies that responses set are kept in the cookieJar() and sent back with later requests. With a cache()
+    installed, the responses to \c GET requests are stored and reused while they are fresh, and revalidated with the
+    server when they are not. Requests go through the proxy that proxy(), proxyFactory() or the application proxy
+    chooses: an HTTP proxy, which forwards \c http requests and tunnels \c https ones with \c CONNECT, or a
+    SOCKS 5 proxy.
+
     \differences
-    HTTP/1.1 only, over \c http: and \c https: (https needs a build with
+    HTTP/1.1 and HTTP/2, over \c http: and \c https: (https needs a build with
     OpenSSL, or with Mbed TLS on Zephyr); \c ftp: and \c file: URLs fail with ProtocolUnknownError. Each
     request uses its own
-    connection, with no keep-alive pooling. There is no cookie jar, proxy,
-    cache or compressed-transfer support, and no NTLM or Negotiate
-    authentication; Digest is MD5 only. Credentials in the URL are sent as
-    HTTP Basic with the first request. A QIODevice body is read in
+    connection, with no keep-alive pooling, so clearConnectionCache() has nothing to clear. There is no
+    compressed-transfer support, no strict transport security (HSTS) and no NTLM or Negotiate
+    authentication; Digest is MD5 only, and proxies get Basic authentication only. A SOCKS 5 proxy is always given
+    the host name, as if it had QNetworkProxy::HostNameLookupCapability. Credentials in the URL are sent as
+    HTTP Basic with the first request. A QIODevice or QHttpMultiPart body is read in
     full before the request starts, so uploads are not streamed.
     \enddifferences
 
@@ -2011,6 +2779,35 @@ QNetworkAccessManager::~QNetworkAccessManager() = default;
 QNetworkReply *QNetworkAccessManager::start(const QNetworkRequest &request, const QByteArray &verb,
                                             const QByteArray &body) {
     return new QtPrivate::HttpReply(this, request, verb, body, m_timeout);
+}
+
+QNetworkReply *QNetworkAccessManager::startMultiPart(const QNetworkRequest &request, const QByteArray &verb,
+                                                     QHttpMultiPart *multiPart) {
+    QNetworkRequest copy = request;
+    bool ok = true;
+    QByteArray body;
+    if (multiPart) {
+        body = multiPart->serialize(&ok);
+        if (!copy.hasRawHeader("Content-Type"))
+            copy.setRawHeader("Content-Type", multiPart->contentTypeHeader());
+        if (!copy.hasRawHeader("MIME-Version"))
+            copy.setRawHeader("MIME-Version", "1.0");
+    }
+    auto *reply = new QtPrivate::HttpReply(this, copy, verb, body, m_timeout);
+    if (!ok)
+        reply->failOnStart(QNetworkReply::ProtocolInvalidOperationError, QString("Invalid multipart message"));
+    return reply;
+}
+
+QList<QNetworkProxy> QNetworkAccessManager::proxiesFor(const QUrl &url) const {
+    if (m_proxy.type() != QNetworkProxy::DefaultProxy)
+        return {m_proxy};
+    const QNetworkProxyQuery query(url);
+    QList<QNetworkProxy> proxies =
+        m_proxyFactory ? m_proxyFactory->queryProxy(query) : QNetworkProxyFactory::proxyForQuery(query);
+    if (proxies.isEmpty())
+        proxies.append(QNetworkProxy(QNetworkProxy::NoProxy));
+    return proxies;
 }
 
 /*!
@@ -2077,6 +2874,193 @@ QNetworkReply *QNetworkAccessManager::sendCustomRequest(const QNetworkRequest &r
                                                         const QByteArray &data) {
     return start(request, verb, data);
 }
+
+/*!
+    \overload
+    Sends \a request with the method \a verb and the body read from \a data, and returns the reply. The device is
+    read in full before the request is sent.
+*/
+QNetworkReply *QNetworkAccessManager::sendCustomRequest(const QNetworkRequest &request, const QByteArray &verb,
+                                                        QIODevice *data) {
+    return start(request, verb, data ? data->readAll() : QByteArray());
+}
+
+/*!
+    \overload
+    Sends \a request with the method \a verb and \a multiPart as its body, and returns the reply.
+
+    \sa post()
+*/
+QNetworkReply *QNetworkAccessManager::sendCustomRequest(const QNetworkRequest &request, const QByteArray &verb,
+                                                        QHttpMultiPart *multiPart) {
+    return startMultiPart(request, verb, multiPart);
+}
+
+/*!
+    \overload
+    Sends a \c POST request for \a request with the MIME multipart message \a multiPart as its body, and returns the
+    reply. The \c Content-Type of the request is set to the type and boundary of \a multiPart, and \c MIME-Version
+    to \c{1.0}, unless the request sets them. The message is read when the request is made; keep it alive at least
+    until then, for example by making the reply its parent.
+
+    \sa QHttpMultiPart
+*/
+QNetworkReply *QNetworkAccessManager::post(const QNetworkRequest &request, QHttpMultiPart *multiPart) {
+    return startMultiPart(request, "POST", multiPart);
+}
+
+/*!
+    \overload
+    Sends a \c PUT request for \a request with the MIME multipart message \a multiPart as its body, and returns the
+    reply.
+
+    \sa post()
+*/
+QNetworkReply *QNetworkAccessManager::put(const QNetworkRequest &request, QHttpMultiPart *multiPart) {
+    return startMultiPart(request, "PUT", multiPart);
+}
+
+/*!
+    Returns the proxy that requests use. A DefaultProxy, the default, means that proxyFactory() or the application
+    proxy chooses.
+
+    \sa setProxy()
+*/
+QNetworkProxy QNetworkAccessManager::proxy() const { return m_proxy; }
+
+/*!
+    Makes every request go through \a proxy, and deletes the proxy factory. Set a QNetworkProxy::NoProxy to connect
+    directly whatever the application proxy is.
+
+    \sa proxy(), setProxyFactory()
+*/
+void QNetworkAccessManager::setProxy(const QNetworkProxy &proxy) {
+    m_proxyFactory.reset();
+    m_proxy = proxy;
+}
+
+/*!
+    Returns the proxy factory of the manager, or \c nullptr.
+
+    \sa setProxyFactory()
+*/
+QNetworkProxyFactory *QNetworkAccessManager::proxyFactory() const { return m_proxyFactory.get(); }
+
+/*!
+    Makes \a factory choose the proxies of each request, taking ownership of it; the previous factory is deleted.
+    The proxy is reset to a DefaultProxy.
+
+    \sa setProxy(), QNetworkProxyFactory::setApplicationProxyFactory()
+*/
+void QNetworkAccessManager::setProxyFactory(QNetworkProxyFactory *factory) {
+    if (m_proxyFactory.get() != factory)
+        m_proxyFactory.reset(factory);
+    m_proxy = QNetworkProxy();
+}
+
+/*!
+    Returns the cache of the manager, or \c nullptr if it has none, which is the default.
+
+    \sa setCache()
+*/
+QAbstractNetworkCache *QNetworkAccessManager::cache() const { return m_cache; }
+
+/*!
+    Sets the cache of the manager to \a cache, and makes the manager its parent. The previous cache is deleted if
+    the manager is its parent. A null \a cache turns caching off.
+
+    \sa cache(), QNetworkDiskCache
+*/
+void QNetworkAccessManager::setCache(QAbstractNetworkCache *cache) {
+    if (m_cache == cache)
+        return;
+    if (m_cache && m_cache->parent() == this)
+        delete m_cache.data();
+    m_cache = cache;
+    if (cache)
+        cache->setParent(this);
+}
+
+/*!
+    Returns the cookie jar of the manager. The manager makes an empty QNetworkCookieJar the first time if none was
+    set.
+
+    \sa setCookieJar()
+*/
+QNetworkCookieJar *QNetworkAccessManager::cookieJar() const {
+    if (!m_cookieJar)
+        m_cookieJar = new QNetworkCookieJar(const_cast<QNetworkAccessManager *>(this));
+    return m_cookieJar;
+}
+
+/*!
+    Sets the cookie jar of the manager to \a cookieJar, and makes the manager its parent. The previous jar is
+    deleted if the manager is its parent. Share one jar between managers by giving it a parent of its own
+    afterwards.
+
+    \sa cookieJar()
+*/
+void QNetworkAccessManager::setCookieJar(QNetworkCookieJar *cookieJar) {
+    if (m_cookieJar == cookieJar)
+        return;
+    if (m_cookieJar && m_cookieJar->parent() == this)
+        delete m_cookieJar.data();
+    m_cookieJar = cookieJar;
+    if (cookieJar)
+        cookieJar->setParent(this);
+}
+
+/*!
+    Returns the URL schemes that the manager supports: \c http, and \c https in a build with TLS support.
+*/
+QStringList QNetworkAccessManager::supportedSchemes() const {
+#ifndef QT_NO_SSL
+    return {QStringLiteral("http"), QStringLiteral("https")};
+#else
+    return {QStringLiteral("http")};
+#endif
+}
+
+/*!
+    Forgets the credentials that worked for servers and proxies, so that the next request that needs them asks
+    again.
+*/
+void QNetworkAccessManager::clearAccessCache() {
+    m_credentials.clear();
+    m_proxyCredentials.clear();
+}
+
+/*!
+    Closes idle connections. Nt opens a connection per request and keeps none open, so there is nothing to close.
+*/
+void QNetworkAccessManager::clearConnectionCache() {}
+
+/*!
+    Returns the redirect policy of requests that do not set their own. The default is
+    QNetworkRequest::NoLessSafeRedirectPolicy.
+
+    \sa setRedirectPolicy()
+*/
+QNetworkRequest::RedirectPolicy QNetworkAccessManager::redirectPolicy() const { return m_redirectPolicy; }
+
+/*!
+    Sets the redirect policy of requests that set none with QNetworkRequest::setRedirectPolicy() or
+    QNetworkRequest::RedirectPolicyAttribute to \a policy.
+*/
+void QNetworkAccessManager::setRedirectPolicy(QNetworkRequest::RedirectPolicy policy) { m_redirectPolicy = policy; }
+
+/*!
+    Returns \c true if replies delete themselves once finished, unless their request sets
+    QNetworkRequest::AutoDeleteReplyOnFinishAttribute. The default is \c false.
+
+    \sa setAutoDeleteReplies()
+*/
+bool QNetworkAccessManager::autoDeleteReplies() const { return m_autoDelete; }
+
+/*!
+    Sets whether replies call deleteLater() on themselves after emitting finished() to \a autoDelete.
+*/
+void QNetworkAccessManager::setAutoDeleteReplies(bool autoDelete) { m_autoDelete = autoDelete; }
 
 /*!
     Returns the default inactivity timeout in milliseconds; \c 0 means none.

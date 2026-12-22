@@ -16,19 +16,34 @@ QQuickImage::~QQuickImage() = default;
 QImage QQuickImage::load(const QUrl &url, const QSize &requestedSize, QString *error) {
     QString path;
     const QString scheme = url.scheme();
-    if (scheme.isEmpty())
+    QImage image;
+    if (scheme == QLatin1String("data")) {
+        // data:[<type>][;base64],<data>, as Canvas.toDataURL() and ImageCapture.preview make them.
+        const QByteArray encoded = url.toEncoded();
+        const qsizetype comma = encoded.indexOf(',');
+        const QByteArray header = comma < 0 ? QByteArray() : encoded.mid(5, comma - 5);
+        const QByteArray payload = comma < 0 ? QByteArray() : encoded.mid(comma + 1);
+        const QByteArray bytes =
+            header.endsWith(";base64") ? QByteArray::fromBase64(payload) : QByteArray::fromPercentEncoding(payload);
+        if (comma < 0 || !image.loadFromData(bytes)) {
+            if (error)
+                *error = QStringLiteral("cannot read the image in a data URL");
+            return QImage();
+        }
+    } else if (scheme.isEmpty()) {
         path = url.path();
-    else if (scheme == QLatin1String("file"))
+    } else if (scheme == QLatin1String("file")) {
         path = url.toLocalFile();
-    else if (scheme == QLatin1String("qrc"))
+    } else if (scheme == QLatin1String("qrc")) {
         path = QLatin1Char(':') + url.path();
-    if (path.isEmpty()) {
+    }
+    if (image.isNull() && path.isEmpty()) {
         if (error)
-            *error = QStringLiteral("cannot read \"%1\": only files and resources are supported").arg(url.toString());
+            *error = QStringLiteral("cannot read \"%1\": only files, resources and data URLs are supported")
+                         .arg(url.toString());
         return QImage();
     }
-    QImage image;
-    if (!image.load(path)) {
+    if (image.isNull() && !image.load(path)) {
         if (error)
             *error = QStringLiteral("cannot open \"%1\"").arg(url.toString());
         return QImage();

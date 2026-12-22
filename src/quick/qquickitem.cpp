@@ -226,11 +226,9 @@ QSGNode *QQuickItemPrivate::ensurePaintNode(QSGTransformNode *transformNode) {
     if (dirtyContents || !paintNode) {
         QQuickItem::UpdatePaintNodeData data;
         data.transformNode = transformNode;
-        QSGNode *old = paintNode;
-        QSGNode *node = q->updatePaintNode(old, &data);
-        if (node != old)
-            delete old;
-        paintNode = node;
+        // As in Qt, the item owns the node it is given: when it returns another one, or none, it has deleted the
+        // old one itself (or kept it), so it is not deleted here.
+        paintNode = q->updatePaintNode(paintNode, &data);
         dirtyContents = false;
     }
     return paintNode;
@@ -1841,8 +1839,8 @@ bool QQuickItem::childMouseEventFilter(QQuickItem *item, QEvent *event) {
 /*!
     Returns the scene graph node that draws the item, given \a oldNode, the node it returned last time, and
     \a data. Called in a frame when the item has ItemHasContents and update() was called. Return
-    \a oldNode, updated, to keep it; the window deletes it if another node is returned. The base class
-    returns \c nullptr.
+    \a oldNode, updated, to keep it. An item that returns another node, or \c nullptr, deletes \a oldNode
+    itself, as in Qt; the window does not. The base class returns \c nullptr.
 */
 QSGNode *QQuickItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) {
     (void)oldNode;

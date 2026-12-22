@@ -1,0 +1,149 @@
+// MIT License - see LICENSE
+#include "qquickvideooutput_p.h"
+
+#include "qsgpainternode_p.h"
+
+#include <QtGui/qpainter.h>
+
+QQuickVideoOutput::QQuickVideoOutput(QQuickItem *parent) : QQuickItem(parent), m_sink(new QVideoSink(this)) {
+    setFlag(ItemHasContents, true);
+    connect(m_sink, &QVideoSink::videoFrameChanged, this, [this](const QVideoFrame &frame) { frameChanged(frame); });
+}
+
+QQuickVideoOutput::~QQuickVideoOutput() = default;
+
+void QQuickVideoOutput::setFillMode(FillMode mode) {
+    if (mode == m_fillMode)
+        return;
+    m_fillMode = mode;
+    updateGeometry();
+    update();
+    emit fillModeChanged(mode);
+}
+
+void QQuickVideoOutput::setOrientation(int orientation) {
+    // Only quarter turns are drawn; anything else is ignored, as in Qt.
+    if (orientation % 90 != 0)
+        return;
+    if (orientation == m_orientation)
+        return;
+    m_orientation = orientation;
+    updateGeometry();
+    update();
+    emit orientationChanged();
+}
+
+void QQuickVideoOutput::setMirrored(bool mirrored) {
+    if (mirrored == m_mirrored)
+        return;
+    m_mirrored = mirrored;
+    update();
+    emit mirroredChanged();
+}
+
+void QQuickVideoOutput::setEndOfStreamPolicy(EndOfStreamPolicy policy) {
+    if (policy == m_endOfStreamPolicy)
+        return;
+    m_endOfStreamPolicy = policy;
+    emit endOfStreamPolicyChanged(policy);
+}
+
+QRectF QQuickVideoOutput::sourceRect() const { return QRectF(QPointF(0, 0), QSizeF(m_frameSize)); }
+
+void QQuickVideoOutput::clearOutput() {
+    if (m_image.isNull() && !m_frame.isValid())
+        return;
+    m_frame = QVideoFrame();
+    m_image = QImage();
+    update();
+}
+
+int QQuickVideoOutput::effectiveRotation() const {
+    const int fromFrame = m_frame.isValid() ? int(m_frame.rotation()) : 0;
+    return (((fromFrame + m_orientation) % 360) + 360) % 360;
+}
+
+bool QQuickVideoOutput::effectiveMirror() const {
+    const bool fromFrame = m_frame.isValid() && m_frame.mirrored();
+    return fromFrame != m_mirrored;
+}
+
+void QQuickVideoOutput::frameChanged(const QVideoFrame &frame) {
+    if (!frame.isValid()) {
+        // The stream ended or was stopped.
+        if (m_endOfStreamPolicy == ClearOutput)
+            clearOutput();
+        return;
+    }
+    m_frame = frame;
+    m_image = frame.toImage();
+    const QSize size = frame.size();
+    if (size != m_frameSize) {
+        m_frameSize = size;
+        emit sourceRectChanged();
+        updateGeometry();
+    }
+    update();
+}
+
+QSizeF QQuickVideoOutput::orientedSize() const {
+    const QSizeF size(m_frameSize);
+    const int turn = effectiveRotation();
+    return turn == 90 || turn == 270 ? size.transposed() : size;
+}
+
+void QQuickVideoOutput::updateGeometry() {
+    const QSizeF video = orientedSize();
+    setImplicitSize(video.width(), video.height());
+    const QRectF bounds(0, 0, width(), height());
+    QRectF content = bounds;
+    if (!video.isEmpty() && m_fillMode != Stretch) {
+        const QSizeF scaled = video.scaled(bounds.size(), Qt::AspectRatioMode(m_fillMode));
+        content =
+            QRectF(QPointF((bounds.width() - scaled.width()) / 2, (bounds.height() - scaled.height()) / 2), scaled);
+    }
+    if (content != m_contentRect) {
+        m_contentRect = content;
+        emit contentRectChanged();
+    }
+}
+
+void QQuickVideoOutput::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) {
+    QQuickItem::geometryChange(newGeometry, oldGeometry);
+    updateGeometry();
+}
+
+QSGNode *QQuickVideoOutput::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) {
+    (void)data;
+    if (m_image.isNull() || width() <= 0 || height() <= 0 || m_contentRect.isEmpty()) {
+        delete oldNode;
+        return nullptr;
+    }
+    auto *node = static_cast<QtQuickPrivate::FunctionNode *>(oldNode);
+    if (!node)
+        node = new QtQuickPrivate::FunctionNode(nullptr);
+    const QImage image = m_image;
+    const QRectF bounds(0, 0, width(), height());
+    const QRectF content = m_contentRect;
+    const int turn = effectiveRotation();
+    const bool mirror = effectiveMirror();
+    const bool crop = m_fillMode == PreserveAspectCrop;
+    const bool smoothScale = smooth();
+    node->setFunction([image, bounds, content, turn, mirror, crop, smoothScale](QPainter *p) {
+        p->save();
+        if (crop)
+            p->setClipRect(bounds, Qt::IntersectClip);
+        p->setRenderHint(QPainter::SmoothPixmapTransform, smoothScale);
+        p->translate(content.center());
+        p->rotate(turn);
+        if (mirror)
+            p->scale(-1, 1);
+        // The content rectangle is the turned video; draw the frame in its own orientation.
+        const QSizeF size = turn == 90 || turn == 270 ? content.size().transposed() : content.size();
+        p->drawImage(QRectF(QPointF(-size.width() / 2, -size.height() / 2), size), image);
+        p->restore();
+    });
+    return node;
+}
+
+#include "moc_qquickvideooutput_p.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

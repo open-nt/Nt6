@@ -1,6 +1,6 @@
 @PACKAGE_INIT@
 
-# Nt 6: provides Nt6::Core, Nt6::Network, Nt6::Gpio, Nt6::SerialPort, Nt6::Sql, Nt6::DBus, Nt6::HttpServer, Nt6::WebSockets, Nt6::NetworkAuth, Nt6::WebChannel, Nt6::WebChannelQuick, Nt6::Coap, Nt6::Gui, Nt6::Widgets, Nt6::VirtualKeyboard, Nt6::Svg, Nt6::SvgWidgets, Nt6::Pdf, Nt6::PdfWidgets, Nt6::PrintSupport, Nt6::Charts, Nt6::OpenGL, Nt6::OpenGLWidgets, Nt6::Qml, Nt6::Quick, Nt6::FM, Nt6::FMQml, Nt6::Gamepad, Nt6::Gltf, Nt6::Quick3D, Nt6::Barcode, Nt6::Flags, Nt6::Icons, Nt6::Positioning, Nt6::Location, Nt6::LocationWidgets, Nt6::TextToSpeech, Nt6::Sensors, Nt6::Protobuf, Nt6::ProtobufWellKnownTypes, Nt6::Grpc, Nt6::RemoteObjects, Nt6::SerialBus, Nt6::Mqtt, Nt6::Cast, Nt6::ZeroConf, Nt6::Device, Nt6::Twin, Nt6::Comms, Nt6::TwinNetwork, Nt6::Tsn, Nt6::Multimedia, Nt6::MultimediaWidgets, Nt6::MultimediaQuick, Nt6::Concurrent, Nt6::TaskTree, Nt6::Xml, Nt6::StateMachine, Nt6::Scxml, Nt6::UiTools, Nt6::Test, Nt6::QuickTest, Nt6::QuickWidgets, Nt6::LabsPlatform, and the tools Nt6::moc, Nt6::rcc and Nt6::ndoc.
+# Nt 6: provides Nt6::Core, Nt6::Network, Nt6::Gpio, Nt6::SerialPort, Nt6::Sql, Nt6::DBus, Nt6::HttpServer, Nt6::WebSockets, Nt6::NetworkAuth, Nt6::WebChannel, Nt6::WebChannelQuick, Nt6::Coap, Nt6::Gui, Nt6::Widgets, Nt6::VirtualKeyboard, Nt6::Svg, Nt6::SvgWidgets, Nt6::Pdf, Nt6::PdfWidgets, Nt6::PrintSupport, Nt6::Charts, Nt6::OpenGL, Nt6::OpenGLWidgets, Nt6::Qml, Nt6::Quick, Nt6::FM, Nt6::FMQml, Nt6::Gamepad, Nt6::Gltf, Nt6::Quick3D, Nt6::Barcode, Nt6::Flags, Nt6::Icons, Nt6::Positioning, Nt6::PositioningQuick, Nt6::Location, Nt6::LocationWidgets, Nt6::LocationQuick, Nt6::TextToSpeech, Nt6::Sensors, Nt6::SensorsQuick, Nt6::Protobuf, Nt6::ProtobufWellKnownTypes, Nt6::Grpc, Nt6::RemoteObjects, Nt6::SerialBus, Nt6::Mqtt, Nt6::Cast, Nt6::ZeroConf, Nt6::Device, Nt6::Twin, Nt6::Comms, Nt6::TwinNetwork, Nt6::Tsn, Nt6::Multimedia, Nt6::MultimediaWidgets, Nt6::MultimediaQuick, Nt6::Concurrent, Nt6::TaskTree, Nt6::Xml, Nt6::StateMachine, Nt6::Scxml, Nt6::UiTools, Nt6::Test, Nt6::QuickTest, Nt6::QuickWidgets, Nt6::LabsPlatform, and the tools Nt6::moc, Nt6::rcc and Nt6::ndoc.
 # Nt::Core and friends, and Qt6::Core and friends, are aliases, so code written against a build tree or
 # against Qt 6 works unchanged.
 
@@ -116,7 +116,7 @@ if(CMAKE_CROSSCOMPILING)
     endif()
 endif()
 
-set(_nt_modules Core Network Gpio SerialPort Sql DBus HttpServer WebSockets NetworkAuth WebChannel WebChannelQuick Coap Gui Widgets VirtualKeyboard Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml Quick FM FMQml Gamepad Gltf Quick3D Barcode Flags Icons Positioning Location LocationWidgets TextToSpeech Sensors Protobuf ProtobufWellKnownTypes Grpc RemoteObjects SerialBus Mqtt Cast ZeroConf Installer InstallerGui Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets MultimediaQuick Concurrent TaskTree Xml StateMachine Scxml UiTools UiPlugin Designer Test QuickTest QuickWidgets LabsPlatform QuickUltralite MaterialSymbols BrandIcons FontAwesome IconPacks)
+set(_nt_modules Core Network Gpio SerialPort Sql DBus HttpServer WebSockets NetworkAuth WebChannel WebChannelQuick Coap Gui Widgets VirtualKeyboard Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml Quick FM FMQml Gamepad Gltf Quick3D Barcode Flags Icons Positioning PositioningQuick Location LocationWidgets LocationQuick TextToSpeech Sensors SensorsQuick Protobuf ProtobufWellKnownTypes Grpc RemoteObjects SerialBus Mqtt Cast ZeroConf Installer InstallerGui Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets MultimediaQuick Concurrent TaskTree Xml StateMachine Scxml UiTools UiPlugin Designer Test QuickTest QuickWidgets LabsPlatform QuickUltralite MaterialSymbols BrandIcons FontAwesome IconPacks)
 if(TARGET Nt6::WaylandCompositor)
     list(APPEND _nt_modules WaylandCompositor)
 endif()
@@ -152,15 +152,29 @@ if(TARGET Nt6::Quick)
         endif()
     endforeach()
 endif()
-# A target that links Nt Multimedia and Nt Quick gets the QtMultimedia QML module, Nt Multimedia Quick, as an
-# application written for Qt does when it links Qt6::Multimedia and Qt6::Quick.
-if(TARGET Nt6::Multimedia AND TARGET Nt6::MultimediaQuick)
-    set(_nt_links "$<TARGET_PROPERTY:LINK_LIBRARIES>")
-    set(_nt_quick "$<OR:$<IN_LIST:Nt6::Quick,${_nt_links}>,$<IN_LIST:Nt::Quick,${_nt_links}>,$<IN_LIST:Qt6::Quick,${_nt_links}>,$<IN_LIST:Qt6::QuickControls2,${_nt_links}>>")
-    set_property(TARGET Nt6::Multimedia APPEND PROPERTY INTERFACE_LINK_LIBRARIES "$<${_nt_quick}:Nt6::MultimediaQuick>")
-    unset(_nt_links)
-    unset(_nt_quick)
-endif()
+# A target that links Nt Positioning, Nt Location, Nt Sensors or Nt Multimedia and Nt Qml or Nt Quick gets the QML
+# module of each, as an application written for Qt does when it links Qt6::Positioning and Qt6::Quick.
+set(_nt_links "$<TARGET_PROPERTY:LINK_LIBRARIES>")
+set(_nt_quick "$<OR:$<IN_LIST:Nt6::Quick,${_nt_links}>,$<IN_LIST:Nt::Quick,${_nt_links}>,$<IN_LIST:Qt6::Quick,${_nt_links}>,$<IN_LIST:Qt6::QuickControls2,${_nt_links}>>")
+set(_nt_qml "$<OR:${_nt_quick},$<IN_LIST:Nt6::Qml,${_nt_links}>,$<IN_LIST:Nt::Qml,${_nt_links}>,$<IN_LIST:Qt6::Qml,${_nt_links}>>")
+foreach(_nt_pair Positioning:PositioningQuick:qml Location:LocationQuick:quick Sensors:SensorsQuick:qml
+                 Multimedia:MultimediaQuick:quick)
+    string(REPLACE ":" ";" _nt_pair "${_nt_pair}")
+    list(GET _nt_pair 0 _nt_base)
+    list(GET _nt_pair 1 _nt_module)
+    list(GET _nt_pair 2 _nt_needs)
+    if(TARGET Nt6::${_nt_base} AND TARGET Nt6::${_nt_module})
+        set_property(TARGET Nt6::${_nt_base} APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+                     "$<${_nt_${_nt_needs}}:Nt6::${_nt_module}>")
+    endif()
+endforeach()
+unset(_nt_pair)
+unset(_nt_base)
+unset(_nt_module)
+unset(_nt_needs)
+unset(_nt_links)
+unset(_nt_quick)
+unset(_nt_qml)
 # Qt Quick 3D's asset utilities are part of Nt Quick 3D.
 if(TARGET Nt6::Quick3D AND NOT TARGET Qt6::Quick3DAssetUtils)
     add_library(Qt6::Quick3DAssetUtils ALIAS Nt6::Quick3D)

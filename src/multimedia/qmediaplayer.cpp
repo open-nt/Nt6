@@ -123,6 +123,14 @@ public:
         return out->findChild<QVideoSink *>(QString(), Qt::FindDirectChildrenOnly);
     }
 
+    // Sends the video output an empty frame when playback ends or stops, as Qt does: a VideoOutput clears, or
+    // keeps the last frame if its endOfStreamPolicy asks for that.
+    void clearVideoOutput() const {
+        QVideoSink *videoSink = resolvedSink();
+        if (videoSink && videoSink->videoFrame().isValid())
+            videoSink->setVideoFrame(QVideoFrame());
+    }
+
     // The rate playback runs at: the requested one, within what sounds useful.
     double effectiveRate() const { return std::clamp(double(rate), 0.125, 8.0); }
 
@@ -315,6 +323,7 @@ public:
         }
         teardown();
         setPositionValue(durationMs());
+        clearVideoOutput();
         setState(QMediaPlayer::StoppedState);
         setStatus(QMediaPlayer::EndOfMedia);
     }
@@ -733,13 +742,15 @@ void QMediaPlayer::pause() {
 }
 
 /*!
-    Stops playing and goes back to the beginning.
+    Stops playing and goes back to the beginning. The video output receives an empty frame, as it does at the
+    end of the media.
 */
 void QMediaPlayer::stop() {
     if (d->state == StoppedState && d->position == 0)
         return;
     d->teardown();
     d->setPositionValue(0);
+    d->clearVideoOutput();
     d->setState(StoppedState);
     if (d->loaded)
         d->setStatus(LoadedMedia);

@@ -802,9 +802,10 @@ bool EngineData::writeProperty(QObject *object, const QString &name, const Value
             }
             v = QVariant(e);
         } else if (prop.metaType().id() == QMetaType::QUrl && value.isString()) {
+            // An empty string is an empty URL: resolved, it would name the document itself.
             QQmlContext *c = QQmlEngine::contextForObject(object);
             const QUrl url(value.asString());
-            v = c ? c->resolvedUrl(url) : url;
+            v = c && !url.isEmpty() ? c->resolvedUrl(url) : url;
         } else {
             v = rt->toVariant(value, prop.metaType());
         }

@@ -182,6 +182,44 @@
     camera.start();
     \endcode
 
+    \section1 Multimedia in QML
+
+    The \c QtMultimedia QML module, Nt Multimedia Quick, comes with Nt Multimedia when an application links
+    Nt Quick too, as it does with Qt (\c{target_link_libraries(app PRIVATE Qt6::Multimedia Qt6::Quick)}); it can
+    also be linked as \c Nt::MultimediaQuick. Its types are the classes above under their QML names: MediaPlayer
+    (with \c autoPlay), AudioOutput, AudioInput, CaptureSession, Camera, ImageCapture, MediaRecorder,
+    SoundEffect and MediaDevices, and VideoOutput, an item that shows the frames of its \c videoSink:
+
+    \code
+    import QtQuick
+    import QtMultimedia
+
+    Rectangle {
+        width: 640; height: 480; color: "black"
+        MediaDevices { id: devices }
+        CaptureSession {
+            camera: Camera { cameraDevice: devices.defaultVideoInput; active: true }
+            imageCapture: ImageCapture { id: capture }
+            videoOutput: video
+        }
+        VideoOutput { id: video; anchors.fill: parent; fillMode: VideoOutput.PreserveAspectCrop }
+        Image { width: 160; height: 120; anchors.right: parent.right; source: capture.preview }
+        MouseArea { anchors.fill: parent; onClicked: capture.capture() }
+    }
+    \endcode
+
+    VideoOutput has \c fillMode (\c Stretch, \c PreserveAspectFit, the default, and \c PreserveAspectCrop),
+    \c orientation in quarter turns, \c mirrored, \c sourceRect, \c contentRect, \c endOfStreamPolicy and
+    \c clearOutput(). A MediaPlayer sends it an empty frame when playback stops or reaches the end, which clears it
+    unless \c endOfStreamPolicy is \c VideoOutput.KeepLastFrame. ImageCapture's \c preview is a \c data: URL of the
+    last picture, which an Image shows, and \c saveToFile() writes that picture to a file. Scripts read the devices
+    and formats of MediaDevices field by field (\c id, \c description, \c isDefault, \c position, \c mode,
+    \c videoFormats, \c resolution and the frame rates).
+
+    Nt Multimedia Quick draws frames with QPainter, like the rest of Nt Quick. It has no ScreenCapture,
+    WindowCapture, PlaybackOptions or GStreamerVideoSource, no track selection in MediaPlayer and no metaData in
+    ImageCapture, since Nt Multimedia has none of them.
+
     \section1 Taking Pictures
 
     A QImageCapture in the same session takes the next frame as a picture, and can save it as a JPEG

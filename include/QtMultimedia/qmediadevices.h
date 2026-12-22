@@ -20,6 +20,7 @@ class QMediaDevices : public QObject {
     Q_PROPERTY(QAudioDevice defaultAudioOutput READ defaultAudioOutput NOTIFY audioOutputsChanged)
 #ifndef QT_NO_CAMERA
     Q_PROPERTY(QList<QCameraDevice> videoInputs READ videoInputs NOTIFY videoInputsChanged)
+    Q_PROPERTY(QCameraDevice defaultVideoInput READ defaultVideoInput NOTIFY videoInputsChanged)
 #endif
 public:
     explicit QMediaDevices(QObject *parent = nullptr);

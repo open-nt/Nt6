@@ -2859,6 +2859,30 @@ target_include_directories(NtMultimediaWidgets
 target_link_libraries(NtMultimediaWidgets PUBLIC NtMultimedia NtWidgets)
 nt_set_compile_options(NtMultimediaWidgets)
 
+# Nt Multimedia Quick: the QtMultimedia QML module (MediaPlayer, VideoOutput, CaptureSession, Camera and the rest),
+# which registers itself with every QML engine. A target that links Nt Multimedia and Nt Quick gets it (see the end
+# of this file), as an application written for Qt does when it links Qt6::Multimedia and Qt6::Quick.
+if(TARGET NtQuick AND TARGET NtMultimedia)
+    add_library(NtMultimediaQuick
+        src/multimediaquick/qmultimediaquickmodule.cpp
+        src/multimediaquick/qquickmultimedia.cpp
+        src/multimediaquick/qquickvideooutput.cpp
+    )
+    add_library(Nt::MultimediaQuick ALIAS NtMultimediaQuick)
+    add_library(Qt6::MultimediaQuick ALIAS NtMultimediaQuick)
+    target_include_directories(NtMultimediaQuick
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/multimediaquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtMultimediaQuick PUBLIC NtMultimedia NtQuick)
+    nt_set_compile_options(NtMultimediaQuick)
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtMultimediaQuick INTERFACE "LINKER:--undefined=nt_multimedia_qml_types")
+    endif()
+endif()
+
 add_library(NtConcurrent
     src/concurrent/qtconcurrentthreadengine.cpp
 )
@@ -3216,6 +3240,9 @@ nt_moc_library(NtComms include/QtComms)
 nt_moc_library(NtTwinNetwork include/QtTwinNetwork)
 nt_moc_library(NtMultimedia include/QtMultimedia)
 nt_moc_library(NtMultimediaWidgets include/QtMultimediaWidgets)
+if(TARGET NtMultimediaQuick)
+    nt_moc_library(NtMultimediaQuick src/multimediaquick)
+endif()
 nt_moc_library(NtOpenGL include/QtOpenGL)
 nt_moc_library(NtOpenGLWidgets include/QtOpenGLWidgets)
 if(NT_HAVE_WAYLAND)
@@ -4938,6 +4965,15 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_multimedia_capture_tests PRIVATE Nt::Multimedia)
     add_test(NAME nt_multimedia_capture_tests COMMAND nt_multimedia_capture_tests)
     nt_set_compile_options(nt_multimedia_capture_tests)
+    # The QtMultimedia QML module on the offscreen platform, against fake backends. It links Nt Multimedia and
+    # Nt Quick only, as an application written for Qt does: the module comes with them.
+    if(TARGET NtMultimediaQuick)
+        add_executable(nt_multimedia_quick_tests tests/test_multimedia_quick.cpp)
+        target_include_directories(nt_multimedia_quick_tests PRIVATE src/multimedia)
+        target_link_libraries(nt_multimedia_quick_tests PRIVATE Nt::Multimedia Nt::Quick)
+        add_test(NAME nt_multimedia_quick_tests COMMAND nt_multimedia_quick_tests)
+        nt_set_compile_options(nt_multimedia_quick_tests)
+    endif()
     # QVideoWidget on the offscreen platform.
     add_executable(nt_multimediawidgets_tests tests/test_multimediawidgets.cpp)
     target_link_libraries(nt_multimediawidgets_tests PRIVATE Nt::MultimediaWidgets)
@@ -5199,3 +5235,13 @@ nt_set_compile_options(nt_glassstyle_tests)
     endforeach()
 endif()
 
+# A target that links Nt Multimedia and Nt Quick gets the QtMultimedia QML module, Nt Multimedia Quick, as an
+# application written for Qt does when it links Qt6::Multimedia and Qt6::Quick. Only in the build tree, and after
+# cmake/NtInstall.cmake has read the libraries' links: Nt6Config.cmake does the same for an installed Nt.
+if(TARGET NtMultimediaQuick)
+    set(_nt_links "$<TARGET_PROPERTY:LINK_LIBRARIES>")
+    set(_nt_quick "$<OR:$<IN_LIST:NtQuick,${_nt_links}>,$<IN_LIST:Nt::Quick,${_nt_links}>,$<IN_LIST:Qt6::Quick,${_nt_links}>,$<IN_LIST:Qt6::QuickControls2,${_nt_links}>>")
+    set(_nt_other "$<NOT:$<STREQUAL:$<TARGET_PROPERTY:NAME>,NtMultimediaQuick>>")
+    set_property(TARGET NtMultimedia APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+                 "$<BUILD_INTERFACE:$<$<AND:${_nt_quick},${_nt_other}>:NtMultimediaQuick>>")
+endif()

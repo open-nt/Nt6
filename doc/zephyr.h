@@ -20,6 +20,12 @@
     and links for \c mimxrt1170_evk/mimxrt1176/cm7, at about 920 KB of code. The samples for
     GPIO and audio run on the MIMXRT1170-EVKB, the primary board; see \l{Supported Hardware}.
 
+    \image zephyr-rt1170-weather.jpeg The weather station of the examples repository on an NXP i.MX RT1170 developer kit, with its touch display showing the forecast
+
+    The picture shows \c zephyr/weather from the \l{Nt Examples}{examples repository} on that board, with the
+    RK055HDMIPI4MA0 touch display: a live forecast fetched over Ethernet with Nt Network, in a QML interface on
+    Nt Quick Ultralite.
+
     \section1 Building
 
     Nt is a Zephyr module: \c zephyr/module.yml at the root of the repository names its

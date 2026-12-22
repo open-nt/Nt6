@@ -162,6 +162,87 @@
 */
 
 /*!
+    \class QRhiSwapChainRenderTarget
+    \brief The QRhiSwapChainRenderTarget class is the render target of the current buffer of a swap chain.
+
+    QRhiSwapChain::currentFrameRenderTarget() returns it; it is given to QRhiCommandBuffer::beginPass() like any other
+    render target.
+
+    \sa QRhiSwapChain
+*/
+
+/*!
+    \class QRhiSwapChain
+    \brief The QRhiSwapChain class shows the frames that a QRhi draws in a QWindow.
+
+    Make the swap chain for a window, give it a render pass descriptor and create it, and then draw each frame between
+    QRhi::beginFrame() and QRhi::endFrame(). Call createOrResize() again when the window changes size:
+
+    \code
+    QRhiSwapChain *sc = rhi->newSwapChain();
+    sc->setWindow(window);
+    QRhiRenderPassDescriptor *rp = sc->newCompatibleRenderPassDescriptor();
+    sc->setRenderPassDescriptor(rp);
+    sc->createOrResize();
+
+    // each frame:
+    if (rhi->beginFrame(sc) == QRhi::FrameOpSuccess) {
+        QRhiCommandBuffer *cb = sc->currentFrameCommandBuffer();
+        cb->beginPass(sc->currentFrameRenderTarget(), Qt::black, {1.0f, 0});
+        // ... draws ...
+        cb->endPass();
+        rhi->endFrame(sc);
+    }
+    \endcode
+
+    A window drawn with the OpenGLES2 backend needs the surface type QSurface::OpenGLSurface. With the flag
+    UsedAsTransferSource, a QRhiReadbackDescription without a texture reads the current buffer back, before endFrame().
+
+    \differences
+    The OpenGLES2 and Null backends have swap chains; the Vulkan backend's createOrResize() fails for now. There are no HDR
+    formats (isFormatSupported() is true for SDR only), no stereo buffers, no \c hdrInfo() or \c proxyData(), and
+    \c sRGB, \c MinimalBufferCount and the alpha flags are only kept. With OpenGLES2, NoVSync sets the swap interval of
+    the window's format to 0, and the depth and stencil of the window's own framebuffer are used, so depthStencil() is
+    only resized with the window. The Null backend keeps the pixels of one buffer
+    in memory and shows nothing, so that an application can be tested without a GPU or a window system.
+    \enddifferences
+
+    \sa QRhi::newSwapChain(), QRhi::beginFrame()
+*/
+
+/*!
+    \fn QRhiCommandBuffer *QRhiSwapChain::currentFrameCommandBuffer()
+
+    Returns the command buffer of the current frame, between QRhi::beginFrame() and QRhi::endFrame().
+*/
+
+/*!
+    \fn QRhiRenderTarget *QRhiSwapChain::currentFrameRenderTarget()
+
+    Returns the render target of the buffer that the current frame draws to.
+*/
+
+/*!
+    \fn QSize QRhiSwapChain::surfacePixelSize()
+
+    Returns the size in pixels that the window has now, which createOrResize() would give the buffers.
+*/
+
+/*!
+    \fn QRhiRenderPassDescriptor *QRhiSwapChain::newCompatibleRenderPassDescriptor()
+
+    Returns a new render pass descriptor that matches the buffers of the swap chain. The caller owns it and gives it to
+    setRenderPassDescriptor() and to the pipelines that draw to the swap chain.
+*/
+
+/*!
+    \fn bool QRhiSwapChain::createOrResize()
+
+    Makes the buffers of the swap chain for the window, or resizes them to the window's size now. Returns \c false if
+    that fails, as when the window has no size yet. Call it again after the window is resized.
+*/
+
+/*!
     \class QRhiShaderResourceBinding
     \brief The QRhiShaderResourceBinding class describes one buffer, texture or image that shaders can reach.
 
@@ -280,7 +361,7 @@
 
 /*!
     \class QRhi
-    \brief The QRhi class is the rendering hardware interface: buffers, textures, pipelines and passes over Vulkan.
+    \brief The QRhi class is the rendering hardware interface: buffers, textures, pipelines and passes over Vulkan and OpenGL.
 
     A QRhi is made for a backend with create(). The application makes resources with it, records passes in a frame, and
     deletes the resources and then the QRhi:
@@ -290,14 +371,16 @@
     std::unique_ptr<QRhi> rhi(QRhi::create(QRhi::Null, &params));
     \endcode
 
-    The Vulkan backend takes a QRhiVulkanInitParams with a QVulkanInstance. All backends share the API and the checks of
+    The Vulkan backend takes a QRhiVulkanInitParams with a QVulkanInstance, and the OpenGLES2 backend a
+    QRhiGles2InitParams (in \c{<rhi/qrhigles2.h>}), with which it makes its own QOpenGLContext. Frames are drawn
+    offscreen with beginOffscreenFrame(), or into a window with a QRhiSwapChain and beginFrame(). All backends share the API and the checks of
     the arguments, so the Null backend, which only keeps the bytes of buffers and textures, finds the errors of an
     application without a GPU.
 
     \differences
-    This is a subset of Qt's QRhi: no swap chains yet (frames are offscreen), no timestamps, no tessellation or geometry
-    pipelines, no multiview and no variable rate shading, and the shaders are \l QShader files made by \c ntsb.
-    D3D11, D3D12 and Metal are not built. \c QRhiSwapChain and the OpenGL backend follow.
+    This is a subset of Qt's QRhi: no timestamps, no tessellation or geometry pipelines, no multiview and no variable
+    rate shading, and the shaders are \l QShader files made by \c ntsb, or GLSL given to QShader for OpenGL. Swap chains
+    work with the OpenGLES2 and Null backends, not yet with Vulkan. D3D11, D3D12 and Metal are not built.
     \enddifferences
 
     \sa QRhiResource, QShader
@@ -833,10 +916,12 @@ void QRhiResourceUpdateBatch::copyTexture(QRhiTexture *dst, QRhiTexture *src, co
 
 /*!
     Records that the texture of \a rb is read back into \a result. The texture needs QRhiTexture::UsedAsTransferSource.
+    A description without a texture reads the current buffer of the swap chain of the frame, which needs
+    QRhiSwapChain::UsedAsTransferSource.
 */
 void QRhiResourceUpdateBatch::readBackTexture(const QRhiReadbackDescription &rb, QRhiReadbackResult *result) {
-    if (!rb.texture() || !result) {
-        qWarning("QRhiResourceUpdateBatch::readBackTexture: no texture or no result");
+    if (!result) {
+        qWarning("QRhiResourceUpdateBatch::readBackTexture: no result");
         return;
     }
     QRhiResourceUpdateBatchPrivate::TextureOp op;
@@ -912,6 +997,11 @@ QRhi *QRhi::create(Implementation impl, QRhiInitParams *params, Flags flags, QRh
     switch (impl) {
     case Null:
         backend.reset(createNullRhi(params));
+        break;
+    case OpenGLES2:
+#if defined(NT_HAVE_RHI_GLES2)
+        backend.reset(createGles2Rhi(params, importDevice));
+#endif
         break;
     case Vulkan:
 #if QT_CONFIG(vulkan)
@@ -1048,11 +1138,61 @@ QRhiTextureRenderTarget *QRhi::newTextureRenderTarget(const QRhiTextureRenderTar
 }
 
 /*!
+    Returns a new swap chain. Set its window and render pass descriptor, then call QRhiSwapChain::createOrResize().
+*/
+QRhiSwapChain *QRhi::newSwapChain() { return d->createSwapChain(); }
+
+/*!
+    Begins a frame that draws to \a swapChain, whose command buffer is then QRhiSwapChain::currentFrameCommandBuffer().
+    \a flags has options, of which there are none yet. Returns FrameOpSwapChainOutOfDate when the window changed size:
+    call QRhiSwapChain::createOrResize() and try again.
+*/
+QRhi::FrameOpResult QRhi::beginFrame(QRhiSwapChain *swapChain, BeginFrameFlags flags) {
+    if (!swapChain) {
+        qWarning("QRhi::beginFrame: no swap chain");
+        return FrameOpError;
+    }
+    if (d->recordingFrame) {
+        qWarning("QRhi::beginFrame: a frame is already in progress");
+        return FrameOpError;
+    }
+    const FrameOpResult result = d->beginFrame(swapChain, flags);
+    d->recordingFrame = result == FrameOpSuccess;
+    return result;
+}
+
+/*!
+    Ends the frame of \a swapChain, submits its commands and shows the buffer in the window, unless \a flags has
+    SkipPresent.
+*/
+QRhi::FrameOpResult QRhi::endFrame(QRhiSwapChain *swapChain, EndFrameFlags flags) {
+    if (!swapChain || !d->recordingFrame) {
+        qWarning("QRhi::endFrame: no frame of this swap chain is in progress");
+        return FrameOpError;
+    }
+    const FrameOpResult result = d->endFrame(swapChain, flags);
+    d->recordingFrame = false;
+    d->runCleanup();
+    return result;
+}
+
+/*!
+    Returns \c true between beginFrame() or beginOffscreenFrame() and the end of that frame.
+*/
+bool QRhi::isRecordingFrame() const { return d->recordingFrame; }
+
+/*!
     Begins a frame that has no swap chain, and puts its command buffer in \a cb. \a flags has options, of which there are none
     yet. Record passes, and call endOffscreenFrame().
 */
 QRhi::FrameOpResult QRhi::beginOffscreenFrame(QRhiCommandBuffer **cb, BeginFrameFlags flags) {
-    return d->beginOffscreenFrame(cb, flags);
+    if (d->recordingFrame) {
+        qWarning("QRhi::beginOffscreenFrame: a frame is already in progress");
+        return FrameOpError;
+    }
+    const FrameOpResult result = d->beginOffscreenFrame(cb, flags);
+    d->recordingFrame = result == FrameOpSuccess;
+    return result;
 }
 
 /*!
@@ -1061,6 +1201,7 @@ QRhi::FrameOpResult QRhi::beginOffscreenFrame(QRhiCommandBuffer **cb, BeginFrame
 */
 QRhi::FrameOpResult QRhi::endOffscreenFrame(EndFrameFlags flags) {
     const FrameOpResult result = d->endOffscreenFrame(flags);
+    d->recordingFrame = false;
     d->runCleanup();
     return result;
 }

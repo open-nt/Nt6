@@ -198,6 +198,9 @@ int main(int argc, char **argv) {
     CHECK(rhi->backend() == QRhi::Vulkan && !rhi->isYUpInFramebuffer() && rhi->isClipDepthZeroToOne());
     CHECK(rhi->nativeHandles() &&
           static_cast<const QRhiVulkanNativeHandles *>(rhi->nativeHandles())->dev != VK_NULL_HANDLE);
+    QRhiSwapChain *swapChain = rhi->newSwapChain(); // no swap chains on Vulkan yet: creating one fails
+    CHECK(swapChain && !swapChain->createOrResize());
+    delete swapChain;
     CHECK(rhi->resourceLimit(QRhi::TextureSizeMax) >= 1024);
     testDraw(rhi.get());
     testCompute(rhi.get());

@@ -24,6 +24,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ \
               pkg-config zlib1g-dev libjpeg-dev libzstd-dev libsqlite3-dev libvulkan-dev mesa-vulkan-drivers \
+              libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri \
               clang-format clang-tidy clang-tools cppcheck shellcheck
 
       - uses: actions/checkout@v4

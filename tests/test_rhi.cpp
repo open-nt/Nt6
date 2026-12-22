@@ -8,6 +8,7 @@
 #include <QtCore/qprocess.h>
 #include <QtCore/qtemporarydir.h>
 #include <QtGui/qguiapplication.h>
+#include <QtGui/qwindow.h>
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
 
@@ -178,11 +179,73 @@ static void testNullBackend() {
     CHECK(rhi->totalResourceCount() == 0);
 }
 
+// The swap chain of the Null backend: one buffer the size of the window, which passes clear and which can be read back.
+static void testNullSwapChain() {
+    QRhiNullInitParams params;
+    std::unique_ptr<QRhi> rhi(QRhi::create(QRhi::Null, &params));
+    CHECK(rhi != nullptr);
+    if (!rhi)
+        return;
+    QWindow window;
+    window.resize(20, 10);
+    window.create();
+    QRhiSwapChain *sc = rhi->newSwapChain();
+    CHECK(!sc->createOrResize()); // no window yet
+    sc->setWindow(&window);
+    sc->setFlags(QRhiSwapChain::UsedAsTransferSource);
+    CHECK(!sc->createOrResize()); // no render pass descriptor yet
+    QRhiRenderPassDescriptor *pass = sc->newCompatibleRenderPassDescriptor();
+    sc->setRenderPassDescriptor(pass);
+    CHECK(sc->createOrResize() && sc->currentPixelSize() == QSize(20, 10));
+    CHECK(rhi->endFrame(sc) == QRhi::FrameOpError); // no frame yet
+    CHECK(!rhi->isRecordingFrame());
+
+    QRhiReadbackResult result;
+    CHECK(rhi->beginFrame(sc) == QRhi::FrameOpSuccess && rhi->isRecordingFrame());
+    QRhiCommandBuffer *offscreen = nullptr;
+    CHECK(rhi->beginOffscreenFrame(&offscreen) == QRhi::FrameOpError); // one frame at a time
+    QRhiCommandBuffer *cb = sc->currentFrameCommandBuffer();
+    QRhiRenderTarget *rt = sc->currentFrameRenderTarget();
+    CHECK(rt->resourceType() == QRhiResource::SwapChainRenderTarget && rt->pixelSize() == QSize(20, 10));
+    CHECK(static_cast<QRhiSwapChainRenderTarget *>(rt)->swapChain() == sc);
+    cb->beginPass(rt, QColor(1, 2, 3, 4), QRhiDepthStencilClearValue());
+    QRhiResourceUpdateBatch *readback = rhi->nextResourceUpdateBatch();
+    readback->readBackTexture(QRhiReadbackDescription(), &result);
+    cb->endPass(readback);
+    CHECK(rhi->endFrame(sc) == QRhi::FrameOpSuccess && !rhi->isRecordingFrame());
+    CHECK(result.pixelSize == QSize(20, 10) && result.data.size() == 20 * 10 * 4 &&
+          result.format == QRhiTexture::RGBA8);
+    if (result.data.size() == 20 * 10 * 4)
+        CHECK(result.data.at(0) == 1 && result.data.at(1) == 2 && result.data.at(2) == 3 && result.data.at(3) == 4);
+
+    window.resize(30, 10);
+    CHECK(rhi->beginFrame(sc) == QRhi::FrameOpSwapChainOutOfDate);
+    CHECK(sc->createOrResize() && sc->currentPixelSize() == QSize(30, 10));
+    CHECK(rhi->beginFrame(sc) == QRhi::FrameOpSuccess);
+    CHECK(rhi->endFrame(sc, QRhi::SkipPresent) == QRhi::FrameOpSuccess);
+
+    // Without a swap chain, a readback without a texture has nothing to read.
+    QRhiReadbackResult nothing;
+    CHECK(rhi->beginOffscreenFrame(&offscreen) == QRhi::FrameOpSuccess);
+    readback = rhi->nextResourceUpdateBatch();
+    readback->readBackTexture(QRhiReadbackDescription(), &nothing);
+    offscreen->resourceUpdate(readback);
+    CHECK(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess);
+    CHECK(nothing.data.isEmpty());
+
+    delete sc;
+    delete pass;
+    CHECK(rhi->totalResourceCount() == 0);
+}
+
 int main(int argc, char **argv) {
-    QCoreApplication app(argc, argv);
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    QGuiApplication app(argc, argv);
     testShader();
     testNtsb();
     testNullBackend();
+    testNullSwapChain();
     if (g_failures == 0)
         std::printf("rhi: all checks passed\n");
     return g_failures == 0 ? 0 : 1;

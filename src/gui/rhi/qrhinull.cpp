@@ -4,6 +4,7 @@
 #include "qrhi_p.h"
 
 #include <QtCore/qdebug.h>
+#include <QtGui/qwindow.h>
 
 #include <algorithm>
 #include <cstring>
@@ -162,6 +163,77 @@ public:
     bool created = false;
 };
 
+class NullSwapChain;
+
+class NullSwapChainRenderTarget final : public QRhiSwapChainRenderTarget {
+public:
+    NullSwapChainRenderTarget(QRhiImplementation *rhi, QRhiSwapChain *swapChain)
+        : QRhiSwapChainRenderTarget(rhi, swapChain) {}
+    ~NullSwapChainRenderTarget() override { destroy(); }
+    QRhiResource::Type resourceType() const override { return QRhiResource::SwapChainRenderTarget; }
+    void destroy() override {}
+    QSize pixelSize() const override { return swapChain()->currentPixelSize(); }
+    float devicePixelRatio() const override { return dpr; }
+    int sampleCount() const override { return swapChain()->sampleCount(); }
+
+    float dpr = 1.0f;
+};
+
+// The swap chain of the Null backend: one buffer of RGBA8 pixels, the size of the window, that passes clear and that
+// can be read back. Nothing is shown.
+class NullSwapChain final : public QRhiSwapChain {
+public:
+    explicit NullSwapChain(QRhiImplementation *rhi, QRhiCommandBuffer *cb)
+        : QRhiSwapChain(rhi), target(rhi, this), commandBuffer(cb) {
+        rhi->unregisterResource(&target); // part of the swap chain
+    }
+    ~NullSwapChain() override { destroy(); }
+    QRhiResource::Type resourceType() const override { return QRhiResource::SwapChain; }
+    void destroy() override {
+        pixels.clear();
+        m_currentPixelSize = QSize();
+    }
+    QRhiCommandBuffer *currentFrameCommandBuffer() override { return commandBuffer; }
+    QRhiRenderTarget *currentFrameRenderTarget() override { return &target; }
+    QSize surfacePixelSize() override {
+        if (!window())
+            return QSize();
+        const qreal dpr = window()->devicePixelRatio() > 0 ? window()->devicePixelRatio() : 1.0;
+        return QSize(qRound(window()->width() * dpr), qRound(window()->height() * dpr));
+    }
+    QRhiRenderPassDescriptor *newCompatibleRenderPassDescriptor() override {
+        return new NullRenderPassDescriptor(m_rhiImpl);
+    }
+    bool createOrResize() override {
+        if (!window()) {
+            qWarning("QRhiSwapChain::createOrResize: no window was set");
+            return false;
+        }
+        if (!renderPassDescriptor()) {
+            qWarning("QRhiSwapChain::createOrResize: no render pass descriptor was set");
+            return false;
+        }
+        const QSize size = surfacePixelSize();
+        if (size.isEmpty())
+            return false;
+        if (size != m_currentPixelSize || pixels.isEmpty())
+            pixels = QByteArray(static_cast<qsizetype>(size.width()) * size.height() * 4, '\0');
+        m_currentPixelSize = size;
+        target.dpr = window()->devicePixelRatio() > 0 ? static_cast<float>(window()->devicePixelRatio()) : 1.0f;
+        target.setRenderPassDescriptor(renderPassDescriptor());
+        if (QRhiRenderBuffer *ds = depthStencil(); ds && ds->pixelSize() != size) {
+            ds->setPixelSize(size);
+            ds->create();
+        }
+        return true;
+    }
+
+    NullSwapChainRenderTarget target;
+    QRhiCommandBuffer *commandBuffer;
+    QByteArray pixels;
+    int frameCount = 0;
+};
+
 class NullShaderResourceBindings final : public QRhiShaderResourceBindings {
 public:
     explicit NullShaderResourceBindings(QRhiImplementation *rhi) : QRhiShaderResourceBindings(rhi) {}
@@ -301,6 +373,34 @@ public:
         return new NullTextureRenderTarget(this, desc, targetFlags);
     }
 
+    QRhiSwapChain *createSwapChain() override { return new NullSwapChain(this, cb.get()); }
+
+    QRhi::FrameOpResult beginFrame(QRhiSwapChain *swapChain, QRhi::BeginFrameFlags) override {
+        auto *sc = static_cast<NullSwapChain *>(swapChain);
+        if (sc->pixels.isEmpty()) {
+            qWarning("QRhi::beginFrame: the swap chain was not created");
+            return QRhi::FrameOpError;
+        }
+        if (sc->surfacePixelSize() != sc->currentPixelSize())
+            return QRhi::FrameOpSwapChainOutOfDate;
+        if (inFrame) {
+            qWarning("QRhi::beginFrame: a frame is already in progress");
+            return QRhi::FrameOpError;
+        }
+        inFrame = true;
+        frameSwapChain = sc;
+        return QRhi::FrameOpSuccess;
+    }
+    QRhi::FrameOpResult endFrame(QRhiSwapChain *swapChain, QRhi::EndFrameFlags) override {
+        if (!inFrame || frameSwapChain != swapChain) {
+            qWarning("QRhi::endFrame: no frame of this swap chain is in progress");
+            return QRhi::FrameOpError;
+        }
+        ++frameSwapChain->frameCount;
+        inFrame = false;
+        frameSwapChain = nullptr;
+        return QRhi::FrameOpSuccess;
+    }
     QRhi::FrameOpResult beginOffscreenFrame(QRhiCommandBuffer **out, QRhi::BeginFrameFlags) override {
         if (inFrame) {
             qWarning("QRhi::beginOffscreenFrame: a frame is already in progress");
@@ -399,6 +499,7 @@ public:
 
     std::unique_ptr<NullCommandBuffer> cb;
     bool inFrame = false;
+    NullSwapChain *frameSwapChain = nullptr; // of the frame in progress, if it draws to a swap chain
 };
 
 void NullRhi::executeUpdates(QRhiCommandBuffer *, QRhiResourceUpdateBatch *batch) {
@@ -472,6 +573,19 @@ void NullRhi::executeUpdates(QRhiCommandBuffer *, QRhiResourceUpdateBatch *batch
             break;
         }
         case QRhiResourceUpdateBatchPrivate::TextureOp::Read: {
+            if (!op.read.texture()) {
+                if (!frameSwapChain || !frameSwapChain->flags().testFlag(QRhiSwapChain::UsedAsTransferSource)) {
+                    qWarning("QRhiResourceUpdateBatch::readBackTexture: no texture, and no swap chain that is a "
+                             "transfer source");
+                    break;
+                }
+                op.result->format = QRhiTexture::RGBA8;
+                op.result->pixelSize = frameSwapChain->currentPixelSize();
+                op.result->data = frameSwapChain->pixels;
+                if (op.result->completed)
+                    op.result->completed();
+                break;
+            }
             auto *tex = static_cast<NullTexture *>(op.read.texture());
             QByteArray *level = tex->level(op.read.layer(), op.read.level());
             if (!level) {
@@ -515,6 +629,14 @@ void NullCommandBuffer::beginPass(QRhiRenderTarget *rt, const QColor &colorClear
     inPass = true;
     pipeline = nullptr;
     runUpdates(resourceUpdates);
+    if (rt && rt->resourceType() == QRhiResource::SwapChainRenderTarget) {
+        auto *sc = static_cast<NullSwapChain *>(static_cast<NullSwapChainRenderTarget *>(rt)->swapChain());
+        const char px[4] = {static_cast<char>(colorClearValue.red()), static_cast<char>(colorClearValue.green()),
+                            static_cast<char>(colorClearValue.blue()), static_cast<char>(colorClearValue.alpha())};
+        for (qsizetype p = 0; p + 4 <= sc->pixels.size(); p += 4)
+            std::memcpy(sc->pixels.data() + p, px, 4);
+        return;
+    }
     auto *target = static_cast<NullTextureRenderTarget *>(rt);
     if (!target || !target->created) {
         qWarning("QRhiCommandBuffer::beginPass: the render target was not created");

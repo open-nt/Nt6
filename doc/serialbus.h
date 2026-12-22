@@ -7,10 +7,13 @@
     \page nt-serialbus.html
     \title Using Nt SerialBus
     \ingroup guides
-    \brief Sending and receiving CAN frames on Linux SocketCAN, Zephyr and a virtual bus.
+    \brief CAN frames on Linux SocketCAN, Zephyr and a virtual bus, their signals from DBC files, and
+    Modbus over TCP and serial lines.
 
-    Nt SerialBus is the CAN part of Qt Serial Bus. It depends only on Nt Core, so it also runs
-    headless and on Zephyr. Link with \c Nt::SerialBus (or \c Qt6::SerialBus).
+    Nt SerialBus is Qt Serial Bus: CAN devices and frames, the decoding of CAN signals with
+    QCanFrameProcessor and QCanDbcFileParser, and Modbus clients and servers. Its CAN part depends
+    only on Nt Core, so it also runs headless and on Zephyr; Modbus TCP uses Nt Network and Modbus
+    RTU Nt SerialPort. Link with \c Nt::SerialBus (or \c Qt6::SerialBus).
 
     \section1 Sending and Receiving
 
@@ -96,11 +99,85 @@
     state of the controller, a change of state arrives as an error frame, and resetController()
     restarts a controller that went bus off.
 
+    \section1 Signals and DBC Files
+
+    Frames carry signals: values packed into the bits of the payload, such as a speed in 16 bits
+    with a factor of 0.01. QCanSignalDescription describes one, QCanMessageDescription the signals
+    of the frames of one identifier, and QCanFrameProcessor decodes received frames into values and
+    encodes values into frames to send. QCanDbcFileParser reads the descriptions from the DBC files
+    that most vehicle networks are specified in:
+
+    \code
+    QCanDbcFileParser parser;
+    if (!parser.parse(QStringLiteral("vehicle.dbc")))
+        qFatal("%s", qPrintable(parser.errorString()));
+
+    QCanFrameProcessor processor;
+    processor.setUniqueIdDescription(QCanDbcFileParser::uniqueIdDescription());
+    processor.setMessageDescriptions(parser.messageDescriptions());
+
+    QObject::connect(device.get(), &QCanBusDevice::framesReceived, [&] {
+        for (const QCanBusFrame &frame : device->readAllFrames()) {
+            const auto result = processor.parseFrame(frame);
+            if (processor.error() == QCanFrameProcessor::Error::None)
+                qDebug() << result.signalValues;  // QVariantMap of signal names to values
+        }
+    });
+
+    device->writeFrame(processor.prepareFrame(QtCanBus::UniqueId{0x123},
+                                              {{QStringLiteral("TargetSpeed"), 42.5}}));
+    \endcode
+
+    Little-endian (Intel) and big-endian (Motorola) signals, signed and unsigned integers, floats,
+    doubles and text are supported, and so is multiplexing, where a switch signal chooses which
+    other signals a frame carries, nested too (DBC \c SG_MUL_VAL_).
+
+    \section1 Modbus
+
+    QModbusTcpClient and QModbusRtuSerialClient send requests to Modbus servers, over TCP or over a
+    serial line; QModbusTcpServer and QModbusRtuSerialServer answer them from tables of coils,
+    discrete inputs, input registers and holding registers:
+
+    \code
+    QModbusTcpClient client;
+    client.setConnectionParameter(QModbusDevice::NetworkAddressParameter, QStringLiteral("192.168.1.20"));
+    client.setConnectionParameter(QModbusDevice::NetworkPortParameter, 502);
+    client.connectDevice();
+    ...
+    QModbusReply *reply = client.sendReadRequest(QModbusDataUnit(QModbusDataUnit::HoldingRegisters, 0, 10), 1);
+    QObject::connect(reply, &QModbusReply::finished, reply, [reply] {
+        if (reply->error() == QModbusDevice::NoError)
+            qDebug() << reply->result().values();
+        reply->deleteLater();
+    });
+    \endcode
+
+    \code
+    QModbusRtuSerialServer server;
+    server.setConnectionParameter(QModbusDevice::SerialPortNameParameter, QStringLiteral("ttyUSB0"));
+    server.setConnectionParameter(QModbusDevice::SerialBaudRateParameter, QSerialPort::Baud115200);
+    server.setServerAddress(17);
+    server.setMap({{QModbusDataUnit::HoldingRegisters, {QModbusDataUnit::HoldingRegisters, 0, 32}}});
+    QObject::connect(&server, &QModbusServer::dataWritten,
+                     [](QModbusDataUnit::RegisterType table, int address, int size) {
+                         qDebug() << "written" << table << address << size;
+                     });
+    server.connectDevice();
+    \endcode
+
+    A client resends a request that gets no response, up to QModbusClient::numberOfRetries()
+    times. A serial client sends one request at a time and checks the CRC of each response; a TCP
+    client keeps several in flight. To try Modbus RTU without hardware, join two pseudo-terminals
+    with \c socat and give each end to a device. \c serialbus/gateway.cpp in the
+    \l{Nt Examples}{examples repository} serves the signals of a CAN bus, decoded with a DBC file, to
+    Modbus TCP clients.
+
     \section1 What Is Missing
 
-    Modbus, the CAN frame processor and the DBC parser of Qt Serial Bus are not there, nor the
-    PEAK, Vector, SysTec, TinyCAN and PassThru backends. SocketCAN cannot set the bit rate or report
-    the bus status itself, and the virtual bus does not reach other processes.
+    The PEAK, Vector, SysTec, TinyCAN and PassThru backends are not there, nor the CAN bus
+    plugins, Modbus ASCII, Read Device Identification (QModbusDeviceIdentification), file records
+    and the event log of Modbus servers. SocketCAN cannot set the bit rate or report the bus status
+    itself, and the virtual bus does not reach other processes.
 
     \sa {Nt SerialBus C++ Classes}, {Nt on Zephyr}
 */

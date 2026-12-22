@@ -436,17 +436,24 @@ endif()
 nt_set_compile_options(NtCore)
 
 add_library(NtNetwork
+    src/network/qabstractnetworkcache.cpp
     src/network/qabstractsocket.cpp
     src/network/qauthenticator.cpp
+    src/network/qdnslookup.cpp
     src/network/qhostaddress.cpp
     src/network/qhostinfo.cpp
     src/network/qhpack.cpp
     src/network/qhttp2configuration.cpp
     src/network/qhttp2connection.cpp
     src/network/qhttpheaders.cpp
+    src/network/qhttpmultipart.cpp
     src/network/qnetworkaccessmanager.cpp
+    src/network/qnetworkcookie.cpp
+    src/network/qnetworkcookiejar.cpp
+    src/network/qnetworkdiskcache.cpp
     src/network/qnetworkinformation.cpp
     src/network/qnetworkinterface.cpp
+    src/network/qnetworkproxy.cpp
     src/network/qtcpserver.cpp
     src/network/qudpsocket.cpp
 )
@@ -715,6 +722,10 @@ if(NT_SQLITE_IS_BUNDLED)
     # An object library of its own, so that the C code does not get the C++ warning options of Nt.
     add_library(NtSqliteBundled OBJECT ${NT_SQLITE_SOURCE})
     set_target_properties(NtSqliteBundled PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+    # The hardening and sanitizers still apply (not the warnings): this object goes into libNtSql.a, and a
+    # program that links it is CET-marked only if every object it links is. GCC on Ubuntu enables
+    # -fcf-protection by default; on AlmaLinux and Arch only these flags add it.
+    target_compile_options(NtSqliteBundled PRIVATE ${_nt_hardening_flags} ${_nt_sanitize_flags})
     # R*Tree: the spatial index GeoPackage files use (gpkg_rtree_index), as the system SQLite of the Linux
     # distributions has it.
     target_compile_definitions(NtSqliteBundled PRIVATE
@@ -1096,15 +1107,26 @@ endif()
 nt_set_compile_options(NtInstaller)
 endif()
 
-# Nt SerialBus: the CAN part of Qt Serial Bus. It needs Nt Core only. Linux has SocketCAN, Zephyr (CONFIG_NT_SERIALBUS)
-# its CAN drivers, and every platform the virtual bus inside the process.
+# Nt SerialBus: CAN, the CAN frame processor and DBC files, and Modbus. CAN needs Nt Core only. Linux has SocketCAN,
+# Zephyr (CONFIG_NT_SERIALBUS) its CAN drivers, and every platform the virtual bus inside the process.
 if(NOT NT_ZEPHYR OR CONFIG_NT_SERIALBUS)
 add_library(NtSerialBus
     src/serialbus/qcanbus.cpp
     src/serialbus/qcanbus_virtual.cpp
     src/serialbus/qcanbusdevice.cpp
     src/serialbus/qcanbusdeviceinfo.cpp
-    src/serialbus/qcanbusframe.cpp)
+    src/serialbus/qcanbusframe.cpp
+    src/serialbus/qcandbcfileparser.cpp
+    src/serialbus/qcanframeprocessor.cpp
+    src/serialbus/qcanmessagedescription.cpp
+    src/serialbus/qcansignaldescription.cpp
+    src/serialbus/qcanuniqueiddescription.cpp
+    src/serialbus/qmodbusclient.cpp
+    src/serialbus/qmodbusdataunit.cpp
+    src/serialbus/qmodbusdevice.cpp
+    src/serialbus/qmodbuspdu.cpp
+    src/serialbus/qmodbusreply.cpp
+    src/serialbus/qmodbusserver.cpp)
 add_library(Nt::SerialBus ALIAS NtSerialBus)
 add_library(Qt6::SerialBus ALIAS NtSerialBus)
 target_include_directories(NtSerialBus
@@ -1116,6 +1138,19 @@ target_include_directories(NtSerialBus
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(NtSerialBus PUBLIC NtCore)
+# Modbus TCP needs Nt Network and Modbus RTU Nt SerialPort; a build without them (Android has no Nt SerialPort, Zephyr
+# needs CONFIG_NT_NETWORK and CONFIG_NT_SERIALPORT) leaves those classes out.
+if(TARGET NtNetwork AND (NOT NT_ZEPHYR OR CONFIG_NT_NETWORK))
+    target_sources(NtSerialBus PRIVATE src/serialbus/qmodbustcpclient.cpp src/serialbus/qmodbustcpserver.cpp)
+    target_link_libraries(NtSerialBus PUBLIC NtNetwork)
+endif()
+if(TARGET NtSerialPort)
+    target_sources(NtSerialBus PRIVATE
+        src/serialbus/qmodbusrtu.cpp
+        src/serialbus/qmodbusrtuserialclient.cpp
+        src/serialbus/qmodbusrtuserialserver.cpp)
+    target_link_libraries(NtSerialBus PUBLIC NtSerialPort)
+endif()
 set(_nt_socketcan 0)
 set(_nt_zephyrcan 0)
 if(NT_ZEPHYR)
@@ -2601,6 +2636,7 @@ if(TARGET NtPositioning AND TARGET NtNetwork)
         src/location/qgeoreply.cpp
         src/location/qgeoroute.cpp
         src/location/qgeoserviceprovider.cpp
+        src/location/qgeotilefetcher.cpp
     )
     add_library(Nt::Location ALIAS NtLocation)
     add_library(Qt6::Location ALIAS NtLocation)
@@ -2623,9 +2659,79 @@ if(TARGET NtPositioning AND TARGET NtNetwork)
             PUBLIC
                 $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtLocationWidgets>
                 $<INSTALL_INTERFACE:include/nt6/QtLocationWidgets>
+            PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/location
         )
         target_link_libraries(NtLocationWidgets PUBLIC NtLocation NtWidgets)
         nt_set_compile_options(NtLocationWidgets)
+    endif()
+endif()
+
+# Nt Positioning Quick, Nt Location Quick and Nt Sensors Quick: the QtPositioning, QtLocation and QtSensors QML
+# modules, which register themselves with every QML engine. A target that links Nt Positioning, Nt Location or Nt
+# Sensors and Nt Qml or Nt Quick gets them (see the end of this file), as an application written for Qt does.
+if(TARGET NtPositioning AND TARGET NtQml)
+    add_library(NtPositioningQuick
+        src/positioningquick/qdeclarativepositioning.cpp
+        src/positioningquick/qgeovaluetypes.cpp
+        src/positioningquick/qpositioningquickmodule.cpp
+    )
+    add_library(Nt::PositioningQuick ALIAS NtPositioningQuick)
+    add_library(Qt6::PositioningQuick ALIAS NtPositioningQuick)
+    target_include_directories(NtPositioningQuick
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/positioningquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtPositioningQuick PUBLIC NtPositioning NtQml)
+    # The NMEA sources of PositionSource and SatelliteSource read from sockets and serial ports too.
+    if(TARGET NtNetwork)
+        target_link_libraries(NtPositioningQuick PRIVATE NtNetwork)
+        target_compile_definitions(NtPositioningQuick PRIVATE NT_POSITIONINGQUICK_HAVE_NETWORK)
+    endif()
+    if(TARGET NtSerialPort)
+        target_link_libraries(NtPositioningQuick PRIVATE NtSerialPort)
+        target_compile_definitions(NtPositioningQuick PRIVATE NT_POSITIONINGQUICK_HAVE_SERIALPORT)
+    endif()
+    nt_set_compile_options(NtPositioningQuick)
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtPositioningQuick INTERFACE "LINKER:--undefined=nt_positioning_qml_types")
+    endif()
+endif()
+if(TARGET NtLocation AND TARGET NtPositioningQuick AND TARGET NtQuick)
+    add_library(NtLocationQuick
+        src/locationquick/qdeclarativelocation.cpp
+        src/locationquick/qlocationquickmodule.cpp
+    )
+    add_library(Nt::LocationQuick ALIAS NtLocationQuick)
+    target_include_directories(NtLocationQuick
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/locationquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/location
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/positioningquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtLocationQuick PUBLIC NtLocation NtPositioningQuick NtQuick)
+    nt_set_compile_options(NtLocationQuick)
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtLocationQuick INTERFACE "LINKER:--undefined=nt_location_qml_types")
+    endif()
+endif()
+if(TARGET NtSensors AND TARGET NtQml)
+    add_library(NtSensorsQuick
+        src/sensorsquick/qsensorsquickmodule.cpp
+    )
+    add_library(Nt::SensorsQuick ALIAS NtSensorsQuick)
+    add_library(Qt6::SensorsQuick ALIAS NtSensorsQuick)
+    target_include_directories(NtSensorsQuick
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/sensorsquick
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    )
+    target_link_libraries(NtSensorsQuick PUBLIC NtSensors NtQml)
+    nt_set_compile_options(NtSensorsQuick)
+    if(NOT BUILD_SHARED_LIBS AND NOT MSVC AND NOT APPLE)
+        target_link_options(NtSensorsQuick INTERFACE "LINKER:--undefined=nt_sensors_qml_types")
     endif()
 endif()
 
@@ -3178,6 +3284,15 @@ if(TARGET NtLocation)
 endif()
 if(TARGET NtLocationWidgets)
     nt_moc_library(NtLocationWidgets include/QtLocationWidgets)
+endif()
+if(TARGET NtPositioningQuick)
+    nt_moc_library(NtPositioningQuick src/positioningquick)
+endif()
+if(TARGET NtLocationQuick)
+    nt_moc_library(NtLocationQuick src/locationquick)
+endif()
+if(TARGET NtSensorsQuick)
+    nt_moc_library(NtSensorsQuick src/sensorsquick)
 endif()
 if(TARGET NtPrintSupport)
     nt_moc_library(NtPrintSupport include/QtPrintSupport)
@@ -3894,6 +4009,16 @@ if(NT_BUILD_TESTS)
     add_executable(nt_network_tests tests/test_network.cpp)
     target_link_libraries(nt_network_tests PRIVATE Nt::Network)
     add_test(NAME nt_network_tests COMMAND nt_network_tests)
+
+    # Cookies, the HTTP cache, proxies, multipart uploads and DNS lookups, against local servers.
+    add_executable(nt_network_depth_tests tests/test_network_depth.cpp)
+    target_include_directories(nt_network_depth_tests PRIVATE tests)
+    target_link_libraries(nt_network_depth_tests PRIVATE Nt::Network)
+    if(NT_HAVE_OPENSSL)
+        target_link_libraries(nt_network_depth_tests PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    endif()
+    add_test(NAME nt_network_depth_tests COMMAND nt_network_depth_tests)
+    nt_set_compile_options(nt_network_depth_tests)
 
     # HTTP/2: HPACK, the connection of src/network (whose private headers the test includes) and
     # QNetworkAccessManager over it.
@@ -5045,6 +5170,15 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_serialbus_vcan_tests COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/serialbus_vcan.sh
                                                   $<TARGET_FILE:nt_serialbus_tests>)
     nt_set_compile_options(nt_serialbus_tests)
+    # The CAN frame processor and DBC files, and Modbus over TCP on the loopback and over RTU on pseudo-terminals.
+    add_executable(nt_canframeprocessor_tests tests/test_canframeprocessor.cpp)
+    target_link_libraries(nt_canframeprocessor_tests PRIVATE Nt::SerialBus)
+    add_test(NAME nt_canframeprocessor_tests COMMAND nt_canframeprocessor_tests)
+    nt_set_compile_options(nt_canframeprocessor_tests)
+    add_executable(nt_modbus_tests tests/test_modbus.cpp)
+    target_link_libraries(nt_modbus_tests PRIVATE Nt::SerialBus)
+    add_test(NAME nt_modbus_tests COMMAND nt_modbus_tests)
+    nt_set_compile_options(nt_modbus_tests)
 
     # Nt Device: QWatchdog and QFirmwareUpdate against fake backends, and an image written to a file.
     if(TARGET NtDevice)
@@ -5139,6 +5273,29 @@ nt_set_compile_options(nt_glassstyle_tests)
         nt_set_compile_options(nt_location_tests)
     endif()
 
+    # The QtPositioning and QtSensors QML modules: PositionSource against a source of the test's own and an NMEA log,
+    # SatelliteSource, the value types from scripts, and the sensors against a fake backend. The test links Nt
+    # Positioning, Nt Sensors and Nt Quick only: the QML modules come with them.
+    if(TARGET NtPositioningQuick AND TARGET NtSensorsQuick AND TARGET NtQuick)
+        add_executable(nt_positioning_quick_tests tests/test_positioning_quick.cpp)
+        target_include_directories(nt_positioning_quick_tests PRIVATE src/sensors)
+        target_link_libraries(nt_positioning_quick_tests PRIVATE Nt::Positioning Nt::Sensors Nt::Quick)
+        add_test(NAME nt_positioning_quick_tests COMMAND nt_positioning_quick_tests)
+        set_tests_properties(nt_positioning_quick_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_positioning_quick_tests)
+    endif()
+
+    # The QtLocation QML module on the offscreen platform: Map with tiles from an offline directory and from a tile
+    # server played by the test, the map items, MapView's panning and zooming, and GeocodeModel and RouteModel
+    # against a provider of the test's own.
+    if(TARGET NtLocationQuick)
+        add_executable(nt_location_quick_tests tests/test_location_quick.cpp)
+        target_link_libraries(nt_location_quick_tests PRIVATE Nt::Location Nt::Quick)
+        add_test(NAME nt_location_quick_tests COMMAND nt_location_quick_tests)
+        set_tests_properties(nt_location_quick_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_location_quick_tests)
+    endif()
+
     # Nt TextToSpeech: QVoice, and QTextToSpeech with the speechd engine against a speech-dispatcher played by the
     # test on a socket of its own (queue, words, pause and resume, voices, settings, a lost daemon).
     if(UNIX AND NOT APPLE AND NOT NT_ANDROID)
@@ -5214,3 +5371,21 @@ nt_set_compile_options(nt_glassstyle_tests)
     endforeach()
 endif()
 
+# A target that links Nt Positioning, Nt Location or Nt Sensors and Nt Qml or Nt Quick gets the QML module of each,
+# as an application written for Qt does when it links Qt6::Positioning and Qt6::Quick. Only in the build tree, and
+# after cmake/NtInstall.cmake has read the libraries' links: Nt6Config.cmake does the same for an installed Nt.
+set(_nt_links "$<TARGET_PROPERTY:LINK_LIBRARIES>")
+set(_nt_qml "$<OR:$<IN_LIST:NtQuick,${_nt_links}>,$<IN_LIST:Nt::Quick,${_nt_links}>,$<IN_LIST:Qt6::Quick,${_nt_links}>,$<IN_LIST:Qt6::QuickControls2,${_nt_links}>,$<IN_LIST:NtQml,${_nt_links}>,$<IN_LIST:Nt::Qml,${_nt_links}>,$<IN_LIST:Qt6::Qml,${_nt_links}>>")
+set(_nt_quick "$<OR:$<IN_LIST:NtQuick,${_nt_links}>,$<IN_LIST:Nt::Quick,${_nt_links}>,$<IN_LIST:Qt6::Quick,${_nt_links}>,$<IN_LIST:Qt6::QuickControls2,${_nt_links}>>")
+foreach(_nt_pair Positioning:PositioningQuick:qml Location:LocationQuick:quick Sensors:SensorsQuick:qml)
+    string(REPLACE ":" ";" _nt_pair "${_nt_pair}")
+    list(GET _nt_pair 0 _nt_base)
+    list(GET _nt_pair 1 _nt_module)
+    list(GET _nt_pair 2 _nt_needs)
+    if(TARGET Nt${_nt_module})
+        set(_nt_other "$<NOT:$<STREQUAL:$<TARGET_PROPERTY:NAME>,Nt${_nt_module}>>")
+        set(_nt_with "${_nt_${_nt_needs}}")
+        set_property(TARGET Nt${_nt_base} APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+                     "$<BUILD_INTERFACE:$<$<AND:${_nt_with},${_nt_other}>:Nt${_nt_module}>>")
+    endif()
+endforeach()

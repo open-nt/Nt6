@@ -50,7 +50,9 @@
     from the BlueZ daemon.
 
     \differences
-    Linux only, on the kernel's sockets; there is no \c waitFor...() function, as in Qt. preferredSecurityFlags()
+    On Linux on the kernel's sockets; on Android, RFCOMM in the client role only, through \c android.bluetooth, where
+    a failed connection by UUID reports ServiceNotFoundError, data that arrived before the remote device closed the
+    connection is dropped, and socketDescriptor() is -1. There is no \c waitFor...() function, as in Qt. preferredSecurityFlags()
     returns what setPreferredSecurityFlags() was given rather than what the kernel reports, and a change takes effect
     at the next connection. A service lookup asks the remote device directly over SDP, without
     QBluetoothServiceDiscoveryAgent and without the device being known to BlueZ; when the lookup itself fails (the

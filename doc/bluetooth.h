@@ -138,8 +138,10 @@
     \row \li Android \li \c android.bluetooth through \c org.nt.NtActivity
          \li Bluetooth Low Energy in the central role. The application declares \c BLUETOOTH_SCAN and
              \c BLUETOOTH_CONNECT (Android 12 and later) or \c ACCESS_FINE_LOCATION (earlier versions) and asks for
-             QBluetoothPermission before scanning. A connection asks for an MTU of 247. Bluetooth Classic and the
-             peripheral role report that the platform is not supported.
+             QBluetoothPermission before scanning. A connection asks for an MTU of 247. QBluetoothSocket connects
+             over RFCOMM as a client, to a paired device: by UUID through the device's service record, by channel
+             through a hidden method of \c BluetoothDevice that some phones refuse. The rest of Bluetooth Classic
+             and the peripheral role report that the platform is not supported.
     \row \li Others \li none
          \li Scans fail with UnsupportedPlatformError; connections with InvalidBluetoothAdapterError, advertising
              with AdvertisingError, and sockets with UnsupportedProtocolError.

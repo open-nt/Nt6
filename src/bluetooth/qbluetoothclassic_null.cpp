@@ -1,7 +1,8 @@
 // MIT License - see LICENSE
 //
-// Bluetooth Classic and the local adapter where Nt has them not (everywhere but Linux): QBluetoothSocket,
-// QBluetoothServer, QBluetoothLocalDevice, QBluetoothServiceDiscoveryAgent and the registration of service records.
+// Bluetooth Classic and the local adapter where Nt has them not (everywhere but Linux): QBluetoothServer,
+// QBluetoothLocalDevice, QBluetoothServiceDiscoveryAgent and the registration of service records. QBluetoothSocket is
+// in qbluetoothsocket_android.cpp on Android and qbluetoothsocket_null.cpp elsewhere.
 // The classes exist, so that code written for Qt builds, and report that the platform is not supported. They are
 // documented in the Linux sources.
 #include <QtBluetooth/qbluetoothlocaldevice.h>
@@ -22,123 +23,6 @@ bool QBluetoothServiceInfo::registerService(const QBluetoothAddress &localAdapte
 }
 
 bool QBluetoothServiceInfo::unregisterService() { return false; }
-
-// ---- QBluetoothSocket -----------------------------------------------------------------------
-
-class QBluetoothSocketPrivate {
-public:
-    QBluetoothServiceInfo::Protocol type = QBluetoothServiceInfo::UnknownProtocol;
-    QBluetoothSocket::SocketState state = QBluetoothSocket::SocketState::UnconnectedState;
-    QBluetoothSocket::SocketError error = QBluetoothSocket::SocketError::NoSocketError;
-    QBluetooth::SecurityFlags security = QBluetooth::Security::Authorization;
-};
-
-QBluetoothSocket::QBluetoothSocket(QBluetoothServiceInfo::Protocol socketType, QObject *parent)
-    : QIODevice(parent), d(std::make_unique<QBluetoothSocketPrivate>()) {
-    d->type = socketType;
-}
-
-QBluetoothSocket::QBluetoothSocket(QObject *parent)
-    : QBluetoothSocket(QBluetoothServiceInfo::UnknownProtocol, parent) {}
-
-QBluetoothSocket::~QBluetoothSocket() = default;
-
-void QBluetoothSocket::abort() {}
-
-void QBluetoothSocket::close() { QIODevice::close(); }
-
-bool QBluetoothSocket::isSequential() const { return true; }
-
-qint64 QBluetoothSocket::bytesAvailable() const { return QIODevice::bytesAvailable(); }
-
-qint64 QBluetoothSocket::bytesToWrite() const { return 0; }
-
-bool QBluetoothSocket::canReadLine() const { return QIODevice::canReadLine(); }
-
-void QBluetoothSocket::connectToService(const QBluetoothServiceInfo &service, OpenMode openMode) {
-    Q_UNUSED(service)
-    Q_UNUSED(openMode)
-    setErrorString(tr("This platform has no Bluetooth sockets."));
-    setSocketError(SocketError::UnsupportedProtocolError);
-}
-
-void QBluetoothSocket::connectToService(const QBluetoothAddress &address, const QBluetoothUuid &uuid,
-                                        OpenMode openMode) {
-    Q_UNUSED(address)
-    Q_UNUSED(uuid)
-    connectToService(QBluetoothServiceInfo(), openMode);
-}
-
-void QBluetoothSocket::connectToService(const QBluetoothAddress &address, quint16 port, OpenMode openMode) {
-    Q_UNUSED(address)
-    Q_UNUSED(port)
-    connectToService(QBluetoothServiceInfo(), openMode);
-}
-
-void QBluetoothSocket::disconnectFromService() {}
-
-QString QBluetoothSocket::localName() const { return QString(); }
-
-QBluetoothAddress QBluetoothSocket::localAddress() const { return QBluetoothAddress(); }
-
-quint16 QBluetoothSocket::localPort() const { return 0; }
-
-QString QBluetoothSocket::peerName() const { return QString(); }
-
-QBluetoothAddress QBluetoothSocket::peerAddress() const { return QBluetoothAddress(); }
-
-quint16 QBluetoothSocket::peerPort() const { return 0; }
-
-bool QBluetoothSocket::setSocketDescriptor(int socketDescriptor, QBluetoothServiceInfo::Protocol socketType,
-                                           SocketState socketState, OpenMode openMode) {
-    Q_UNUSED(socketDescriptor)
-    Q_UNUSED(socketType)
-    Q_UNUSED(socketState)
-    Q_UNUSED(openMode)
-    return false;
-}
-
-int QBluetoothSocket::socketDescriptor() const { return -1; }
-
-QBluetoothServiceInfo::Protocol QBluetoothSocket::socketType() const { return d->type; }
-
-QBluetoothSocket::SocketState QBluetoothSocket::state() const { return d->state; }
-
-QBluetoothSocket::SocketError QBluetoothSocket::error() const { return d->error; }
-
-QString QBluetoothSocket::errorString() const { return QIODevice::errorString(); }
-
-void QBluetoothSocket::setPreferredSecurityFlags(QBluetooth::SecurityFlags flags) { d->security = flags; }
-
-QBluetooth::SecurityFlags QBluetoothSocket::preferredSecurityFlags() const { return d->security; }
-
-qint64 QBluetoothSocket::readData(char *data, qint64 maxSize) {
-    Q_UNUSED(data)
-    Q_UNUSED(maxSize)
-    return -1;
-}
-
-qint64 QBluetoothSocket::writeData(const char *data, qint64 maxSize) {
-    Q_UNUSED(data)
-    Q_UNUSED(maxSize)
-    return -1;
-}
-
-void QBluetoothSocket::setSocketState(SocketState state) {
-    if (d->state == state)
-        return;
-    d->state = state;
-    emit stateChanged(state);
-}
-
-void QBluetoothSocket::setSocketError(SocketError error) {
-    d->error = error;
-    emit errorOccurred(error);
-}
-
-void QBluetoothSocket::doDeviceDiscovery(const QBluetoothServiceInfo &service, OpenMode openMode) {
-    connectToService(service, openMode);
-}
 
 // ---- QBluetoothServer -----------------------------------------------------------------------
 
@@ -297,4 +181,3 @@ void QBluetoothServiceDiscoveryAgent::clear() {}
 #include "moc_qbluetoothlocaldevice.cpp"           // NOLINT(bugprone-suspicious-include): generated by ntmoc
 #include "moc_qbluetoothserver.cpp"                // NOLINT(bugprone-suspicious-include): generated by ntmoc
 #include "moc_qbluetoothservicediscoveryagent.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc
-#include "moc_qbluetoothsocket.cpp"                // NOLINT(bugprone-suspicious-include): generated by ntmoc

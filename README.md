@@ -236,7 +236,7 @@ Differences from Qt: only `unix:` addresses (no `tcp:`, `nonce-tcp:` or `autolau
 
 ### Nt Bluetooth: implemented
 
-Nt Bluetooth has the API of Qt Bluetooth. On Linux it talks to BlueZ over Nt D-Bus and opens the kernel's Bluetooth sockets itself (no libbluetooth), with Bluetooth Classic and Low Energy in both roles; on Android it uses `android.bluetooth` through `NtActivity`, for Low Energy in the central role.
+Nt Bluetooth has the API of Qt Bluetooth. On Linux it talks to BlueZ over Nt D-Bus and opens the kernel's Bluetooth sockets itself (no libbluetooth), with Bluetooth Classic and Low Energy in both roles; on Android it uses `android.bluetooth` through `NtActivity`, for Low Energy in the central role and RFCOMM client sockets (`QBluetoothSocket`).
 
 | Class | Notes |
 |---|---|
@@ -822,7 +822,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Active Qt | Nt Active Qt |  |
 | (none, [Nt Only](#nt-only)) | Nt Barcode | ✔ |
 | (none, [Nt Only](#nt-only)) | Nt Flags | ✔ (partial) |
-| Qt Bluetooth | Nt Bluetooth | ✔ (every class of Qt Bluetooth on Linux, through BlueZ over Nt D-Bus and the kernel's Bluetooth sockets: device and service discovery, `QBluetoothSocket` and `QBluetoothServer` over RFCOMM and L2CAP, `QBluetoothLocalDevice`, and Bluetooth Low Energy as central and peripheral; Low Energy in the central role on Android, through `android.bluetooth`. Guide: [Using Nt Bluetooth](https://open-nt.github.io/Nt6/nt-bluetooth.html)) |
+| Qt Bluetooth | Nt Bluetooth | ✔ (every class of Qt Bluetooth on Linux, through BlueZ over Nt D-Bus and the kernel's Bluetooth sockets: device and service discovery, `QBluetoothSocket` and `QBluetoothServer` over RFCOMM and L2CAP, `QBluetoothLocalDevice`, and Bluetooth Low Energy as central and peripheral; Low Energy in the central role and RFCOMM client sockets on Android, through `android.bluetooth`. Guide: [Using Nt Bluetooth](https://open-nt.github.io/Nt6/nt-bluetooth.html)) |
 | Qt Canvas Painter | Nt Canvas Painter |  |
 | Qt CoAP | Nt CoAP | ✔ (`QCoapClient` with GET, PUT, POST and DELETE, confirmable messages retransmitted with back-off, separate responses, Block1 and Block2 transfers (RFC 7959), observation with freshness checks (RFC 7641), discovery at a server or a multicast group (RFC 6690) and forward proxies; checked against aiocoap. No DTLS: `coaps` and the secure modes are refused. |
 | Qt Concurrent | Nt Concurrent | ✔ |

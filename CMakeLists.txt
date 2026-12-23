@@ -846,7 +846,7 @@ target_link_libraries(NtBluetooth PUBLIC NtCore NtNetwork)
 if(NT_ANDROID)
     target_sources(NtBluetooth PRIVATE
         src/bluetooth/qbluetoothbackend_android.cpp
-        src/bluetooth/qbluetoothclassic_null.cpp)
+        src/bluetooth/qbluetoothsocket_android.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(NtBluetooth PRIVATE
         src/bluetooth/qbluetoothbackend_bluez.cpp
@@ -862,7 +862,11 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 else()
     target_sources(NtBluetooth PRIVATE
         src/bluetooth/qbluetoothbackend_null.cpp
-        src/bluetooth/qbluetoothclassic_null.cpp)
+        src/bluetooth/qbluetoothsocket_null.cpp)
+endif()
+if(NT_ANDROID OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The rest of Bluetooth Classic and the local adapter: Linux only.
+    target_sources(NtBluetooth PRIVATE src/bluetooth/qbluetoothclassic_null.cpp)
 endif()
 nt_set_compile_options(NtBluetooth)
 

@@ -1,9 +1,9 @@
 // MIT License - see LICENSE
 //
-// Nt Bluetooth on Android: android.bluetooth through the NtBle class of org.nt.NtActivity, which passes what it
-// does to nativeBleEvent() below. Events come on the main thread of Android and are handed to the thread of the
-// backend's context with a queued call; backends are found by a number, so an event that comes after a backend
-// was destroyed finds nothing. Attribute ids are NtBle's ("s3", "c12", "d4").
+// Nt Bluetooth on Android: android.bluetooth through the NtBle and NtRfcomm classes of org.nt.NtActivity, which
+// pass what they do to nativeBleEvent() below. Events come on the main thread of Android, or a thread of NtRfcomm,
+// and are handed to the thread of the backend's context with a queued call; backends are found by a number, so an
+// event that comes after a backend was destroyed finds nothing. Attribute ids are NtBle's ("s3", "c12", "d4").
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qcoreapplication_platform.h>
@@ -15,6 +15,8 @@
 #include <QtCore/qtimer.h>
 
 #include <jni.h>
+
+#include <algorithm>
 
 #include "qbluetoothbackend_p.h"
 
@@ -55,7 +57,7 @@ bool registerNatives();
 // One NtBle and its entry in the registry.
 class Helper {
 public:
-    Helper(Receiver *receiver, QObject *context) {
+    Helper(Receiver *receiver, QObject *context, const char *factory = "createNtBle") {
         Registry &r = registry();
         {
             const QMutexLocker locker(&r.mutex);
@@ -64,7 +66,7 @@ public:
         }
         const QJniObject activity(QNativeInterface::QAndroidApplication::context());
         if (activity.isValid() && registerNatives())
-            m_ble = activity.callObjectMethod("createNtBle", "(J)Ljava/lang/Object;", m_id);
+            m_ble = activity.callObjectMethod(factory, "(J)Ljava/lang/Object;", m_id);
         QJniEnvironment env;
         env.checkAndClearExceptions();
     }
@@ -326,7 +328,7 @@ private:
             if (f.size() < 3)
                 continue;
             if (f.at(0) == QLatin1StringView("S")) {
-                tree.append({QBluetoothUuid(f.at(1)), f.at(2), f.value(3) != QLatin1StringView("0"), {}});
+                tree.append({QBluetoothUuid(f.at(1)), f.at(2), f.value(3) != QLatin1StringView("0"), {}, {}});
                 service = &tree.last();
                 characteristic = nullptr;
             } else if (f.at(0) == QLatin1StringView("C") && service) {
@@ -343,7 +345,7 @@ private:
         }
         for (const GattService &s : tree) {
             m_services.insert(s.id, s);
-            list.append({s.uuid, s.id, s.primary, {}});
+            list.append({s.uuid, s.id, s.primary, {}, {}});
         }
         listener()->centralServices(list);
     }
@@ -364,6 +366,134 @@ QString toString(JNIEnv *env, jstring s) {
     env->ReleaseStringUTFChars(s, chars);
     return text;
 }
+
+// A QBluetoothSocket through NtRfcomm; events 30 to 35 (see NtActivity.java).
+class AndroidSocket final : public SocketBackend, public Receiver {
+public:
+    explicit AndroidSocket(Listener *listener)
+        : SocketBackend(listener), m_helper(this, &m_context, "createNtRfcomm") {}
+
+    void connectToUuid(const QBluetoothAddress &address, const QBluetoothUuid &uuid) override {
+        open(address, uuid.toString(QUuid::WithoutBraces), 0);
+    }
+    void connectToPort(const QBluetoothAddress &address, quint16 channel) override {
+        open(address, QString(), channel);
+    }
+
+    void write(const QByteArray &data) override {
+        if (!m_open || data.isEmpty())
+            return;
+        m_pending += data.size();
+        QJniEnvironment env;
+        jbyteArray array = Helper::bytes(env, data);
+        m_helper.ble().callMethod<void>("write", "([B)V", array);
+        env->DeleteLocalRef(array);
+    }
+    qint64 bytesToWrite() const override { return m_pending; }
+
+    void close() override {
+        m_open = false;
+        m_closed = true;
+        m_pending = 0;
+        // The helper's destroy() closes the Android socket when the backend goes.
+        if (m_helper.isValid())
+            m_helper.ble().callMethod<void>("destroy", "()V");
+    }
+
+    void event(const Event &e) override {
+        if (m_closed)
+            return;
+        switch (e.kind) {
+        case 30:
+            m_open = true;
+            listener()->socketConnected(quint16(e.code));
+            break;
+        case 31:
+            listener()->socketData(e.value);
+            break;
+        case 32:
+            close();
+            listener()->socketClosed();
+            break;
+        case 33:
+            close();
+            listener()->socketFailed(errorFor(e.code), textFor(e.code, e.a));
+            break;
+        case 34:
+            m_pending = std::max<qint64>(0, m_pending - e.code);
+            listener()->socketWritten(e.code);
+            break;
+        case 35:
+            close();
+            listener()->socketFailed(QBluetoothSocket::SocketError::NetworkError,
+                                     e.a.isEmpty() ? QCoreApplication::translate("QBluetooth", "Writing failed.")
+                                                   : e.a);
+            break;
+        default:
+            break;
+        }
+    }
+
+private:
+    void open(const QBluetoothAddress &address, const QString &uuid, quint16 channel) {
+        if (!m_helper.isValid()) {
+            QTimer::singleShot(0, &m_context, [this] {
+                if (!m_closed) {
+                    m_closed = true;
+                    listener()->socketFailed(QBluetoothSocket::SocketError::UnsupportedProtocolError, noActivity());
+                }
+            });
+            return;
+        }
+        m_helper.ble().callMethod<void>("connect", "(Ljava/lang/String;Ljava/lang/String;I)V",
+                                        QJniObject::fromString(address.toString()).object<jstring>(),
+                                        uuid.isEmpty() ? nullptr : QJniObject::fromString(uuid).object<jstring>(),
+                                        jint(channel));
+        QJniEnvironment env;
+        env.checkAndClearExceptions();
+    }
+
+    static QBluetoothSocket::SocketError errorFor(int code) {
+        switch (code) {
+        case -1:
+            return QBluetoothSocket::SocketError::NetworkError;
+        case -2:
+        case -5:
+            return QBluetoothSocket::SocketError::HostNotFoundError;
+        case -3:
+            return QBluetoothSocket::SocketError::MissingPermissionsError;
+        case -4:
+            return QBluetoothSocket::SocketError::ServiceNotFoundError;
+        default:
+            return QBluetoothSocket::SocketError::UnknownSocketError;
+        }
+    }
+
+    static QString textFor(int code, const QString &message) {
+        switch (code) {
+        case -1:
+            return QCoreApplication::translate("QBluetooth", "Bluetooth is off.");
+        case -2:
+            return QCoreApplication::translate("QBluetooth", "That is not a Bluetooth address.");
+        case -3:
+            return QCoreApplication::translate("QBluetooth", "The application may not use Bluetooth.");
+        case -4:
+            return QCoreApplication::translate("QBluetooth",
+                                               "The device did not offer the service: is it on, in range and paired?");
+        case -5:
+            return QCoreApplication::translate("QBluetooth",
+                                               "The device did not answer: is it on, in range and paired?");
+        default:
+            return message;
+        }
+    }
+
+    QObject m_context;
+    Helper m_helper;
+    qint64 m_pending = 0;
+    bool m_open = false;
+    bool m_closed = false;
+};
 
 // Called by NtBle on the main thread of Android.
 void nativeBleEvent(JNIEnv *env, jclass, jlong id, jint kind, jstring a, jstring b, jstring c, jbyteArray value,
@@ -425,6 +555,10 @@ bool registerNatives() {
 
 std::unique_ptr<ScanBackend> createScanBackend(ScanBackend::Listener *listener) {
     return std::make_unique<AndroidScan>(listener);
+}
+
+std::unique_ptr<SocketBackend> createSocketBackend(SocketBackend::Listener *listener) {
+    return std::make_unique<AndroidSocket>(listener);
 }
 
 std::unique_ptr<CentralBackend> createCentralBackend(const QBluetoothDeviceInfo &device,

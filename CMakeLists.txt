@@ -5033,6 +5033,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_quick_controls_tests COMMAND nt_quick_controls_tests)
     nt_set_compile_options(nt_quick_controls_tests)
 
+    # TextArea, SwipeDelegate, the calendar types and DelegateChooser.
+    add_executable(nt_quick_controls3_tests tests/test_quick_controls3.cpp)
+    target_link_libraries(nt_quick_controls3_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_controls3_tests COMMAND nt_quick_controls3_tests)
+    nt_set_compile_options(nt_quick_controls3_tests)
+
     # QtQuick.Dialogs, answered through their user interfaces.
     add_executable(nt_quick_dialogs_tests tests/test_quick_dialogs.cpp)
     target_link_libraries(nt_quick_dialogs_tests PRIVATE Nt::Quick)

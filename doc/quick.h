@@ -104,6 +104,11 @@
          \li a list model written in QML, or filled from scripts with \c append(), \c insert(), \c set(),
              \c setProperty(), \c remove(), \c move(), \c clear() and \c get(); views update the entries
              that change
+    \row \li \c DelegateChooser, \c DelegateChoice (\c Qt.labs.models, also from \c QtQml.Models)
+         \li the delegate of a \c ListView, \c GridView or \c Repeater chosen for each entry: the first choice whose
+             \c roleValue equals the entry's value of the chooser's \c role, and whose \c index, \c row and
+             \c column match where they are set, makes the entry's item; a choice that sets none of them is the
+             fallback, and an entry with no choice has no item
     \row \li \c ObjectModel, \c DelegateModel, \c Instantiator (also from \c QtQml.Models)
          \li a list of items that a view, a \c Repeater or an \c Instantiator shows as they are, with no
              delegate, each knowing its place in \c ObjectModel.index, and \c append(), \c insert(),
@@ -281,6 +286,25 @@
              bars of its own
     \row \li \c ItemDelegate, \c CheckDelegate, \c RadioDelegate, \c SwitchDelegate
          \li rows for views, highlighted or not, with their indicator at the right-hand end
+    \row \li \c SwipeDelegate
+         \li a row dragged aside to reveal the items of \c{swipe.left}, \c{swipe.right} or \c{swipe.behind}, made
+             when first revealed; past half way it opens (\c{swipe.complete}, \c completed and \c opened), otherwise
+             it falls back; \c{swipe.position}, \c{swipe.enabled}, \c{swipe.open()} and \c{swipe.close()} (with
+             \c closed), and \c{SwipeDelegate.pressed} and \c{SwipeDelegate.clicked} on the revealed items
+    \row \li \c TextArea
+         \li plain text in several lines: Enter starts a new line, the arrow keys, Home, End, Page Up and Page Down
+             move by character, word and line, Shift selects; \c wrapMode, \c lineCount, \c length, selections by
+             the mouse and the keyboard, \c undo(), \c redo(), \c insert(), \c remove(), \c append(),
+             \c getText(), \c selectWord(), the clipboard, \c placeholderText and \c background; in a
+             \c ScrollView, or a Flickable through \c{TextArea.flickable}, it takes the width of the view, grows
+             with its text and scrolls to keep the cursor in view
+    \row \li \c MonthGrid, \c DayOfWeekRow, \c WeekNumberColumn, \c CalendarModel, \c Calendar
+         \li the six weeks of a month from the first day of the week of \c locale, with \c pressed, \c released,
+             \c clicked and \c pressAndHold giving the date, and \c title; the names of the days; ISO 8601 week
+             numbers; the months between \c from and \c to, with \c monthAt(), \c yearAt() and \c indexOf(), for
+             a ListView of months. Delegates see \c{model.date}, \c day, \c today, \c weekNumber, \c month and
+             \c year, or \c day, \c longName, \c shortName and \c narrowName, or \c weekNumber; months count
+             from 0 (\c{Calendar.January}), and \c{Qt.locale("de_DE")} gives a locale
     \row \li \c RangeSlider, \c Dial, \c Tumbler, \c DelayButton, \c ToolSeparator
          \li a range with two handles that keep their order (\c first and \c second); a knob turned round, or
              dragged in a line, between \c startAngle and \c endAngle; a wheel of the entries of a number or a
@@ -890,9 +914,11 @@
     \c Instantiator; the \c section, \c snapMode,
     \c highlightRangeMode and \c add, \c remove and \c displaced transitions of the views, delegate reuse,
     nested lists in \c ListElement, writing back through \c{model.role} in a delegate and objects from
-    \c ListModel.get() that write back; styles of Qt Quick Controls other than its built-in look, native dialogs of QtQuick.Dialogs, the controls \c TextArea,
-    \c SwipeDelegate, \c HeaderView, \c MonthGrid, \c DayOfWeekRow and \c WeekNumberColumn and the table and tree
-    delegates, delegates of \c Menu and \c Tumbler (a tumbler shows the text of its entries), the \c handle and
+    \c ListModel.get() that write back; styles of Qt Quick Controls other than its built-in look, native dialogs of QtQuick.Dialogs, the control
+    \c HeaderView and the table and tree delegates; the \c transition of \c SwipeDelegate (a swipe settles at once);
+    rich text, tab characters, an input method's text being composed and \c tabStopDistance in \c TextArea; the
+    \c source models of the calendar controls, which can be read but not replaced; DelegateChooser in an
+    \c Instantiator, and views making their items again when a choice changes, delegates of \c Menu and \c Tumbler (a tumbler shows the text of its entries), the \c handle and
     \c saveState() of \c SplitView, \c contentModel of \c Container, animated openings of drawers, swipe views and
     tool tips, and action shortcuts bound to keys; \c LayoutMirroring; TextEdit and rich text; shader effects (\c ShaderEffect, \c ShaderEffectSource, \c CustomParticle); the WebGL
     contexts of \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded

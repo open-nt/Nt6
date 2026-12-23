@@ -1237,8 +1237,8 @@ std::vector<Block> QTextDocumentPrivate::htmlBlocks(const QString &html) {
     return out;
 }
 
-int QTextDocumentPrivate::replace(int from, int to, const QString &fragment, bool isHtml,
-                                  const QTextCharFormat &format, const QTextCursor *cursor) {
+int QTextDocumentPrivate::replace(int from, int to, const QString &fragment, bool isHtml, const QTextCharFormat &format,
+                                  const QTextCursor *cursor) {
     if (from > to)
         std::swap(from, to);
     QtPrivate::TextFragmentData pieces;
@@ -2224,6 +2224,80 @@ int hitTest(const QTextDocument *document, const QPointF &point, bool exact) {
         start += length + 1;
     }
     return exact ? -1 : std::max(best, 0);
+}
+
+namespace {
+
+struct LaidOutLine {
+    int start;  // the position of the first character
+    int length; // its characters, not counting the end of the block
+    const QTextLayout *layout;
+    int index; // of the line in the layout
+    int blockStart;
+};
+
+std::vector<LaidOutLine> laidOutLines(QTextDocumentPrivate *d) {
+    d->ensureLayout();
+    std::vector<LaidOutLine> lines;
+    int start = 0;
+    for (const Block &block : d->blocks) {
+        if (block.layout) {
+            for (int i = 0; i < block.layout->lineCount(); ++i) {
+                const QTextLine line = block.layout->lineAt(i);
+                lines.push_back({start + line.textStart(), line.textLength(), block.layout.get(), i, start});
+            }
+        }
+        start += static_cast<int>(block.text.size()) + 1;
+    }
+    return lines;
+}
+
+// The line of `lines` that `position` is on.
+std::size_t lineOf(const std::vector<LaidOutLine> &lines, int position) {
+    std::size_t found = 0;
+    for (std::size_t i = 0; i < lines.size(); ++i)
+        if (lines[i].start <= position)
+            found = i;
+    return found;
+}
+
+} // namespace
+
+int verticalMove(const QTextDocument *document, int position, int lines) {
+    if (!document)
+        return position;
+    QTextDocumentPrivate *d = QTextDocumentPrivate::get(document);
+    const std::vector<LaidOutLine> all = laidOutLines(d);
+    if (all.empty())
+        return position;
+    const std::size_t here = lineOf(all, position);
+    const long target = static_cast<long>(here) + lines;
+    if (target < 0)
+        return 0;
+    if (target >= static_cast<long>(all.size()))
+        return d->characters() - 1;
+    const LaidOutLine &from = all[here];
+    const LaidOutLine &to = all[static_cast<std::size_t>(target)];
+    const qreal x = from.layout->position().x() + from.layout->lineAt(from.index).cursorToX(position - from.blockStart);
+    return to.blockStart + to.layout->lineAt(to.index).xToCursor(x - to.layout->position().x());
+}
+
+int lineEdge(const QTextDocument *document, int position, bool end) {
+    if (!document)
+        return position;
+    const std::vector<LaidOutLine> all = laidOutLines(QTextDocumentPrivate::get(document));
+    if (all.empty())
+        return position;
+    const LaidOutLine &line = all[lineOf(all, position)];
+    if (!end)
+        return line.start;
+    // The end of a wrapped line is before the space that it breaks at.
+    int last = line.start + line.length;
+    const QString text = line.layout->text();
+    const int offset = last - line.blockStart;
+    if (offset > 0 && offset < static_cast<int>(text.size()) && text.at(offset - 1).isSpace())
+        --last;
+    return last;
 }
 
 } // namespace QtPrivate

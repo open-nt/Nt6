@@ -73,6 +73,10 @@ struct TextBlockData {
 QRectF cursorRect(const QTextDocument *document, int position, qreal width = 1);
 // The position of `document` at `point`: the nearest one, or with `exact` -1 if the point is on no line of text.
 int hitTest(const QTextDocument *document, const QPointF &point, bool exact = false);
+// The position `lines` lines, as laid out, below `position` (above for a negative number), at the same x.
+int verticalMove(const QTextDocument *document, int position, int lines);
+// The start, or with `end` the end, of the line, as laid out, that `position` is on.
+int lineEdge(const QTextDocument *document, int position, bool end);
 
 // The part of `block` from `start` to `end`, with its formats and its paragraph format.
 TextBlockData cutBlock(const TextBlockData &block, int start, int end);
@@ -231,8 +235,7 @@ public:
     void applyBlockCharFormat(std::size_t first, std::size_t last, const QTextCharFormat &format, bool merge,
                               const QTextCursor *cursor);
     // Puts the blocks from `first` to `last` into a list of `format`, or out of their list if it has no style.
-    void applyListFormat(std::size_t first, std::size_t last, const QTextListFormat &format,
-                         const QTextCursor *cursor);
+    void applyListFormat(std::size_t first, std::size_t last, const QTextListFormat &format, const QTextCursor *cursor);
 
     // A change of the contents: beginChange() before it, endChange() after. `from`, `removed` and `added` are what
     // contentsChange() reports and how the cursors move; a change of formats removes and adds the same characters.

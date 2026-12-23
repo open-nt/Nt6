@@ -2411,6 +2411,7 @@ add_library(NtQuick
     src/quick/qquickshapesmodule.cpp
     src/quick/qquickstate.cpp
     src/quick/qquicktext.cpp
+    src/quick/qquicktextedit.cpp
     src/quick/qquicktimeline.cpp
     src/quick/qquickeffects.cpp
     src/quick/qquickitemlayer.cpp
@@ -4990,6 +4991,13 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_tests COMMAND nt_quick_tests)
     nt_set_compile_options(nt_quick_tests)
+
+    # TextEdit: rich and plain text to edit, its keys and mouse, and TextDocument.
+    add_executable(nt_quick_textedit_tests tests/test_quick_textedit.cpp)
+    target_link_libraries(nt_quick_textedit_tests PRIVATE Nt::Quick Nt::Test)
+    add_test(NAME nt_quick_textedit_tests COMMAND nt_quick_textedit_tests)
+    set_tests_properties(nt_quick_textedit_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_quick_textedit_tests)
 
     # Qt Quick Layouts.
     add_executable(nt_quick_layouts_tests tests/test_quick_layouts.cpp)

@@ -70,6 +70,14 @@
              transitions; rounded rectangles with borders and gradients; plain text with
              wrapping, eliding, styles and \c lineCount; single-line editing with validators, echo modes
              and selection; images from files and resources, with fill modes, mirroring and \c sourceSize
+    \row \li \c TextEdit, \c TextDocument
+         \li text of many lines to edit, plain, rich (HTML) or Markdown, in a QTextDocument: the cursor and the
+             selection with the keys and the mouse, undo and redo, the clipboard, links (\c linkActivated,
+             \c hoveredLink, \c linkAt()), \c wrapMode, the alignments and paddings, \c lineCount and the
+             content size, \c positionAt(), \c positionToRectangle(), \c getText(), \c getFormattedText(),
+             \c insert(), \c remove() and \c append(); \c textDocument gives C++ the QTextDocument, which a
+             QTextCursor edits with formats, lists and tables and a QSyntaxHighlighter colors, and loads and saves
+             a file with \c source and \c save()
     \row \li \c MouseArea, \c Keys, \c KeyNavigation, \c FocusScope
          \li clicks, double clicks, press and hold, hover, wheel and dragging with \c drag; key handling with
              \c Keys.onPressed and the key-specific handlers, \c forwardTo and arrow-key navigation
@@ -894,7 +902,7 @@
     \c SwipeDelegate, \c HeaderView, \c MonthGrid, \c DayOfWeekRow and \c WeekNumberColumn and the table and tree
     delegates, delegates of \c Menu and \c Tumbler (a tumbler shows the text of its entries), the \c handle and
     \c saveState() of \c SplitView, \c contentModel of \c Container, animated openings of drawers, swipe views and
-    tool tips, and action shortcuts bound to keys; \c LayoutMirroring; TextEdit and rich text; shader effects (\c ShaderEffect, \c ShaderEffectSource, \c CustomParticle); the WebGL
+    tool tips, and action shortcuts bound to keys; \c LayoutMirroring; the \c textFormat \c StyledText of \c TextEdit, which reads as \c RichText, and its \c renderType; shader effects (\c ShaderEffect, \c ShaderEffectSource, \c CustomParticle); the WebGL
     contexts of \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded
     render loop and Vulkan, Metal or Direct3D; \c Image loading from the network; transitions animating
     the positioners' \c add, \c move and \c populate. The renderer does not batch geometry: it draws

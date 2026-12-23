@@ -457,9 +457,7 @@ bool QPlainTextEdit::find(const QRegularExpression &exp, QTextDocument::FindFlag
 
     \sa setTextCursor()
 */
-QTextCursor QPlainTextEdit::textCursor() const {
-    return m_cursorHost->cursor(m_position, m_anchor);
-}
+QTextCursor QPlainTextEdit::textCursor() const { return m_cursorHost->cursor(m_position, m_anchor); }
 
 /*!
     Makes the position and the selection of \a cursor those of the editor.

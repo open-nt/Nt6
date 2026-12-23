@@ -149,10 +149,10 @@ QTextCharFormat formatBefore(const QTextDocumentPrivate *d, int position) {
     else if (!b.text.isEmpty())
         format.merge(QTextDocumentPrivate::formatAt(b, 0));
     if (format.isImageFormat()) {
-        for (const int property : {int(QTextFormat::ObjectType), int(QTextFormat::ImageName),
-                                   int(QTextFormat::ImageTitle), int(QTextFormat::ImageAltText),
-                                   int(QTextFormat::ImageWidth), int(QTextFormat::ImageHeight),
-                                   int(QTextFormat::ImageQuality)})
+        for (const int property :
+             {int(QTextFormat::ObjectType), int(QTextFormat::ImageName), int(QTextFormat::ImageTitle),
+              int(QTextFormat::ImageAltText), int(QTextFormat::ImageWidth), int(QTextFormat::ImageHeight),
+              int(QTextFormat::ImageQuality)})
             format.clearProperty(property);
     }
     return format;
@@ -232,11 +232,10 @@ QTextCursor::QTextCursor(const QTextCursor &other)
     Constructs a cursor that takes the place of \a other, which becomes null.
 */
 QTextCursor::QTextCursor(QTextCursor &&other) noexcept
-    : m_edit(std::move(other.m_edit)), m_document(std::move(other.m_document)), m_position(other.m_position),
-      m_anchor(other.m_anchor), m_verticalMovementX(other.m_verticalMovementX),
-      m_charFormat(std::move(other.m_charFormat)), m_hasCharFormat(other.m_hasCharFormat),
-      m_keepPositionOnInsert(other.m_keepPositionOnInsert), m_visualNavigation(other.m_visualNavigation),
-      m_attached(other.m_attached), m_copyId(other.m_copyId) {
+    : m_edit(other.m_edit), m_document(other.m_document), m_position(other.m_position), m_anchor(other.m_anchor),
+      m_verticalMovementX(other.m_verticalMovementX), m_charFormat(std::move(other.m_charFormat)),
+      m_hasCharFormat(other.m_hasCharFormat), m_keepPositionOnInsert(other.m_keepPositionOnInsert),
+      m_visualNavigation(other.m_visualNavigation), m_attached(other.m_attached), m_copyId(other.m_copyId) {
     // This cursor takes the place of the other in the list of the document.
     if (m_attached && m_document) {
         std::vector<QTextCursor *> &list = QTextDocumentPrivate::get(m_document)->cursors;
@@ -996,8 +995,8 @@ void QTextCursor::insertText(const QString &text, const QTextCharFormat &format)
         insertText(text);
         return;
     }
-    m_position = m_anchor = QTextDocumentPrivate::get(document)->replace(selectionStart(), selectionEnd(), text,
-                                                                         false, format, edit ? nullptr : this);
+    m_position = m_anchor = QTextDocumentPrivate::get(document)->replace(selectionStart(), selectionEnd(), text, false,
+                                                                         format, edit ? nullptr : this);
 }
 
 /*!
@@ -1059,9 +1058,9 @@ void QTextCursor::insertImage(const QTextImageFormat &format) {
         insertText(QString(QChar::ObjectReplacementCharacter));
         return;
     }
-    m_position = m_anchor = QTextDocumentPrivate::get(document)->replace(
-        selectionStart(), selectionEnd(), QString(QChar::ObjectReplacementCharacter), false, format,
-        edit ? nullptr : this);
+    m_position = m_anchor = QTextDocumentPrivate::get(document)->replace(selectionStart(), selectionEnd(),
+                                                                         QString(QChar::ObjectReplacementCharacter),
+                                                                         false, format, edit ? nullptr : this);
 }
 
 /*!

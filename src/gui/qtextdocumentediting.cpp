@@ -321,7 +321,8 @@ int QTextDocumentPrivate::replaceWithFragment(int from, int to, QtPrivate::TextF
     locate(from, &first, &firstOffset);
     locate(to, &lastBlock, &lastOffset);
     Block left = QtPrivate::cutBlock(blocks[first], 0, firstOffset);
-    const Block right = QtPrivate::cutBlock(blocks[lastBlock], lastOffset, static_cast<int>(blocks[lastBlock].text.size()));
+    const Block right =
+        QtPrivate::cutBlock(blocks[lastBlock], lastOffset, static_cast<int>(blocks[lastBlock].text.size()));
     const int cellTable = blocks[first].table;
     std::vector<Block> middle;
     if (pieces.empty()) {
@@ -601,7 +602,10 @@ void QTextDocumentPrivate::beginEditBlock(bool join, const QTextCursor *cursor) 
 }
 
 void QTextDocumentPrivate::endEditBlock() {
-    if (editBlockDepth > 0 && --editBlockDepth == 0)
+    if (editBlockDepth == 0)
+        return;
+    --editBlockDepth;
+    if (editBlockDepth == 0)
         editBlockRecorded = false;
 }
 
@@ -834,8 +838,7 @@ QTextCursor QTextDocument::find(const QRegularExpression &expr, int from, FindFl
 
     Finds the next match of \a expr after the selection of \a cursor, or before it with FindBackward in \a options.
 */
-QTextCursor QTextDocument::find(const QRegularExpression &expr, const QTextCursor &cursor,
-                                FindFlags options) const {
+QTextCursor QTextDocument::find(const QRegularExpression &expr, const QTextCursor &cursor, FindFlags options) const {
     int from = 0;
     if (!cursor.isNull())
         from = options.testFlag(FindBackward) ? cursor.selectionStart() : cursor.selectionEnd();
@@ -1215,7 +1218,7 @@ void QTextTable::insertRows(int index, int rows) {
     if (!info || rows <= 0 || index < 0 || index > m_rows)
         return;
     auto *d = const_cast<QTextDocumentPrivate *>(cd);
-    const auto at = static_cast<std::size_t>(info->first + index);
+    const auto at = static_cast<std::size_t>(info->first) + static_cast<std::size_t>(index);
     const int columns = info->columns;
     const Block &like = d->blocks[static_cast<std::size_t>(index < m_rows ? info->first + index : info->last)];
     std::vector<Block> fresh;
@@ -1253,8 +1256,8 @@ void QTextTable::insertColumns(int index, int columns) {
         Block &row = d->blocks[static_cast<std::size_t>(r)];
         removed += static_cast<int>(row.text.size()) + 1;
         const std::vector<int> starts = QTextDocumentPrivate::cellStarts(row);
-        const int offset = index < m_columns ? starts[static_cast<std::size_t>(index)]
-                                             : static_cast<int>(row.text.size());
+        const int offset =
+            index < m_columns ? starts[static_cast<std::size_t>(index)] : static_cast<int>(row.text.size());
         // A column at the end goes after the last cell: its tab comes before it.
         const int position = d->blockPosition(static_cast<std::size_t>(r)) + offset;
         insertInBlock(row, offset, tabs);
@@ -1288,7 +1291,7 @@ void QTextTable::removeRows(int index, int rows) {
         return;
     auto *d = const_cast<QTextDocumentPrivate *>(cd);
     rows = std::min(rows, m_rows - index);
-    const auto first = static_cast<std::size_t>(info->first + index);
+    const auto first = static_cast<std::size_t>(info->first) + static_cast<std::size_t>(index);
     const std::size_t last = first + static_cast<std::size_t>(rows);
     d->beginChange(nullptr);
     const int from = d->blockPosition(first);
@@ -1327,7 +1330,7 @@ void QTextTable::removeColumns(int index, int columns) {
         const std::vector<int> starts = QTextDocumentPrivate::cellStarts(row);
         // The cells and the tabs after them; the last cells with the tab before them.
         int s = starts[static_cast<std::size_t>(index)];
-        int e = starts[static_cast<std::size_t>(index + columns)];
+        int e = starts[static_cast<std::size_t>(index) + static_cast<std::size_t>(columns)];
         if (index + columns >= m_columns) {
             s -= 1;
             e = static_cast<int>(row.text.size());
@@ -1429,7 +1432,7 @@ int QTextTableCell::firstPosition() const {
     const TableInfo *info = isValid() ? tableData(m_table, &d, &index) : nullptr;
     if (!info)
         return 0;
-    const auto block = static_cast<std::size_t>(info->first + m_row);
+    const auto block = static_cast<std::size_t>(info->first) + static_cast<std::size_t>(m_row);
     const std::vector<int> starts = QTextDocumentPrivate::cellStarts(d->blocks[block]);
     const auto column = std::min(static_cast<std::size_t>(m_column), starts.size() - 2);
     return d->blockPosition(block) + starts[column];
@@ -1444,7 +1447,7 @@ int QTextTableCell::lastPosition() const {
     const TableInfo *info = isValid() ? tableData(m_table, &d, &index) : nullptr;
     if (!info)
         return 0;
-    const auto block = static_cast<std::size_t>(info->first + m_row);
+    const auto block = static_cast<std::size_t>(info->first) + static_cast<std::size_t>(m_row);
     const std::vector<int> starts = QTextDocumentPrivate::cellStarts(d->blocks[block]);
     const auto column = std::min(static_cast<std::size_t>(m_column), starts.size() - 2);
     return d->blockPosition(block) + starts[column + 1] - 1;

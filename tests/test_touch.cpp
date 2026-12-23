@@ -6,9 +6,11 @@
 #include <QtWidgets/QtWidgets>
 #include <QtTest/qsignalspy.h>
 
+#include "platforms/android/qandroidlayers_p.h"
 #include "platforms/android/qandroidmotion_p.h"
 #include "qpa/qwindowsysteminterface_p.h"
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <type_traits>
@@ -288,6 +290,84 @@ void finger(QWidget &top, const QPoint &from, const QList<QPoint> &moves = {}) {
     QCoreApplication::processEvents();
 }
 
+// The frame of the android platform: the window that fills the screen inside the system bars, slid up above the
+// keyboard without going over the bar at the top, and dialogs over it that dim it and stop at the bar at the bottom.
+// The software and the OpenGL compositors both follow these layers.
+void testAndroidLayers() {
+    using namespace QtAndroidPrivate;
+    const QSize buffer(720, 1600);
+    const QPoint origin(0, 60); // the status bar is 60 pixels
+    const int floor = 1520;     // the navigation bar is 80 pixels
+    const auto windowOf = [](QSize image, QPoint corner = QPoint()) {
+        LayerWindow w;
+        w.image = image;
+        w.corner = corner;
+        return w;
+    };
+
+    // The window alone, in the part without the bars.
+    std::vector<Layer> layers = layoutLayers(buffer, origin, floor, 0, {windowOf(QSize(720, 1460))});
+    CHECK(layers.size() == 1);
+    CHECK(layers[0].at == QPoint(0, 60));
+    CHECK(layers[0].left == 0 && layers[0].right == 720);
+    CHECK(layers[0].first == 0 && layers[0].last == 1460);
+    CHECK(layers[0].scrim == 0);
+    CHECK(layers[0].visible());
+
+    // Slid up 200 pixels: the rows that would go over the status bar are not drawn.
+    layers = layoutLayers(buffer, origin, floor, 200, {windowOf(QSize(720, 1460))});
+    CHECK(layers[0].at == QPoint(0, -140));
+    CHECK(layers[0].first == 200);
+    CHECK(layers[0].last == 1460);
+
+    // A dialog, and a sheet at the bottom that runs past the navigation bar.
+    LayerWindow dialog = windowOf(QSize(600, 400), QPoint(60, 500));
+    dialog.radius = 28;
+    LayerWindow sheet = windowOf(QSize(720, 900), QPoint(0, 700));
+    sheet.scrim = 1.5;
+    sheet.radius = 500;
+    sheet.sheetBottom = true;
+    layers = layoutLayers(buffer, origin, floor, 0, {windowOf(QSize(720, 1460)), dialog, sheet});
+    CHECK(layers.size() == 3);
+    CHECK(layers[1].at == QPoint(60, 560));
+    CHECK(std::abs(layers[1].scrim - 0.32) < 1e-9);
+    CHECK(layers[1].scrimRect == QRect(0, 60, 720, 1540));
+    CHECK(layers[1].right == 600 && layers[1].last == 400);
+    CHECK(layers[1].radius == 28);
+    CHECK(!layers[1].squareBottom && !layers[1].squareLeft);
+    CHECK(layers[2].at == QPoint(0, 760));
+    CHECK(layers[2].last == 760); // stops at the navigation bar
+    CHECK(layers[2].scrim == 1.0);
+    CHECK(layers[2].radius == 360); // no more than half its smaller side
+    CHECK(layers[2].squareBottom);
+
+    // A window put wholly off the buffer is not drawn.
+    LayerWindow away = windowOf(QSize(100, 100), QPoint(800, 0));
+    layers = layoutLayers(buffer, origin, floor, 0, {windowOf(QSize(720, 1460)), away});
+    CHECK(!layers[1].visible());
+}
+
+void testAndroidCornerCoverage() {
+    using QtAndroidPrivate::cornerCoverage;
+    const int w = 600, h = 400;
+    CHECK(cornerCoverage(0, 0, w, h, 0, false, false) == 1.0);
+    CHECK(cornerCoverage(300, 200, w, h, 28, false, false) == 1.0);
+    CHECK(cornerCoverage(0, 0, w, h, 28, false, false) == 0.0);
+    CHECK(cornerCoverage(w - 1, 0, w, h, 28, false, false) == 0.0);
+    CHECK(cornerCoverage(0, h - 1, w, h, 28, false, false) == 0.0);
+    CHECK(cornerCoverage(w - 1, h - 1, w, h, 28, false, false) == 0.0);
+    // The edge of the arc is smoothed.
+    const double edge = cornerCoverage(8, 8, w, h, 28, false, false);
+    CHECK(edge > 0.0 && edge < 1.0);
+    CHECK(cornerCoverage(8, 8, w, h, 28, false, false) == cornerCoverage(w - 9, h - 9, w, h, 28, false, false));
+    // A sheet at the bottom has square lower corners, a drawer at the left edge square left corners.
+    CHECK(cornerCoverage(0, h - 1, w, h, 28, true, false) == 1.0);
+    CHECK(cornerCoverage(0, 0, w, h, 28, true, false) == 0.0);
+    CHECK(cornerCoverage(0, 0, w, h, 28, false, true) == 1.0);
+    CHECK(cornerCoverage(0, h - 1, w, h, 28, false, true) == 1.0);
+    CHECK(cornerCoverage(w - 1, 0, w, h, 28, false, true) == 0.0);
+}
+
 // A list that scrolls under a finger with the touch gesture of QScroller: a tap is a click, and a drag is not.
 void testScrollerTouchGesture() {
     QWidget top;
@@ -464,6 +544,8 @@ int main(int argc, char *argv[]) {
     testTouchOnAPlainWindow();
     testTouchTimestamps();
     testAndroidMotionFrames();
+    testAndroidLayers();
+    testAndroidCornerCoverage();
     testScrollerTouchGesture();
     testScrollerTouchOverButtons();
     testScrollerLeavesCrossDrags();

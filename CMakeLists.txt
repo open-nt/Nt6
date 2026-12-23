@@ -1428,12 +1428,14 @@ add_library(NtGui
     src/gui/qwindowsysteminterface.cpp
 )
 if(NT_ANDROID)
-    # The platform of Android: an activity (NativeActivity, so no Java), software rendering into its window, touch
-    # as the mouse, and the keys. See doc/android.h.
+    # The platform of Android: an activity (NativeActivity, so no Java), its frame put together in software or, once
+    # a window renders with OpenGL, on the GPU (qandroidcompositor.cpp), touch as the mouse, and the keys. See
+    # doc/android.h.
     target_sources(NtGui PRIVATE
         src/gui/platforms/android/qandroidfiledialog.cpp
         src/gui/platforms/android/qandroidglue.cpp
-        src/gui/platforms/android/qandroidintegration.cpp)
+        src/gui/platforms/android/qandroidintegration.cpp
+        src/gui/platforms/android/qandroidcompositor.cpp)
     target_link_libraries(NtGui PRIVATE android log)
     # ANativeActivity_onCreate lives in a static library, which the linker would not otherwise pull in.
     target_link_options(NtGui INTERFACE "LINKER:--undefined=ANativeActivity_onCreate")

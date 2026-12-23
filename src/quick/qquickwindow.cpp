@@ -38,8 +38,9 @@ QSGRendererInterface::GraphicsApi chooseApi() {
     if (rhi == QLatin1String("opengl") || rhi == QLatin1String("gl"))
         return QSGRendererInterface::OpenGL;
     const QString platform = QGuiApplication::platformName();
+    // On Android the platform composes the frames of windows on the GPU (QAndroidCompositor).
     if (platform.startsWith(QLatin1String("eglfs")) || platform.startsWith(QLatin1String("wayland")) ||
-        platform == QLatin1String("xcb"))
+        platform == QLatin1String("xcb") || platform == QLatin1String("android"))
         return QSGRendererInterface::OpenGL;
     return QSGRendererInterface::Software;
 }

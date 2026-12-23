@@ -45,6 +45,9 @@ QQuickTableViewDelegate::QQuickTableViewDelegate(QQuickItem *parent) : QQuickIte
     setDefaultBackground(makeVisual(
         [this](QPainter *painter, const QSizeF &size) {
             const QRectF r(QPointF(), size);
+            const QQuickTableView *view = tableView();
+            if (view && view->alternatingRows() && m_model.toMap().value(QStringLiteral("row")).toInt() % 2 == 1)
+                painter->fillRect(r, QQuickControlColors::window());
             if (m_selected)
                 painter->fillRect(r, QQuickControlPaint::dimmed(QQuickControlColors::accent(), isEnabled()));
             else if (isDown())
@@ -91,6 +94,7 @@ void QQuickTableViewDelegate::setModel(const QVariant &model) {
     m_model = model;
     emit modelChanged();
     updateText();
+    updateVisuals();
 }
 
 void QQuickTableViewDelegate::updateText() {
@@ -203,7 +207,7 @@ void QQuickTreeViewDelegate::updateIndent() {
     setRightPadding(m_rightMargin);
     if (m_indicator)
         m_indicator->setVisible(m_isTreeNode && m_hasChildren);
-    layoutIndicator();
+    QQuickTreeViewDelegate::layoutIndicator(); // also from the constructor
 }
 
 QRectF QQuickTreeViewDelegate::contentRect() const {

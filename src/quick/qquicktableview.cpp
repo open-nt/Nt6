@@ -838,6 +838,8 @@ QQuickTableView::Cell *QQuickTableView::ensureCell(int row, int column) {
         delete m_cells.take(key(row, column));
     }
     const QVariantMap entry = cellEntry(row, column);
+    // The component that makes the cell's delegate: the one place that picks it for a cell, so that a delegate
+    // that chooses by row, column or role can be resolved here.
     QQmlComponent *component = m_delegate;
     if (!component)
         return nullptr;

@@ -14,6 +14,7 @@
 #include <QtCore/qtimer.h>
 #include <QtGui/qevent.h>
 #include <QtGui/qguiapplication.h>
+#include <QtGui/qimage.h>
 #include <QtGui/qstandarditemmodel.h>
 #include <QtQml/QtQml>
 #include <QtQuick/qquickitem.h>
@@ -1029,6 +1030,58 @@ TableView {
     CHECK(prop(cell, "selected").toBool() && prop(cell, "current").toBool() && prop(cell, "highlighted").toBool());
 }
 
+// The cells drawn: placed by the view, scrolled with it, and a selected TableViewDelegate in the accent colour.
+static void testRendering() {
+    QQmlEngine engine;
+    auto model = tableModel(3, 3);
+    engine.rootContext()->setContextProperty(QStringLiteral("tableModel"), model.get());
+    QQuickItem *root = nullptr;
+    auto window = show(engine, R"(
+import QtQuick
+import QtQuick.Controls
+import QtQml.Models
+Item {
+    width: 80; height: 80
+    TableView {
+        objectName: "colors"
+        width: 40; height: 40
+        clip: true
+        model: ["#ff0000", "#00ff00", "#0000ff"]
+        delegate: Rectangle { implicitWidth: 40; implicitHeight: 20; color: modelData }
+    }
+    TableView {
+        objectName: "table"
+        y: 40; width: 80; height: 40
+        model: tableModel
+        selectionModel: ItemSelectionModel {}
+        delegate: TableViewDelegate { implicitWidth: 40; implicitHeight: 20 }
+    }
+}
+)",
+                       &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QQuickItem *table = find(root, "table");
+    auto *sm = prop(table, "selectionModel").value<QItemSelectionModel *>();
+    if (sm)
+        sm->select(model->index(0, 1), QItemSelectionModel::Select);
+    QImage image = window->grabWindow();
+    CHECK(!image.isNull());
+    if (image.isNull())
+        return;
+    CHECK(image.pixelColor(20, 10) == QColor(255, 0, 0));
+    CHECK(image.pixelColor(20, 30) == QColor(0, 255, 0));
+    const QColor selected = image.pixelColor(78, 42);
+    CHECK(selected.blue() > 150 && selected.red() < 100);
+    const QColor plain = image.pixelColor(2, 42);
+    CHECK(plain != selected);
+    find(root, "colors")->setProperty("contentY", 20);
+    image = window->grabWindow();
+    CHECK(image.pixelColor(20, 10) == QColor(0, 255, 0));
+    CHECK(image.pixelColor(20, 30) == QColor(0, 0, 255));
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     QGuiApplication app(argc, argv);
@@ -1044,6 +1097,7 @@ int main(int argc, char **argv) {
     testTreeView();
     testHeaderView();
     testTreeViewDelegate();
+    testRendering();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

@@ -84,7 +84,7 @@ QVariant QQuickHeaderSectionModel::data(const QModelIndex &index, int role) cons
         return {};
     const int section = m_orientation == Qt::Horizontal ? index.column() : index.row();
     if (m_source) {
-        const QVariant value = m_source->headerData(section, m_orientation, role);
+        QVariant value = m_source->headerData(section, m_orientation, role);
         // A model that gives no header text is numbered from 1, as Qt numbers sections.
         if (!value.isValid() && role == Qt::DisplayRole)
             return section + 1;

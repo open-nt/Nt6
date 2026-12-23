@@ -53,6 +53,7 @@ public:
 
     QBluetoothUuid serviceUuid() const;
     QString serviceName() const;
+    QList<QBluetoothUuid> includedServices() const;
     ServiceTypes type() const;
     ServiceState state() const;
     ServiceError error() const;

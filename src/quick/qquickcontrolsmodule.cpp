@@ -5,11 +5,14 @@
 #include "qquickcontainer_p.h"
 #include "qquickcontrol_p.h"
 #include "qquickdelegates_p.h"
+#include "qquickheaderview_p.h"
 #include "qquickmenu_p.h"
 #include "qquickpopup_p.h"
 #include "qquickscrollbar_p.h"
 #include "qquickswipedelegate_p.h"
 #include "qquicktextarea_p.h"
+#include "qquicktableviewdelegate_p.h"
+#include "qquicktreeview_p.h"
 
 #include <QtQml/qqml.h>
 
@@ -84,6 +87,14 @@ void registerControls(const char *uri) {
     qmlRegisterType<QQuickWeekNumberColumn>(uri, 6, 3, "WeekNumberColumn");
     qmlRegisterType<QQuickCalendarModel>(uri, 6, 3, "CalendarModel");
     qmlRegisterUncreatableType<QQuickCalendar>(uri, 6, 3, "Calendar", QStringLiteral("Calendar holds enumerations"));
+    qmlRegisterUncreatableType<QQuickHeaderViewBase>(uri, 2, 15, "HeaderView",
+                                                     QStringLiteral("HeaderView is the base of the header views"));
+    qmlRegisterType<QQuickHorizontalHeaderView>(uri, 2, 15, "HorizontalHeaderView");
+    qmlRegisterType<QQuickVerticalHeaderView>(uri, 2, 15, "VerticalHeaderView");
+    qmlRegisterType<QQuickHeaderViewDelegate>(uri, 6, 8, "HorizontalHeaderViewDelegate");
+    qmlRegisterType<QQuickHeaderViewDelegate>(uri, 6, 8, "VerticalHeaderViewDelegate");
+    qmlRegisterType<QQuickTableViewDelegate>(uri, 6, 9, "TableViewDelegate");
+    qmlRegisterType<QQuickTreeViewDelegate>(uri, 6, 3, "TreeViewDelegate");
 }
 
 struct Installer {

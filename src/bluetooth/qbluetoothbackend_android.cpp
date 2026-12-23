@@ -118,7 +118,7 @@ public:
     }
     ~AndroidScan() override { stop(); }
 
-    void start(int timeoutMs) override {
+    void start(int timeoutMs, QBluetoothDeviceDiscoveryAgent::DiscoveryMethods) override {
         if (!m_helper.isValid()) {
             QTimer::singleShot(0, &m_context, [this] {
                 listener()->scanFailed(QBluetoothDeviceDiscoveryAgent::UnsupportedPlatformError, noActivity());
@@ -430,6 +430,11 @@ std::unique_ptr<ScanBackend> createScanBackend(ScanBackend::Listener *listener) 
 std::unique_ptr<CentralBackend> createCentralBackend(const QBluetoothDeviceInfo &device,
                                                      CentralBackend::Listener *listener) {
     return std::make_unique<AndroidCentral>(device, listener);
+}
+
+// The peripheral role is not there on Android yet.
+std::unique_ptr<PeripheralBackend> createPeripheralBackend(const QBluetoothAddress &, PeripheralBackend::Listener *) {
+    return nullptr;
 }
 
 QBluetoothDeviceDiscoveryAgent::DiscoveryMethods supportedDiscoveryMethods() {

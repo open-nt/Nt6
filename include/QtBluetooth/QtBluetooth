@@ -1,0 +1,9 @@
+#include <QtCore/QtCore>
+#include "qbluetoothaddress.h"
+#include "qbluetoothuuid.h"
+#include "qbluetoothdeviceinfo.h"
+#include "qbluetoothdevicediscoveryagent.h"
+#include "qlowenergydescriptor.h"
+#include "qlowenergycharacteristic.h"
+#include "qlowenergyservice.h"
+#include "qlowenergycontroller.h"

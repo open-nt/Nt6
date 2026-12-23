@@ -129,7 +129,8 @@ if(NT_APP_RESOURCES)
     endif()
 endif()
 
-# The <queries> entry lets Nt TextToSpeech see the text-to-speech engines, which Android 11 and later hide otherwise.
+# The <queries> entries let Nt TextToSpeech see the text-to-speech engines and the speech recognizers (QSpeechToText),
+# which Android 11 and later hide otherwise.
 file(WRITE "${NT_WORK}/AndroidManifest.xml" "<?xml version=\"1.0\" encoding=\"utf-8\"?>
 <manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"
     package=\"${NT_PACKAGE}\"
@@ -139,6 +140,9 @@ file(WRITE "${NT_WORK}/AndroidManifest.xml" "<?xml version=\"1.0\" encoding=\"ut
 ${_nt_permission_xml}    <queries>
         <intent>
             <action android:name=\"android.intent.action.TTS_SERVICE\"/>
+        </intent>
+        <intent>
+            <action android:name=\"android.speech.RecognitionService\"/>
         </intent>
     </queries>
     <application android:label=\"${_label}\"${_nt_icon_attribute} android:hasCode=\"${_nt_has_code}\" android:extractNativeLibs=\"true\">

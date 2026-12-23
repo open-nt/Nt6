@@ -7,6 +7,7 @@
 #include <QtQuick/qsgmaterial.h>
 
 #include <array>
+#include <cmath>
 #include <atomic>
 
 namespace QtQuickPrivate {
@@ -53,6 +54,21 @@ void drawTexture(QPainter *painter, const QRectF &target, const QSGTexture *text
     if (image.isNull() || target.isEmpty())
         return;
     QRectF src = source.isEmpty() ? QRectF(QPointF(0, 0), QSizeF(image.size())) : source;
+    // A texture that is as big on the screen as it is in pixels, give or take one, is copied to whole pixels of the
+    // device rather than resampled. That is what a painted item is (QQuickPaintedItem makes its image at the device
+    // pixel ratio, rounded up), and what a picture shown at its own size is; at a ratio such as 1.75, and as the
+    // content of a Flickable moves by fractions of a pixel, it would otherwise go through the transformed path of
+    // the raster engine, which samples every pixel, on every frame.
+    const QTransform toDevice = painter->deviceTransform();
+    if (!mirrorH && !mirrorV && toDevice.type() <= QTransform::TxScale && toDevice.m11() > 0 && toDevice.m22() > 0 &&
+        src == QRectF(src.toAlignedRect())) {
+        const QRectF exact = toDevice.mapRect(target);
+        if (std::abs(exact.width() - src.width()) < 1.0 && std::abs(exact.height() - src.height()) < 1.0) {
+            const QRectF pixels(QPointF(std::round(exact.left()), std::round(exact.top())), src.size());
+            painter->drawImage(toDevice.inverted().mapRect(pixels), image, src);
+            return;
+        }
+    }
     painter->save();
     painter->setRenderHint(QPainter::SmoothPixmapTransform, smooth);
     if (mirrorH || mirrorV) {

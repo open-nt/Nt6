@@ -6,10 +6,13 @@
 #include <QtWidgets/QtWidgets>
 #include <QtTest/qsignalspy.h>
 
+#include "platforms/android/qandroidmotion_p.h"
 #include "qpa/qwindowsysteminterface_p.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <type_traits>
+#include <vector>
 
 static int g_failures = 0;
 #define CHECK(cond)                                                                                                    \
@@ -166,6 +169,103 @@ void testTouchOnAPlainWindow() {
     CHECK(window.types.size() == 4 && window.types.last() == QEvent::TouchBegin);
     QWindowSystemInterface::handleTouchEvent(&window, {point(0, QEventPoint::Released, QPointF(5, 5))});
     CHECK(window.types.last() == QEvent::TouchEnd);
+}
+
+void testTouchTimestamps() {
+    // The time the platform gives goes with the touch events, and with the mouse events made of them.
+    class W : public QWindow {
+    public:
+        bool acceptTouch = true;
+        QList<quint64> touchTimes;
+        QList<quint64> mouseTimes;
+
+    protected:
+        void touchEvent(QTouchEvent *e) override {
+            touchTimes.append(e->timestamp());
+            e->setAccepted(acceptTouch);
+        }
+        void mousePressEvent(QMouseEvent *e) override { mouseTimes.append(e->timestamp()); }
+        void mouseMoveEvent(QMouseEvent *e) override { mouseTimes.append(e->timestamp()); }
+        void mouseReleaseEvent(QMouseEvent *e) override { mouseTimes.append(e->timestamp()); }
+    } window;
+    window.resize(100, 100);
+    window.show();
+    QWindowSystemInterface::handleTouchEvent(&window, 1000, {point(0, QEventPoint::Pressed, QPointF(5, 5))});
+    QWindowSystemInterface::handleTouchEvent(&window, 1008, {point(0, QEventPoint::Updated, QPointF(5, 9))});
+    QWindowSystemInterface::handleTouchEvent(&window, 1016, {point(0, QEventPoint::Released, QPointF(5, 9))});
+    CHECK((window.touchTimes == QList<quint64>{1000, 1008, 1016}));
+    CHECK(window.mouseTimes.isEmpty());
+
+    window.acceptTouch = false;
+    window.touchTimes.clear();
+    QWindowSystemInterface::handleTouchEvent(&window, 2000, {point(1, QEventPoint::Pressed, QPointF(5, 5))});
+    QWindowSystemInterface::handleTouchEvent(&window, 2008, {point(1, QEventPoint::Updated, QPointF(5, 9))});
+    QWindowSystemInterface::handleTouchEvent(&window, 2016, {point(1, QEventPoint::Released, QPointF(5, 9))});
+    CHECK((window.touchTimes == QList<quint64>{2000}));
+    CHECK((window.mouseTimes == QList<quint64>{2000, 2008, 2016}));
+
+    // Without a time the events carry none, and their receivers use their own clocks.
+    window.mouseTimes.clear();
+    QWindowSystemInterface::handleTouchEvent(&window, {point(2, QEventPoint::Pressed, QPointF(5, 5))});
+    QWindowSystemInterface::handleTouchEvent(&window, {point(2, QEventPoint::Released, QPointF(5, 5))});
+    CHECK((window.mouseTimes == QList<quint64>{0, 0}));
+}
+
+// A motion event of Android for touchFrames(): `positions[h][i]` is where finger i was at history sample h, the last
+// being the event itself.
+struct FakeMotion {
+    int rawAction = 0;
+    std::vector<int> ids;
+    std::vector<std::vector<QPointF>> positions;
+    std::vector<std::int64_t> timesNs;
+    int action() const { return rawAction; }
+    std::size_t pointerCount() const { return ids.size(); }
+    int pointerId(std::size_t i) const { return ids[i]; }
+    std::size_t historySize() const { return positions.size() - 1; }
+    float x(std::size_t i, std::size_t h) const { return static_cast<float>(positions[h][i].x()); }
+    float y(std::size_t i, std::size_t h) const { return static_cast<float>(positions[h][i].y()); }
+    std::int64_t timeNs(std::size_t h) const { return timesNs[h]; }
+};
+
+void testAndroidMotionFrames() {
+    using namespace QtAndroidPrivate;
+    // A batched move becomes a frame for every sample of its history, oldest first, each at its own time.
+    FakeMotion move;
+    move.rawAction = MotionMove;
+    move.ids = {4};
+    move.positions = {{QPointF(10, 100)}, {QPointF(10, 80)}, {QPointF(10, 60)}};
+    move.timesNs = {5'000'000'000, 5'008'000'000, 5'016'500'000};
+    const std::vector<TouchFrame> frames = touchFrames(move);
+    CHECK(frames.size() == 3);
+    if (frames.size() == 3) {
+        CHECK(frames[0].timeMs == 5000 && frames[1].timeMs == 5008 && frames[2].timeMs == 5016);
+        CHECK(frames[0].points.size() == 1 && frames[0].points[0].id == 4 && frames[0].points[0].y == 100);
+        CHECK(frames[2].points[0].y == 60 && frames[2].points[0].state == 2);
+        CHECK(frames[1].action == MotionMove);
+    }
+
+    // A second finger going down: one frame, with only that finger pressed.
+    FakeMotion down;
+    down.rawAction = MotionPointerDown | (1 << 8);
+    down.ids = {4, 7};
+    down.positions = {{QPointF(10, 60), QPointF(50, 50)}};
+    down.timesNs = {6'000'000'000};
+    const std::vector<TouchFrame> pressed = touchFrames(down);
+    CHECK(pressed.size() == 1);
+    if (pressed.size() == 1) {
+        CHECK(pressed[0].action == MotionPointerDown && pressed[0].timeMs == 6000);
+        CHECK(pressed[0].points.size() == 2);
+        CHECK(pressed[0].points[0].state == 0 && pressed[0].points[1].state == 1 && pressed[0].points[1].id == 7);
+    }
+
+    // The last finger up, with no history.
+    FakeMotion up;
+    up.rawAction = MotionUp;
+    up.ids = {4};
+    up.positions = {{QPointF(10, 60)}};
+    up.timesNs = {6'100'000'000};
+    const std::vector<TouchFrame> released = touchFrames(up);
+    CHECK(released.size() == 1 && released[0].points[0].state == 3 && released[0].timeMs == 6100);
 }
 
 // A finger on a widget of a window: down, to the places given, and up.
@@ -355,6 +455,8 @@ int main(int argc, char *argv[]) {
     testIgnoredTouchBecomesMouse();
     testWidgetThatIgnoresTouchGetsMouse();
     testTouchOnAPlainWindow();
+    testTouchTimestamps();
+    testAndroidMotionFrames();
     testScrollerTouchGesture();
     testScrollerTouchOverButtons();
     testScrollerLeavesCrossDrags();

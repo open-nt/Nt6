@@ -1,5 +1,6 @@
 // MIT License - see LICENSE
 #include "qquickwindow_p.h"
+#include <QtCore/qelapsedtimer.h>
 
 #include "qquickitemlayer_p.h"
 #include "qsgpainternode_p.h"
@@ -33,6 +34,7 @@ QSGRendererInterface::GraphicsApi chooseApi() {
     if (backend == QLatin1String("software"))
         return QSGRendererInterface::Software;
     const QString rhi = qEnvironmentVariable("QSG_RHI_BACKEND");
+    if (qEnvironmentVariableIsSet("NT_PROFILE_GL")) return QSGRendererInterface::OpenGL; // PROFILE
     if (rhi == QLatin1String("opengl") || rhi == QLatin1String("gl"))
         return QSGRendererInterface::OpenGL;
     const QString platform = QGuiApplication::platformName();
@@ -231,13 +233,16 @@ void QQuickWindowPrivate::renderFrame() {
         return;
     inFrame = true;
     updatePending = false;
+    QElapsedTimer profileTimer; profileTimer.start(); // PROFILE
     polishItems();
+    const qint64 profilePolish = profileTimer.nsecsElapsed(); // PROFILE
     emit q->afterAnimating();
     if (!sceneGraphInitialized) {
         sceneGraphInitialized = true;
         emit q->sceneGraphInitialized();
     }
     syncSceneGraph();
+    const qint64 profileSync = profileTimer.nsecsElapsed(); // PROFILE
     updatePending = false;
     if (q->isExposed() && q->width() > 0 && q->height() > 0) {
         emit q->beforeRendering();
@@ -249,6 +254,7 @@ void QQuickWindowPrivate::renderFrame() {
         emit q->afterRendering();
         emit q->frameSwapped();
     }
+    qWarning("PROFILE frame polish=%.1f sync=%.1f render=%.1f ms", static_cast<double>(profilePolish) / 1e6, static_cast<double>((profileSync - profilePolish)) / 1e6, static_cast<double>(profileTimer.nsecsElapsed() - profileSync) / 1e6); // PROFILE
     emit q->afterFrameEnd();
     inFrame = false;
     if (updatePending)
@@ -287,12 +293,17 @@ bool QQuickWindowPrivate::renderOpenGL() {
                     static_cast<GLfloat>(color.blueF()), static_cast<GLfloat>(color.alphaF()));
     f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     {
+        QElapsedTimer pt; pt.start(); // PROFILE
         QOpenGLPaintDevice device(px);
         device.setDevicePixelRatio(dpr);
         QPainter p(&device);
         paintScene(&p, q->size(), false);
+        p.end();
+        qWarning("PROFILE paint=%.1f ms", static_cast<double>(pt.nsecsElapsed()) / 1e6); // PROFILE
     }
+    QElapsedTimer st; st.start(); // PROFILE
     glContext->swapBuffers(q);
+    qWarning("PROFILE swap=%.1f ms", static_cast<double>(st.nsecsElapsed()) / 1e6); // PROFILE
     return true;
 }
 
@@ -302,13 +313,17 @@ void QQuickWindowPrivate::renderSoftware() {
     const QSize size = q->size();
     backingStore->resize(size);
     const QRect rect(QPoint(0, 0), size);
+    QElapsedTimer pt; pt.start(); // PROFILE
     backingStore->beginPaint(QRegion(rect));
+    const qint64 pb = pt.nsecsElapsed(); // PROFILE
     if (QPaintDevice *device = backingStore->paintDevice()) {
         QPainter p(device);
         paintScene(&p, size);
     }
+    const qint64 pp = pt.nsecsElapsed(); // PROFILE
     backingStore->endPaint();
     backingStore->flush(QRegion(rect));
+    qWarning("PROFILE sw begin=%.1f paint=%.1f flush=%.1f ms", static_cast<double>(pb) / 1e6, static_cast<double>((pp - pb)) / 1e6, static_cast<double>(pt.nsecsElapsed() - pp) / 1e6); // PROFILE
 }
 
 void QQuickWindowPrivate::scheduleUpdate() {
@@ -1016,6 +1031,7 @@ void QQuickWindow::touchEvent(QTouchEvent *event) {
     for (QEventPoint &point : points)
         point.setPosition(target->mapFromScene(point.scenePosition()));
     QTouchEvent local(event->type(), event->modifiers(), points);
+    local.setTimestamp(event->timestamp());
     local.setAccepted(true);
     QCoreApplication::sendEvent(target, &local);
     event->setAccepted(local.isAccepted());

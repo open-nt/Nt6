@@ -13,11 +13,15 @@
 #include <QtGui/qevent.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qimage.h>
+#include <QtGui/qpainter.h>
 #include <QtGui/qstandarditemmodel.h>
 #include <QtQml/QtQml>
 #include <QtQuick/qquickitem.h>
 #include <QtQuick/qquickview.h>
 #include <QtQuick/qquickwindow.h>
+
+#include "qpa/qwindowsysteminterface_p.h"
+#include "qsgpainternode_p.h"
 
 #include <cmath>
 #include <cstdio>
@@ -277,6 +281,55 @@ Flickable {
     CHECK(!prop(root, "flicking").toBool());
     CHECK(prop(root, "flickStarts").toInt() == 1);
     CHECK(real(root, "contentY") > 40 && real(root, "contentY") <= 60);
+}
+
+// A finger on the touch screen, as the platform passes it, with the time it was there: the android platform gives the
+// times Android stamped the moves with, and when the UI thread was busy they all arrive, and are handled, at once.
+static void touch(QWindow *window, QEventPoint::State state, QPointF pos, quint64 timestamp) {
+    QWindowSystemInterface::handleTouchEvent(window, timestamp, {QEventPoint(0, state, pos, pos)});
+}
+
+static void testTouchFlick() {
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    auto view = show(engine, R"(
+import QtQuick
+Flickable {
+    width: 100; height: 400
+    contentHeight: 4000
+}
+)",
+                     &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QQuickWindow *window = view.get();
+
+    // Up 300 pixels in 80 ms in ten moves, as `adb shell input swipe 50 380 50 80 80` does, lifted at once: the
+    // events are handled in no time at all, but the speed comes from their timestamps, so the content flicks on.
+    const quint64 t0 = 500000;
+    touch(window, QEventPoint::Pressed, QPointF(50, 380), t0);
+    for (int i = 1; i <= 10; ++i)
+        touch(window, QEventPoint::Updated, QPointF(50, 380 - 30 * i), t0 + 8 * static_cast<quint64>(i));
+    touch(window, QEventPoint::Released, QPointF(50, 80), t0 + 81);
+    CHECK(prop(root, "flicking").toBool());
+    // About 3700 pixels a second, held to the most a flick may have (2500), less what its first step slowed it by.
+    CHECK(real(root, "verticalVelocity") >= 2300 && real(root, "verticalVelocity") <= 2500);
+    const qreal released = real(root, "contentY");
+    CHECK(released > 250);
+    // It goes on past where the finger left it, slows down and stops.
+    CHECK(waitUntil([&] { return !prop(root, "flicking").toBool(); }, 10000));
+    CHECK(real(root, "contentY") > released + 200);
+    CHECK(near(real(root, "verticalVelocity"), 0, 1));
+
+    // The same moves with a pause before the finger lifts do not flick.
+    root->setProperty("contentY", 0);
+    const quint64 t1 = t0 + 5000;
+    touch(window, QEventPoint::Pressed, QPointF(50, 380), t1);
+    for (int i = 1; i <= 10; ++i)
+        touch(window, QEventPoint::Updated, QPointF(50, 380 - 30 * i), t1 + 8 * static_cast<quint64>(i));
+    touch(window, QEventPoint::Released, QPointF(50, 80), t1 + 300);
+    CHECK(!prop(root, "flicking").toBool());
 }
 
 static void testFlick() {
@@ -857,6 +910,50 @@ ListView {
     }
 }
 
+// The software renderer copies a texture that is as big on the screen as it is in pixels, as a painted item's is at a
+// device pixel ratio of 1.75 and a position that is not on a whole pixel, rather than resampling it (which blurs it,
+// and costs a sample of four pixels for every pixel, on every frame of a scroll).
+static void testTextureAtDeviceSize() {
+    // Columns of one pixel, black and red, as big as an item 50.3 by 20 is at 1.75: 89 by 35.
+    QImage stripes(89, 35, QImage::Format_ARGB32_Premultiplied);
+    for (int y = 0; y < stripes.height(); ++y)
+        for (int x = 0; x < stripes.width(); ++x)
+            stripes.setPixel(x, y, (x + y) % 2 ? qRgb(255, 0, 0) : qRgb(0, 0, 0));
+    const QtQuickPrivate::PlainTexture texture(stripes);
+    QImage device(300, 100, QImage::Format_ARGB32_Premultiplied);
+    device.fill(Qt::white);
+    {
+        QPainter p(&device);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.scale(1.75, 1.75);
+        QtQuickPrivate::drawTexture(&p, QRectF(10.3, 5.1, 50.3, 20), &texture, QRectF(), false, false, true);
+    }
+    // At (18.025, 8.925) on the device, rounded to (18, 9): every pixel as it is in the texture, and nothing beside.
+    bool same = true;
+    for (int y = 0; y < stripes.height(); ++y)
+        for (int x = 0; x < stripes.width(); ++x)
+            same = same && device.pixel(18 + x, 9 + y) == stripes.pixel(x, y);
+    CHECK(same);
+    CHECK(device.pixel(17, 20) == qRgb(255, 255, 255) && device.pixel(18 + 89, 20) == qRgb(255, 255, 255));
+    CHECK(device.pixel(40, 8) == qRgb(255, 255, 255) && device.pixel(40, 9 + 35) == qRgb(255, 255, 255));
+
+    // Twice as big, it is still scaled smoothly: the columns mix.
+    device.fill(Qt::white);
+    {
+        QPainter p(&device);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.scale(1.75, 1.75);
+        QtQuickPrivate::drawTexture(&p, QRectF(10, 5, 100.6, 40), &texture, QRectF(), false, false, true);
+    }
+    bool mixed = false;
+    for (int x = 40; x < 60; ++x) {
+        const QRgb c = device.pixel(x, 40);
+        mixed = mixed || (qRed(c) > 20 && qRed(c) < 235);
+    }
+    CHECK(mixed);
+}
+
 // Model indexes in scripts: the functions of an item model, the properties of an index, DelegateModel.rootIndex
 // and ItemSelectionModel.
 static void testModelIndexes() {
@@ -988,6 +1085,7 @@ int main(int argc, char **argv) {
     testFlickableBasics();
     testFlickableDrag();
     testDragFlick();
+    testTouchFlick();
     testFlick();
     testListModel();
     testListViewVirtual();
@@ -1000,6 +1098,7 @@ int main(int argc, char **argv) {
     testModelIndexes();
     testGridView();
     testRendering();
+    testTextureAtDeviceSize();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

@@ -8,23 +8,6 @@ permissions:
   contents: read
 
 jobs:
-  one:
-    name: clang-tidy on the serial port engine
-    runs-on: ubuntu-latest
-    container: ubuntu:26.04
-    steps:
-      - name: Install tools
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ \
-              pkg-config zlib1g-dev libjpeg-dev libzstd-dev libsqlite3-dev libvulkan-dev mesa-vulkan-drivers \
-              libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri clang-format clang-tidy clang-tools
-      - uses: actions/checkout@v4
-      - name: Build and tidy
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j4 --target NtSerialPort
-          clang-tidy -p build -quiet src/serialport/qserialportengine_unix.cpp 2>&1 | grep -E "(warning|error):" || echo "no findings"
   all:
     name: clang-tidy on src, findings only
     runs-on: ubuntu-latest
@@ -38,9 +21,12 @@ jobs:
               libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri clang-format clang-tidy clang-tools
       - uses: actions/checkout@v4
       - name: Build and tidy
+        shell: bash
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j4
           runner=$(command -v run-clang-tidy || compgen -c run-clang-tidy- | sort -V | tail -n 1)
           "$runner" -p build -quiet -j 4 "$PWD/src/.*\\.cpp\$" > tidy.log 2>&1 || true
+          echo "runner=$runner lines=$(wc -l < tidy.log)"
+          tail -5 tidy.log
           grep -E "(warning|error): " tidy.log | sort -u | head -200

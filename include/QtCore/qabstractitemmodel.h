@@ -63,7 +63,8 @@ public:
     /*!
         Sets the data held for the role to \a value.
     */
-    template <typename T> void setData(T &&value) noexcept(noexcept(m_data.setValue(std::forward<T>(value)))) {
+    template <typename T>
+    void setData(T &&value) noexcept(noexcept(std::declval<QVariant &>().setValue(std::forward<T>(value)))) {
         m_data.setValue(std::forward<T>(value));
     }
     /*!

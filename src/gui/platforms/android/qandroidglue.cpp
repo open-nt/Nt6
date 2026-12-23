@@ -116,7 +116,9 @@ void Glue::windowReleased() {
 }
 
 int Glue::density() const {
-    const int dpi = m_config ? AConfiguration_getDensity(m_config) : 0;
+    int dpi = m_density.load();
+    if (dpi <= 0)
+        dpi = m_config ? AConfiguration_getDensity(m_config) : 0;
     return dpi > 0 && dpi < 0xfffe ? dpi : 160;
 }
 
@@ -423,13 +425,19 @@ bool Glue::nightMode() const {
     return m_config && AConfiguration_getUiModeNight(m_config) == ACONFIGURATION_UI_MODE_NIGHT_YES;
 }
 
-// Whether the activity's resources are in night mode now (getResources().getConfiguration().uiMode), or -1 if JNI
-// fails. Called on the activity's main thread, whose JNIEnv the activity gives.
-static int resourcesNightMode(ANativeActivity *activity) {
+// The night mode (1 dark, 0 light) and density (dots per inch) of the activity's resources now, as
+// getResources().getConfiguration() has them (uiMode and densityDpi); -1 for each if JNI fails. Called on the
+// activity's main thread, whose JNIEnv the activity gives.
+struct ResourcesConfig {
+    int night = -1;
+    int density = -1;
+};
+
+static ResourcesConfig resourcesConfig(ANativeActivity *activity) {
+    ResourcesConfig result;
     JNIEnv *env = activity ? activity->env : nullptr;
     if (!env || !activity->clazz)
-        return -1;
-    int night = -1;
+        return result;
     jclass activityClass = env->GetObjectClass(activity->clazz);
     jmethodID getResources = env->GetMethodID(activityClass, "getResources", "()Landroid/content/res/Resources;");
     jobject resources = getResources ? env->CallObjectMethod(activity->clazz, getResources) : nullptr;
@@ -444,7 +452,12 @@ static int resourcesNightMode(ANativeActivity *activity) {
             if (uiMode && !env->ExceptionCheck()) {
                 constexpr jint kNightMask = 0x30; // Configuration.UI_MODE_NIGHT_MASK
                 constexpr jint kNightYes = 0x20;  // Configuration.UI_MODE_NIGHT_YES
-                night = (env->GetIntField(config, uiMode) & kNightMask) == kNightYes ? 1 : 0;
+                result.night = (env->GetIntField(config, uiMode) & kNightMask) == kNightYes ? 1 : 0;
+            }
+            jfieldID densityDpi = env->ExceptionCheck() ? nullptr : env->GetFieldID(configClass, "densityDpi", "I");
+            if (densityDpi && !env->ExceptionCheck()) {
+                const jint dpi = env->GetIntField(config, densityDpi);
+                result.density = dpi > 0 ? dpi : -1;
             }
             env->DeleteLocalRef(configClass);
             env->DeleteLocalRef(config);
@@ -454,17 +467,18 @@ static int resourcesNightMode(ANativeActivity *activity) {
     }
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
-        night = -1;
+        result = ResourcesConfig();
     }
     env->DeleteLocalRef(activityClass);
-    return night;
+    return result;
 }
 
 void Glue::configurationChanged() {
     if (m_config)
         AConfiguration_fromAssetManager(m_config, m_activity->assetManager);
-    const int night = resourcesNightMode(m_activity);
-    m_night.store(night);
+    const ResourcesConfig config = resourcesConfig(m_activity);
+    m_night.store(config.night);
+    m_density.store(config.density);
     Event e;
     e.kind = Event::ConfigChanged;
     post(e);

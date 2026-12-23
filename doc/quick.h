@@ -10,8 +10,8 @@
     \brief How to show QML user interfaces with Nt Quick: items, the scene graph, the QtQuick types and input.
 
     Nt Quick draws user interfaces written in QML. Items (QQuickItem) form a visual tree inside a
-    QQuickWindow; each item gives the scene graph the nodes that draw it, and the window renders them with
-    OpenGL ES where the platform has it (eglfs, Wayland and X11) and in software elsewhere, such as on
+    QQuickWindow; each item gives the scene graph the nodes that draw it, and the window renders them on the GPU
+    with QRhi where the platform has OpenGL (Android, eglfs, Wayland and X11) and in software elsewhere, such as on
     linuxfb or when OpenGL cannot start. The \c QtQuick module gives QML its visual types.
 
     \code
@@ -872,10 +872,29 @@
 
     \section1 Rendering
 
-    The renderer walks the node tree each frame and draws with QPainter, onto an OpenGL paint device when
-    the window has an OpenGL ES context and into the window's backing store otherwise. Set
-    \c QT_QUICK_BACKEND to \c software, or call QQuickWindow::setGraphicsApi(), to draw in software. On
-    Zephyr and on linuxfb, Nt Quick draws in software.
+    Where the platform has OpenGL (Android, eglfs, Wayland and X11), the window draws on the GPU with QRhi and its
+    OpenGLES2 backend, on OpenGL ES 3.0 or OpenGL 3.3, presenting through a QRhiSwapChain (QQuickWindow::rhi() and
+    QQuickWindow::swapChain() give them). The renderer walks the node tree each frame in paint order:
+
+    \list
+    \li Rectangles, images and geometry with the flat, vertex-color and texture materials become triangles in
+        one vertex buffer, drawn with one pipeline; nodes that follow each other with the same texture and clip
+        are one draw call.
+    \li Clips that are rectangles of the window are scissor rectangles.
+    \li What items paint with QPainter, such as \c Text, \c Rectangle with a radius, border or gradient, and
+        \c Image, is rasterized into a texture that is kept while the item does not change and is drawn with the
+        same scale and rotation: fading such an item, or moving or scrolling it by whole pixels, draws the
+        texture again without painting it. A plain \c Rectangle is a solid quad.
+    \li Painted items that do not say where they paint (shapes, canvases, effects, particles), clips that are not
+        rectangles of the window and geometry drawn as lines or points are painted with QPainter into pictures of
+        the window that are drawn between the other nodes, in their order.
+    \endlist
+
+    Elsewhere, and when OpenGL cannot start, the renderer draws with QPainter into the window's backing store. Set
+    \c QT_QUICK_BACKEND to \c software, or call QQuickWindow::setGraphicsApi() with
+    QSGRendererInterface::Software, to draw in software, as on a board with no GPU; set \c QSG_RHI_BACKEND to
+    \c opengl to draw on the GPU on another platform, such as \c offscreen. On Zephyr and on linuxfb, Nt Quick
+    draws in software.
 
     \section1 Examples
 

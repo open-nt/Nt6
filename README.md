@@ -694,12 +694,12 @@ Differences from Qt: interpreted, not compiled; no `Binding`; no JavaScript modu
 
 ### Nt Quick: QML user interfaces
 
-Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, drawn by a scene graph with OpenGL ES on Android, eglfs, Wayland and X11 and in software elsewhere (linuxfb, Zephyr, or `QT_QUICK_BACKEND=software`). Link with `Nt::Quick`; documents `import QtQuick` and `QtQuick.Window`.
+Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, drawn by a scene graph on the GPU with QRhi (OpenGL ES 3.0 or OpenGL 3.3) on Android, eglfs, Wayland and X11, and in software elsewhere (linuxfb, Zephyr, or `QT_QUICK_BACKEND=software` on a board with no GPU). On the GPU, rectangles, images and the built-in materials are batched triangles, and text and other painted items are rasterized into textures kept between frames. Link with `Nt::Quick`; documents `import QtQuick` and `QtQuick.Window`.
 
 | Class or type | Notes |
 |---|---|
 | `QQuickItem`, `QQuickPaintedItem` | the visual tree, geometry, implicit sizes, anchors, focus and key, mouse and hover events, `updatePaintNode()`, painting with QPainter |
-| `QQuickWindow`, `QQuickView` | rendering with OpenGL ES or in software, `grabWindow()`, loading a document as the root item |
+| `QQuickWindow`, `QQuickView` | rendering on the GPU with QRhi or in software, chosen at run time; `rhi()`, `swapChain()`, `grabWindow()`, loading a document as the root item |
 | `QSGNode` and its subclasses, `QSGGeometry`, the flat, vertex-color and texture materials | the scene graph that items give the renderer |
 | `Item`, `Rectangle`, `Text`, `TextInput`, `Image`, `MouseArea`, `Keys`, `KeyNavigation`, `FocusScope` | the visual types, their input and focus |
 | `Column`, `Row`, `Grid`, `Flow`, `Repeater`, `Loader`, `Window` | positioners, delegates, components loaded on demand, windows declared in QML |

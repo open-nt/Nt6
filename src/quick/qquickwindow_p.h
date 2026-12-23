@@ -10,8 +10,15 @@
 #include <memory>
 
 class QBackingStore;
-class QOpenGLContext;
+class QOffscreenSurface;
 class QPainter;
+class QRhi;
+class QRhiRenderPassDescriptor;
+class QRhiSwapChain;
+
+namespace QtQuickPrivate {
+class RhiRenderer;
+}
 
 class QQuickWindowPrivate {
 public:
@@ -26,8 +33,10 @@ public:
     QSGNode *syncItem(QQuickItem *item);
     void paintScene(QPainter *painter, const QSize &size, bool background = true);
     void renderFrame();
-    bool renderOpenGL();
+    bool ensureRhi();
+    bool renderRhi();
     void renderSoftware();
+    void releaseRhi();
     void scheduleUpdate();
 
     // Items leaving the window, or being deleted, drop out of what the window remembers about them.
@@ -51,7 +60,7 @@ public:
     void setMouseGrabber(QQuickItem *item);
     void deliverKey(QKeyEvent *event);
 
-    QSGRendererInterface::GraphicsApi activeApi() const { return glFailed ? QSGRendererInterface::Software : api; }
+    QSGRendererInterface::GraphicsApi activeApi() const { return rhiFailed ? QSGRendererInterface::Software : api; }
 
     QQuickWindow *q;
     QQuickItem *contentItem = nullptr;
@@ -66,10 +75,17 @@ public:
     std::unique_ptr<QSGRootNode> rootNode;
     std::unique_ptr<QSGRendererInterface> rendererInterface;
     std::unique_ptr<QBackingStore> backingStore;
-    std::unique_ptr<QOpenGLContext> glContext;
+    // The GPU backend, made with the first frame: deleted in the reverse order, the renderer first and the surface
+    // that the QRhi falls back on last.
+    std::unique_ptr<QOffscreenSurface> fallbackSurface;
+    std::unique_ptr<QRhi> rhi;
+    std::unique_ptr<QRhiSwapChain> swapChain;
+    std::unique_ptr<QRhiRenderPassDescriptor> swapChainPass;
+    std::unique_ptr<QtQuickPrivate::RhiRenderer> rhiRenderer;
+    bool swapChainBuilt = false;
     QSGRendererInterface::GraphicsApi api = QSGRendererInterface::Software;
     QPainter *painter = nullptr;
-    bool glFailed = false;
+    bool rhiFailed = false;
     bool updatePending = false;
     bool sceneGraphInitialized = false;
     bool persistentGraphics = true;

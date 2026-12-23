@@ -485,6 +485,18 @@ void wait(int milliseconds) {
     }
 }
 
+// Processes events until done() holds or `milliseconds` (scaled) have passed. Returns done(). For what must happen
+// soon but whose pace a busy machine sets, such as frames of an animation that has started again.
+template <typename Done> bool waitUntil(Done done, int milliseconds) {
+    QElapsedTimer clock;
+    clock.start();
+    while (!done() && clock.elapsed() < scaled(milliseconds)) {
+        QCoreApplication::processEvents();
+        QThread::msleep(4);
+    }
+    return done();
+}
+
 void testMotion() {
     auto *style = new QMaterialStyle;
     style->setColorScheme(Qt::ColorScheme::Light);
@@ -1067,8 +1079,8 @@ void testBusy() {
         wait(200);
         CHECK(paints.count == 0);
         bar->show();
-        wait(200);
-        CHECK(paints.count >= 3);
+        // Painted again once shown. Under ASan on a busy CI runner three frames once took longer than 800 ms.
+        CHECK(waitUntil([&] { return paints.count >= 3; }, 2000));
         // or has a range, when there is nothing left to move.
         bar->setRange(0, 100);
         bar->setValue(50);

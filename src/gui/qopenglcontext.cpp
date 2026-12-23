@@ -47,8 +47,12 @@ thread_local QOpenGLContext *t_current = nullptr;
 // What OpenGL made for one window or offscreen surface and one context.
 struct Target {
     GLuint fbo = 0; // a window without an EGL surface renders into this framebuffer object
-    GLuint color = 0;
+    GLuint color = 0; // its color renderbuffer; 0 when it renders into `texture`
     GLuint depthStencil = 0;
+    // For a platform that composes textures: the texture of the frame, the color of `fbo` or, when that has samples,
+    // of `resolveFbo`, into which they are resolved.
+    GLuint texture = 0;
+    GLuint resolveFbo = 0;
     QSize size;
     int samples = 0;
     egl::EGLSurface pbuffer = nullptr; // an offscreen surface where contexts need a surface to be current
@@ -91,6 +95,7 @@ struct QOpenGLContext::Data {
     std::map<QSurface *, Target> targets;
     std::vector<GLuint> deadFramebuffers;
     std::vector<GLuint> deadRenderbuffers;
+    std::vector<GLuint> deadTextures;
     bool emulatedBound = false;
     int appliedSwapInterval = INT_MIN;
     QSurface *swapIntervalSurface = nullptr;
@@ -100,8 +105,19 @@ struct QOpenGLContext::Data {
     void freeDead();
     bool bindEmulated(QWindow *window);
     void presentEmulated(QWindow *window);
+    bool presentTexture(QWindow *window);
     void deleteTarget(Target &t, bool current);
 };
+
+namespace {
+
+// The platform composes the frames of OpenGL windows as textures.
+bool platformComposesTextures() {
+    QPlatformIntegration *integration = QtPrivate::GuiAccess::integration();
+    return integration && integration->composesOpenGLTextures();
+}
+
+} // namespace
 
 void QOpenGLContext::Data::queryVersion() {
     QOpenGLFunctions *f = functions.get();
@@ -138,8 +154,11 @@ void QOpenGLContext::Data::freeDead() {
         functions->glDeleteFramebuffers(static_cast<GLsizei>(deadFramebuffers.size()), deadFramebuffers.data());
     if (!deadRenderbuffers.empty())
         functions->glDeleteRenderbuffers(static_cast<GLsizei>(deadRenderbuffers.size()), deadRenderbuffers.data());
+    if (!deadTextures.empty())
+        functions->glDeleteTextures(static_cast<GLsizei>(deadTextures.size()), deadTextures.data());
     deadFramebuffers.clear();
     deadRenderbuffers.clear();
+    deadTextures.clear();
 }
 
 void QOpenGLContext::Data::deleteTarget(Target &t, bool current) {
@@ -149,7 +168,11 @@ void QOpenGLContext::Data::deleteTarget(Target &t, bool current) {
             deadRenderbuffers.push_back(t.color);
         if (t.depthStencil)
             deadRenderbuffers.push_back(t.depthStencil);
-        t.fbo = t.color = t.depthStencil = 0;
+        if (t.texture)
+            deadTextures.push_back(t.texture);
+        if (t.resolveFbo)
+            deadFramebuffers.push_back(t.resolveFbo);
+        t.fbo = t.color = t.depthStencil = t.texture = t.resolveFbo = 0;
     }
     if (current)
         freeDead();
@@ -217,6 +240,38 @@ void QOpenGLContext::Data::presentEmulated(QWindow *window) {
         integration->presentOpenGLFrame(window, frame);
 }
 
+// Gives the platform the texture of the frame that `window` rendered, resolving its samples first. Returns whether
+// the platform showed it.
+bool QOpenGLContext::Data::presentTexture(QWindow *window) {
+    const auto it = targets.find(window);
+    if (it == targets.end() || !it->second.fbo || !it->second.texture || it->second.size.isEmpty())
+        return false;
+    const Target &t = it->second;
+    QOpenGLFunctions *f = functions.get();
+    if (t.resolveFbo) {
+        using Blit =
+            void(QOPENGLF_APIENTRYP)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+        auto blit = reinterpret_cast<Blit>( // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+            egl::display().procAddress("glBlitFramebuffer", !es()));
+        if (!blit)
+            return false;
+        f->glBindFramebuffer(GL_READ_FRAMEBUFFER, t.fbo);
+        f->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, t.resolveFbo);
+        blit(0, 0, t.size.width(), t.size.height(), 0, 0, t.size.width(), t.size.height(), GL_COLOR_BUFFER_BIT,
+             GL_NEAREST);
+    }
+    f->glFlush();
+    QPlatformIntegration *integration = QtPrivate::GuiAccess::integration();
+    const bool shown = integration && integration->presentOpenGLTexture(window, t.texture, t.size);
+    // The platform drew with a context of its own: this one is made current again, on what it was current on.
+    const egl::Display &d = egl::display();
+    egl::EGLSurface drawable = t.pbuffer;
+    d.egl->BindAPI(api);
+    d.egl->MakeCurrent(d.display, drawable, drawable, context);
+    f->glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+    return shown;
+}
+
 // Makes the framebuffer object of `window` (created or resized to the window) the target of drawing.
 bool QOpenGLContext::Data::bindEmulated(QWindow *window) {
     QOpenGLFunctions *f = functions.get();
@@ -225,11 +280,17 @@ bool QOpenGLContext::Data::bindEmulated(QWindow *window) {
     const QSize size(std::max(1, qRound(window->width() * dpr)), std::max(1, qRound(window->height() * dpr)));
     const bool multisample = !es() || versionAtLeast(format, 3, 0);
     const int samples = multisample ? std::max(0, window->requestedFormat().samples()) : 0;
-    if (!t.fbo || t.size != size || t.samples != samples) {
-        if (t.fbo)
+    const bool textures = platformComposesTextures();
+    if (!t.fbo || t.size != size || t.samples != samples || (t.texture != 0) != textures) {
+        if (t.fbo) {
             deleteTarget(t, true);
+            if (textures) // the platform must not draw the old texture, which is gone
+                if (QPlatformIntegration *integration = QtPrivate::GuiAccess::integration())
+                    integration->presentOpenGLTexture(window, 0, QSize());
+        }
         f->glGenFramebuffers(1, &t.fbo);
-        f->glGenRenderbuffers(1, &t.color);
+        if (!textures || samples > 0)
+            f->glGenRenderbuffers(1, &t.color);
         f->glGenRenderbuffers(1, &t.depthStencil);
         using Storage = void(QOPENGLF_APIENTRYP)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
         auto storageMultisample = reinterpret_cast<Storage>( // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -241,10 +302,36 @@ bool QOpenGLContext::Data::bindEmulated(QWindow *window) {
             else
                 f->glRenderbufferStorage(GL_RENDERBUFFER, internal, size.width(), size.height());
         };
-        storage(t.color, GL_RGBA8);
+        // The texture that the platform composes: the color of the frame itself, or what its samples resolve into.
+        const auto makeTexture = [&] {
+            GLuint texture = 0;
+            f->glGenTextures(1, &texture);
+            f->glBindTexture(GL_TEXTURE_2D, texture);
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            f->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, size.width(), size.height(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                            nullptr);
+            f->glBindTexture(GL_TEXTURE_2D, 0);
+            return texture;
+        };
+        if (t.color)
+            storage(t.color, GL_RGBA8);
         storage(t.depthStencil, GL_DEPTH24_STENCIL8);
+        if (textures) {
+            t.texture = makeTexture();
+            if (t.color) {
+                f->glGenFramebuffers(1, &t.resolveFbo);
+                f->glBindFramebuffer(GL_FRAMEBUFFER, t.resolveFbo);
+                f->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.texture, 0);
+            }
+        }
         f->glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
-        f->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, t.color);
+        if (t.color)
+            f->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, t.color);
+        else
+            f->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.texture, 0);
         f->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, t.depthStencil);
         f->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, t.depthStencil);
         if (f->glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
@@ -254,7 +341,7 @@ bool QOpenGLContext::Data::bindEmulated(QWindow *window) {
         t.size = size;
         t.samples = samples && storageMultisample ? samples : 0;
         GLint got = 0;
-        if (t.samples) {
+        if (t.samples && t.color) {
             f->glBindRenderbuffer(GL_RENDERBUFFER, t.color);
             f->glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &got);
             t.samples = got;
@@ -451,6 +538,9 @@ bool QOpenGLContext::create() {
     attribs.push_back(egl::NONE);
     d.egl->BindAPI(m_d->api);
     egl::EGLContext share = m_d->share ? m_d->share->m_d->context : nullptr;
+    if (!share) // a platform that composes the textures of windows draws them with its own context
+        if (QPlatformIntegration *integration = QtPrivate::GuiAccess::integration())
+            share = integration->openGLShareContext();
     m_d->context = d.egl->CreateContext(d.display, m_d->config, share, attribs.data());
     if (!m_d->context) {
         qWarning("QOpenGLContext::create(): cannot create the context (%s)", qPrintable(egl::lastError(d)));
@@ -648,9 +738,14 @@ void QOpenGLContext::swapBuffers(QSurface *surface) {
             integration->windowSurfaceSwapped(static_cast<QWindow *>(surface));
         checkQueuedEvents();
     } else if (m_d->functions) {
-        m_d->functions->glFlush();
-        if (integration && integration->showsOpenGLFrames() && surface->surfaceClass() == QSurface::Window)
-            m_d->presentEmulated(static_cast<QWindow *>(surface));
+        auto *window = surface->surfaceClass() == QSurface::Window ? static_cast<QWindow *>(surface) : nullptr;
+        const bool composed = window && integration && integration->composesOpenGLTextures() &&
+                              m_d->presentTexture(window);
+        if (!composed) {
+            m_d->functions->glFlush();
+            if (window && integration && integration->showsOpenGLFrames())
+                m_d->presentEmulated(window);
+        }
     }
 }
 
@@ -815,8 +910,12 @@ void QtPrivate::GuiAccess::surfaceAboutToBeDestroyed(QSurface *surface) {
         }
         const auto it = d.targets.find(surface);
         if (it != d.targets.end()) {
+            const bool hadTexture = it->second.texture != 0;
             d.deleteTarget(it->second, false);
             d.targets.erase(it);
+            if (hadTexture && surface->surfaceClass() == QSurface::Window)
+                if (QPlatformIntegration *integration = QtPrivate::GuiAccess::integration())
+                    integration->presentOpenGLTexture(static_cast<QWindow *>(surface), 0, QSize());
         }
         if (d.swapIntervalSurface == surface)
             d.swapIntervalSurface = nullptr;

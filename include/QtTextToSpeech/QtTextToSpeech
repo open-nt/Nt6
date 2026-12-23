@@ -1,3 +1,4 @@
 #include <QtCore/QtCore>
 #include "qvoice.h"
 #include "qtexttospeech.h"
+#include "qspeechtotext.h"

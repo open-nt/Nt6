@@ -214,7 +214,9 @@
 
     \list
     \li Widgets are painted by the raster engine. OpenGL ES works, through the EGL library of the system, in
-        QOpenGLWindow and QOpenGLWidget. Vulkan presents through \c{VK_KHR_android_surface}, loaded at run time from
+        QOpenGLWindow and QOpenGLWidget, and Qt Quick renders with it. A window that uses OpenGL draws into a texture,
+        not the native window: once one does, the platform puts the frame together on the GPU (its windows, the scrim
+        under a dialog and a dialog's rounded corners), and until then in software. Vulkan presents through \c{VK_KHR_android_surface}, loaded at run time from
         the system, so QVulkanWindow works; like an OpenGL window it draws into the whole surface. While the
         application is in the background there is no native window: QVulkanWindow releases its swapchain, device and
         surface and makes them again, but a program that uses QVulkanInstance::surfaceForWindow() in a QWindow of
@@ -242,8 +244,8 @@
         application copies.
     \li A widget that sets Qt::WA_AcceptTouchEvents and accepts QEvent::TouchBegin gets the fingers as QTouchEvent;
         otherwise the first finger is the mouse. There are no gestures (QGesture, QPinchGesture). A window is as large as the content area that the
-        activity reports, which leaves out the system bars (QScreen::availableGeometry()); an OpenGL window draws into
-        the whole surface, behind the bars.
+        activity reports, which leaves out the system bars (QScreen::availableGeometry()), an OpenGL window too; a Vulkan window
+        draws into the whole surface, behind the bars.
     \li Windows cannot be moved or resized by the user, and there are no title bars: a dialog has to say what it is
         in its content. Dialogs such as QMessageBox are windows of
         their own that cover it.

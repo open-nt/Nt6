@@ -361,10 +361,10 @@ char QDBusReader::peek() const {
 QByteArray QDBusReader::currentSignature() const {
     if (m_failed)
         return QByteArray();
-    if (m_frames.empty())
-        return m_signature.mid(m_sigPos);
-    const Frame &f = m_frames.back();
-    const int from = f.kind == 'a' || f.kind == 'e' ? f.elementSignature : m_sigPos;
+    // The signature of the one value that comes next, also at the top level of a message whose other arguments
+    // follow it.
+    const Frame *f = m_frames.empty() ? nullptr : &m_frames.back();
+    const int from = f && (f->kind == 'a' || f->kind == 'e') ? f->elementSignature : m_sigPos;
     if (peek() == 0)
         return QByteArray();
     const int to = QDBusUtil::skipType(m_signature, from);

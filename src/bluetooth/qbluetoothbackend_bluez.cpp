@@ -1,26 +1,18 @@
 // MIT License - see LICENSE
 #include <QtCore/qhash.h>
 #include <QtCore/qset.h>
-#include <QtCore/qsocketnotifier.h>
 #include <QtCore/qtimer.h>
 #include <QtDBus/qdbusargument.h>
 #include <QtDBus/qdbusconnection.h>
 #include <QtDBus/qdbusextratypes.h>
 #include <QtDBus/qdbusmessage.h>
 #include <QtDBus/qdbuspendingcall.h>
-#include <QtDBus/qdbusunixfiledescriptor.h>
-#include <QtDBus/qdbusvirtualobject.h>
 
 #include <algorithm>
-#include <cerrno>
-#include <cstdint>
-#include <cstring>
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 #include "qbluetoothbackend_p.h"
 #include "qbluetoothrelay_p.h"
+#include "qbluez_p.h"
 
 // BlueZ over D-Bus on the system bus (org.bluez): adapters are org.bluez.Adapter1, devices org.bluez.Device1
 // under their adapter, and GATT attributes GattService1, GattCharacteristic1 and GattDescriptor1 under their
@@ -109,19 +101,10 @@ QString adapterPath(const Objects &objects, bool *anyOff) {
 }
 
 QBluetoothDeviceInfo toDeviceInfo(const QVariantMap &p) {
-    const QString name = p.contains(QStringLiteral("Name")) ? p.value(QStringLiteral("Name")).toString()
-                                                            : p.value(QStringLiteral("Alias")).toString();
-    QBluetoothDeviceInfo info(QBluetoothAddress(p.value(QStringLiteral("Address")).toString()), name,
-                              p.value(QStringLiteral("Class")).toUInt());
-    info.setCoreConfigurations(QBluetoothDeviceInfo::LowEnergyCoreConfiguration);
-    if (p.contains(QStringLiteral("RSSI")))
-        info.setRssi(qint16(p.value(QStringLiteral("RSSI")).toInt()));
-    QList<QBluetoothUuid> uuids;
-    for (const QString &u : toStrings(p.value(QStringLiteral("UUIDs"))))
-        uuids.append(QBluetoothUuid(u));
-    info.setServiceUuids(uuids);
-    info.setCached(!p.contains(QStringLiteral("RSSI")));
-    return info;
+    QVariantMap properties;
+    for (auto it = p.constBegin(); it != p.constEnd(); ++it)
+        properties.insert(it.key(), NtBluez::normalize(it.value()));
+    return NtBluez::deviceInfo(properties);
 }
 
 QLowEnergyCharacteristic::PropertyTypes toProperties(const QStringList &flags) {
@@ -173,8 +156,9 @@ public:
     }
     ~BluezScan() override { stop(); }
 
-    void start(int timeoutMs) override {
+    void start(int timeoutMs, QBluetoothDeviceDiscoveryAgent::DiscoveryMethods methods) override {
         m_timeout = timeoutMs;
+        m_methods = methods;
         callAsync(&m_context,
                   QDBusMessage::createMethodCall(kBluez, QStringLiteral("/"), kObjectManager,
                                                  QStringLiteral("GetManagedObjects")),
@@ -183,9 +167,11 @@ public:
 
     void stop() override {
         m_timer.stop();
-        if (!m_discovering)
+        // A StartDiscovery still on its way is stopped too: BlueZ takes the calls of a connection in order.
+        if (!m_discovering && !m_starting)
             return;
         m_discovering = false;
+        m_starting = false;
         unwatch();
         bus().send(method(m_adapter, kAdapter, QStringLiteral("StopDiscovery")));
     }
@@ -222,16 +208,22 @@ private:
         watch();
         QDBusMessage filter = method(m_adapter, kAdapter, QStringLiteral("SetDiscoveryFilter"));
         QVariantMap options;
-        options.insert(QStringLiteral("Transport"), QStringLiteral("le"));
+        const bool classic = m_methods & QBluetoothDeviceDiscoveryAgent::ClassicMethod;
+        const bool lowEnergy = m_methods & QBluetoothDeviceDiscoveryAgent::LowEnergyMethod;
+        options.insert(QStringLiteral("Transport"), classic && lowEnergy ? QStringLiteral("auto")
+                                                    : classic            ? QStringLiteral("bredr")
+                                                                         : QStringLiteral("le"));
         filter << options;
         callAsync(&m_context, filter, [this](const QDBusMessage &) {
             // A BlueZ too old for filters scans for everything: carry on either way.
+            m_starting = true;
             callAsync(&m_context, method(m_adapter, kAdapter, QStringLiteral("StartDiscovery")),
                       [this](const QDBusMessage &started) { gotStarted(started); });
         });
     }
 
     void gotStarted(const QDBusMessage &reply) {
+        m_starting = false;
         if (failed(reply) && reply.errorName() != QLatin1StringView("org.bluez.Error.InProgress")) {
             unwatch();
             if (denied(reply))
@@ -301,6 +293,8 @@ private:
     QHash<QString, QVariantMap> m_devices;
     QString m_adapter;
     int m_timeout = 0;
+    QBluetoothDeviceDiscoveryAgent::DiscoveryMethods m_methods;
+    bool m_starting = false; // StartDiscovery is on its way
     bool m_discovering = false;
 };
 
@@ -582,404 +576,7 @@ private:
     bool m_watching = false;
 };
 
-// ---- RFCOMM sockets ---------------------------------------------------------------------------------
-
-// From the Linux kernel's Bluetooth socket ABI (include/net/bluetooth/bluetooth.h and rfcomm.h); no libbluetooth.
-constexpr int kAfBluetooth = 31; // AF_BLUETOOTH
-constexpr int kBtProtoRfcomm = 3;
-
-struct BdAddr {
-    std::uint8_t b[6]; // least significant byte first
-} __attribute__((packed));
-
-struct SockAddrRc {
-    sa_family_t family;
-    BdAddr address;
-    std::uint8_t channel;
-};
-
-QBluetoothSocket::SocketError errorFor(int error) {
-    switch (error) {
-    case EHOSTDOWN:
-    case EHOSTUNREACH:
-    case ETIMEDOUT:
-        return QBluetoothSocket::SocketError::HostNotFoundError;
-    case ECONNREFUSED:
-        return QBluetoothSocket::SocketError::ServiceNotFoundError;
-    case EAFNOSUPPORT:
-    case EPROTONOSUPPORT:
-        return QBluetoothSocket::SocketError::UnsupportedProtocolError;
-    case EACCES:
-    case EPERM:
-        return QBluetoothSocket::SocketError::MissingPermissionsError;
-    default:
-        return QBluetoothSocket::SocketError::NetworkError;
-    }
-}
-
-QString textFor(int error) {
-    switch (error) {
-    case EHOSTDOWN:
-    case EHOSTUNREACH:
-    case ETIMEDOUT:
-        return QObject::tr("The device did not answer: is it on and in range, and is Bluetooth on?");
-    case ECONNREFUSED:
-        return QObject::tr("The device refused the connection on this channel.");
-    case ENODEV:
-    case ENETDOWN:
-    case EADDRNOTAVAIL:
-        return QObject::tr("Bluetooth is off, or there is no Bluetooth adapter.");
-    case EAFNOSUPPORT:
-    case EPROTONOSUPPORT:
-        return QObject::tr("This system has no Bluetooth RFCOMM sockets.");
-    default:
-        return QString::fromLocal8Bit(std::strerror(error));
-    }
-}
-
-class BluezSocket;
-
-// The Profile1 object that BlueZ hands the connected socket to.
-class ProfileObject final : public QDBusVirtualObject {
-public:
-    explicit ProfileObject(BluezSocket *socket) : m_socket(socket) {}
-    QString introspect(const QString &) const override {
-        return QStringLiteral("<interface name=\"org.bluez.Profile1\">"
-                              "<method name=\"Release\"/>"
-                              "<method name=\"NewConnection\"><arg type=\"o\" direction=\"in\"/>"
-                              "<arg type=\"h\" direction=\"in\"/><arg type=\"a{sv}\" direction=\"in\"/></method>"
-                              "<method name=\"RequestDisconnection\"><arg type=\"o\" direction=\"in\"/></method>"
-                              "</interface>");
-    }
-    bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override;
-
-private:
-    BluezSocket *m_socket;
-};
-
-class BluezSocket final : public SocketBackend {
-public:
-    explicit BluezSocket(Listener *listener) : SocketBackend(listener) {
-        m_timer.setSingleShot(true);
-        QObject::connect(&m_timer, &QTimer::timeout, &m_context,
-                         [this] { fail(QBluetoothSocket::SocketError::HostNotFoundError, textFor(ETIMEDOUT)); });
-    }
-    ~BluezSocket() override { close(); }
-
-    void connectToPort(const QBluetoothAddress &address, quint16 channel) override {
-        m_channel = channel;
-        SockAddrRc addr{};
-        addr.family = kAfBluetooth;
-        addr.channel = std::uint8_t(channel);
-        const quint64 value = address.toUInt64();
-        for (int i = 0; i < 6; ++i)
-            addr.address.b[i] = std::uint8_t((value >> (8 * i)) & 0xff);
-        m_fd = ::socket(kAfBluetooth, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, kBtProtoRfcomm);
-        if (m_fd < 0) {
-            failLater(errno);
-            return;
-        }
-        if (::connect(m_fd, reinterpret_cast<const sockaddr *>(&addr), sizeof addr) == 0) {
-            QTimer::singleShot(0, &m_context, [this] { opened(); });
-            return;
-        }
-        if (errno != EINPROGRESS) {
-            failLater(errno);
-            return;
-        }
-        // Writable means the connection finished, one way or the other: SO_ERROR says which.
-        m_write = std::make_unique<QSocketNotifier>(m_fd, QSocketNotifier::Write);
-        QObject::connect(m_write.get(), &QSocketNotifier::activated, &m_context, [this] {
-            if (m_open) {
-                flush();
-                return;
-            }
-            int error = 0;
-            socklen_t length = sizeof error;
-            if (::getsockopt(m_fd, SOL_SOCKET, SO_ERROR, &error, &length) < 0)
-                error = errno;
-            if (error != 0)
-                fail(errorFor(error), textFor(error));
-            else
-                opened();
-        });
-        m_timer.start(20000);
-    }
-
-    void connectToUuid(const QBluetoothAddress &address, const QBluetoothUuid &uuid) override {
-        static int next = 0;
-        m_uuid = uuid.toString(QUuid::WithoutBraces).toLower();
-        m_profilePath = QStringLiteral("/org/nt/bluetooth/rfcomm%1_%2").arg(::getpid()).arg(++next);
-        m_profile = std::make_unique<ProfileObject>(this);
-        if (!bus().registerVirtualObject(m_profilePath, m_profile.get())) {
-            m_profile.reset();
-            QTimer::singleShot(0, &m_context, [this] {
-                fail(QBluetoothSocket::SocketError::UnsupportedProtocolError,
-                     QObject::tr("The system bus cannot be used for Bluetooth."));
-            });
-            return;
-        }
-        m_timer.start(45000);
-        callAsync(&m_context,
-                  QDBusMessage::createMethodCall(kBluez, QStringLiteral("/"), kObjectManager,
-                                                 QStringLiteral("GetManagedObjects")),
-                  [this, address](const QDBusMessage &reply) { gotObjects(reply, address); });
-    }
-
-    void write(const QByteArray &data) override {
-        if (!m_open)
-            return;
-        m_pending.append(data);
-        flush();
-    }
-    qint64 bytesToWrite() const override { return m_pending.size(); }
-
-    void close() override {
-        m_timer.stop();
-        m_read.reset();
-        m_write.reset();
-        m_pending.clear();
-        m_open = false;
-        if (m_fd >= 0) {
-            ::close(m_fd);
-            m_fd = -1;
-        }
-        if (m_registered) {
-            m_registered = false;
-            QDBusMessage unregister = QDBusMessage::createMethodCall(kBluez, QStringLiteral("/org/bluez"),
-                                                                     QStringLiteral("org.bluez.ProfileManager1"),
-                                                                     QStringLiteral("UnregisterProfile"));
-            unregister << QVariant::fromValue(QDBusObjectPath(m_profilePath));
-            bus().send(unregister);
-        }
-        if (m_profile) {
-            bus().unregisterObject(m_profilePath);
-            m_profile.reset();
-        }
-        m_closed = true;
-    }
-
-    // From Profile1.NewConnection: BlueZ connected and found the channel.
-    void newConnection(int fd) {
-        if (m_closed || m_open || m_fd >= 0) {
-            return;
-        }
-        m_fd = ::fcntl(fd, F_DUPFD_CLOEXEC, 3);
-        if (m_fd < 0) {
-            fail(QBluetoothSocket::SocketError::NetworkError, textFor(errno));
-            return;
-        }
-        ::fcntl(m_fd, F_SETFL, ::fcntl(m_fd, F_GETFL) | O_NONBLOCK);
-        QTimer::singleShot(0, &m_context, [this] { opened(); });
-    }
-    void requestDisconnection() {
-        if (m_open)
-            QTimer::singleShot(0, &m_context, [this] { remoteClosed(); });
-    }
-
-private:
-    void gotObjects(const QDBusMessage &reply, const QBluetoothAddress &address) {
-        if (failed(reply)) {
-            fail(QBluetoothSocket::SocketError::UnsupportedProtocolError,
-                 noBluez(reply) ? QObject::tr("The Bluetooth service (BlueZ) is not running.") : errorText(reply));
-            return;
-        }
-        const Objects objects = toObjects(reply);
-        bool anyOff = false;
-        const QString adapter = adapterPath(objects, &anyOff);
-        if (adapter.isEmpty()) {
-            fail(QBluetoothSocket::SocketError::NetworkError,
-                 anyOff ? QObject::tr("Bluetooth is off.") : QObject::tr("There is no Bluetooth adapter."));
-            return;
-        }
-        for (auto it = objects.constBegin(); it != objects.constEnd(); ++it) {
-            const auto device = it.value().constFind(kDevice);
-            if (device != it.value().constEnd() && it.key().path().startsWith(adapter + QLatin1Char('/')) &&
-                QBluetoothAddress(device->value(QStringLiteral("Address")).toString()) == address) {
-                m_devicePath = it.key().path();
-                break;
-            }
-        }
-        if (m_devicePath.isEmpty()) {
-            fail(QBluetoothSocket::SocketError::HostNotFoundError,
-                 QObject::tr("The device is not known to this computer: pair it first."));
-            return;
-        }
-        QDBusMessage registration = QDBusMessage::createMethodCall(kBluez, QStringLiteral("/org/bluez"),
-                                                                   QStringLiteral("org.bluez.ProfileManager1"),
-                                                                   QStringLiteral("RegisterProfile"));
-        QVariantMap options;
-        options.insert(QStringLiteral("Role"), QStringLiteral("client"));
-        options.insert(QStringLiteral("AutoConnect"), false);
-        registration << QVariant::fromValue(QDBusObjectPath(m_profilePath)) << m_uuid << options;
-        callAsync(&m_context, registration, [this](const QDBusMessage &registered) {
-            if (failed(registered)) {
-                fail(denied(registered) ? QBluetoothSocket::SocketError::MissingPermissionsError
-                                        : QBluetoothSocket::SocketError::UnknownSocketError,
-                     errorText(registered));
-                return;
-            }
-            m_registered = true;
-            QDBusMessage connect = method(m_devicePath, kDevice, QStringLiteral("ConnectProfile"));
-            connect << m_uuid;
-            callAsync(
-                &m_context, connect,
-                [this](const QDBusMessage &done) {
-                    if (!failed(done) || m_open || m_fd >= 0)
-                        return; // NewConnection brings the socket
-                    fail(connectError(done), errorText(done));
-                },
-                40000);
-        });
-    }
-
-    static QBluetoothSocket::SocketError connectError(const QDBusMessage &reply) {
-        const QString name = reply.errorName();
-        const QString text = reply.errorMessage().toLower();
-        if (name == QLatin1StringView("org.bluez.Error.NotAvailable") ||
-            name == QLatin1StringView("org.bluez.Error.DoesNotExist") ||
-            text.contains(QLatin1StringView("unavailable")) || text.contains(QLatin1StringView("not found")))
-            return QBluetoothSocket::SocketError::ServiceNotFoundError;
-        if (text.contains(QLatin1StringView("host is down")) || text.contains(QLatin1StringView("timeout")) ||
-            text.contains(QLatin1StringView("page")))
-            return QBluetoothSocket::SocketError::HostNotFoundError;
-        if (denied(reply))
-            return QBluetoothSocket::SocketError::MissingPermissionsError;
-        return QBluetoothSocket::SocketError::NetworkError;
-    }
-
-    void opened() {
-        if (m_closed || m_fd < 0)
-            return;
-        m_timer.stop();
-        m_open = true;
-        if (m_write)
-            m_write->setEnabled(false);
-        else {
-            m_write = std::make_unique<QSocketNotifier>(m_fd, QSocketNotifier::Write);
-            m_write->setEnabled(false);
-            QObject::connect(m_write.get(), &QSocketNotifier::activated, &m_context, [this] { flush(); });
-        }
-        m_read = std::make_unique<QSocketNotifier>(m_fd, QSocketNotifier::Read);
-        QObject::connect(m_read.get(), &QSocketNotifier::activated, &m_context, [this] { readable(); });
-        listener()->socketConnected(m_channel);
-    }
-
-    void readable() {
-        QByteArray data;
-        char buffer[1024];
-        for (;;) {
-            const ssize_t n = ::read(m_fd, buffer, sizeof buffer);
-            if (n > 0) {
-                data.append(buffer, qsizetype(n));
-                continue;
-            }
-            const int error = errno;
-            if (n < 0 && error == EINTR)
-                continue;
-            if (!data.isEmpty())
-                listener()->socketData(data);
-            if (m_closed)
-                return;
-            if (n == 0) {
-                remoteClosed();
-                return;
-            }
-            if (error == EAGAIN || error == EWOULDBLOCK)
-                return;
-            if (error == ECONNRESET || error == ENOTCONN)
-                remoteClosed();
-            else
-                fail(errorFor(error), textFor(error));
-            return;
-        }
-    }
-
-    void flush() {
-        qint64 written = 0;
-        while (!m_pending.isEmpty()) {
-            const ssize_t n = ::write(m_fd, m_pending.constData(), size_t(m_pending.size()));
-            if (n > 0) {
-                m_pending.remove(0, qsizetype(n));
-                written += n;
-                continue;
-            }
-            if (n < 0 && errno == EINTR)
-                continue;
-            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                m_write->setEnabled(true);
-                break;
-            }
-            const int error = errno;
-            if (written > 0)
-                listener()->socketWritten(written);
-            fail(errorFor(error), textFor(error));
-            return;
-        }
-        if (m_pending.isEmpty() && m_write)
-            m_write->setEnabled(false);
-        if (written > 0)
-            listener()->socketWritten(written);
-    }
-
-    void remoteClosed() {
-        close();
-        listener()->socketClosed();
-    }
-
-    void fail(QBluetoothSocket::SocketError error, const QString &text) {
-        if (m_closed)
-            return;
-        close();
-        listener()->socketFailed(error, text);
-    }
-
-    void failLater(int error) {
-        QTimer::singleShot(0, &m_context, [this, error] { fail(errorFor(error), textFor(error)); });
-    }
-
-    QObject m_context;
-    QTimer m_timer;
-    std::unique_ptr<QSocketNotifier> m_read;
-    std::unique_ptr<QSocketNotifier> m_write;
-    std::unique_ptr<ProfileObject> m_profile;
-    QByteArray m_pending;
-    QString m_uuid;
-    QString m_profilePath;
-    QString m_devicePath;
-    int m_fd = -1;
-    quint16 m_channel = 0;
-    bool m_open = false;
-    bool m_closed = false;
-    bool m_registered = false;
-};
-
-bool ProfileObject::handleMessage(const QDBusMessage &message, const QDBusConnection &connection) {
-    const QString member = message.member();
-    if (member == QLatin1StringView("NewConnection")) {
-        const QDBusUnixFileDescriptor fd = message.arguments().value(1).value<QDBusUnixFileDescriptor>();
-        connection.send(message.createReply());
-        if (fd.isValid())
-            m_socket->newConnection(fd.fileDescriptor());
-        return true;
-    }
-    if (member == QLatin1StringView("RequestDisconnection")) {
-        connection.send(message.createReply());
-        m_socket->requestDisconnection();
-        return true;
-    }
-    if (member == QLatin1StringView("Release")) {
-        connection.send(message.createReply());
-        return true;
-    }
-    return false;
-}
-
 } // namespace
-
-std::unique_ptr<SocketBackend> createSocketBackend(SocketBackend::Listener *listener) {
-    return std::make_unique<BluezSocket>(listener);
-}
 
 std::unique_ptr<ScanBackend> createScanBackend(ScanBackend::Listener *listener) {
     return std::make_unique<BluezScan>(listener);
@@ -991,7 +588,7 @@ std::unique_ptr<CentralBackend> createCentralBackend(const QBluetoothDeviceInfo 
 }
 
 QBluetoothDeviceDiscoveryAgent::DiscoveryMethods supportedDiscoveryMethods() {
-    return QBluetoothDeviceDiscoveryAgent::LowEnergyMethod;
+    return QBluetoothDeviceDiscoveryAgent::LowEnergyMethod | QBluetoothDeviceDiscoveryAgent::ClassicMethod;
 }
 
 } // namespace QtBluetoothPrivate

@@ -2,12 +2,15 @@
 #pragma once
 
 #include <QtBluetooth/qlowenergyservice.h>
+#include <QtBluetooth/qlowenergyservicedata.h>
 #include <QtCore/qpointer.h>
 
 #include "qbluetoothbackend_p.h"
 
-// One remote GATT service, shared by its QLowEnergyService and the characteristic and descriptor handles. The
-// controller keeps weak references to route backend events by attribute id, and clears backend when it closes.
+// One GATT service, shared by its QLowEnergyService and the characteristic and descriptor handles. A remote service
+// (the central role) talks to backend; the controller keeps weak references to route backend events by attribute id,
+// and clears backend when it closes. A local service (the peripheral role, state LocalService) tells peripheral of
+// the values the application sets; the controller keeps it alive and routes what centrals write.
 class QLowEnergyServicePrivate {
 public:
     QtBluetoothPrivate::GattService data;
@@ -15,6 +18,8 @@ public:
     QLowEnergyService::ServiceError error = QLowEnergyService::NoError;
     QPointer<QLowEnergyService> q;
     QtBluetoothPrivate::CentralBackend *backend = nullptr;
+    QtBluetoothPrivate::PeripheralBackend *peripheral = nullptr;
+    QList<QBluetoothUuid> includedUuids; // a local service's
     // Writes without response that are pending, by characteristic id: they report failures only.
     QList<QString> quietWrites;
 
@@ -61,6 +66,57 @@ public:
             c.descriptors.append({QBluetoothUuid(QBluetoothUuid::DescriptorType::ClientCharacteristicConfiguration),
                                   QLowEnergyCharacteristic::CCCDDisable, c.id + cccdSuffix()});
         }
+    }
+
+    bool isLocal() const { return state == QLowEnergyService::LocalService; }
+    bool hasDetails() const { return isLocal() || state == QLowEnergyService::RemoteServiceDiscovered; }
+
+    // A local service from the data given to QLowEnergyController::addService(), with ids below \a id. A
+    // characteristic that notifies or indicates gets a client configuration descriptor if it has none.
+    static QtBluetoothPrivate::GattService fromData(const QLowEnergyServiceData &service, const QString &id) {
+        QtBluetoothPrivate::GattService g;
+        g.uuid = service.uuid();
+        g.id = id;
+        g.primary = service.type() == QLowEnergyServiceData::ServiceTypePrimary;
+        const QBluetoothUuid cccd(QBluetoothUuid::DescriptorType::ClientCharacteristicConfiguration);
+        const QList<QLowEnergyCharacteristicData> characteristics = service.characteristics();
+        for (qsizetype i = 0; i < characteristics.size(); ++i) {
+            const QLowEnergyCharacteristicData &cd = characteristics.at(i);
+            QtBluetoothPrivate::GattCharacteristic c;
+            c.uuid = cd.uuid();
+            c.properties = cd.properties();
+            c.value = cd.value();
+            c.id = id + QStringLiteral("/c%1").arg(i);
+            c.readConstraints = cd.readConstraints();
+            c.writeConstraints = cd.writeConstraints();
+            c.minimumLength = cd.minimumValueLength();
+            c.maximumLength = cd.maximumValueLength();
+            bool hasCccd = false;
+            const QList<QLowEnergyDescriptorData> descriptors = cd.descriptors();
+            for (qsizetype j = 0; j < descriptors.size(); ++j) {
+                const QLowEnergyDescriptorData &dd = descriptors.at(j);
+                QtBluetoothPrivate::GattDescriptor d;
+                d.uuid = dd.uuid();
+                d.value = dd.value();
+                d.id = c.id + QStringLiteral("/d%1").arg(j);
+                d.readable = dd.isReadable();
+                d.writable = dd.isWritable();
+                d.readConstraints = dd.readConstraints();
+                d.writeConstraints = dd.writeConstraints();
+                hasCccd = hasCccd || d.uuid == cccd;
+                c.descriptors.append(d);
+            }
+            if (!hasCccd && (c.properties & (QLowEnergyCharacteristic::Notify | QLowEnergyCharacteristic::Indicate))) {
+                QtBluetoothPrivate::GattDescriptor d;
+                d.uuid = cccd;
+                d.value = QLowEnergyCharacteristic::CCCDDisable;
+                d.id = c.id + cccdSuffix();
+                d.writable = true;
+                c.descriptors.append(d);
+            }
+            g.characteristics.append(c);
+        }
+        return g;
     }
 
     // Handles, made here because their constructors are private to the friends of the public classes.

@@ -27,7 +27,7 @@
 
 - **MIT, all the way down.** The libraries and the tools (`ntmoc`, `ntrcc`, `ntuic`, `ntprotobufgen`, `ntgrpcgen`, `ntrepc`, `ndoc`, `ntgltfview`, `ntdesigner`, `ntlinguist` and the Linguist tools) are MIT licensed, so you can link Nt statically into any program, open or closed. The exceptions are optional icon libraries that keep the licenses of their icons, each a package of its own that nothing else in Nt uses: [Nt Material Symbols](#material-symbols-not-mit) (Apache 2.0), Nt Brand Icons (CC0; the logos are trademarks of their owners), Nt Font Awesome (SIL OFL 1.1 and CC BY 4.0) and Nt Icon Packs (ISC, Apache 2.0, MIT and CC BY 4.0). Nt Flags draws flags that are in the public domain (Oman's is under the Open Government Licence - Oman), and about 240 Nt Icons follow Lucide's strokes (ISC); see `third_party/` and `assets/icons/NOTICE.md`.
 - **Source compatible.** `#include <QTimer>`, `Q_OBJECT`, `signals:`, `connect()` and the `Qt6::` CMake targets work as they do in Qt.
-- **Built module by module.** More than 50 modules, among them `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt Bluetooth` (Low Energy and RFCOMM sockets), `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt PDF`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Quick`, `Nt Quick 3D`, `Nt Multimedia` (audio and cameras, in C++ and QML), `Nt Positioning`, `Nt Location` (geocoding, routing and maps, in C++ and QML), `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt GRPC`, `Nt Remote Objects`, `Nt State Machine`, `Nt SCXML`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt ZeroConf` (DNS-SD), `Nt Installer`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test`; [Status](#status) lists what each one has and what is missing.
+- **Built module by module.** More than 50 modules, among them `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt Bluetooth` (classic and Low Energy), `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt PDF`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Quick`, `Nt Quick 3D`, `Nt Multimedia` (audio and cameras, in C++ and QML), `Nt Positioning`, `Nt Location` (geocoding, routing and maps, in C++ and QML), `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt GRPC`, `Nt Remote Objects`, `Nt State Machine`, `Nt SCXML`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt ZeroConf` (DNS-SD), `Nt Installer`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test`; [Status](#status) lists what each one has and what is missing.
 - **Checked on every commit.** Tests run under AddressSanitizer, UBSan and ThreadSanitizer, and release packages carry SLSA level 3 provenance.
 
 Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android), [Windows](#windows), [macOS](#macos), the web ([WebAssembly](https://open-nt.github.io/Nt6/nt-wasm.html), Core and GUI) and [Zephyr](#zephyr-embedded-headless), headless or on a board's display, are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
@@ -236,19 +236,22 @@ Differences from Qt: only `unix:` addresses (no `tcp:`, `nonce-tcp:` or `autolau
 
 ### Nt Bluetooth: implemented
 
-Nt Bluetooth is the Bluetooth Low Energy part of Qt Bluetooth, in the central role, with RFCOMM client sockets for Bluetooth Classic. On Linux it talks to BlueZ over Nt D-Bus (no libbluetooth); on Android it uses `android.bluetooth` through `NtActivity`.
+Nt Bluetooth has the API of Qt Bluetooth. On Linux it talks to BlueZ over Nt D-Bus and opens the kernel's Bluetooth sockets itself (no libbluetooth), with Bluetooth Classic and Low Energy in both roles; on Android it uses `android.bluetooth` through `NtActivity`, for Low Energy in the central role.
 
 | Class | Notes |
 |---|---|
-| `QBluetoothDeviceDiscoveryAgent` | Low Energy scans with a timeout, `deviceDiscovered` and `deviceUpdated` (signal strength), errors for Bluetooth off, no adapter and missing permissions; never turns Bluetooth on |
-| `QLowEnergyController` | `createCentral`, connect and disconnect, service discovery, the ATT MTU, errors for unknown devices, pairing and lost connections |
-| `QLowEnergyService`, `QLowEnergyCharacteristic`, `QLowEnergyDescriptor` | detail discovery, reads, writes with and without response, notifications and indications through the client configuration descriptor, descriptor reads and writes |
-| `QBluetoothSocket`, `QBluetoothServiceInfo` | RFCOMM client connections to a paired device, by service UUID (BlueZ's profile manager on Linux, the service record on Android) or by channel; errors for unknown devices and services, Bluetooth off, missing permissions and closed connections |
-| `QBluetoothDeviceInfo`, `QBluetoothAddress`, `QBluetoothUuid` | device details, addresses, 16-, 32- and 128-bit UUIDs with the standard names of common services, characteristics and descriptors |
+| `QBluetoothDeviceDiscoveryAgent` | Low Energy scans with a timeout, Bluetooth Classic scans on Linux, `deviceDiscovered` and `deviceUpdated` (signal strength), errors for Bluetooth off, no adapter and missing permissions; never turns Bluetooth on |
+| `QLowEnergyController` | `createCentral`, connect and disconnect, service discovery, the ATT MTU, errors for unknown devices, pairing and lost connections; on Linux also `createPeripheral`, `addService`, `startAdvertising` and `stopAdvertising` (a GATT application and an advertisement registered with BlueZ) |
+| `QLowEnergyService`, `QLowEnergyCharacteristic`, `QLowEnergyDescriptor` | detail discovery, reads, writes with and without response, notifications and indications through the client configuration descriptor, descriptor reads and writes; local services in the peripheral role |
+| `QLowEnergyServiceData`, `QLowEnergyCharacteristicData`, `QLowEnergyDescriptorData`, `QLowEnergyAdvertisingData`, `QLowEnergyAdvertisingParameters`, `QLowEnergyConnectionParameters` | the descriptions of local services and advertisements |
+| `QBluetoothSocket`, `QBluetoothServer` (Linux) | RFCOMM and L2CAP sockets on the kernel's `AF_BLUETOOTH` sockets, connecting by channel or by service UUID (through Nt's own SDP client), servers that register their service with BlueZ |
+| `QBluetoothServiceDiscoveryAgent`, `QBluetoothServiceInfo` (Linux) | the services of nearby devices, read from their SDP records; records registered with BlueZ |
+| `QBluetoothLocalDevice`, `QBluetoothHostInfo` (Linux) | the adapters, power, discoverability, pairing and connected devices |
+| `QBluetoothDeviceInfo`, `QBluetoothAddress`, `QBluetoothUuid` | device details (class of device, manufacturer and service data), addresses, 16-, 32- and 128-bit UUIDs with the standard names of services, characteristics, descriptors and protocols |
 
 Guide: [Using Nt Bluetooth](https://open-nt.github.io/Nt6/nt-bluetooth.html).
 
-Differences from Qt: Bluetooth Classic only as RFCOMM client sockets (no Classic discovery, L2CAP, `QBluetoothServer`, `QBluetoothServiceDiscoveryAgent` or `QBluetoothLocalDevice`), no peripheral role; values are not read during service discovery; on Linux Nt adds the client configuration descriptor that BlueZ keeps to itself.
+Differences from Qt: Bluetooth Classic, `QBluetoothLocalDevice` and the peripheral role are on Linux only; values are not read during service discovery; on Linux Nt adds the client configuration descriptor that BlueZ keeps to itself; BlueZ has no connection update and advertising takes no raw data.
 
 ### Nt HTTP Server: implemented
 
@@ -695,17 +698,19 @@ Differences from Qt: interpreted, not compiled; no `Binding`; no JavaScript modu
 
 ### Nt Quick: QML user interfaces
 
-Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, drawn by a scene graph with OpenGL ES on Android, eglfs, Wayland and X11 and in software elsewhere (linuxfb, Zephyr, or `QT_QUICK_BACKEND=software`). Link with `Nt::Quick`; documents `import QtQuick` and `QtQuick.Window`.
+Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, drawn by a scene graph on the GPU with QRhi (OpenGL ES 3.0 or OpenGL 3.3) on Android, eglfs, Wayland and X11, and in software elsewhere (linuxfb, Zephyr, or `QT_QUICK_BACKEND=software` on a board with no GPU). On the GPU, rectangles, images and the built-in materials are batched triangles, and text and other painted items are rasterized into textures kept between frames. Link with `Nt::Quick`; documents `import QtQuick` and `QtQuick.Window`.
 
 | Class or type | Notes |
 |---|---|
 | `QQuickItem`, `QQuickPaintedItem` | the visual tree, geometry, implicit sizes, anchors, focus and key, mouse and hover events, `updatePaintNode()`, painting with QPainter |
-| `QQuickWindow`, `QQuickView` | rendering with OpenGL ES or in software, `grabWindow()`, loading a document as the root item |
+| `QQuickWindow`, `QQuickView` | rendering on the GPU with QRhi or in software, chosen at run time; `rhi()`, `swapChain()`, `grabWindow()`, loading a document as the root item |
 | `QSGNode` and its subclasses, `QSGGeometry`, the flat, vertex-color and texture materials | the scene graph that items give the renderer |
 | `Item`, `Rectangle`, `Text`, `TextInput`, `Image`, `MouseArea`, `Keys`, `KeyNavigation`, `FocusScope` | the visual types, their input and focus |
+| `BorderImage`, `AnimatedImage`, `Flipable`, `Shortcut`, `Rotation`, `Scale`, `Translate` | nine-patch images with stretched, repeated or rounded tiles; animated GIF and WebP; an item with a front and a back that shows the side its transform faces; key shortcuts for a window or the application; `Item.transform` |
 | `Column`, `Row`, `Grid`, `Flow`, `Repeater`, `Loader`, `Window` | positioners, delegates, components loaded on demand, windows declared in QML |
 | `State`, `Transition`, `PropertyChanges`, the animations, `Behavior` | states, transitions and animations, also as value sources (`NumberAnimation on x`) |
-| `Flickable`, `ListView`, `GridView`, `ListModel`, `ListElement` | dragging, flicking and the wheel with bounds that overshoot and come back; views that make delegates only for the entries in view, with a current item, a highlight, a header and footer, keys and `positionViewAtIndex()`; list models written in QML or filled from scripts |
+| `Flickable`, `ListView`, `GridView`, `PathView`, `ListModel`, `ListElement` | dragging, flicking and the wheel with bounds that overshoot and come back; views that make delegates only for the entries in view, with a current item, a highlight, a header and footer, keys and `positionViewAtIndex()`; a path view with `PathAttribute` values, highlight ranges and snapping; list models written in QML or filled from scripts |
+| `TableView`, `TreeView` | the cells of a table model made only for the part in view, with row and column spacing, size providers that can hide rows and columns, `setColumnWidth()`, `syncView`, `positionViewAtCell()`, selection and a current cell from the mouse and the keys through an `ItemSelectionModel`, resizing by dragging, editing with `TableView.editDelegate`; a tree model shown as rows that expand and collapse, from the program, the keys and a double click, with `expandRecursively()`, `expandToIndex()`, `depth()` and `rootIndex` |
 | `ObjectModel`, `DelegateModel`, `Instantiator`, `ItemSelectionModel` (also `import QtQml.Models`, `Qt6::QmlModels`) | items that a view or a `Repeater` shows as they are, with `ObjectModel.index`; a model and its delegate as one object, with `rootIndex` to show the children of an item of a tree; objects made from a delegate for each entry of a model, without a visual parent; the selection and current item of a model |
 
 `import QtQuick.Layouts` gives `RowLayout`, `ColumnLayout`, `GridLayout` and `StackLayout`, with the `Layout` attached properties: minimum, preferred and maximum sizes, `fillWidth` and `fillHeight`, `alignment`, margins, stretch factors, and the cell, row and column spans of a grid. They are part of `Nt::Quick` (also `Qt6::QuickLayouts`).
@@ -722,6 +727,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 | `Menu`, `MenuItem`, `MenuSeparator`, `MenuBar`, `MenuBarItem`, `Action`, `ActionGroup` | menus of items, actions and cascading sub-menus with keys, `popup()` at a point; a window's menu bar; actions shared by buttons and menus, exclusive groups |
 | `ScrollBar`, `ScrollIndicator`, `ScrollView` | bars attached to any `Flickable` (`ScrollBar.vertical`) that follow it and drag it; a pane that scrolls its content, or the `ListView` inside it |
 | `ItemDelegate`, `CheckDelegate`, `RadioDelegate`, `SwitchDelegate` | rows for views, with the indicator at the right-hand end |
+| `HorizontalHeaderView`, `VerticalHeaderView`, `TableViewDelegate`, `TreeViewDelegate` | headers that follow a `TableView` and show the header data of its model, resizing its columns or rows by dragging; cells that show the display role and the selection; tree cells indented by depth, with an indicator that expands and collapses the row |
 | `RangeSlider`, `Dial`, `Tumbler`, `DelayButton`, `ToolSeparator` | two handles that keep their order; a knob turned round or dragged; a wheel of entries; a button held down to act |
 | `ToolTip`, `Drawer` | tool tips for any item (`ToolTip.text`, `ToolTip.visible`) with a delay and a timeout; a panel from an edge of the window, dragged open from that edge |
 
@@ -732,7 +738,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
 
-Differences from Qt: no `PathView` or the groups of `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate`, calendar types, `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no `ShaderEffect`, `ShaderEffectSource` or `CustomParticle`, and no WebGL in `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
+Differences from Qt: no groups of `DelegateModel`, `TableView` without moving rows and columns or animated positioning, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate` or calendar types; header views cannot move columns or rows, and `TableViewDelegate` has no built-in editor; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no `ShaderEffect`, `ShaderEffectSource` or `CustomParticle`, and no WebGL in `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt Quick 3D: 3D scenes in QML
 
@@ -815,7 +821,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Active Qt | Nt Active Qt |  |
 | (none, [Nt Only](#nt-only)) | Nt Barcode | ✔ |
 | (none, [Nt Only](#nt-only)) | Nt Flags | ✔ (partial) |
-| Qt Bluetooth | Nt Bluetooth | ✔ (partial: Bluetooth Low Energy in the central role, `QBluetoothDeviceDiscoveryAgent` (Low Energy scan), `QLowEnergyController`, `QLowEnergyService`, `QLowEnergyCharacteristic`, `QLowEnergyDescriptor`, `QBluetoothDeviceInfo`, `QBluetoothAddress`, `QBluetoothUuid`, and `QBluetoothSocket` (RFCOMM clients) with `QBluetoothServiceInfo`; BlueZ over Nt D-Bus on Linux, `android.bluetooth` on Android; no Classic discovery, `QBluetoothServer` or peripheral role. Guide: [Using Nt Bluetooth](https://open-nt.github.io/Nt6/nt-bluetooth.html)) |
+| Qt Bluetooth | Nt Bluetooth | ✔ (every class of Qt Bluetooth on Linux, through BlueZ over Nt D-Bus and the kernel's Bluetooth sockets: device and service discovery, `QBluetoothSocket` and `QBluetoothServer` over RFCOMM and L2CAP, `QBluetoothLocalDevice`, and Bluetooth Low Energy as central and peripheral; Low Energy in the central role on Android, through `android.bluetooth`. Guide: [Using Nt Bluetooth](https://open-nt.github.io/Nt6/nt-bluetooth.html)) |
 | Qt Canvas Painter | Nt Canvas Painter |  |
 | Qt CoAP | Nt CoAP | ✔ (`QCoapClient` with GET, PUT, POST and DELETE, confirmable messages retransmitted with back-off, separate responses, Block1 and Block2 transfers (RFC 7959), observation with freshness checks (RFC 7641), discovery at a server or a multicast group (RFC 6690) and forward proxies; checked against aiocoap. No DTLS: `coaps` and the secure modes are refused. |
 | Qt Concurrent | Nt Concurrent | ✔ |

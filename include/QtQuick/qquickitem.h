@@ -18,6 +18,8 @@ class QQuickItemLayer;
 class QQuickAnchorLine;
 class QQuickState;
 class QQuickTransition;
+class QQuickTransform;
+class QMatrix4x4;
 class QQuickItemPrivate;
 class QSGNode;
 class QSGTransformNode;
@@ -41,6 +43,7 @@ class QQuickItem : public QObject, public QQmlParserStatus {
     Q_PROPERTY(bool clip READ clip WRITE setClip NOTIFY clipChanged)
     Q_PROPERTY(QQmlListProperty<QQuickState> states READ states)
     Q_PROPERTY(QQmlListProperty<QQuickTransition> transitions READ transitions)
+    Q_PROPERTY(QQmlListProperty<QQuickTransform> transform READ transform)
     Q_PROPERTY(QString state READ state WRITE setState NOTIFY stateChanged)
     Q_PROPERTY(QRectF childrenRect READ childrenRect NOTIFY childrenRectChanged)
     Q_PROPERTY(QQuickAnchors *anchors READ anchors CONSTANT)
@@ -256,6 +259,7 @@ public:
     QQmlListProperty<QQuickItem> children();
     QQmlListProperty<QQuickState> states();
     QQmlListProperty<QQuickTransition> transitions();
+    QQmlListProperty<QQuickTransform> transform();
 
     QQuickAnchors *anchors() const;
     QQuickItemLayer *layer() const;
@@ -419,3 +423,24 @@ private:
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(QQuickItem::Flags)
+
+class QQuickTransform : public QObject {
+    Q_OBJECT
+
+public:
+    explicit QQuickTransform(QObject *parent = nullptr);
+    ~QQuickTransform() override;
+
+    void appendToItem(QQuickItem *item);
+    void prependToItem(QQuickItem *item);
+
+    virtual void applyTo(QMatrix4x4 *matrix) const = 0;
+
+protected slots:
+    void update();
+
+private:
+    friend class QQuickItem;
+    friend class QQuickItemPrivate;
+    QList<QQuickItem *> m_items;
+};

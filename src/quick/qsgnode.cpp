@@ -1851,8 +1851,10 @@ QSGImageNode::~QSGImageNode() = default;
     \brief The QSGRendererInterface class tells which graphics API renders a QQuickWindow.
 
     \differences
-    Nt renders with QPainter: graphicsApi() is Software on the backing store and OpenGL on OpenGL, where
-    getResource() gives the QOpenGLContext for OpenGLContextResource and the QPainter for PainterResource.
+    graphicsApi() is Software when the window paints with QPainter on its backing store, and OpenGL when it draws
+    with QRhi on OpenGL. getResource() gives the QRhi for RhiResource, the QRhiSwapChain for RhiSwapchainResource, the
+    QOpenGLContext of the QRhi for OpenGLContextResource, and, while a node paints with QPainter, that QPainter for
+    PainterResource; it gives \c nullptr for the other resources.
     \enddifferences
 */
 

@@ -716,7 +716,7 @@ bool isWholeWord(const QString &text, qsizetype start, qsizetype length) {
     FindWholeWords matches whole words only. An occurrence is in one block.
 
     \code
-    for (QTextCursor found = document.find("TODO"); !found.isNull(); found = document.find("TODO", found))
+    for (QTextCursor found = document.find("Kestrel"); !found.isNull(); found = document.find("Kestrel", found))
         found.mergeCharFormat(highlight);
     \endcode
 */

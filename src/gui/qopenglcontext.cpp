@@ -265,7 +265,7 @@ bool QOpenGLContext::Data::presentTexture(QWindow *window) {
     const bool shown = integration && integration->presentOpenGLTexture(window, t.texture, t.size);
     // The platform drew with a context of its own: this one is made current again, on what it was current on.
     const egl::Display &d = egl::display();
-    const egl::EGLSurface drawable = t.pbuffer;
+    egl::EGLSurface drawable = t.pbuffer;
     d.egl->BindAPI(api);
     d.egl->MakeCurrent(d.display, drawable, drawable, context);
     f->glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);

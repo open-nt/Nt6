@@ -9,6 +9,7 @@
 // then the objects are completed.
 #include <QtQml/qqmlproperty.h>
 #include <QtQml/qqmlpropertyvaluesource.h>
+#include <QtQml/qqmlscriptstring.h>
 
 #include "qqmlengine_p.h"
 #include "qqmltypes_p.h"
@@ -1037,6 +1038,24 @@ void Creator::applyBinding(QObject *o, const QmlBinding *b, QQmlContext *context
                                              fail(line, error);
                                      }});
         return;
+    }
+    // A property of type QQmlScriptString takes the text of the expression, unevaluated.
+    if (dot < 0 && !b->object && b->objects.empty() && (b->expression || b->block) && !d->property(name)) {
+        const int index = o->metaObject()->indexOfProperty(name.toUtf8().constData());
+        if (index >= 0 && o->metaObject()->property(index).metaType() == QMetaType::fromType<QQmlScriptString>()) {
+            const QString text = m_doc.program && b->sourceEnd > b->sourceStart
+                                     ? m_doc.program->source.mid(b->sourceStart, b->sourceEnd - b->sourceStart)
+                                     : QString();
+            const QQmlScriptString script(text, context, o, m_doc.url, b->line);
+            QPointer<QObject> target = o;
+            m_values.push_back(Pending{o, [this, target, index, script, b] {
+                                           if (target && !target->metaObject()->property(index).write(
+                                                             target.data(), QVariant::fromValue(script)))
+                                               fail(b->line,
+                                                    QStringLiteral("cannot assign a script to \"%1\"").arg(b->name));
+                                       }});
+            return;
+        }
     }
     QPointer<QObject> target = o;
     if (b->object) {

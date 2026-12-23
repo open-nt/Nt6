@@ -669,6 +669,7 @@ Nt Qml runs JavaScript and QML documents. The JavaScript engine is Nt's own inte
 | `QQmlEngine`, `QQmlContext`, `QQmlComponent` | documents from files, resources or data; contexts and context properties; `beginCreate()`/`completeCreate()`, initial properties; warnings with locations |
 | `QQmlApplicationEngine` | loads the main document; `Qt.quit()` and `Qt.exit()` |
 | `qmlRegisterType()` and the rest of `<qqml.h>`, `QQmlListProperty`, `QQmlParserStatus` | C++ types, singletons, uncreatable types, QML files as types, default and list properties |
+| `QQmlPropertyMap`, `QQmlListReference`, `QQmlExpression`, `QQmlScriptString`, `QJSPrimitiveValue` | keys and values that bindings read and write as properties; list properties from C++; expressions evaluated in a context and scope, with change notifications; unevaluated bindings for C++ properties; JavaScript primitives with the language's arithmetic and comparisons |
 | `QtObject`, `Timer`, `Connections`, `Component` | the QtQml module, and the `Qt` object |
 | `Settings`, `StandardPaths`, the permission types | `import QtCore` (`Qt6::QmlCore`): properties kept in QSettings, QStandardPaths as URLs, `CameraPermission` and the others |
 | `WorkerScript` | `import QtQml.WorkerScript` (`Qt6::QmlWorkerScript`): a script run in a thread of its own, with messages both ways |

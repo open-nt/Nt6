@@ -4,6 +4,7 @@
 #include <QtQml/qqmlerror.h>
 #include <QtQml/qqmlnetworkaccessmanagerfactory.h>
 #include <QtQml/qqmlparserstatus.h>
+#include <QtQml/qqmlpropertymap.h>
 
 #include "qjsbuiltins_p.h"
 #include "qjsengine_p.h"
@@ -21,6 +22,7 @@
 #include <QtCore/qmetaobject.h>
 #include <QtCore/qmutex.h>
 #include <QtCore/qrect.h>
+#include <QtCore/qthread.h>
 #include <QtCore/qtimer.h>
 #include <QtCore/qeventloop.h>
 #include <QtNetwork/qnetworkaccessmanager.h>
@@ -149,6 +151,13 @@ QHash<int, ValueTypeWriter> &valueTypeWriters() {
 
 QMutex g_extensionsMutex;
 
+// The engine data that exist, for QQmlPropertyMap and QQmlExpression, which outlive engines or reach them all.
+QMutex g_liveMutex;
+QHash<const QQmlEngine *, EngineData *> &liveEngines() {
+    static auto *engines = new QHash<const QQmlEngine *, EngineData *>;
+    return *engines;
+}
+
 } // namespace
 
 namespace {
@@ -240,6 +249,10 @@ EngineData::EngineData(QQmlEngine *e) : engine(e), rt(EngineAccess::runtime(e)) 
     installQtObject();
     installXmlHttpRequest(this);
     rt->rootProviders.emplace_back([this](std::vector<QtJSPrivate::Cell *> *roots) { markRoots(roots); });
+    {
+        QMutexLocker lock(&g_liveMutex);
+        liveEngines().insert(engine, this);
+    }
     std::vector<std::function<void(EngineData *)>> initializers;
     {
         QMutexLocker lock(&g_extensionsMutex);
@@ -250,7 +263,17 @@ EngineData::EngineData(QQmlEngine *e) : engine(e), rt(EngineAccess::runtime(e)) 
 }
 
 EngineData::~EngineData() {
+    {
+        QMutexLocker lock(&g_liveMutex);
+        liveEngines().remove(engine);
+    }
     m_tearingDown = true;
+    for (Binding *b : std::as_const(m_watchers)) {
+        for (const Dependency &dep : b->dependencies)
+            QObject::disconnect(dep.connection);
+        delete b;
+    }
+    m_watchers.clear();
     // Objects and contexts can outlive the engine data (children of the engine are deleted after it), so
     // their destroyed() handlers, which use this data, must not run once it is gone.
     for (ObjectData *d : std::as_const(objects))
@@ -359,6 +382,11 @@ void EngineData::markRoots(std::vector<QtJSPrivate::Cell *> *roots) const {
             roots->push_back(b->function);
         mark(b->thisObject);
     }
+    for (const Binding *b : m_watchers) {
+        if (b->function)
+            roots->push_back(b->function);
+        mark(b->thisObject);
+    }
     for (Object *o : m_contextScopes)
         roots->push_back(o);
     for (Env *e : m_contextEnvs)
@@ -438,9 +466,18 @@ void EngineData::installHooks() {
                 }));
             return true;
         }
+        if (const auto *map = qobject_cast<const QQmlPropertyMap *>(o); map && map->contains(name)) {
+            noteRead(key(map, name));
+            *out = rt->fromVariant(map->value(name));
+            return true;
+        }
         return getDeclared(o, name, out);
     };
     rt->qmlSet = [this](QObject *o, const QString &name, const Value &value) {
+        if (auto *map = qobject_cast<QQmlPropertyMap *>(o); map && map->contains(name)) {
+            map->writeFromQml(name, rt->toVariant(value));
+            return true;
+        }
         if (PropertyInterceptor *i = interceptor(o, name); i && objects.value(o) && objects.value(o)->property(name)) {
             removeBinding(o, name);
             i->intercept(rt->toVariant(value));
@@ -449,6 +486,8 @@ void EngineData::installHooks() {
         return setDeclared(o, name, value, false);
     };
     rt->qmlHas = [this](QObject *o, const QString &name) {
+        if (const auto *map = qobject_cast<const QQmlPropertyMap *>(o); map && map->contains(name))
+            return true;
         ObjectData *d = objects.value(o);
         return d && (d->property(name) || d->methods.contains(name) || d->signalParameters.contains(name) ||
                      d->enums.contains(name));
@@ -980,11 +1019,16 @@ void EngineData::evaluate(Binding *b) {
         v = rt->call(Value::object(b->function), b->thisObject, {});
     } catch (const Throw &t) {
         ok = false;
-        warn(b->location, errorText(t.value));
+        if (b->errorSink)
+            b->errorSink(t.value);
+        else
+            warn(b->location, errorText(t.value));
     }
     m_capture.pop_back();
     // The write is part of the evaluation: a binding that its own write calls again is a loop.
-    if (ok && b->target && b->function) {
+    if (ok && b->target && b->function && b->sink) {
+        b->sink(v);
+    } else if (ok && b->target && b->function) {
         QString error;
         if (!writeProperty(b->target.data(), b->property, v, &error))
             warn(b->location, error);
@@ -992,6 +1036,90 @@ void EngineData::evaluate(Binding *b) {
     b->evaluating = false;
     if (!b->function)
         delete b; // removed while it ran
+}
+
+void EngineData::clearDependencies(Binding *b) {
+    for (const Dependency &dep : b->dependencies) {
+        QObject::disconnect(dep.connection);
+        if (!dep.key.isEmpty())
+            m_dependents[dep.key].remove(b);
+    }
+    b->dependencies.clear();
+}
+
+// ---- Watchers (QQmlExpression) and property maps ----
+
+void EngineData::setWatcher(QObject *owner, Function *function, const Value &thisObject, const QString &location,
+                            std::function<void(const Value &)> sink, std::function<void(const Value &)> errorSink) {
+    removeWatcher(owner);
+    auto *b = new Binding;
+    b->target = owner;
+    b->function = function;
+    b->thisObject = thisObject;
+    b->location = location;
+    b->sink = std::move(sink);
+    b->errorSink = std::move(errorSink);
+    m_watchers.insert(owner, b);
+}
+
+void EngineData::runWatcher(QObject *owner, bool keep) {
+    Binding *b = m_watchers.value(owner);
+    if (!b)
+        return;
+    if (keep)
+        m_live.insert(b);
+    else
+        m_live.remove(b);
+    evaluate(b);
+    // The watcher may have been removed while it ran (evaluate() deleted it).
+    if (!keep && m_watchers.value(owner) == b)
+        clearDependencies(b);
+}
+
+void EngineData::removeWatcher(QObject *owner) {
+    Binding *b = m_watchers.take(owner);
+    if (!b)
+        return;
+    m_live.remove(b);
+    clearDependencies(b);
+    for (Binding *&running : m_capture)
+        if (running == b)
+            running->target = nullptr;
+    if (b->evaluating)
+        b->function = nullptr; // evaluate() deletes it when it returns
+    else
+        delete b;
+}
+
+Env *EngineData::expressionScope(QQmlContext *context, QObject *scope) {
+    if (scope) {
+        if (ObjectData *d = objects.value(scope); d && d->scope && d->context == context)
+            return d->scope;
+    }
+    Env *e = rt->heap.make<Env>(contextEnv(context));
+    if (scope)
+        e->object = rt->wrapQObject(scope).asObject();
+    return e;
+}
+
+EngineData *EngineData::live(const QQmlEngine *engine) {
+    if (!engine)
+        return nullptr;
+    QMutexLocker lock(&g_liveMutex);
+    EngineData *d = liveEngines().value(engine);
+    return d && engine->thread() == QThread::currentThread() ? d : nullptr;
+}
+
+void EngineData::propertyMapChanged(const QObject *map, const QString &name) {
+    QList<const QQmlEngine *> engines;
+    {
+        QMutexLocker lock(&g_liveMutex);
+        engines = liveEngines().keys();
+    }
+    const QString k = key(map, name);
+    for (const QQmlEngine *engine : std::as_const(engines))
+        if (EngineData *d = live(engine); d && !d->m_tearingDown)
+            d->changed(k);
 }
 
 void EngineData::changed(const QString &k) {

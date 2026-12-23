@@ -97,6 +97,9 @@ struct Binding {
     QString location; // "file:line", for messages
     std::vector<Dependency> dependencies;
     bool evaluating = false;
+    // A watcher (QQmlExpression) hands its value and its errors to C++ instead of writing a property.
+    std::function<void(const Value &value)> sink;
+    std::function<void(const Value &error)> errorSink;
 };
 
 // A handler of a signal declared in QML, or a function connected to it with connect().
@@ -251,6 +254,20 @@ public:
                         const QString &location);
     Binding *bindingOf(QObject *object, const QString &name) const;
 
+    // Watchers: the bindings of QQmlExpression, one per owner, which hand their values to C++. runWatcher()
+    // evaluates one now; with `keep`, it is evaluated again whenever what it read changes.
+    void setWatcher(QObject *owner, Function *function, const Value &thisObject, const QString &location,
+                    std::function<void(const Value &)> sink, std::function<void(const Value &)> errorSink);
+    bool hasWatcher(QObject *owner) const { return m_watchers.contains(owner); }
+    void runWatcher(QObject *owner, bool keep);
+    void removeWatcher(QObject *owner);
+    // The scope in which QQmlExpression looks names up: those of `scope`, then those of `context`.
+    Env *expressionScope(QQmlContext *context, QObject *scope);
+    // The engine data of `engine` if it still exists, on the calling thread.
+    static EngineData *live(const QQmlEngine *engine);
+    // Bindings that read `key` of a QQmlPropertyMap are evaluated again, in every engine of the calling thread.
+    static void propertyMapChanged(const QObject *map, const QString &key);
+
     // Interceptors of the writes that QML makes ("Behavior on x").
     void addInterceptor(QObject *object, const QString &name, PropertyInterceptor *interceptor);
     void removeInterceptor(PropertyInterceptor *interceptor);
@@ -289,6 +306,8 @@ private:
     bool m_callLaterQueued = false;
     QSet<Binding *> m_parked; // bindings taken away by takeBinding()
     QHash<QPair<QObject *, QString>, PropertyInterceptor *> m_interceptors;
+    QHash<QObject *, Binding *> m_watchers;
+    void clearDependencies(Binding *binding);
 };
 
 struct Imports;

@@ -1007,11 +1007,13 @@ static void testOutOfSightIsNotPainted() {
     CHECK(rows[10]->paints == 1 && rows[11]->paints == 1);
     CHECK(rows[0]->paints == 0 && rows[5]->paints == 0 && rows[19]->paints == 0);
 
-    // Text taller than its item still shows where it runs into the view, though its item is out of sight.
+    // Text taller than its item still shows where it runs into the view, though its item is out of sight. The
+    // letters are ones every font has: Enterprise Linux 10's fonts have no block elements, and there the text drew
+    // nothing. The gap between two lines of them is shorter than the 40 rows looked at.
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData(QByteArrayLiteral("import QtQuick\nText { width: 100; height: 1; color: \"black\"; "
-                                        "font.pixelSize: 40; text: \"\\u2588\\n\\u2588\\n\\u2588\\n\\u2588\" }"),
+                                        "font.pixelSize: 40; text: \"MMM\\nMMM\\nMMM\\nMMM\\nMMM\" }"),
                       QUrl(QStringLiteral("file:///text.qml")));
     auto *text = qobject_cast<QQuickItem *>(component.create());
     CHECK(text != nullptr);

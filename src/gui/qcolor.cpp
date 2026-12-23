@@ -957,7 +957,9 @@ void QColor::getRgbF(float *r, float *g, float *b, float *a) const {
 
     \sa getRgbF(), fromRgbF()
 */
-void QColor::setRgbF(float r, float g, float b, float a) { *this = fromRgbF(r, g, b, a); }
+void QColor::setRgbF(float r, float g, float b, float a) {
+    *this = fromRgbF(static_cast<qreal>(r), static_cast<qreal>(g), static_cast<qreal>(b), static_cast<qreal>(a));
+}
 
 namespace {
 
@@ -1022,7 +1024,7 @@ HsvF hsvOf(int r, int g, int b) {
     return out;
 }
 
-int clampFloat255(float value) { return qRound(qBound(0.0F, value, 1.0F) * 255.0F); }
+int clampFloat255(float value) { return qRound(static_cast<double>(qBound(0.0F, value, 1.0F) * 255.0F)); }
 
 } // namespace
 

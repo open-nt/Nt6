@@ -629,13 +629,13 @@ public:
     /*! Returns the rotation of the stylus in degrees clockwise, from -180 to 180. */
     qreal rotation() const { return points().first().rotation(); }
     /*! Returns the height of the stylus above the tablet, from 0 upwards, where the device measures it. */
-    qreal z() const { return m_z; }
+    qreal z() const { return static_cast<qreal>(m_z); }
     /*! Returns the pressure of the finger wheel of an airbrush, from -1.0 to 1.0. */
-    qreal tangentialPressure() const { return m_tangentialPressure; }
+    qreal tangentialPressure() const { return static_cast<qreal>(m_tangentialPressure); }
     /*! Returns the tilt of the stylus along the x axis in degrees, from -60 to 60; positive towards the right. */
-    qreal xTilt() const { return m_xTilt; }
+    qreal xTilt() const { return static_cast<qreal>(m_xTilt); }
     /*! Returns the tilt of the stylus along the y axis in degrees, from -60 to 60; positive towards the user. */
-    qreal yTilt() const { return m_yTilt; }
+    qreal yTilt() const { return static_cast<qreal>(m_yTilt); }
 
 private:
     float m_tangentialPressure;

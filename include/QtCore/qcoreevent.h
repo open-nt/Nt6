@@ -114,6 +114,25 @@ public:
         \value UngrabMouse A graphics item let go of the mouse.
         \value GrabKeyboard A graphics item grabbed the keyboard.
         \value UngrabKeyboard A graphics item let go of the keyboard.
+        \value TabletMove A stylus moved over a tablet; delivered as a QTabletEvent.
+        \value TabletPress A stylus touched a tablet; delivered as a QTabletEvent.
+        \value TabletRelease A stylus left the surface of a tablet; delivered as a QTabletEvent.
+        \value TabletEnterProximity A stylus came near a tablet; delivered as a QTabletEvent.
+        \value TabletLeaveProximity A stylus went away from a tablet; delivered as a QTabletEvent.
+        \value TabletTrackingChange The tablet tracking setting of a widget changed.
+        \value NativeGesture A gesture of the platform, such as a pinch on a touch pad; a QNativeGestureEvent.
+        \value StatusTip A widget asks for its status tip to be shown; delivered as a QStatusTipEvent.
+        \value WhatsThisClicked A link in a "What's This?" text was clicked; a QWhatsThisClickedEvent.
+        \value FileOpen The system asks the application to open a file or URL; delivered as a QFileOpenEvent.
+        \value IconDrag The icon of a window started to be dragged; delivered as a QIconDragEvent.
+        \value ToolBarChange The tool bar button of a window was toggled; delivered as a QToolBarChangeEvent.
+        \value PlatformSurface The native surface of a window was created or is about to be destroyed; a
+               QPlatformSurfaceEvent.
+        \value ScrollPrepare A scroller asks its target for the scrolling area; a QScrollPrepareEvent.
+        \value Scroll A scroller moves its target; delivered as a QScrollEvent.
+        \value ChildWindowAdded A window gained a child window; delivered as a QChildWindowEvent.
+        \value ChildWindowRemoved A window lost a child window; delivered as a QChildWindowEvent.
+        \value DevicePixelRatioChange The device pixel ratio of a window changed.
         \value User The first value available for application-defined events.
         \value MaxUser The last value available for application-defined events.
     */
@@ -214,6 +233,24 @@ public:
         ChildRemoved = 71,
         StateMachineSignal = 192,
         StateMachineWrapped = 193,
+        TabletMove = 87,
+        TabletPress = 92,
+        TabletRelease = 93,
+        TabletEnterProximity = 171,
+        TabletLeaveProximity = 172,
+        TabletTrackingChange = 219,
+        NativeGesture = 197,
+        StatusTip = 112,
+        WhatsThisClicked = 118,
+        FileOpen = 116,
+        IconDrag = 96,
+        ToolBarChange = 120,
+        PlatformSurface = 217,
+        ScrollPrepare = 204,
+        Scroll = 205,
+        ChildWindowAdded = 223,
+        ChildWindowRemoved = 224,
+        DevicePixelRatioChange = 222,
         User = 1000,
         MaxUser = 65535
     };

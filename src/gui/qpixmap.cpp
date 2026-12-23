@@ -1,6 +1,8 @@
 // MIT License - see LICENSE
 #include <QtGui/qpixmap.h>
 
+#include <QtGui/qbitmap.h>
+
 #include <QtCore/qvariant.h>
 #include <QtGui/qimagereader.h>
 #include <QtGui/qpaintengine.h>
@@ -287,11 +289,12 @@ void QPixmap::scroll(int dx, int dy, const QRect &rect, QRegion *exposed) {
 }
 
 /*!
-    Returns a pixmap with the pixels of \a image.
+    Returns a pixmap with the pixels of \a image. Nt keeps the colors as they are, so \a flags change nothing.
 
     \sa toImage()
 */
-QPixmap QPixmap::fromImage(const QImage &image) {
+QPixmap QPixmap::fromImage(const QImage &image, Qt::ImageConversionFlags flags) {
+    Q_UNUSED(flags);
     QPixmap pixmap;
     if (!image.isNull())
         pixmap.m_image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
@@ -301,9 +304,11 @@ QPixmap QPixmap::fromImage(const QImage &image) {
 /*!
     \overload
 
-    Takes the pixels of \a image without copying them where its format is already the pixmap's.
+    Takes the pixels of \a image without copying them where its format is already the pixmap's. \a flags change
+    nothing.
 */
-QPixmap QPixmap::fromImage(QImage &&image) {
+QPixmap QPixmap::fromImage(QImage &&image, Qt::ImageConversionFlags flags) {
+    Q_UNUSED(flags);
     QPixmap pixmap;
     if (image.isNull())
         return pixmap;
@@ -316,31 +321,34 @@ QPixmap QPixmap::fromImage(QImage &&image) {
 
 /*!
     Returns a pixmap of the image \a imageReader reads next, or a null pixmap if it reads none or is \c nullptr.
+    \a flags change nothing.
 
     \sa fromImage()
 */
-QPixmap QPixmap::fromImageReader(QImageReader *imageReader) {
-    return imageReader ? fromImage(imageReader->read()) : QPixmap();
+QPixmap QPixmap::fromImageReader(QImageReader *imageReader, Qt::ImageConversionFlags flags) {
+    return imageReader ? fromImage(imageReader->read(), flags) : QPixmap();
 }
 
 /*!
     Replaces the pixmap with the pixels of \a image and returns \c true, or makes it null and returns \c false
-    if \a image is null.
+    if \a image is null. \a flags change nothing.
 
     \sa fromImage()
 */
-bool QPixmap::convertFromImage(const QImage &image) {
-    *this = fromImage(image);
+bool QPixmap::convertFromImage(const QImage &image, Qt::ImageConversionFlags flags) {
+    *this = fromImage(image, flags);
     return !isNull();
 }
 
 /*!
     Loads the image file \a fileName and returns \c true if it succeeded; otherwise returns \c false and leaves the
-    pixmap null. The \a format names the format of a file without a signature, as in QImage::load().
+    pixmap null. The \a format names the format of a file without a signature, as in QImage::load(). \a flags
+    change nothing.
 
     \sa QImage::load(), save()
 */
-bool QPixmap::load(const QString &fileName, const char *format) {
+bool QPixmap::load(const QString &fileName, const char *format, Qt::ImageConversionFlags flags) {
+    Q_UNUSED(flags);
     QImage image;
     if (!image.load(fileName, format)) {
         m_image = QImage();
@@ -352,20 +360,22 @@ bool QPixmap::load(const QString &fileName, const char *format) {
 
 /*!
     Loads the pixmap from the \a len bytes at \a data and returns \c true if it succeeded. The \a format names the
-    format of data without a signature.
+    format of data without a signature. \a flags change nothing.
 
     \sa QImage::loadFromData()
 */
-bool QPixmap::loadFromData(const uchar *data, uint len, const char *format) {
-    return loadFromData(QByteArrayView(reinterpret_cast<const char *>(data), static_cast<qsizetype>(len)), format);
+bool QPixmap::loadFromData(const uchar *data, uint len, const char *format, Qt::ImageConversionFlags flags) {
+    return loadFromData(QByteArrayView(reinterpret_cast<const char *>(data), static_cast<qsizetype>(len)), format,
+                        flags);
 }
 
 /*!
     \overload
 
-    Loads the pixmap from \a data.
+    Loads the pixmap from \a data in \a format; \a flags change nothing.
 */
-bool QPixmap::loadFromData(QByteArrayView data, const char *format) {
+bool QPixmap::loadFromData(QByteArrayView data, const char *format, Qt::ImageConversionFlags flags) {
+    Q_UNUSED(flags);
     QImage image;
     if (!image.loadFromData(data, format)) {
         m_image = QImage();
@@ -467,6 +477,72 @@ QPaintDevice *QPixmap::redirected(QPoint *offset) const {
 
     Returns a copy of the rectangle at \a x, \a y of \a width by \a height.
 */
+
+/*!
+    Returns the mask of the pixmap: a bitmap that is color1 where the pixmap is at least half opaque and color0
+    elsewhere, or a null bitmap if the pixmap has no alpha channel.
+
+    \sa setMask(), QBitmap
+*/
+QBitmap QPixmap::mask() const {
+    if (m_image.isNull())
+        return QBitmap();
+    // Pixmaps keep an alpha channel; one with no transparent pixel has no mask, as in Qt.
+    bool transparent = false;
+    for (int y = 0; y < m_image.height() && !transparent; ++y)
+        for (int x = 0; x < m_image.width() && !transparent; ++x)
+            transparent = qAlpha(m_image.pixel(x, y)) < 255;
+    if (!transparent)
+        return QBitmap();
+    return QBitmap::fromImage(m_image.createAlphaMask());
+}
+
+/*!
+    Makes the pixels of the pixmap transparent where \a mask is color0, and keeps the others. A null mask makes the
+    whole pixmap opaque. A mask of another size than the pixmap is ignored.
+
+    \sa mask()
+*/
+void QPixmap::setMask(const QBitmap &mask) {
+    if (m_image.isNull())
+        return;
+    if (mask.isNull()) {
+        for (int y = 0; y < m_image.height(); ++y)
+            for (int x = 0; x < m_image.width(); ++x)
+                m_image.setPixel(x, y, m_image.pixel(x, y) | 0xff000000u);
+        return;
+    }
+    if (mask.size() != size())
+        return;
+    const QImage bits = mask.toImage();
+    m_image.detach();
+    for (int y = 0; y < m_image.height(); ++y) {
+        uint *row = reinterpret_cast<uint *>(m_image.scanLine(y));
+        for (int x = 0; x < m_image.width(); ++x) {
+            const QRgb bit = bits.pixel(x, y); // Qt::color1, white, is a 1
+            if (qAlpha(bit) < 128 || qGray(bit) < 128)
+                row[x] = 0; // premultiplied transparent
+        }
+    }
+}
+
+/*!
+    Returns a bitmap that is color1 where the pixmap has the color \a maskColor and color0 elsewhere if \a mode is
+    Qt::MaskInColor, and the other way round if it is Qt::MaskOutColor.
+
+    \sa QImage::createMaskFromColor()
+*/
+QBitmap QPixmap::createMaskFromColor(const QColor &maskColor, Qt::MaskMode mode) const {
+    return QBitmap::fromImage(m_image.createMaskFromColor(maskColor.rgba(), mode));
+}
+
+/*!
+    Returns a bitmap that guesses the background of the pixmap, as QImage::createHeuristicMask() does with
+    \a clipTight.
+*/
+QBitmap QPixmap::createHeuristicMask(bool clipTight) const {
+    return QBitmap::fromImage(m_image.createHeuristicMask(clipTight));
+}
 
 /*!
     \since 6.0

@@ -1,6 +1,9 @@
 // MIT License - see LICENSE
 #include "qquickwindow_p.h"
 
+#include "qpa/qplatformintegration_p.h"
+#include "qwindow_p.h"
+
 #include "qquickitemlayer_p.h"
 #include "qquickshapes_p.h"
 #include "qquicktext_p.h"
@@ -11,6 +14,7 @@
 #include <QtCore/qmath.h>
 #include <QtGui/qbackingstore.h>
 #include <QtGui/qguiapplication.h>
+#include <QtGui/qinputmethod.h>
 #include <QtGui/qopenglcontext.h>
 #include <QtGui/qopenglfunctions.h>
 #include <QtGui/qpainter.h>
@@ -448,7 +452,26 @@ void QQuickWindowPrivate::updateActiveFocus(Qt::FocusReason reason) {
             QCoreApplication::sendEvent(newItem, &in);
         }
         emit q->activeFocusItemChanged();
+        updateInputPanel();
     }
+}
+
+// As for widgets: the platform is told what the item takes and where it is, so that the window can slide up until the
+// item is above the keyboard. The window is not made shorter, as its contents are laid out for its height.
+void QQuickWindowPrivate::updateInputPanel() {
+    QPlatformIntegration *integration = QtPrivate::GuiAccess::integration();
+    if (!integration || !integration->hasInputPanel())
+        return;
+    QQuickItem *item = activeFocusItem;
+    const bool takesText = item && item->flags().testFlag(QQuickItem::ItemAcceptsInputMethod) &&
+                           item->inputMethodQuery(Qt::ImEnabled).toBool();
+    if (takesText) {
+        const int hints = item->inputMethodQuery(Qt::ImHints).toInt();
+        integration->setInputMethodHints(Qt::InputMethodHints(static_cast<Qt::InputMethodHint>(hints)));
+        const QRectF rect = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+        integration->setInputItem(q, q->height(), rect.toAlignedRect());
+    }
+    QGuiApplication::inputMethod()->setVisible(takesText);
 }
 
 QList<QQuickItem *> QQuickWindowPrivate::itemsAt(QQuickItem *item, const QPointF &scenePos,

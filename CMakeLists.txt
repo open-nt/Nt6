@@ -2386,6 +2386,7 @@ add_library(NtQuick
     src/quick/qquickdialogsmodule.cpp
     src/quick/qquickdelegates.cpp
     src/quick/qquickflickable.cpp
+    src/quick/qquickflipable.cpp
     src/quick/qquickgraphs.cpp
     src/quick/qquickgraphsview.cpp
     src/quick/qquickimage.cpp
@@ -2410,6 +2411,7 @@ add_library(NtQuick
     src/quick/qquickstate.cpp
     src/quick/qquicktext.cpp
     src/quick/qquicktimeline.cpp
+    src/quick/qquicktransform.cpp
     src/quick/qquickeffects.cpp
     src/quick/qquickitemlayer.cpp
     src/quick/qquickparticlepainters.cpp
@@ -4993,6 +4995,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_views_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_views_tests COMMAND nt_quick_views_tests)
     nt_set_compile_options(nt_quick_views_tests)
+
+    # BorderImage, AnimatedImage, PathView, Shortcut, Flipable and Item.transform.
+    add_executable(nt_quick_types2_tests tests/test_quick_types2.cpp)
+    target_link_libraries(nt_quick_types2_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_types2_tests COMMAND nt_quick_types2_tests)
+    nt_set_compile_options(nt_quick_types2_tests)
 
     # Qt Quick 3D: the renderer, the QtQuick3D types, picking and RuntimeLoader.
     if(TARGET NtQuick3D)

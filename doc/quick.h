@@ -70,6 +70,11 @@
              transitions; rounded rectangles with borders and gradients; plain text with
              wrapping, eliding, styles and \c lineCount; single-line editing with validators, echo modes
              and selection; images from files and resources, with fill modes, mirroring and \c sourceSize
+    \row \li \c Rotation, \c Scale, \c Translate (in \c Item.transform), \c Flipable
+         \li transforms applied in order after the item's own \c scale and \c rotation, a rotation about the x or
+             y axis seen in perspective (\c axis, \c origin, \c angle, \c distanceToPlane); an item with a
+             \c front and a \c back, whose \c side is the one its transform turns towards the viewer, the back
+             mirrored so that it reads the right way round
     \row \li \c MouseArea, \c Keys, \c KeyNavigation, \c FocusScope
          \li clicks, double clicks, press and hold, hover, wheel and dragging with \c drag; key handling with
              \c Keys.onPressed and the key-specific handlers, \c forwardTo and arrow-key navigation
@@ -886,7 +891,8 @@
 
     \section1 Not Yet Supported
 
-    PathView; the groups and \c Package delegates of \c DelegateModel and objects made asynchronously by
+    PathView; the groups and
+    \c Package delegates of \c DelegateModel and objects made asynchronously by
     \c Instantiator; the \c section, \c snapMode,
     \c highlightRangeMode and \c add, \c remove and \c displaced transitions of the views, delegate reuse,
     nested lists in \c ListElement, writing back through \c{model.role} in a delegate and objects from

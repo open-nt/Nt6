@@ -7,6 +7,7 @@
 #include "qquickanchors_p.h"
 #include "qquickanimation_p.h"
 #include "qquickflickable_p.h"
+#include "qquickflipable_p.h"
 #include "qquickimage_p.h"
 #include "qquickitem_p.h"
 #include "qquickitemview_p.h"
@@ -23,6 +24,7 @@
 #include "qquicksprite_p.h"
 #include "qquickstate_p.h"
 #include "qquicktext_p.h"
+#include "qquicktransform_p.h"
 #include "qquickvaluetypes_p.h"
 #include "qquickwindowmodule_p.h"
 
@@ -55,6 +57,12 @@ void registerQuickTypes() {
     qmlRegisterType<QQuickText>(quickUri, 2, 0, "Text");
     qmlRegisterType<QQuickTextInput>(quickUri, 2, 0, "TextInput");
     qmlRegisterType<QQuickImage>(quickUri, 2, 0, "Image");
+    qmlRegisterUncreatableType<QQuickTransform>(
+        quickUri, 2, 0, "Transform", QStringLiteral("Transform is the base of Rotation, Scale and Translate"));
+    qmlRegisterType<QQuickRotation>(quickUri, 2, 0, "Rotation");
+    qmlRegisterType<QQuickScale>(quickUri, 2, 0, "Scale");
+    qmlRegisterType<QQuickTranslate>(quickUri, 2, 0, "Translate");
+    qmlRegisterType<QQuickFlipable>(quickUri, 2, 0, "Flipable");
     qmlRegisterType<QQuickSprite>(quickUri, 2, 0, "Sprite");
     qmlRegisterType<QQuickAnimatedSprite>(quickUri, 2, 0, "AnimatedSprite");
     qmlRegisterType<QQuickSpriteSequence>(quickUri, 2, 0, "SpriteSequence");

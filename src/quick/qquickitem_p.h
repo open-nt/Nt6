@@ -129,6 +129,12 @@ public:
     static qsizetype resources_count(QQmlListProperty<QObject> *prop);
     static QObject *resources_at(QQmlListProperty<QObject> *prop, qsizetype index);
     static void resources_clear(QQmlListProperty<QObject> *prop);
+    static void transform_append(QQmlListProperty<QQuickTransform> *prop, QQuickTransform *transform);
+    static qsizetype transform_count(QQmlListProperty<QQuickTransform> *prop);
+    static QQuickTransform *transform_at(QQmlListProperty<QQuickTransform> *prop, qsizetype index);
+    static void transform_clear(QQmlListProperty<QQuickTransform> *prop);
+    // Called by a transform of the item when it changes.
+    void transformChanged();
 
     // Scene graph nodes; the scene graph is rebuilt from these each frame.
     void releaseNodes();
@@ -196,6 +202,11 @@ public:
     mutable QQuickAnchors *anchors = nullptr;
     QQuickStateGroup *states = nullptr;
     QQuickItemKeyFilter *keyHandler = nullptr;
+    // Item.transform, applied in order after the item's own scale and rotation, and before its position.
+    QList<QQuickTransform *> transforms;
+    // A transformation applied before everything else, which Flipable gives its back so that it reads the right way
+    // round when the flipable turns over; identity for other items.
+    QTransform flipTransform;
 
     QSGTransformNode *itemNode = nullptr;
     QSGOpacityNode *opacityNode = nullptr;

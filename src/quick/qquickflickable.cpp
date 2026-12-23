@@ -535,7 +535,6 @@ void QQuickFlickable::handleRelease(const QMouseEvent *event) {
         const qreal min = horizontal ? minXExtent() : minYExtent();
         const qreal max = horizontal ? maxXExtent() : maxYExtent();
         const qreal v = releaseVelocity(axis, now);
-        qWarning("PROFILE release v=%.0f samples=%d", v, int(axis.samples.size())); // PROFILE
         if (axis.pos < min || axis.pos > max)
             startRebound(axis, min, max);
         else if (std::abs(v) >= kMinimumFlickVelocity)

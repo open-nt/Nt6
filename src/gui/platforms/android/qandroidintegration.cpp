@@ -671,7 +671,6 @@ void QAndroidIntegration::windowChanged() {
 // the first modal one above that (see routeTouch()), so that what is beside a standard sheet, which is not modal, can
 // still be used. A window that does not take touch events gets the first finger as the mouse.
 void QAndroidIntegration::touch(const Event &event) {
-    { timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); qWarning("PROFILE touch n=%d a=%d lag=%lld ms", int(event.points.size()), event.action, (long long)(ts.tv_sec * 1000LL + ts.tv_nsec / 1000000) - (long long)event.timeMs); } // PROFILE
     // A tap beside a modal sheet dismisses it, and is not for what is below.
     if (m_dismissingTouch) {
         if (event.action == AMOTION_EVENT_ACTION_UP || event.action == AMOTION_EVENT_ACTION_CANCEL)

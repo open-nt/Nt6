@@ -1,8 +1,9 @@
 // MIT License - see LICENSE
 #include "qquickwindow_p.h"
-#include <QtCore/qelapsedtimer.h>
 
 #include "qquickitemlayer_p.h"
+#include "qquickshapes_p.h"
+#include "qquicktext_p.h"
 #include "qsgpainternode_p.h"
 
 #include <QtCore/qcoreapplication.h>
@@ -34,7 +35,6 @@ QSGRendererInterface::GraphicsApi chooseApi() {
     if (backend == QLatin1String("software"))
         return QSGRendererInterface::Software;
     const QString rhi = qEnvironmentVariable("QSG_RHI_BACKEND");
-    if (qEnvironmentVariableIsSet("NT_PROFILE_GL")) return QSGRendererInterface::OpenGL; // PROFILE
     if (rhi == QLatin1String("opengl") || rhi == QLatin1String("gl"))
         return QSGRendererInterface::OpenGL;
     const QString platform = QGuiApplication::platformName();
@@ -120,14 +120,43 @@ void QQuickWindowPrivate::syncSceneGraph() {
     emit q->afterSynchronizing();
 }
 
+namespace {
+
+// Where an item draws itself, in its coordinates: its rectangle, and more for the items that draw past it, as text that
+// does not fit (however it is aligned) and a shape, whose paths may go anywhere.
+QRectF ownPaintBounds(const QQuickItem *item) {
+    QRectF bounds = item->boundingRect();
+    if (const auto *text = dynamic_cast<const QQuickText *>(item)) {
+        const qreal w = text->contentWidth(), h = text->contentHeight();
+        bounds.adjust(-w, -h, w, h);
+    } else if (const auto *shape = dynamic_cast<const QQuickShape *>(item)) {
+        bounds |= shape->shapeBoundingRect();
+    }
+    return bounds;
+}
+
+} // namespace
+
 QSGNode *QQuickWindowPrivate::syncItem(QQuickItem *item) {
     QQuickItemPrivate *d = QQuickItemPrivate::get(item);
     if (!d->effectiveVisible || d->opacity <= 0)
         return nullptr;
     if (!d->itemNode) {
-        d->itemNode = new QSGTransformNode;
+        d->itemNode = new QtQuickPrivate::ItemNode;
         d->itemNode->setFlag(QSGNode::OwnedByParent, false);
     }
+    auto *itemNode = static_cast<QtQuickPrivate::ItemNode *>(d->itemNode);
+    // Where the subtree draws, in the item's coordinates: the item, its children, or the clip if it has one.
+    itemNode->bounded = false;
+    itemNode->bounds = ownPaintBounds(item);
+    bool bounded = true;
+    const auto addChild = [&](QQuickItem *child, QSGNode *node) {
+        const auto *childNode = static_cast<const QtQuickPrivate::ItemNode *>(node);
+        if (!childNode->bounded)
+            bounded = false;
+        else
+            itemNode->bounds |= QQuickItemPrivate::get(child)->itemToParentTransform().mapRect(childNode->bounds);
+    };
     d->itemNode->setMatrix(QMatrix4x4(d->itemToParentTransform()));
     d->itemNode->removeAllChildNodes();
     QSGNode *container = d->itemNode;
@@ -202,15 +231,25 @@ QSGNode *QQuickWindowPrivate::syncItem(QQuickItem *item) {
     const QList<QQuickItem *> children = d->paintOrderChildItems();
     qsizetype i = 0;
     for (; i < children.size() && QQuickItemPrivate::get(children[i])->z < 0; ++i)
-        if (QSGNode *node = syncItem(children[i]))
+        if (QSGNode *node = syncItem(children[i])) {
             container->appendChildNode(node);
+            addChild(children[i], node);
+        }
 
     if (QSGNode *paintNode = d->ensurePaintNode(d->itemNode))
         container->appendChildNode(paintNode);
 
     for (; i < children.size(); ++i)
-        if (QSGNode *node = syncItem(children[i]))
+        if (QSGNode *node = syncItem(children[i])) {
             container->appendChildNode(node);
+            addChild(children[i], node);
+        }
+    // Nothing is drawn outside the clip, whatever the children do.
+    if (d->clip) {
+        itemNode->bounds = item->clipRect();
+        bounded = true;
+    }
+    itemNode->bounded = bounded;
     return d->itemNode;
 }
 
@@ -233,16 +272,13 @@ void QQuickWindowPrivate::renderFrame() {
         return;
     inFrame = true;
     updatePending = false;
-    QElapsedTimer profileTimer; profileTimer.start(); // PROFILE
     polishItems();
-    const qint64 profilePolish = profileTimer.nsecsElapsed(); // PROFILE
     emit q->afterAnimating();
     if (!sceneGraphInitialized) {
         sceneGraphInitialized = true;
         emit q->sceneGraphInitialized();
     }
     syncSceneGraph();
-    const qint64 profileSync = profileTimer.nsecsElapsed(); // PROFILE
     updatePending = false;
     if (q->isExposed() && q->width() > 0 && q->height() > 0) {
         emit q->beforeRendering();
@@ -254,7 +290,6 @@ void QQuickWindowPrivate::renderFrame() {
         emit q->afterRendering();
         emit q->frameSwapped();
     }
-    qWarning("PROFILE frame polish=%.1f sync=%.1f render=%.1f ms", static_cast<double>(profilePolish) / 1e6, static_cast<double>((profileSync - profilePolish)) / 1e6, static_cast<double>(profileTimer.nsecsElapsed() - profileSync) / 1e6); // PROFILE
     emit q->afterFrameEnd();
     inFrame = false;
     if (updatePending)
@@ -293,17 +328,12 @@ bool QQuickWindowPrivate::renderOpenGL() {
                     static_cast<GLfloat>(color.blueF()), static_cast<GLfloat>(color.alphaF()));
     f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     {
-        QElapsedTimer pt; pt.start(); // PROFILE
         QOpenGLPaintDevice device(px);
         device.setDevicePixelRatio(dpr);
         QPainter p(&device);
         paintScene(&p, q->size(), false);
-        p.end();
-        qWarning("PROFILE paint=%.1f ms", static_cast<double>(pt.nsecsElapsed()) / 1e6); // PROFILE
     }
-    QElapsedTimer st; st.start(); // PROFILE
     glContext->swapBuffers(q);
-    qWarning("PROFILE swap=%.1f ms", static_cast<double>(st.nsecsElapsed()) / 1e6); // PROFILE
     return true;
 }
 
@@ -313,17 +343,13 @@ void QQuickWindowPrivate::renderSoftware() {
     const QSize size = q->size();
     backingStore->resize(size);
     const QRect rect(QPoint(0, 0), size);
-    QElapsedTimer pt; pt.start(); // PROFILE
     backingStore->beginPaint(QRegion(rect));
-    const qint64 pb = pt.nsecsElapsed(); // PROFILE
     if (QPaintDevice *device = backingStore->paintDevice()) {
         QPainter p(device);
         paintScene(&p, size);
     }
-    const qint64 pp = pt.nsecsElapsed(); // PROFILE
     backingStore->endPaint();
     backingStore->flush(QRegion(rect));
-    qWarning("PROFILE sw begin=%.1f paint=%.1f flush=%.1f ms", static_cast<double>(pb) / 1e6, static_cast<double>((pp - pb)) / 1e6, static_cast<double>(pt.nsecsElapsed() - pp) / 1e6); // PROFILE
 }
 
 void QQuickWindowPrivate::scheduleUpdate() {

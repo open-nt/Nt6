@@ -954,6 +954,81 @@ static void testTextureAtDeviceSize() {
     CHECK(mixed);
 }
 
+// An item that counts how often it is painted.
+class PaintCounter : public QQuickItem {
+public:
+    explicit PaintCounter(QQuickItem *parent) : QQuickItem(parent) { setFlag(ItemHasContents); }
+    int paints = 0;
+
+protected:
+    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override {
+        if (old)
+            return old;
+        return new QtQuickPrivate::FunctionNode([this](QPainter *p) {
+            ++paints;
+            p->fillRect(boundingRect(), Qt::black);
+        });
+    }
+};
+
+// The renderer passes over what is out of sight: rows of a long page that are outside the view that clips them.
+static void testOutOfSightIsNotPainted() {
+    QQuickWindow window;
+    window.resize(100, 100);
+    auto *view = new QQuickItem(window.contentItem());
+    view->setSize(QSizeF(100, 100));
+    view->setClip(true);
+    auto *content = new QQuickItem(view); // as the content of a Flickable, moved by contentY
+    QList<PaintCounter *> rows;
+    for (int i = 0; i < 20; ++i) {
+        auto *row = new PaintCounter(content);
+        row->setY(50 * i);
+        row->setSize(QSizeF(100, 40));
+        rows.append(row);
+    }
+    window.show();
+    const auto paintsAfterGrab = [&] {
+        for (PaintCounter *row : rows)
+            row->paints = 0;
+        (void)window.grabWindow();
+    };
+    paintsAfterGrab();
+    // Rows 0 and 1 are in the view, row 2 is within the margin of 48 below it; row 4 and on are well out of it.
+    CHECK(rows[0]->paints == 1 && rows[1]->paints == 1);
+    bool skipped = true;
+    for (int i = 4; i < rows.size(); ++i)
+        skipped = skipped && rows[i]->paints == 0;
+    CHECK(skipped);
+
+    content->setY(-500); // scrolled: rows 10 and 11 are in view
+    paintsAfterGrab();
+    CHECK(rows[10]->paints == 1 && rows[11]->paints == 1);
+    CHECK(rows[0]->paints == 0 && rows[5]->paints == 0 && rows[19]->paints == 0);
+
+    // Text taller than its item still shows where it runs into the view, though its item is out of sight.
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(QByteArrayLiteral("import QtQuick\nText { width: 100; height: 1; color: \"black\"; "
+                                        "font.pixelSize: 40; text: \"\\u2588\\n\\u2588\\n\\u2588\\n\\u2588\" }"),
+                      QUrl(QStringLiteral("file:///text.qml")));
+    auto *text = qobject_cast<QQuickItem *>(component.create());
+    CHECK(text != nullptr);
+    if (!text)
+        return;
+    content->setY(0);
+    for (PaintCounter *row : rows)
+        row->setVisible(false);
+    text->setParentItem(content);
+    text->setParent(content);
+    text->setY(-100); // its one pixel of height is 100 above the view; its lines run down into it
+    const QImage image = window.grabWindow();
+    bool inked = false;
+    for (int y = 0; y < 40 && !image.isNull(); ++y)
+        for (int x = 0; x < 100; ++x)
+            inked = inked || qGray(image.pixel(x, y)) < 128;
+    CHECK(inked);
+}
+
 // Model indexes in scripts: the functions of an item model, the properties of an index, DelegateModel.rootIndex
 // and ItemSelectionModel.
 static void testModelIndexes() {
@@ -1099,6 +1174,7 @@ int main(int argc, char **argv) {
     testGridView();
     testRendering();
     testTextureAtDeviceSize();
+    testOutOfSightIsNotPainted();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

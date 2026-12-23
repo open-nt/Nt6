@@ -666,7 +666,7 @@ Nt Qml runs JavaScript and QML documents. The JavaScript engine is Nt's own inte
 | Class | Notes |
 |---|---|
 | `QJSEngine`, `QJSValue`, `QJSValueIterator` | evaluate, call, objects and arrays, QObjects with signals connectable from scripts, errors with file and line, `throwError()`, interruption, console and translation extensions, garbage collection |
-| `QQmlEngine`, `QQmlContext`, `QQmlComponent` | documents from files, resources or data; contexts and context properties; `beginCreate()`/`completeCreate()`, initial properties; warnings with locations |
+| `QQmlEngine`, `QQmlContext`, `QQmlComponent` | documents from files, resources or data; contexts and context properties; `beginCreate()`/`completeCreate()`, initial properties; warnings with locations; image providers (`addImageProvider()`) |
 | `QQmlApplicationEngine` | loads the main document; `Qt.quit()` and `Qt.exit()` |
 | `qmlRegisterType()` and the rest of `<qqml.h>`, `QQmlListProperty`, `QQmlParserStatus` | C++ types, singletons, uncreatable types, QML files as types, default and list properties |
 | `QtObject`, `Timer`, `Connections`, `Component` | the QtQml module, and the `Qt` object |
@@ -685,6 +685,8 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 |---|---|
 | `QQuickItem`, `QQuickPaintedItem` | the visual tree, geometry, implicit sizes, anchors, focus and key, mouse and hover events, `updatePaintNode()`, painting with QPainter |
 | `QQuickWindow`, `QQuickView` | rendering with OpenGL ES or in software, `grabWindow()`, loading a document as the root item |
+| `QQuickImageProvider`, `QQuickAsyncImageProvider`, `QQuickImageResponse`, `QQuickTextureFactory` | `image://` sources of `Image` made by C++ code: images, pixmaps and textures, on a thread of the global pool for `asynchronous` images and `ForceAsynchronousImageLoading`, and responses that finish later and are cancelled when the source changes |
+| `QQuickItemGrabResult` | `QQuickItem::grabToImage()` from C++ and from QML (`item.grabToImage(function(result) {...}, Qt.size(w, h))`): the item painted in software into an image, also outside a window, `saveToFile()` and an `itemgrabber:` URL for `Image` |
 | `QSGNode` and its subclasses, `QSGGeometry`, the flat, vertex-color and texture materials | the scene graph that items give the renderer |
 | `Item`, `Rectangle`, `Text`, `TextInput`, `Image`, `MouseArea`, `Keys`, `KeyNavigation`, `FocusScope` | the visual types, their input and focus |
 | `Column`, `Row`, `Grid`, `Flow`, `Repeater`, `Loader`, `Window` | positioners, delegates, components loaded on demand, windows declared in QML |
@@ -694,7 +696,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 
 `import QtQuick.Layouts` gives `RowLayout`, `ColumnLayout`, `GridLayout` and `StackLayout`, with the `Layout` attached properties: minimum, preferred and maximum sizes, `fillWidth` and `fillHeight`, `alignment`, margins, stretch factors, and the cell, row and column spans of a grid. They are part of `Nt::Quick` (also `Qt6::QuickLayouts`).
 
-`import QtQuick.Controls` (or `QtQuick.Controls.Basic`) gives the controls, drawn in one built-in light look. They are part of `Nt::Quick` (also `Qt6::QuickControls2`).
+`import QtQuick.Controls` (or `QtQuick.Controls.Basic`) gives the controls, drawn in one built-in light look. They are part of `Nt::Quick` (also `Qt6::QuickControls2`). `QQuickStyle` (`<QtQuickControls2/QQuickStyle>`) takes the style from `setStyle()`, `-style` or `QT_QUICK_CONTROLS_STYLE` and reports it with `name()`, but every style draws as Basic.
 
 | Types | Notes |
 |---|---|

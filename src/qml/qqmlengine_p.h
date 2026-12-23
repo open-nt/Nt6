@@ -28,6 +28,7 @@
 
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -194,6 +195,8 @@ public:
     QQmlNetworkAccessManagerFactory *networkFactory = nullptr;
     QNetworkAccessManager *networkManager = nullptr;
     QHash<QString, std::shared_ptr<const ProgramData>> documents; // parsed documents, by URL
+    // The image providers of addImageProvider(), by their ids in lower case; deleted with the engine data.
+    std::map<QString, std::unique_ptr<QQmlImageProviderBase>> imageProviders;
 
     // Objects made by QML, and what they have in QML.
     QHash<QObject *, ObjectData *> objects;

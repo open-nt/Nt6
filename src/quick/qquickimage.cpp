@@ -1,17 +1,23 @@
 // MIT License - see LICENSE
 #include "qquickimage_p.h"
 
+#include "qquickitemgrabresult_p.h"
 #include "qsgpainternode_p.h"
 
+#include <QtCore/qcoreapplication.h>
 #include <QtCore/qdebug.h>
 #include <QtCore/qfile.h>
+#include <QtCore/qthreadpool.h>
+#include <QtQml/qqml.h>
+#include <QtQml/qqmlengine.h>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 QQuickImage::QQuickImage(QQuickItem *parent) : QQuickItem(parent) { setFlag(ItemHasContents); }
 
-QQuickImage::~QQuickImage() = default;
+QQuickImage::~QQuickImage() { cancelPending(); }
 
 QImage QQuickImage::load(const QUrl &url, const QSize &requestedSize, QString *error) {
     QString path;
@@ -36,6 +42,17 @@ QImage QQuickImage::load(const QUrl &url, const QSize &requestedSize, QString *e
         path = url.toLocalFile();
     } else if (scheme == QLatin1String("qrc")) {
         path = QLatin1Char(':') + url.path();
+    } else if (scheme == QLatin1String("itemgrabber")) {
+        image = QtQuickPrivate::grabbedImage(url);
+        if (image.isNull()) {
+            if (error)
+                *error = QStringLiteral("no grab result has the URL \"%1\"").arg(url.toString());
+            return QImage();
+        }
+    } else if (scheme == QLatin1String("image")) {
+        if (error)
+            *error = QStringLiteral("cannot read \"%1\": image providers serve only Image items").arg(url.toString());
+        return QImage();
     }
     if (image.isNull() && path.isEmpty()) {
         if (error)
@@ -80,7 +97,11 @@ void QQuickImage::setFillMode(FillMode mode) {
     emit fillModeChanged();
 }
 
-QSize QQuickImage::sourceSize() const { return m_sourceSize.isValid() ? m_sourceSize : m_image.size(); }
+QSize QQuickImage::sourceSize() const {
+    if (m_sourceSize.isValid())
+        return m_sourceSize;
+    return m_reportedSize.isValid() ? m_reportedSize : m_image.size();
+}
 
 void QQuickImage::setSourceSize(const QSize &size) {
     if (m_sourceSize == size)
@@ -154,27 +175,149 @@ void QQuickImage::setStatus(Status status) {
 }
 
 void QQuickImage::reload() {
+    cancelPending();
+    if (m_source.scheme() == QLatin1String("image")) {
+        requestFromProvider();
+        return;
+    }
+    QString error;
+    const QImage image = m_source.isEmpty() ? QImage() : load(m_source, m_sourceSize, &error);
+    finishLoad(image, error);
+}
+
+void QQuickImage::finishLoad(const QImage &image, const QString &error, const QSize &reportedSize) {
     const QSize oldSize = sourceSize();
+    m_image = image;
+    m_reportedSize = image.isNull() ? QSize() : reportedSize;
     if (m_source.isEmpty()) {
-        m_image = QImage();
         setImplicitSize(0, 0);
         setStatus(Null);
+    } else if (m_image.isNull()) {
+        qWarning().noquote() << "Image:" << error;
+        setImplicitSize(0, 0);
+        setStatus(Error);
     } else {
-        QString error;
-        m_image = load(m_source, m_sourceSize, &error);
-        if (m_image.isNull()) {
-            qWarning().noquote() << "Image:" << error;
-            setImplicitSize(0, 0);
-            setStatus(Error);
-        } else {
-            setImplicitSize(m_image.width(), m_image.height());
-            setStatus(Ready);
-        }
+        setImplicitSize(m_image.width(), m_image.height());
+        setStatus(Ready);
     }
     if (sourceSize() != oldSize)
         emit sourceSizeChanged();
     updatePaintedGeometry();
     update();
+}
+
+void QQuickImage::cancelPending() {
+    ++m_loadSerial;
+    if (QQuickImageResponse *response = m_response) {
+        m_response = nullptr;
+        QObject::disconnect(response, nullptr, this, nullptr);
+        // A cancelled response still emits finished(), and is deleted then.
+        connect(response, &QQuickImageResponse::finished, response, &QObject::deleteLater);
+        response->cancel();
+    }
+}
+
+namespace {
+
+// What an image provider of the type Image, Pixmap or Texture returns for `id`, or a null image.
+QImage requestImage(QQuickImageProvider *provider, const QString &id, const QSize &requestedSize, QSize *size) {
+    switch (provider->imageType()) {
+    case QQmlImageProviderBase::Image:
+        return provider->requestImage(id, size, requestedSize);
+    case QQmlImageProviderBase::Pixmap:
+        return provider->requestPixmap(id, size, requestedSize).toImage();
+    case QQmlImageProviderBase::Texture: {
+        const std::unique_ptr<QQuickTextureFactory> factory(provider->requestTexture(id, size, requestedSize));
+        return factory ? factory->image() : QImage();
+    }
+    case QQmlImageProviderBase::Invalid:
+    case QQmlImageProviderBase::ImageResponse:
+        break;
+    }
+    return QImage();
+}
+
+// A request that runs on a thread of the global pool, and is answered on the thread of the application.
+struct ThreadedRequest {
+    QPointer<QQuickImage> item; // read on the thread of the application only
+    quint64 serial = 0;
+    QImage image;
+    QSize size;
+};
+
+} // namespace
+
+void QQuickImage::requestFromProvider() {
+    // image://<provider>/<id>: everything after the provider and its slash is the id of the image.
+    const QString url = m_source.toString();
+    const QString rest = url.mid(8);
+    const qsizetype slash = rest.indexOf(QLatin1Char('/'));
+    const QString providerId = slash < 0 ? rest : rest.left(slash);
+    const QString id = slash < 0 ? QString() : rest.mid(slash + 1);
+    const QString failed = QStringLiteral("failed to get image from provider: %1").arg(url);
+
+    QQmlEngine *engine = qmlEngine(this);
+    QQmlImageProviderBase *base = engine ? engine->imageProvider(providerId) : nullptr;
+    auto *provider = qobject_cast<QQuickImageProvider *>(base);
+    if (!provider) {
+        finishLoad(QImage(), QStringLiteral("invalid image provider: %1").arg(url));
+        return;
+    }
+    const QSize requested = m_sourceSize;
+    const quint64 serial = m_loadSerial;
+
+    if (provider->imageType() == QQmlImageProviderBase::ImageResponse) {
+        auto *asyncProvider = qobject_cast<QQuickAsyncImageProvider *>(provider);
+        QQuickImageResponse *response = asyncProvider ? asyncProvider->requestImageResponse(id, requested) : nullptr;
+        if (!response) {
+            finishLoad(QImage(), failed);
+            return;
+        }
+        m_response = response;
+        setStatus(Loading);
+        connect(response, &QQuickImageResponse::finished, this, [this, response, serial, failed] {
+            if (serial != m_loadSerial || m_response != response)
+                return;
+            m_response = nullptr;
+            QString error = response->errorString();
+            QImage image;
+            if (error.isEmpty()) {
+                const std::unique_ptr<QQuickTextureFactory> factory(response->textureFactory());
+                if (factory)
+                    image = factory->image();
+                if (image.isNull())
+                    error = failed;
+            }
+            response->deleteLater();
+            finishLoad(image, error, image.size());
+        });
+        return;
+    }
+
+    const bool threaded = provider->imageType() != QQmlImageProviderBase::Pixmap &&
+                          (m_async || provider->flags().testFlag(QQmlImageProviderBase::ForceAsynchronousImageLoading));
+    if (!threaded || !QCoreApplication::instance()) {
+        QSize size;
+        const QImage image = requestImage(provider, id, requested, &size);
+        finishLoad(image, failed, size);
+        return;
+    }
+    setStatus(Loading);
+    auto request = std::make_shared<ThreadedRequest>();
+    request->item = this;
+    request->serial = serial;
+    QThreadPool::globalInstance()->start([request, provider, id, requested, failed]() mutable {
+        request->image = requestImage(provider, id, requested, &request->size);
+        // The answer holds the last reference, so that the request ends on the thread of the application.
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [request = std::move(request), failed] {
+                QQuickImage *item = request->item;
+                if (item && item->m_loadSerial == request->serial)
+                    item->finishLoad(request->image, failed, request->size);
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void QQuickImage::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) {

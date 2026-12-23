@@ -6,6 +6,7 @@
 #include <QtCore/qurl.h>
 #include <QtQml/qjsengine.h>
 #include <QtQml/qqmlerror.h>
+#include <QtQml/qqmlimageproviderbase.h>
 
 #include <memory>
 
@@ -43,6 +44,10 @@ public:
     void setNetworkAccessManagerFactory(QQmlNetworkAccessManagerFactory *factory);
     QQmlNetworkAccessManagerFactory *networkAccessManagerFactory() const;
     QNetworkAccessManager *networkAccessManager() const;
+
+    void addImageProvider(const QString &id, QQmlImageProviderBase *provider);
+    QQmlImageProviderBase *imageProvider(const QString &id) const;
+    void removeImageProvider(const QString &id);
 
     template <typename T> T singletonInstance(const QString &moduleName, const QString &typeName) {
         return qobject_cast<T>(singleton(moduleName, typeName));

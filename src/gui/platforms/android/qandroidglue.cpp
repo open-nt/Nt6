@@ -21,6 +21,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <string>
+#include <utility>
 
 // main() may not be named in C++ code; this declares the symbol of the application under another name.
 extern "C" int ntAndroidApplicationMain(int argc, char *argv[]) __asm__("main");
@@ -115,7 +116,9 @@ void Glue::windowReleased() {
 }
 
 int Glue::density() const {
-    const int dpi = m_config ? AConfiguration_getDensity(m_config) : 0;
+    int dpi = m_density.load();
+    if (dpi <= 0)
+        dpi = m_config ? AConfiguration_getDensity(m_config) : 0;
     return dpi > 0 && dpi < 0xfffe ? dpi : 160;
 }
 
@@ -417,12 +420,65 @@ void Glue::setContentRect(const ARect &rect) {
 }
 
 bool Glue::nightMode() const {
+    if (const int night = m_night.load(); night >= 0)
+        return night == 1;
     return m_config && AConfiguration_getUiModeNight(m_config) == ACONFIGURATION_UI_MODE_NIGHT_YES;
+}
+
+// The night mode (1 dark, 0 light) and density (dots per inch) of the activity's resources now, as
+// getResources().getConfiguration() has them (uiMode and densityDpi); -1 for each if JNI fails. Called on the
+// activity's main thread, whose JNIEnv the activity gives.
+struct ResourcesConfig {
+    int night = -1;
+    int density = -1;
+};
+
+static ResourcesConfig resourcesConfig(ANativeActivity *activity) {
+    ResourcesConfig result;
+    JNIEnv *env = activity ? activity->env : nullptr;
+    if (!env || !activity->clazz)
+        return result;
+    jclass activityClass = env->GetObjectClass(activity->clazz);
+    jmethodID getResources = env->GetMethodID(activityClass, "getResources", "()Landroid/content/res/Resources;");
+    jobject resources = getResources ? env->CallObjectMethod(activity->clazz, getResources) : nullptr;
+    if (resources && !env->ExceptionCheck()) {
+        jclass resourcesClass = env->GetObjectClass(resources);
+        jmethodID getConfiguration =
+            env->GetMethodID(resourcesClass, "getConfiguration", "()Landroid/content/res/Configuration;");
+        jobject config = getConfiguration ? env->CallObjectMethod(resources, getConfiguration) : nullptr;
+        if (config && !env->ExceptionCheck()) {
+            jclass configClass = env->GetObjectClass(config);
+            jfieldID uiMode = env->GetFieldID(configClass, "uiMode", "I");
+            if (uiMode && !env->ExceptionCheck()) {
+                constexpr jint kNightMask = 0x30; // Configuration.UI_MODE_NIGHT_MASK
+                constexpr jint kNightYes = 0x20;  // Configuration.UI_MODE_NIGHT_YES
+                result.night = (env->GetIntField(config, uiMode) & kNightMask) == kNightYes ? 1 : 0;
+            }
+            jfieldID densityDpi = env->ExceptionCheck() ? nullptr : env->GetFieldID(configClass, "densityDpi", "I");
+            if (densityDpi && !env->ExceptionCheck()) {
+                const jint dpi = env->GetIntField(config, densityDpi);
+                result.density = dpi > 0 ? dpi : -1;
+            }
+            env->DeleteLocalRef(configClass);
+            env->DeleteLocalRef(config);
+        }
+        env->DeleteLocalRef(resourcesClass);
+        env->DeleteLocalRef(resources);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        result = ResourcesConfig();
+    }
+    env->DeleteLocalRef(activityClass);
+    return result;
 }
 
 void Glue::configurationChanged() {
     if (m_config)
         AConfiguration_fromAssetManager(m_config, m_activity->assetManager);
+    const ResourcesConfig config = resourcesConfig(m_activity);
+    m_night.store(config.night);
+    m_density.store(config.density);
     Event e;
     e.kind = Event::ConfigChanged;
     post(e);
@@ -461,6 +517,25 @@ void nativeInsetsChanged(JNIEnv *, jclass) {
     Glue::instance().post(e);
 }
 
+// Reads a motion event for touchFrames().
+struct MotionReader {
+    const AInputEvent *event;
+    int action() const { return AMotionEvent_getAction(event); }
+    std::size_t pointerCount() const { return AMotionEvent_getPointerCount(event); }
+    int pointerId(std::size_t i) const { return AMotionEvent_getPointerId(event, i); }
+    std::size_t historySize() const { return AMotionEvent_getHistorySize(event); }
+    bool current(std::size_t h) const { return h >= historySize(); }
+    float x(std::size_t i, std::size_t h) const {
+        return current(h) ? AMotionEvent_getX(event, i) : AMotionEvent_getHistoricalX(event, i, h);
+    }
+    float y(std::size_t i, std::size_t h) const {
+        return current(h) ? AMotionEvent_getY(event, i) : AMotionEvent_getHistoricalY(event, i, h);
+    }
+    std::int64_t timeNs(std::size_t h) const {
+        return current(h) ? AMotionEvent_getEventTime(event) : AMotionEvent_getHistoricalEventTime(event, h);
+    }
+};
+
 int inputCallback(int, int, void *data) {
     auto *queue = static_cast<AInputQueue *>(data);
     AInputEvent *event = nullptr;
@@ -470,30 +545,14 @@ int inputCallback(int, int, void *data) {
         bool handled = false;
         const int32_t type = AInputEvent_getType(event);
         if (type == AINPUT_EVENT_TYPE_MOTION) {
-            const int32_t action = AMotionEvent_getAction(event);
-            const int32_t masked = action & AMOTION_EVENT_ACTION_MASK;
-            const size_t index =
-                (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
-            Event e;
-            e.kind = Event::Touch;
-            e.action = masked;
-            const size_t count = AMotionEvent_getPointerCount(event);
-            for (size_t i = 0; i < count; ++i) {
-                Event::TouchPoint p;
-                p.id = AMotionEvent_getPointerId(event, i);
-                p.x = AMotionEvent_getX(event, i);
-                p.y = AMotionEvent_getY(event, i);
-                const bool changed = i == index;
-                if (masked == AMOTION_EVENT_ACTION_MOVE)
-                    p.state = 2;
-                else if (changed &&
-                         (masked == AMOTION_EVENT_ACTION_DOWN || masked == AMOTION_EVENT_ACTION_POINTER_DOWN))
-                    p.state = 1;
-                else if (changed && (masked == AMOTION_EVENT_ACTION_UP || masked == AMOTION_EVENT_ACTION_POINTER_UP))
-                    p.state = 3;
-                e.points.push_back(p);
+            for (QtAndroidPrivate::TouchFrame &frame : QtAndroidPrivate::touchFrames(MotionReader{event})) {
+                Event e;
+                e.kind = Event::Touch;
+                e.action = frame.action;
+                e.timeMs = frame.timeMs;
+                e.points = std::move(frame.points);
+                Glue::instance().post(e);
             }
-            Glue::instance().post(e);
             handled = true;
         } else if (type == AINPUT_EVENT_TYPE_KEY) {
             Event e;

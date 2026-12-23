@@ -6,10 +6,15 @@
 #include <QtWidgets/QtWidgets>
 #include <QtTest/qsignalspy.h>
 
+#include "platforms/android/qandroidlayers_p.h"
+#include "platforms/android/qandroidmotion_p.h"
 #include "qpa/qwindowsysteminterface_p.h"
 
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <type_traits>
+#include <vector>
 
 static int g_failures = 0;
 #define CHECK(cond)                                                                                                    \
@@ -168,6 +173,110 @@ void testTouchOnAPlainWindow() {
     CHECK(window.types.last() == QEvent::TouchEnd);
 }
 
+void testTouchTimestamps() {
+    // The time the platform gives goes with the touch events, and with the mouse events made of them.
+    class W : public QWindow {
+    public:
+        bool acceptTouch = true;
+        QList<quint64> touchTimes;
+        QList<quint64> mouseTimes;
+
+    protected:
+        void touchEvent(QTouchEvent *e) override {
+            touchTimes.append(e->timestamp());
+            e->setAccepted(acceptTouch);
+        }
+        void mousePressEvent(QMouseEvent *e) override { mouseTimes.append(e->timestamp()); }
+        void mouseMoveEvent(QMouseEvent *e) override { mouseTimes.append(e->timestamp()); }
+        void mouseReleaseEvent(QMouseEvent *e) override { mouseTimes.append(e->timestamp()); }
+    } window;
+    window.resize(100, 100);
+    window.show();
+    QWindowSystemInterface::handleTouchEvent(&window, 1000, {point(0, QEventPoint::Pressed, QPointF(5, 5))});
+    QWindowSystemInterface::handleTouchEvent(&window, 1008, {point(0, QEventPoint::Updated, QPointF(5, 9))});
+    QWindowSystemInterface::handleTouchEvent(&window, 1016, {point(0, QEventPoint::Released, QPointF(5, 9))});
+    CHECK((window.touchTimes == QList<quint64>{1000, 1008, 1016}));
+    CHECK(window.mouseTimes.isEmpty());
+
+    window.acceptTouch = false;
+    window.touchTimes.clear();
+    QWindowSystemInterface::handleTouchEvent(&window, 2000, {point(1, QEventPoint::Pressed, QPointF(5, 5))});
+    QWindowSystemInterface::handleTouchEvent(&window, 2008, {point(1, QEventPoint::Updated, QPointF(5, 9))});
+    QWindowSystemInterface::handleTouchEvent(&window, 2016, {point(1, QEventPoint::Released, QPointF(5, 9))});
+    CHECK((window.touchTimes == QList<quint64>{2000}));
+    CHECK((window.mouseTimes == QList<quint64>{2000, 2008, 2016}));
+
+    // A cancelled sequence releases the mouse at the time of its last event.
+    window.mouseTimes.clear();
+    QWindowSystemInterface::handleTouchEvent(&window, 3000, {point(3, QEventPoint::Pressed, QPointF(5, 5))});
+    QWindowSystemInterface::handleTouchEvent(&window, 3008, {point(3, QEventPoint::Updated, QPointF(5, 9))});
+    QWindowSystemInterface::handleTouchCancel(&window);
+    CHECK((window.mouseTimes == QList<quint64>{3000, 3008, 3008}));
+
+    // Without a time the events carry none, and their receivers use their own clocks.
+    window.mouseTimes.clear();
+    QWindowSystemInterface::handleTouchEvent(&window, {point(2, QEventPoint::Pressed, QPointF(5, 5))});
+    QWindowSystemInterface::handleTouchEvent(&window, {point(2, QEventPoint::Released, QPointF(5, 5))});
+    CHECK((window.mouseTimes == QList<quint64>{0, 0}));
+}
+
+// A motion event of Android for touchFrames(): `positions[h][i]` is where finger i was at history sample h, the last
+// being the event itself.
+struct FakeMotion {
+    int rawAction = 0;
+    std::vector<int> ids;
+    std::vector<std::vector<QPointF>> positions;
+    std::vector<std::int64_t> timesNs;
+    int action() const { return rawAction; }
+    std::size_t pointerCount() const { return ids.size(); }
+    int pointerId(std::size_t i) const { return ids[i]; }
+    std::size_t historySize() const { return positions.size() - 1; }
+    float x(std::size_t i, std::size_t h) const { return static_cast<float>(positions[h][i].x()); }
+    float y(std::size_t i, std::size_t h) const { return static_cast<float>(positions[h][i].y()); }
+    std::int64_t timeNs(std::size_t h) const { return timesNs[h]; }
+};
+
+void testAndroidMotionFrames() {
+    using namespace QtAndroidPrivate;
+    // A batched move becomes a frame for every sample of its history, oldest first, each at its own time.
+    FakeMotion move;
+    move.rawAction = MotionMove;
+    move.ids = {4};
+    move.positions = {{QPointF(10, 100)}, {QPointF(10, 80)}, {QPointF(10, 60)}};
+    move.timesNs = {5'000'000'000, 5'008'000'000, 5'016'500'000};
+    const std::vector<TouchFrame> frames = touchFrames(move);
+    CHECK(frames.size() == 3);
+    if (frames.size() == 3) {
+        CHECK(frames[0].timeMs == 5000 && frames[1].timeMs == 5008 && frames[2].timeMs == 5016);
+        CHECK(frames[0].points.size() == 1 && frames[0].points[0].id == 4 && frames[0].points[0].y == 100);
+        CHECK(frames[2].points[0].y == 60 && frames[2].points[0].state == 2);
+        CHECK(frames[1].action == MotionMove);
+    }
+
+    // A second finger going down: one frame, with only that finger pressed.
+    FakeMotion down;
+    down.rawAction = MotionPointerDown | (1 << 8);
+    down.ids = {4, 7};
+    down.positions = {{QPointF(10, 60), QPointF(50, 50)}};
+    down.timesNs = {6'000'000'000};
+    const std::vector<TouchFrame> pressed = touchFrames(down);
+    CHECK(pressed.size() == 1);
+    if (pressed.size() == 1) {
+        CHECK(pressed[0].action == MotionPointerDown && pressed[0].timeMs == 6000);
+        CHECK(pressed[0].points.size() == 2);
+        CHECK(pressed[0].points[0].state == 0 && pressed[0].points[1].state == 1 && pressed[0].points[1].id == 7);
+    }
+
+    // The last finger up, with no history.
+    FakeMotion up;
+    up.rawAction = MotionUp;
+    up.ids = {4};
+    up.positions = {{QPointF(10, 60)}};
+    up.timesNs = {6'100'000'000};
+    const std::vector<TouchFrame> released = touchFrames(up);
+    CHECK(released.size() == 1 && released[0].points[0].state == 3 && released[0].timeMs == 6100);
+}
+
 // A finger on a widget of a window: down, to the places given, and up.
 void finger(QWidget &top, const QPoint &from, const QList<QPoint> &moves = {}) {
     QWindow *window = top.windowHandle();
@@ -179,6 +288,84 @@ void finger(QWidget &top, const QPoint &from, const QList<QPoint> &moves = {}) {
     }
     QWindowSystemInterface::handleTouchEvent(window, {point(0, QEventPoint::Released, QPointF(at))});
     QCoreApplication::processEvents();
+}
+
+// The frame of the android platform: the window that fills the screen inside the system bars, slid up above the
+// keyboard without going over the bar at the top, and dialogs over it that dim it and stop at the bar at the bottom.
+// The software and the OpenGL compositors both follow these layers.
+void testAndroidLayers() {
+    using namespace QtAndroidPrivate;
+    const QSize buffer(720, 1600);
+    const QPoint origin(0, 60); // the status bar is 60 pixels
+    const int floor = 1520;     // the navigation bar is 80 pixels
+    const auto windowOf = [](QSize image, QPoint corner = QPoint()) {
+        LayerWindow w;
+        w.image = image;
+        w.corner = corner;
+        return w;
+    };
+
+    // The window alone, in the part without the bars.
+    std::vector<Layer> layers = layoutLayers(buffer, origin, floor, 0, {windowOf(QSize(720, 1460))});
+    CHECK(layers.size() == 1);
+    CHECK(layers[0].at == QPoint(0, 60));
+    CHECK(layers[0].left == 0 && layers[0].right == 720);
+    CHECK(layers[0].first == 0 && layers[0].last == 1460);
+    CHECK(layers[0].scrim == 0);
+    CHECK(layers[0].visible());
+
+    // Slid up 200 pixels: the rows that would go over the status bar are not drawn.
+    layers = layoutLayers(buffer, origin, floor, 200, {windowOf(QSize(720, 1460))});
+    CHECK(layers[0].at == QPoint(0, -140));
+    CHECK(layers[0].first == 200);
+    CHECK(layers[0].last == 1460);
+
+    // A dialog, and a sheet at the bottom that runs past the navigation bar.
+    LayerWindow dialog = windowOf(QSize(600, 400), QPoint(60, 500));
+    dialog.radius = 28;
+    LayerWindow sheet = windowOf(QSize(720, 900), QPoint(0, 700));
+    sheet.scrim = 1.5;
+    sheet.radius = 500;
+    sheet.sheetBottom = true;
+    layers = layoutLayers(buffer, origin, floor, 0, {windowOf(QSize(720, 1460)), dialog, sheet});
+    CHECK(layers.size() == 3);
+    CHECK(layers[1].at == QPoint(60, 560));
+    CHECK(std::abs(layers[1].scrim - 0.32) < 1e-9);
+    CHECK(layers[1].scrimRect == QRect(0, 60, 720, 1540));
+    CHECK(layers[1].right == 600 && layers[1].last == 400);
+    CHECK(layers[1].radius == 28);
+    CHECK(!layers[1].squareBottom && !layers[1].squareLeft);
+    CHECK(layers[2].at == QPoint(0, 760));
+    CHECK(layers[2].last == 760); // stops at the navigation bar
+    CHECK(layers[2].scrim == 1.0);
+    CHECK(layers[2].radius == 360); // no more than half its smaller side
+    CHECK(layers[2].squareBottom);
+
+    // A window put wholly off the buffer is not drawn.
+    LayerWindow away = windowOf(QSize(100, 100), QPoint(800, 0));
+    layers = layoutLayers(buffer, origin, floor, 0, {windowOf(QSize(720, 1460)), away});
+    CHECK(!layers[1].visible());
+}
+
+void testAndroidCornerCoverage() {
+    using QtAndroidPrivate::cornerCoverage;
+    const int w = 600, h = 400;
+    CHECK(cornerCoverage(0, 0, w, h, 0, false, false) == 1.0);
+    CHECK(cornerCoverage(300, 200, w, h, 28, false, false) == 1.0);
+    CHECK(cornerCoverage(0, 0, w, h, 28, false, false) == 0.0);
+    CHECK(cornerCoverage(w - 1, 0, w, h, 28, false, false) == 0.0);
+    CHECK(cornerCoverage(0, h - 1, w, h, 28, false, false) == 0.0);
+    CHECK(cornerCoverage(w - 1, h - 1, w, h, 28, false, false) == 0.0);
+    // The edge of the arc is smoothed.
+    const double edge = cornerCoverage(8, 8, w, h, 28, false, false);
+    CHECK(edge > 0.0 && edge < 1.0);
+    CHECK(cornerCoverage(8, 8, w, h, 28, false, false) == cornerCoverage(w - 9, h - 9, w, h, 28, false, false));
+    // A sheet at the bottom has square lower corners, a drawer at the left edge square left corners.
+    CHECK(cornerCoverage(0, h - 1, w, h, 28, true, false) == 1.0);
+    CHECK(cornerCoverage(0, 0, w, h, 28, true, false) == 0.0);
+    CHECK(cornerCoverage(0, 0, w, h, 28, false, true) == 1.0);
+    CHECK(cornerCoverage(0, h - 1, w, h, 28, false, true) == 1.0);
+    CHECK(cornerCoverage(w - 1, 0, w, h, 28, false, true) == 0.0);
 }
 
 // A list that scrolls under a finger with the touch gesture of QScroller: a tap is a click, and a drag is not.
@@ -355,6 +542,10 @@ int main(int argc, char *argv[]) {
     testIgnoredTouchBecomesMouse();
     testWidgetThatIgnoresTouchGetsMouse();
     testTouchOnAPlainWindow();
+    testTouchTimestamps();
+    testAndroidMotionFrames();
+    testAndroidLayers();
+    testAndroidCornerCoverage();
     testScrollerTouchGesture();
     testScrollerTouchOverButtons();
     testScrollerLeavesCrossDrags();

@@ -15,8 +15,12 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
@@ -30,6 +34,7 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Set;
 
@@ -53,6 +58,10 @@ public class NtActivity extends NativeActivity {
     // What the text-to-speech engine with the given id of Nt TextToSpeech did (see NtTts); registered by Nt
     // TextToSpeech when an engine is made.
     private static native void nativeTtsEvent(long engine, int kind, String utterance, int start, int end);
+
+    // What the speech recognizer with the given id of Nt TextToSpeech's QSpeechToText did (see NtStt); registered
+    // when an engine is made.
+    private static native void nativeSttEvent(long engine, int kind, String text, int code);
 
     // The answer to openNtDocuments(): the content URIs that the user chose, or null if the picker was canceled or could
     // not be shown; registered by Nt GUI the first time a file dialog is shown.
@@ -380,6 +389,156 @@ public class NtActivity extends NativeActivity {
         private void event(int kind, String utterance, int start, int end) {
             try {
                 nativeTtsEvent(engine, kind, utterance, start, end);
+            } catch (UnsatisfiedLinkError e) {
+                // Nt TextToSpeech is not in the application.
+            }
+        }
+    }
+
+    // Whether the system has a speech recognizer (android.speech.SpeechRecognizer); called through JNI.
+    public boolean ntSpeechRecognitionAvailable() {
+        return SpeechRecognizer.isRecognitionAvailable(this);
+    }
+
+    // Makes the speech recognizer of Nt TextToSpeech's QSpeechToText with the given id; called from the application
+    // thread through JNI.
+    public Object createNtStt(long engine) {
+        return new NtStt(this, engine);
+    }
+
+    // android.speech.SpeechRecognizer for one QSpeechToText. SpeechRecognizer must be used on the main thread, so the
+    // methods, called from the application thread, post there. The events go to nativeSttEvent(): kind 0 when the
+    // recognizer listens, 1 when the speaker stopped, 2 with a partial result, 3 with the result ("" when nothing
+    // was understood) and 4 when it failed (code is SpeechRecognizer's error).
+    static final class NtStt implements RecognitionListener {
+        private final long engine;
+        private final Context context;
+        private final Handler main = new Handler(Looper.getMainLooper());
+        private SpeechRecognizer recognizer;
+        private volatile String language = "";
+
+        NtStt(Context context, long engine) {
+            this.context = context;
+            this.engine = engine;
+        }
+
+        public void setLanguage(String tag) {
+            language = tag;
+        }
+
+        public void start() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (recognizer == null) {
+                            recognizer = SpeechRecognizer.createSpeechRecognizer(context);
+                            recognizer.setRecognitionListener(NtStt.this);
+                        }
+                        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                        if (!language.isEmpty())
+                            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+                        recognizer.startListening(intent);
+                    } catch (RuntimeException e) {
+                        event(4, e.toString(), SpeechRecognizer.ERROR_CLIENT);
+                    }
+                }
+            });
+        }
+
+        public void stop() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (recognizer != null)
+                        recognizer.stopListening();
+                }
+            });
+        }
+
+        public void cancel() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (recognizer != null)
+                        recognizer.cancel();
+                }
+            });
+        }
+
+        public void destroy() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (recognizer != null) {
+                        recognizer.destroy();
+                        recognizer = null;
+                    }
+                }
+            });
+        }
+
+        private static String first(Bundle results) {
+            if (results == null)
+                return "";
+            ArrayList<String> words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+            return words == null || words.isEmpty() || words.get(0) == null ? "" : words.get(0);
+        }
+
+        @Override
+        public void onReadyForSpeech(Bundle params) {
+            event(0, null, 0);
+        }
+
+        @Override
+        public void onBeginningOfSpeech() {
+        }
+
+        @Override
+        public void onRmsChanged(float rmsdB) {
+        }
+
+        @Override
+        public void onBufferReceived(byte[] buffer) {
+        }
+
+        @Override
+        public void onEndOfSpeech() {
+            event(1, null, 0);
+        }
+
+        @Override
+        public void onError(int error) {
+            // Nothing said, or nothing understood: an empty result, not a failure.
+            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                event(3, "", 0);
+            else
+                event(4, null, error);
+        }
+
+        @Override
+        public void onResults(Bundle results) {
+            event(3, first(results), 0);
+        }
+
+        @Override
+        public void onPartialResults(Bundle partialResults) {
+            String text = first(partialResults);
+            if (!text.isEmpty())
+                event(2, text, 0);
+        }
+
+        @Override
+        public void onEvent(int eventType, Bundle params) {
+        }
+
+        private void event(int kind, String text, int code) {
+            try {
+                nativeSttEvent(engine, kind, text, code);
             } catch (UnsatisfiedLinkError e) {
                 // Nt TextToSpeech is not in the application.
             }

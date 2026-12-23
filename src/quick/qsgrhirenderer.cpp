@@ -818,10 +818,8 @@ void RhiRenderer::render(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QSGNod
             p->updates->updateDynamicBuffer(p->vertexBuffer, 0, bytes, p->vertices.data());
     }
 
-    const float a = static_cast<float>(clear.alphaF());
-    const QColor premultipliedClear =
-        QColor::fromRgbF(static_cast<float>(clear.redF()) * a, static_cast<float>(clear.greenF()) * a,
-                         static_cast<float>(clear.blueF()) * a, a);
+    const qreal a = clear.alphaF();
+    const QColor premultipliedClear = QColor::fromRgbF(clear.redF() * a, clear.greenF() * a, clear.blueF() * a, a);
     cb->beginPass(target, premultipliedClear, QRhiDepthStencilClearValue(1.0f, 0), p->updates);
     p->updates = nullptr;
     if (p->vertexBuffer && !p->draws.empty()) {

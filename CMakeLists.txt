@@ -2399,6 +2399,8 @@ add_library(NtQuick
     src/quick/qquickmousearea.cpp
     src/quick/qquickpainteditem.cpp
     src/quick/qquickpath.cpp
+    src/quick/qquickpointerhandler.cpp
+    src/quick/qquickpointerhandlers.cpp
     src/quick/qquickpopup.cpp
     src/quick/qquickpositioners.cpp
     src/quick/qquickrangecontrols.cpp
@@ -4981,6 +4983,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_tests COMMAND nt_quick_tests)
     nt_set_compile_options(nt_quick_tests)
+
+    # The pointer handlers of QtQuick: TapHandler, DragHandler, HoverHandler, WheelHandler, PinchHandler.
+    add_executable(nt_quick_handlers_tests tests/test_quick_handlers.cpp)
+    target_link_libraries(nt_quick_handlers_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_handlers_tests COMMAND nt_quick_handlers_tests)
+    nt_set_compile_options(nt_quick_handlers_tests)
 
     # Qt Quick Layouts.
     add_executable(nt_quick_layouts_tests tests/test_quick_layouts.cpp)

@@ -498,6 +498,346 @@ Item {
     CHECK(prop(root, "apps").toInt() == 3);
 }
 
+// ---- PathView ----
+
+static QQuickItem *itemAtIndex(QObject *view, int index) {
+    QQuickItem *item = nullptr;
+    if (view)
+        QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, index));
+    return item;
+}
+
+// The simulated mouse events carry this time, so that the speed of a drag does not depend on the machine.
+static quint64 g_eventTime = 1000;
+
+static void advance(quint64 ms) { g_eventTime += ms; }
+
+static void mouse(QWindow *window, QEvent::Type type, QPointF pos) {
+    const Qt::MouseButton button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+    const Qt::MouseButtons buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+    QMouseEvent event(type, pos, pos, button, buttons, Qt::NoModifier);
+    event.setTimestamp(g_eventTime);
+    QCoreApplication::sendEvent(window, &event);
+}
+
+// Drags from `from` to `to` in eight steps of `stepMs`, then holds still for `holdMs` before it lifts: a hold of
+// more than 100 ms does not flick.
+static void drag(QWindow *window, QPointF from, QPointF to, quint64 stepMs, quint64 holdMs) {
+    mouse(window, QEvent::MouseButtonPress, from);
+    for (int i = 1; i <= 8; ++i) {
+        advance(stepMs);
+        mouse(window, QEvent::MouseMove, from + (to - from) * (i / 8.0));
+    }
+    advance(holdMs);
+    mouse(window, QEvent::MouseButtonRelease, to);
+    advance(stepMs);
+}
+
+static const char *const kLineView = R"(
+import QtQuick
+PathView {
+    id: view
+    width: 300; height: 100
+    model: 5
+    highlightMoveDuration: 0
+    path: Path {
+        startX: 0; startY: 50
+        PathAttribute { name: "size"; value: 1 }
+        PathLine { x: 300; y: 50 }
+        PathAttribute { name: "size"; value: 3 }
+    }
+    delegate: Rectangle {
+        objectName: "d" + index
+        width: 10; height: 10
+        property real size: PathView.size
+        property bool current: PathView.isCurrentItem
+        property bool onPath: PathView.onPath
+        property Item owner: PathView.view
+    }
+}
+)";
+
+static void testPathViewPlaces() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, kLineView));
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    CHECK(prop(root.get(), "count").toInt() == 5);
+    CHECK(prop(root.get(), "currentIndex").toInt() == 0);
+    CHECK(near(real(root.get(), "offset"), 0, 0.001));
+    // Five places along the line, a fifth of it apart, each delegate centred on its place.
+    for (int i = 0; i < 5; ++i) {
+        QQuickItem *d = itemAtIndex(root.get(), i);
+        CHECK(d != nullptr);
+        if (!d)
+            continue;
+        CHECK(near(d->x(), i * 60 - 5, 0.01));
+        CHECK(near(d->y(), 45, 0.01));
+        // The attribute goes from 1 to 3 along the path.
+        CHECK(near(real(d, "size"), 1 + 2 * (i / 5.0), 0.01));
+        CHECK(prop(d, "onPath").toBool());
+        CHECK(prop(d, "owner").value<QQuickItem *>() == root.get());
+        CHECK(prop(d, "current").toBool() == (i == 0));
+    }
+    CHECK(prop(root.get(), "currentItem").value<QQuickItem *>() == itemAtIndex(root.get(), 0));
+
+    // A new current index moves its item to the highlight, at the start of the path.
+    root->setProperty("currentIndex", 2);
+    CHECK(near(real(root.get(), "offset"), 3, 0.001));
+    CHECK(near(itemAtIndex(root.get(), 2)->x(), -5, 0.01));
+    CHECK(near(real(itemAtIndex(root.get(), 2), "size"), 1, 0.01));
+    CHECK(prop(itemAtIndex(root.get(), 2), "current").toBool());
+    CHECK(!prop(itemAtIndex(root.get(), 0), "current").toBool());
+    QMetaObject::invokeMethod(root.get(), "incrementCurrentIndex");
+    CHECK(prop(root.get(), "currentIndex").toInt() == 3);
+    CHECK(near(real(root.get(), "offset"), 2, 0.001));
+    QMetaObject::invokeMethod(root.get(), "decrementCurrentIndex");
+    QMetaObject::invokeMethod(root.get(), "decrementCurrentIndex");
+    CHECK(prop(root.get(), "currentIndex").toInt() == 1);
+    CHECK(near(real(root.get(), "offset"), 4, 0.001));
+    // Decrementing past the first goes round to the last.
+    QMetaObject::invokeMethod(root.get(), "decrementCurrentIndex");
+    QMetaObject::invokeMethod(root.get(), "decrementCurrentIndex");
+    CHECK(prop(root.get(), "currentIndex").toInt() == 4);
+
+    // The offset moves the items; strictly in range, the item at the highlight becomes current.
+    root->setProperty("offset", 1.0);
+    CHECK(prop(root.get(), "currentIndex").toInt() == 4);
+    CHECK(near(itemAtIndex(root.get(), 0)->x(), 60 - 5, 0.01));
+    root->setProperty("offset", 2.2);
+    CHECK(prop(root.get(), "currentIndex").toInt() == 3);
+
+    // With the highlight in the middle, the current item is there.
+    root->setProperty("preferredHighlightBegin", 0.5);
+    root->setProperty("preferredHighlightEnd", 0.5);
+    root->setProperty("currentIndex", 1);
+    CHECK(near(itemAtIndex(root.get(), 1)->x(), 150 - 5, 0.01));
+    CHECK(near(real(itemAtIndex(root.get(), 1), "size"), 2, 0.01));
+
+    // indexAt() and itemAt() find the delegate under a point.
+    int index = -2;
+    QMetaObject::invokeMethod(root.get(), "indexAt", Q_RETURN_ARG(int, index), Q_ARG(qreal, 150), Q_ARG(qreal, 50));
+    CHECK(index == 1);
+    QQuickItem *found = nullptr;
+    QMetaObject::invokeMethod(root.get(), "itemAt", Q_RETURN_ARG(QQuickItem *, found), Q_ARG(qreal, 150),
+                              Q_ARG(qreal, 50));
+    CHECK(found == itemAtIndex(root.get(), 1));
+    QMetaObject::invokeMethod(root.get(), "indexAt", Q_RETURN_ARG(int, index), Q_ARG(qreal, 150), Q_ARG(qreal, 90));
+    CHECK(index == -1);
+
+    // positionViewAtIndex() puts an item at the start, in the middle or at the highlight.
+    QMetaObject::invokeMethod(root.get(), "positionViewAtIndex", Q_ARG(int, 3), Q_ARG(int, 0));
+    CHECK(near(itemAtIndex(root.get(), 3)->x(), -5, 0.01));
+    QMetaObject::invokeMethod(root.get(), "positionViewAtIndex", Q_ARG(int, 3), Q_ARG(int, 1));
+    CHECK(near(itemAtIndex(root.get(), 3)->x(), 150 - 5, 0.01));
+}
+
+static void testPathViewItemCountAndPercent() {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root(make(engine, R"(
+import QtQuick
+PathView {
+    width: 300; height: 100
+    model: ListModel {
+        objectName: "fruit"
+        ListElement { name: "apple" }
+        ListElement { name: "banana" }
+        ListElement { name: "cherry" }
+        ListElement { name: "date" }
+    }
+    highlightMoveDuration: 0
+    path: Path {
+        startX: 0; startY: 50
+        PathLine { x: 100; y: 50 }
+        PathPercent { value: 0.5 }
+        PathLine { x: 300; y: 50 }
+    }
+    delegate: Item {
+        width: 10; height: 10
+        property string label: name
+        property bool onPath: PathView.onPath
+    }
+}
+)"));
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    // Half the items on the first third of the path, the other half on the rest.
+    CHECK(near(itemAtIndex(root.get(), 0)->x() + 5, 0, 0.01));
+    CHECK(near(itemAtIndex(root.get(), 1)->x() + 5, 50, 0.01));
+    CHECK(near(itemAtIndex(root.get(), 2)->x() + 5, 100, 0.01));
+    CHECK(near(itemAtIndex(root.get(), 3)->x() + 5, 200, 0.01));
+    CHECK(prop(itemAtIndex(root.get(), 1), "label").toString() == QStringLiteral("banana"));
+
+    // Only pathItemCount places: the others have no delegate.
+    root->setProperty("pathItemCount", 2);
+    CHECK(itemAtIndex(root.get(), 0) && itemAtIndex(root.get(), 1));
+    CHECK(!itemAtIndex(root.get(), 2) && !itemAtIndex(root.get(), 3));
+    CHECK(near(itemAtIndex(root.get(), 1)->x() + 5, 100, 0.01));
+    // Cached items are made, off the path.
+    root->setProperty("cacheItemCount", 1);
+    QQuickItem *cached = itemAtIndex(root.get(), 2);
+    CHECK(cached && !cached->isVisible() && !prop(cached, "onPath").toBool());
+    root->setProperty("cacheItemCount", 0);
+    const QMetaObject *mo = root->metaObject();
+    mo->property(mo->indexOfProperty("pathItemCount")).reset(root.get());
+    CHECK(prop(root.get(), "pathItemCount").toInt() == -1);
+    CHECK(itemAtIndex(root.get(), 3) != nullptr);
+
+    // Model changes.
+    QObject *fruit = root->findChild<QObject *>(QStringLiteral("fruit"));
+    QVariantMap row;
+    row.insert(QStringLiteral("name"), QStringLiteral("elder"));
+    QMetaObject::invokeMethod(fruit, "append", Q_ARG(QVariant, QVariant(row)));
+    CHECK(prop(root.get(), "count").toInt() == 5);
+    CHECK(itemAtIndex(root.get(), 4) && prop(itemAtIndex(root.get(), 4), "label").toString() == "elder");
+    root->setProperty("currentIndex", 2);
+    QMetaObject::invokeMethod(fruit, "remove", Q_ARG(int, 0), Q_ARG(int, 1));
+    CHECK(prop(root.get(), "count").toInt() == 4);
+    CHECK(prop(root.get(), "currentIndex").toInt() == 1);
+    CHECK(prop(prop(root.get(), "currentItem").value<QQuickItem *>(), "label").toString() == "cherry");
+}
+
+static const char *const kDragView = R"(
+import QtQuick
+Item {
+    width: 400; height: 100
+    PathView {
+        id: view
+        objectName: "view"
+        anchors.fill: parent
+        model: 8
+        highlightMoveDuration: 50
+        maximumFlickVelocity: 600
+        property int dragStarts: 0
+        property int dragEnds: 0
+        property int flickStarts: 0
+        property int flickEnds: 0
+        property int moveStarts: 0
+        property int moveEnds: 0
+        onDragStarted: dragStarts++
+        onDragEnded: dragEnds++
+        onFlickStarted: flickStarts++
+        onFlickEnded: flickEnds++
+        onMovementStarted: moveStarts++
+        onMovementEnded: moveEnds++
+        path: Path {
+            startX: 0; startY: 50
+            PathLine { x: 400; y: 50 }
+        }
+        highlight: Rectangle { objectName: "highlight"; width: 30; height: 30; color: "yellow" }
+        delegate: Rectangle {
+            width: 40; height: 40; color: "steelblue"
+            MouseArea { anchors.fill: parent }
+        }
+    }
+}
+)";
+
+static void testPathViewDrag() {
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    auto view = show(engine, kDragView, &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QObject *pathView = root->findChild<QObject *>(QStringLiteral("view"));
+    CHECK(pathView != nullptr);
+    if (!pathView)
+        return;
+    QQuickItem *highlight = prop(pathView, "highlightItem").value<QQuickItem *>();
+    CHECK(highlight && highlight->isVisible());
+    CHECK(highlight && near(highlight->x() + 15, 0, 0.01));
+
+    // A slow drag of two places (50 pixels each), on a delegate's MouseArea, moves the items and snaps; strictly in
+    // range, the item now at the highlight is current.
+    drag(view.get(), QPointF(52, 50), QPointF(152, 50), 30, 200);
+    CHECK(prop(pathView, "dragStarts").toInt() == 1);
+    CHECK(prop(pathView, "dragEnds").toInt() == 1);
+    CHECK(prop(pathView, "flickStarts").toInt() == 0);
+    CHECK(waitUntil([&] { return !prop(pathView, "moving").toBool(); }));
+    CHECK(near(real(pathView, "offset"), 2, 0.001));
+    CHECK(prop(pathView, "currentIndex").toInt() == 6);
+    CHECK(prop(pathView, "moveStarts").toInt() == 1);
+    CHECK(prop(pathView, "moveEnds").toInt() == 1);
+    // A drag of a little less than one and a half places snaps to the nearest place.
+    drag(view.get(), QPointF(52, 50), QPointF(-18, 50), 30, 200);
+    CHECK(waitUntil([&] { return !prop(pathView, "moving").toBool(); }));
+    CHECK(near(real(pathView, "offset"), 1, 0.001));
+    CHECK(prop(pathView, "currentIndex").toInt() == 7);
+
+    // A fast drag that lifts while it moves flicks on, further than the drag.
+    drag(view.get(), QPointF(52, 50), QPointF(132, 50), 8, 0);
+    CHECK(prop(pathView, "flickStarts").toInt() == 1);
+    CHECK(prop(pathView, "flicking").toBool());
+    CHECK(waitUntil([&] { return !prop(pathView, "moving").toBool(); }));
+    CHECK(prop(pathView, "flickEnds").toInt() == 1);
+    const qreal offset = real(pathView, "offset");
+    CHECK(near(offset, std::round(offset), 0.001));
+    // A place and a half from the drag itself, and more from the flick: at 600 pixels a second, slowing by 1000
+    // pixels a second each second, it goes on for 180 pixels, about four places.
+    const qreal moved = std::fmod(offset - 1 + 8, 8.0);
+    CHECK(moved > 3.5 && moved < 6.5);
+
+    // Not interactive, it does not move.
+    pathView->setProperty("interactive", false);
+    const qreal before = real(pathView, "offset");
+    drag(view.get(), QPointF(52, 50), QPointF(152, 50), 30, 200);
+    CHECK(near(real(pathView, "offset"), before, 0.001));
+    pathView->setProperty("interactive", true);
+
+    // Away from the items and the path, a press does not drag; within dragMargin of the path, it does.
+    drag(view.get(), QPointF(25, 5), QPointF(125, 5), 30, 200);
+    CHECK(near(real(pathView, "offset"), before, 0.001));
+    pathView->setProperty("dragMargin", 50);
+    drag(view.get(), QPointF(25, 5), QPointF(125, 5), 30, 200);
+    CHECK(waitUntil([&] { return !prop(pathView, "moving").toBool(); }));
+    CHECK(near(std::fmod(real(pathView, "offset") - before + 8, 8.0), 2, 0.001));
+
+    // An animated change of the current index.
+    pathView->setProperty("highlightMoveDuration", 100);
+    const int target = (prop(pathView, "currentIndex").toInt() + 3) % 8;
+    pathView->setProperty("currentIndex", target);
+    CHECK(prop(pathView, "currentIndex").toInt() == target);
+    CHECK(waitUntil([&] { return near(real(pathView, "offset"), std::fmod(8.0 - target, 8.0), 0.001); }));
+    CHECK(prop(pathView, "currentIndex").toInt() == target);
+}
+
+static void testPathViewSnapOneItem() {
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    auto view = show(engine, R"(
+import QtQuick
+Item {
+    width: 400; height: 100
+    PathView {
+        objectName: "view"
+        anchors.fill: parent
+        model: 8
+        highlightRangeMode: PathView.NoHighlightRange
+        snapMode: PathView.SnapOneItem
+        highlightMoveDuration: 30
+        path: Path { startX: 0; startY: 50; PathLine { x: 400; y: 50 } }
+        delegate: Rectangle { width: 40; height: 40 }
+    }
+}
+)",
+                     &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QObject *pathView = root->findChild<QObject *>(QStringLiteral("view"));
+    // However fast the flick, the items move one place; the current index stays.
+    drag(view.get(), QPointF(52, 50), QPointF(132, 50), 8, 0);
+    CHECK(waitUntil([&] { return !prop(pathView, "moving").toBool(); }));
+    CHECK(near(real(pathView, "offset"), 1, 0.001));
+    CHECK(prop(pathView, "currentIndex").toInt() == 0);
+    // Without a highlight range a new current index does not move the items.
+    pathView->setProperty("currentIndex", 3);
+    CHECK(near(real(pathView, "offset"), 1, 0.001));
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     QGuiApplication app(argc, argv);
@@ -506,6 +846,10 @@ int main(int argc, char **argv) {
     testBorderImage();
     testAnimatedImage();
     testShortcut();
+    testPathViewPlaces();
+    testPathViewItemCountAndPercent();
+    testPathViewDrag();
+    testPathViewSnapOneItem();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

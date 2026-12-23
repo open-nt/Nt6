@@ -1019,6 +1019,30 @@ void QQuickPath::setAsynchronous(bool asynchronous) {
 QPainterPath QQuickPath::path() const {
     if (m_cacheValid)
         return m_cache;
+    m_cache = buildPath(nullptr);
+    m_cacheValid = true;
+    return m_cache;
+}
+
+QList<qreal> QQuickPath::elementPercents() const {
+    QList<qreal> lengths;
+    buildPath(&lengths);
+    const qreal total = lengths.isEmpty() ? 0 : lengths.constLast();
+    for (qreal &l : lengths)
+        l = total > 0 ? l / total : 0;
+    return lengths;
+}
+
+QPainterPath QQuickPath::buildPath(QList<qreal> *lengths) const {
+    if (lengths) {
+        lengths->clear();
+        lengths->reserve(m_elements.size());
+    }
+    // The length of the path so far, after each element, for elementPercents().
+    const auto record = [lengths](const QPainterPath &p) {
+        if (lengths)
+            lengths->append(p.elementCount() > 1 ? p.length() : 0);
+    };
     QPainterPath path;
     QQuickPathContext context;
     context.start = QPointF(startX(), startY());
@@ -1031,8 +1055,10 @@ QPainterPath QQuickPath::path() const {
     const bool startSet = !std::isnan(m_startX) || !std::isnan(m_startY);
     for (qsizetype i = 0; i < m_elements.size(); ++i) {
         QQuickPathElement *e = m_elements.at(i);
-        if (!e || !e->isDrawing())
+        if (!e || !e->isDrawing()) {
+            record(path);
             continue;
+        }
         if (first) {
             first = false;
             if (startSet || needsStart(e))
@@ -1063,19 +1089,19 @@ QPainterPath QQuickPath::path() const {
                 const QPointF c1 = at(k) + (at(k + 1) - at(k - 1)) / 6.0;
                 const QPointF c2 = at(k + 1) - (at(k + 2) - at(k)) / 6.0;
                 path.cubicTo(c1, c2, at(k + 1));
+                record(path);
             }
             context.current = points.last();
             i = j - 1;
             continue;
         }
         e->addToPath(&path, &context);
+        record(path);
     }
     if (m_scale != QSizeF(1, 1))
         path = QTransform::fromScale(m_scale.width(), m_scale.height()).map(path);
     if (m_simplify)
         path = path.simplified();
-    m_cache = path;
-    m_cacheValid = true;
     return path;
 }
 

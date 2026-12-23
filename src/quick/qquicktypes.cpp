@@ -20,6 +20,7 @@
 #include "qqmlworkerscript_p.h"
 #include "qquicklistmodel_p.h"
 #include "qquickmousearea_p.h"
+#include "qquickpathview_p.h"
 #include "qquickpositioners_p.h"
 #include "qquickrectangle_p.h"
 #include "qquickrepeater_p.h"
@@ -101,6 +102,7 @@ void registerQuickTypes() {
     qmlRegisterAnonymousType<QQuickItemViewAttached>(quickUri, 2);
     qmlRegisterType<QQuickListView>(quickUri, 2, 0, "ListView");
     qmlRegisterType<QQuickGridView>(quickUri, 2, 0, "GridView");
+    qmlRegisterType<QQuickPathView>(quickUri, 2, 0, "PathView");
     // ListModel and ListElement belong to QtQml.Models, which QtQuick brings along.
     for (const char *uri : {quickUri, "QtQml.Models"}) {
         qmlRegisterType<QQuickListModel>(uri, 2, 0, "ListModel");

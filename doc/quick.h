@@ -115,6 +115,16 @@
              \c positionViewAtBeginning(), \c positionViewAtEnd(), \c indexAt(), \c itemAtIndex(); the
              attached \c ListView.view, \c ListView.isCurrentItem, \c GridView.view and
              \c GridView.isCurrentItem
+    \row \li \c PathView
+         \li a model's delegates along a \c Path, spread evenly or as its \c PathPercent elements say, each reading
+             the values of the path's \c PathAttribute elements at its place as \c{PathView.<name>}; \c offset,
+             \c currentIndex and \c currentItem, \c incrementCurrentIndex() and \c decrementCurrentIndex(),
+             \c movementDirection, \c pathItemCount and \c cacheItemCount, \c highlight and \c highlightItem,
+             \c preferredHighlightBegin, \c highlightRangeMode and \c highlightMoveDuration; dragging along the path
+             (from a delegate, or within \c dragMargin of the path) and flicking, with \c snapMode,
+             \c flickDeceleration, \c maximumFlickVelocity, \c interactive, \c moving, \c flicking, \c dragging
+             and their signals; \c positionViewAtIndex(), \c indexAt(), \c itemAt(), \c itemAtIndex() and the
+             attached \c PathView.view, \c PathView.isCurrentItem and \c PathView.onPath
     \row \li \c ListModel, \c ListElement (also from \c QtQml.Models)
          \li a list model written in QML, or filled from scripts with \c append(), \c insert(), \c set(),
              \c setProperty(), \c remove(), \c move(), \c clear() and \c get(); views update the entries
@@ -901,7 +911,11 @@
 
     \section1 Not Yet Supported
 
-    PathView; the groups and
+    The \c Shear and \c Matrix4x4 transforms; shortcuts of more than one key (\c{"Ctrl+K, Ctrl+C"}), as Nt key
+    sequences have one key; \c .sci files for \c BorderImage, which repeats its tiles from the left and the top;
+    a \c PathView flick slows down by ten times \c flickDeceleration pixels per second each second, and its
+    \c preferredHighlightEnd and \c ApplyRange are read as \c preferredHighlightBegin and
+    \c StrictlyEnforceRange when the current index changes, without keeping the range while dragging; the groups and
     \c Package delegates of \c DelegateModel and objects made asynchronously by
     \c Instantiator; the \c section, \c snapMode,
     \c highlightRangeMode and \c add, \c remove and \c displaced transitions of the views, delegate reuse,

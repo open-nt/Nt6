@@ -2402,6 +2402,7 @@ add_library(NtQuick
     src/quick/qquickmousearea.cpp
     src/quick/qquickpainteditem.cpp
     src/quick/qquickpath.cpp
+    src/quick/qquickpathview.cpp
     src/quick/qquickpopup.cpp
     src/quick/qquickpositioners.cpp
     src/quick/qquickrangecontrols.cpp

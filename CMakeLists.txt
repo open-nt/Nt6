@@ -2379,6 +2379,7 @@ add_library(NtQuick
     src/quick/qquickanchors.cpp
     src/quick/qquickanimation.cpp
     src/quick/qquickbuttons.cpp
+    src/quick/qquickcalendar.cpp
     src/quick/qquickcanvas.cpp
     src/quick/qquickcontainer.cpp
     src/quick/qquickcontrol.cpp

@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 // Registers the QtQuick.Controls module, and QtQuick.Controls.Basic beside it, with every QML engine.
 #include "qqmlengine_p.h"
+#include "qquickcalendar_p.h"
 #include "qquickcontainer_p.h"
 #include "qquickcontrol_p.h"
 #include "qquickdelegates_p.h"
@@ -72,6 +73,12 @@ void registerControls(const char *uri) {
     qmlRegisterType<QQuickMenuBar>(uri, 2, 3, "MenuBar");
     qmlRegisterType<QQuickToolTip>(uri, 2, 0, "ToolTip");
     qmlRegisterType<QQuickDrawer>(uri, 2, 0, "Drawer");
+    // The calendar types came from Qt.labs.calendar in Qt 6.3.
+    qmlRegisterType<QQuickMonthGrid>(uri, 6, 3, "MonthGrid");
+    qmlRegisterType<QQuickDayOfWeekRow>(uri, 6, 3, "DayOfWeekRow");
+    qmlRegisterType<QQuickWeekNumberColumn>(uri, 6, 3, "WeekNumberColumn");
+    qmlRegisterType<QQuickCalendarModel>(uri, 6, 3, "CalendarModel");
+    qmlRegisterUncreatableType<QQuickCalendar>(uri, 6, 3, "Calendar", QStringLiteral("Calendar holds enumerations"));
 }
 
 struct Installer {

@@ -17,8 +17,9 @@ Qt 6 where Nt has the pieces they need.
 | `QRhiResourceUpdateBatch`, `QRhiCommandBuffer`, offscreen frames, readback | milestone 1, done |
 | Null backend (bookkeeping only, for tests without a GPU) | milestone 1, done |
 | Vulkan backend (`QRhiVulkanInitParams`, native handles) on `QVulkanInstance` | milestone 1, done |
-| `QRhiSwapChain` on `QWindow` (Vulkan) | milestone 2 |
-| OpenGL ES 2 / desktop GL backend on `QOpenGLContext` | milestone 3 |
+| `QRhiSwapChain` on `QWindow`: OpenGLES2 and Null | done (2026-12-22) |
+| `QRhiSwapChain` on `QWindow`: Vulkan | milestone 2 |
+| OpenGL ES 3.0+ / desktop GL 3.3+ backend on `QOpenGLContext` (`QRhi::OpenGLES2`) | done (2026-12-22) |
 | Ray tracing (Nt only): acceleration structures, ray tracing pipeline, `traceRays` | step 3 |
 
 D3D11, D3D12 and Metal are not built: Nt targets Vulkan and OpenGL. The `QRhi::Implementation` enumerators exist so code
@@ -46,3 +47,31 @@ Known limits of the Vulkan backend, to lift in milestone 2: frames are synchrono
 the end of each frame), memory is allocated for each resource without a sub-allocator, textures and buffers are tracked with
 whole-resource barriers (`ALL_COMMANDS`), a texture is in one layout for all its levels and layers, and storage images are put
 in the general layout when the bindings are made.
+
+## Status (2026-12-22)
+
+Phase one of the GPU renderer for Nt Quick: `QRhiSwapChain` (with `QRhiSwapChainRenderTarget`, `QRhi::beginFrame()`,
+`endFrame()`, `isRecordingFrame()` and `EndFrameFlag::SkipPresent`) and the OpenGLES2 backend in `src/gui/rhi/qrhigles2.cpp`,
+with `QRhiGles2InitParams` and `QRhiGles2NativeHandles` in `<rhi/qrhigles2.h>`. Tests: `tests/test_rhi_gles2.cpp` (GLSL
+binding qualifiers without OpenGL; draw, uploads, copies, readbacks, multisample resolve and a resized swap chain on
+OpenGL ES 3.2 and OpenGL 4.5 core through Mesa's llvmpipe) and the Null swap chain in `tests/test_rhi.cpp`.
+
+How the OpenGLES2 backend works:
+
+* It needs OpenGL ES 3.0 or OpenGL 3.3 (uniform blocks, sampler objects, vertex array objects, multisample render
+  buffers, `glBlitFramebuffer`). OpenGL ES 2.0 is not supported.
+* Commands run as they are recorded; the context is current on the swap chain's window during its frames and on the
+  fallback surface otherwise (an offscreen surface the backend makes when none is given). Readback callbacks run at the
+  end of the frame.
+* Shaders are GLSL (`QShader::GlslShader`): GLSL ES for ES contexts, desktop GLSL for desktop contexts, and a GLSL ES
+  3.00 source also runs on desktop as `#version 330 core`. `layout(binding = N)` on uniform blocks and samplers is taken
+  out of the source and applied with `glUniformBlockBinding()` and `glUniform1i()`: binding `N` is uniform buffer
+  binding point `N` and texture unit `N`. There is no SPIR-V cross-compilation.
+* BGRA8 textures are stored as RGBA8 and swizzled on upload and readback. Readbacks keep OpenGL's row order (bottom
+  first), as `isYUpInFramebuffer()` says.
+* Not there: compute, storage buffers, images, multisample textures, 1D textures, separate texture and sampler bindings,
+  per-target blend state, first instance, readback of depth and RGB10A2.
+
+Next (phase two of the GPU plan): Nt Quick draws its scene graph through QRhi (a renderer under the `QSGNode` API with
+batched instance draws), on the OpenGLES2 swap chain where there is a GPU, keeping the QPainter path for boards without
+one; a Vulkan swap chain (needs a window system to test).

@@ -7,10 +7,10 @@
     \page nt-location.html
     \title Using Nt Location
     \ingroup guides
-    \brief How to find addresses, calculate routes and show them on a map in a Widgets application.
+    \brief How to find addresses, calculate routes and show them on a map, in QML or in a Widgets application.
 
-    Nt Location is the C++ API of Qt Location, with OpenStreetMap as its built-in provider, and a
-    map widget of its own for Widgets applications. Link with \c Nt::Location for geocoding and
+    Nt Location is the C++ and QML API of Qt Location, with OpenStreetMap as its built-in provider, and
+    a map widget of its own for Widgets applications. Link with \c Nt::Location for geocoding and
     routing, and with \c Nt::LocationWidgets for the map:
 
     \code
@@ -73,6 +73,65 @@
     });
     \endcode
 
+    \section1 Maps in QML
+
+    \c{import QtLocation} has the Map type of Qt Location, the items drawn on it, and the models that
+    geocode and route through a Plugin. A target that links \c Nt::Location and \c Nt::Quick gets the
+    module, as one that links Qt's does:
+
+    \code
+    import QtQuick
+    import QtPositioning
+    import QtLocation
+
+    PositionSource { id: gps; nmeaSource: "socket://localhost:10110"; active: true }
+
+    MapView {
+        id: view
+        anchors.fill: parent
+        map.plugin: Plugin {
+            name: "osm"
+            PluginParameter { name: "osm.useragent"; value: "AstuteMission/2.1" }
+            PluginParameter { name: "osm.mapping.offline.directory"; value: "/opt/maps/brisbane" }
+        }
+        map.center: QtPositioning.coordinate(-27.47, 153.02)
+        map.zoomLevel: 13
+
+        MapQuickItem {
+            parent: view.map
+            coordinate: gps.position.coordinate
+            anchorPoint.x: 6
+            anchorPoint.y: 6
+            sourceItem: Rectangle { width: 12; height: 12; radius: 6; color: "red" }
+        }
+    }
+    \endcode
+
+    Map draws the same tiles as QGeoMapWidget, with the parameters of Qt's osm plugin:
+    \c osm.mapping.custom.host (a URL with \c %z, \c %x and \c %y, or the address of a server whose
+    tiles are at \c{<z>/<x>/<y>.png}), \c osm.mapping.offline.directory, \c osm.mapping.cache.directory,
+    \c osm.useragent and \c osm.mapping.copyright, and the Nt-only \c nt.mapping.network, which
+    \c false keeps off the network. The plugin \c itemsoverlay draws no tiles, only the items.
+
+    MapQuickItem places any item at a coordinate; MapCircle, MapRectangle, MapPolyline, MapPolygon
+    and MapRoute draw shapes and routes; fitViewportToMapItems() and fitViewportToGeoShape() frame
+    them. Map itself does not respond to input, as in Qt 6: MapView pans when dragged and zooms with
+    the wheel and a double click. GeocodeModel and RouteModel ask the Plugin's provider, and
+    RouteModel's routes go straight into a MapRoute:
+
+    \code
+    RouteModel {
+        id: routes
+        plugin: Plugin { name: "osm" }
+        autoUpdate: true
+        query: RouteQuery {
+            waypoints: [ QtPositioning.coordinate(-27.52, 152.98), QtPositioning.coordinate(-27.47, 153.02) ]
+        }
+        onStatusChanged: if (status === RouteModel.Ready) drawn.route = get(0)
+    }
+    MapRoute { id: drawn; parent: view.map; line.width: 5; line.color: "#0078d7" }
+    \endcode
+
     \section1 The Map Widget
 
     Qt Location draws maps only in QML. QGeoMapWidget of Nt Location Widgets draws one in a Widgets
@@ -98,7 +157,10 @@
 
     \section1 Differences from Qt Location
 
-    There is no place manager (QPlaceManager), no navigation, and no QML. Providers are registered
-    in code instead of loaded as plugins; \c osm is the only built-in one. Maps are drawn by
-    QGeoMapWidget, which Qt does not have.
+    There is no place manager (QPlaceManager) and no navigation, in C++ or QML. Providers are
+    registered in code instead of loaded as plugins; \c osm is the only built-in one, and the only
+    one whose maps Map draws. Map draws with QPainter, with no rotation (bearing), tilt, field of view
+    or map types to choose from, and MapView has no pinch zoom. There is no MapItemView,
+    MapItemGroup or MapCopyrightNotice; the copyright of the tiles is drawn in a corner of the map.
+    Maps in Widgets applications are drawn by QGeoMapWidget, which Qt does not have.
 */

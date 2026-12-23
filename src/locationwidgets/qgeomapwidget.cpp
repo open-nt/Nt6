@@ -4,26 +4,18 @@
 // tiles from a folder, a disk cache or a tile server, and markers, lines, polygons, circles and routes on top.
 #include <QtLocationWidgets/qgeomapwidget.h>
 
-#include <QtCore/qdir.h>
-#include <QtCore/qfile.h>
-#include <QtCore/qfileinfo.h>
-#include <QtCore/qpointer.h>
-#include <QtCore/qurl.h>
+#include "qgeotiledmap_p.h"
+
 #include <QtGui/qevent.h>
 #include <QtGui/qfontmetrics.h>
 #include <QtGui/qpainter.h>
 #include <QtGui/qpolygon.h>
 #include <QtLocation/qgeoroute.h>
-#include <QtNetwork/qnetworkaccessmanager.h>
-#include <QtNetwork/qnetworkreply.h>
-#include <QtNetwork/qnetworkrequest.h>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <map>
-#include <set>
-#include <vector>
 
 /*!
     \module NtLocationWidgets
@@ -35,31 +27,12 @@
     addition of Nt: Qt Location draws maps only in QML. See \l{Using Nt Location}.
 */
 
+using QtLocationPrivate::kMaxLatitude;
+using QtLocationPrivate::project;
+using QtLocationPrivate::unproject;
+using QtLocationPrivate::worldSize;
+
 namespace {
-
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kMaxLatitude = 85.0511287798066;
-constexpr double kEarthRadius = 6378137.0; // the sphere of Web Mercator
-constexpr int kTileSize = 256;
-constexpr int kMaxTileZoom = 19;
-constexpr std::size_t kMaxCachedTiles = 768;
-constexpr int kMaxRequests = 6;
-
-struct TileKey {
-    int z = 0, x = 0, y = 0;
-    bool operator<(const TileKey &o) const {
-        if (z != o.z)
-            return z < o.z;
-        if (x != o.x)
-            return x < o.x;
-        return y < o.y;
-    }
-};
-
-struct Tile {
-    QImage image;
-    quint64 used = 0;
-};
 
 enum class ItemKind { Marker, Icon, Polyline, Polygon, Circle };
 
@@ -76,55 +49,20 @@ struct Item {
     bool visible = true;
 };
 
-// World pixels at a fractional zoom level: 256 * 2^zoom across.
-double worldSize(double zoom) { return kTileSize * std::pow(2.0, zoom); }
-
-QPointF project(const QGeoCoordinate &c, double zoom) {
-    const double size = worldSize(zoom);
-    const double lat = qBound(-kMaxLatitude, c.latitude(), kMaxLatitude) * kPi / 180.0;
-    const double x = (c.longitude() + 180.0) / 360.0 * size;
-    const double y = (1.0 - std::log(std::tan(lat) + 1.0 / std::cos(lat)) / kPi) / 2.0 * size;
-    return QPointF(x, y);
-}
-
-QGeoCoordinate unproject(const QPointF &p, double zoom) {
-    const double size = worldSize(zoom);
-    double lon = p.x() / size * 360.0 - 180.0;
-    lon = std::fmod(lon + 180.0, 360.0);
-    if (lon < 0)
-        lon += 360.0;
-    lon -= 180.0;
-    const double n = kPi - 2.0 * kPi * p.y() / size;
-    const double lat = 180.0 / kPi * std::atan(0.5 * (std::exp(n) - std::exp(-n)));
-    return QGeoCoordinate(qBound(-kMaxLatitude, lat, kMaxLatitude), lon);
-}
-
-int wrapIndex(int x, int n) {
-    const int r = x % n;
-    return r < 0 ? r + n : r;
-}
-
 } // namespace
 
 struct QGeoMapWidget::Data {
+    explicit Data(QObject *owner) : map(owner) {}
+
     QGeoCoordinate center = QGeoCoordinate(0, 0);
     qreal zoom = 2.0;
     qreal minimumZoom = 0.0;
     qreal maximumZoom = 21.0;
-    QString urlTemplate = QStringLiteral("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
-    QString offlineDirectory;
-    QString cacheDirectory;
-    QString userAgent = QStringLiteral("Nt Location based application");
     QString copyright = QStringLiteral("© OpenStreetMap contributors");
-    bool network = true;
     bool scaleBar = true;
     bool interactive = true;
 
-    QNetworkAccessManager *manager = nullptr;
-    std::map<TileKey, Tile> tiles;
-    std::map<TileKey, QPointer<QNetworkReply>> pending;
-    std::set<TileKey> failed;
-    quint64 clock = 0;
+    QtLocationPrivate::TiledMap map;
 
     std::map<int, Item> items;
     int nextId = 1;
@@ -133,9 +71,6 @@ struct QGeoMapWidget::Data {
     bool dragged = false;
     QPointF pressPosition;
     QPointF lastPosition;
-
-    // The integer zoom of the tiles drawn at the current zoom level.
-    int tileZoom() const { return qBound(0, static_cast<int>(std::lround(zoom)), kMaxTileZoom); }
 };
 
 /*!
@@ -182,7 +117,9 @@ struct QGeoMapWidget::Data {
 /*!
     Constructs a map with the given \a parent, showing the whole world.
 */
-QGeoMapWidget::QGeoMapWidget(QWidget *parent) : QWidget(parent), d(std::make_unique<Data>()) {
+QGeoMapWidget::QGeoMapWidget(QWidget *parent) : QWidget(parent), d(std::make_unique<Data>(this)) {
+    d->map.changed = [this] { update(); };
+    d->map.loaded = [this] { emit tilesLoaded(); };
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(false);
     setMinimumSize(64, 64);
@@ -191,12 +128,7 @@ QGeoMapWidget::QGeoMapWidget(QWidget *parent) : QWidget(parent), d(std::make_uni
 /*!
     Destroys the map. Tile requests in progress are cancelled.
 */
-QGeoMapWidget::~QGeoMapWidget() {
-    for (auto &entry : d->pending) {
-        if (entry.second)
-            entry.second->abort();
-    }
-}
+QGeoMapWidget::~QGeoMapWidget() { d->map.fetcher.abortAll(); }
 
 /*!
     Returns the coordinate at the centre of the widget.
@@ -352,7 +284,7 @@ void QGeoMapWidget::pan(int dx, int dy) {
     Returns the address of tiles: a URL with \c{{z}}, \c{{x}} and \c{{y}}, and optionally \c{{s}} for
     the subdomains a, b and c.
 */
-QString QGeoMapWidget::tileUrlTemplate() const { return d->urlTemplate; }
+QString QGeoMapWidget::tileUrlTemplate() const { return d->map.fetcher.urlTemplate; }
 
 /*!
     Sets the address of tiles to \a urlTemplate, such as
@@ -360,9 +292,9 @@ QString QGeoMapWidget::tileUrlTemplate() const { return d->urlTemplate; }
     template takes tiles only from the offline and cache directories.
 */
 void QGeoMapWidget::setTileUrlTemplate(const QString &urlTemplate) {
-    if (d->urlTemplate == urlTemplate)
+    if (d->map.fetcher.urlTemplate == urlTemplate)
         return;
-    d->urlTemplate = urlTemplate;
+    d->map.fetcher.urlTemplate = urlTemplate;
     clearTileCache();
     emit tileSourceChanged();
 }
@@ -370,7 +302,7 @@ void QGeoMapWidget::setTileUrlTemplate(const QString &urlTemplate) {
 /*!
     Returns the directory of tiles prepared for use without a network.
 */
-QString QGeoMapWidget::offlineDirectory() const { return d->offlineDirectory; }
+QString QGeoMapWidget::offlineDirectory() const { return d->map.fetcher.offlineDirectory; }
 
 /*!
     Sets the directory of tiles prepared for use without a network to \a directory. Tiles are read
@@ -378,9 +310,9 @@ QString QGeoMapWidget::offlineDirectory() const { return d->offlineDirectory; }
     before the cache and the server.
 */
 void QGeoMapWidget::setOfflineDirectory(const QString &directory) {
-    if (d->offlineDirectory == directory)
+    if (d->map.fetcher.offlineDirectory == directory)
         return;
-    d->offlineDirectory = directory;
+    d->map.fetcher.offlineDirectory = directory;
     clearTileCache();
     emit tileSourceChanged();
 }
@@ -388,24 +320,24 @@ void QGeoMapWidget::setOfflineDirectory(const QString &directory) {
 /*!
     Returns the directory where tiles from the server are kept.
 */
-QString QGeoMapWidget::cacheDirectory() const { return d->cacheDirectory; }
+QString QGeoMapWidget::cacheDirectory() const { return d->map.fetcher.cacheDirectory; }
 
 /*!
     Sets the directory where tiles from the server are kept to \a directory, in the same layout as
     the offline directory. Empty, the default, keeps them in memory only.
 */
-void QGeoMapWidget::setCacheDirectory(const QString &directory) { d->cacheDirectory = directory; }
+void QGeoMapWidget::setCacheDirectory(const QString &directory) { d->map.fetcher.cacheDirectory = directory; }
 
 /*!
     Returns the User-Agent of tile requests.
 */
-QString QGeoMapWidget::userAgent() const { return d->userAgent; }
+QString QGeoMapWidget::userAgent() const { return d->map.fetcher.userAgent; }
 
 /*!
     Sets the User-Agent of tile requests to \a userAgent. The tile servers of OpenStreetMap require
     one that names the application.
 */
-void QGeoMapWidget::setUserAgent(const QString &userAgent) { d->userAgent = userAgent; }
+void QGeoMapWidget::setUserAgent(const QString &userAgent) { d->map.fetcher.userAgent = userAgent; }
 
 /*!
     Returns the copyright text drawn in the bottom right corner.
@@ -424,16 +356,16 @@ void QGeoMapWidget::setCopyrightText(const QString &text) {
 /*!
     Returns \c true if tiles may be requested from the server.
 */
-bool QGeoMapWidget::isNetworkEnabled() const { return d->network; }
+bool QGeoMapWidget::isNetworkEnabled() const { return d->map.fetcher.networkEnabled; }
 
 /*!
     Sets whether tiles may be requested from the server to \a enabled. Without the network, only the
     offline and cache directories are used.
 */
 void QGeoMapWidget::setNetworkEnabled(bool enabled) {
-    d->network = enabled;
+    d->map.fetcher.networkEnabled = enabled;
     if (enabled)
-        d->failed.clear();
+        d->map.fetcher.clearFailed();
     update();
 }
 
@@ -464,14 +396,13 @@ void QGeoMapWidget::setInteractive(bool interactive) { d->interactive = interact
 /*!
     Returns the number of tiles being downloaded.
 */
-int QGeoMapWidget::pendingTileCount() const { return static_cast<int>(d->pending.size()); }
+int QGeoMapWidget::pendingTileCount() const { return d->map.fetcher.pendingCount(); }
 
 /*!
     Drops the tiles in memory; they are read again from disk or the server when they are next shown.
 */
 void QGeoMapWidget::clearTileCache() {
-    d->tiles.clear();
-    d->failed.clear();
+    d->map.clear();
     update();
 }
 
@@ -730,99 +661,7 @@ int QGeoMapWidget::itemAt(const QPointF &position) const {
 // ---------------------------------------------------------------------------------------------------------------
 // Tiles
 
-void QGeoMapWidget::requestTiles() {
-    if (width() <= 0 || height() <= 0)
-        return;
-    const int z = d->tileZoom();
-    const int n = 1 << z;
-    const double scale = std::pow(2.0, d->zoom - z);
-    const QPointF topLeft = (project(d->center, d->zoom) - QPointF(width() / 2.0, height() / 2.0)) / scale;
-    const int x0 = static_cast<int>(std::floor(topLeft.x() / kTileSize));
-    const int x1 = static_cast<int>(std::floor((topLeft.x() + width() / scale) / kTileSize));
-    const int y0 = std::max(0, static_cast<int>(std::floor(topLeft.y() / kTileSize)));
-    const int y1 = std::min(n - 1, static_cast<int>(std::floor((topLeft.y() + height() / scale) / kTileSize)));
-    std::set<TileKey> visible;
-    for (int x = x0; x <= x1 && x - x0 <= n; ++x)
-        for (int y = y0; y <= y1; ++y)
-            visible.insert(TileKey{z, wrapIndex(x, n), y});
-    for (const TileKey &key : visible) {
-        auto cached = d->tiles.find(key);
-        if (cached != d->tiles.end()) {
-            cached->second.used = ++d->clock;
-            continue;
-        }
-        if (d->pending.count(key) || d->failed.count(key))
-            continue;
-        const QString relative = QStringLiteral("/%1/%2/%3").arg(key.z).arg(key.x).arg(key.y);
-        QImage image;
-        for (const QString &directory : {d->offlineDirectory, d->cacheDirectory}) {
-            if (directory.isEmpty() || !image.isNull())
-                continue;
-            for (const char *extension : {".png", ".jpg", ".jpeg"}) {
-                const QString path = directory + relative + QLatin1String(extension);
-                if (QFileInfo::exists(path) && image.load(path))
-                    break;
-            }
-        }
-        if (!image.isNull()) {
-            d->tiles[key] = Tile{image, ++d->clock};
-            continue;
-        }
-        if (!d->network || d->urlTemplate.isEmpty() || static_cast<int>(d->pending.size()) >= kMaxRequests)
-            continue;
-        QString url = d->urlTemplate;
-        url.replace(QStringLiteral("{z}"), QString::number(key.z));
-        url.replace(QStringLiteral("{x}"), QString::number(key.x));
-        url.replace(QStringLiteral("{y}"), QString::number(key.y));
-        url.replace(QStringLiteral("{s}"), QString(QChar(static_cast<char16_t>(u'a' + (key.x + key.y) % 3))));
-        if (!d->manager)
-            d->manager = new QNetworkAccessManager(this);
-        QNetworkRequest request{QUrl(url)};
-        request.setRawHeader("User-Agent", d->userAgent.toUtf8());
-        QNetworkReply *reply = d->manager->get(request);
-        d->pending[key] = reply;
-        connect(reply, &QNetworkReply::finished, this, [this, key, reply] {
-            reply->deleteLater();
-            d->pending.erase(key);
-            const QByteArray data = reply->readAll();
-            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            QImage tile;
-            if (reply->error() == QNetworkReply::NoError && status < 400)
-                tile = QImage::fromData(data);
-            if (tile.isNull()) {
-                d->failed.insert(key);
-            } else {
-                d->tiles[key] = Tile{tile, ++d->clock};
-                if (!d->cacheDirectory.isEmpty()) {
-                    const QString folder = d->cacheDirectory + QStringLiteral("/%1/%2").arg(key.z).arg(key.x);
-                    QDir().mkpath(folder);
-                    const bool jpeg = data.startsWith("\xff\xd8");
-                    QFile file(folder + QStringLiteral("/%1").arg(key.y) +
-                               (jpeg ? QStringLiteral(".jpg") : QStringLiteral(".png")));
-                    if (file.open(QIODevice::WriteOnly))
-                        file.write(data);
-                }
-            }
-            update();
-            if (d->pending.empty())
-                emit tilesLoaded();
-        });
-    }
-    // Keep memory bounded: drop the tiles used longest ago that are not on screen.
-    if (d->tiles.size() > kMaxCachedTiles) {
-        std::vector<std::pair<quint64, TileKey>> order;
-        for (const auto &entry : d->tiles) {
-            if (!visible.count(entry.first))
-                order.emplace_back(entry.second.used, entry.first);
-        }
-        std::sort(order.begin(), order.end(),
-                  [](const std::pair<quint64, TileKey> &a, const std::pair<quint64, TileKey> &b) {
-                      return a.first < b.first;
-                  });
-        for (std::size_t i = 0; i < order.size() && d->tiles.size() > kMaxCachedTiles; ++i)
-            d->tiles.erase(order[i].second);
-    }
-}
+void QGeoMapWidget::requestTiles() { d->map.requestVisible(d->center, d->zoom, QSizeF(size())); }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Drawing
@@ -837,38 +676,7 @@ void QGeoMapWidget::paintEvent(QPaintEvent *event) {
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.fillRect(rect(), QColor(229, 227, 223));
-    const int z = d->tileZoom();
-    const int n = 1 << z;
-    const double scale = std::pow(2.0, d->zoom - z);
-    const double tileOnScreen = kTileSize * scale;
-    const QPointF topLeft = project(d->center, d->zoom) - QPointF(width() / 2.0, height() / 2.0);
-    const int x0 = static_cast<int>(std::floor(topLeft.x() / tileOnScreen));
-    const int x1 = static_cast<int>(std::floor((topLeft.x() + width()) / tileOnScreen));
-    const int y0 = std::max(0, static_cast<int>(std::floor(topLeft.y() / tileOnScreen)));
-    const int y1 = std::min(n - 1, static_cast<int>(std::floor((topLeft.y() + height()) / tileOnScreen)));
-    for (int x = x0; x <= x1 && x - x0 <= n; ++x) {
-        for (int y = y0; y <= y1; ++y) {
-            const QRectF target(x * tileOnScreen - topLeft.x(), y * tileOnScreen - topLeft.y(), tileOnScreen,
-                                tileOnScreen);
-            const int wx = wrapIndex(x, n);
-            const auto it = d->tiles.find(TileKey{z, wx, y});
-            if (it != d->tiles.end()) {
-                painter.drawImage(target, it->second.image);
-                continue;
-            }
-            // Until the tile arrives, a part of a tile of a lower level that is in memory stands in for it.
-            for (int k = 1; k <= 6 && k <= z; ++k) {
-                const auto parent = d->tiles.find(TileKey{z - k, wx >> k, y >> k});
-                if (parent == d->tiles.end())
-                    continue;
-                const QImage &image = parent->second.image;
-                const double part = static_cast<double>(image.width()) / (1 << k);
-                const QRectF source((wx & ((1 << k) - 1)) * part, (y & ((1 << k) - 1)) * part, part, part);
-                painter.drawImage(target, image, source);
-                break;
-            }
-        }
-    }
+    d->map.draw(painter, d->center, d->zoom, QSizeF(size()));
 
     // Shapes first, then markers.
     const double size = worldSize(d->zoom);
@@ -943,8 +751,7 @@ void QGeoMapWidget::paintEvent(QPaintEvent *event) {
         painter.drawText(box, Qt::AlignCenter, d->copyright);
     }
     if (d->scaleBar) {
-        const double metresPerPixel =
-            std::cos(d->center.latitude() * kPi / 180.0) * 2.0 * kPi * kEarthRadius / worldSize(d->zoom);
+        const double metresPerPixel = QtLocationPrivate::metresPerPixel(d->center.latitude(), d->zoom);
         const double target = metresPerPixel * 100.0;
         const double magnitude = std::pow(10.0, std::floor(std::log10(target)));
         double nice = magnitude;

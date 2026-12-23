@@ -85,6 +85,32 @@
     replay.startUpdates();
     \endcode
 
+    \section1 Positions in QML
+
+    \c{import QtPositioning} has PositionSource, SatelliteSource, Position, Address, Location and the
+    QtPositioning singleton of Qt Positioning, and its value types: coordinate, geoShape,
+    geoRectangle, geoCircle, geoPath, geoPolygon and geoSatelliteInfo, which scripts read and change
+    field by field and pass to C++ as they are. A target that links \c Nt::Positioning and
+    \c Nt::Qml or \c Nt::Quick gets the module, as one that links Qt's does.
+
+    \code
+    PositionSource {
+        id: gps
+        nmeaSource: "socket://localhost:10110"   // or a file to replay, or "serial:/dev/ttyACM0"
+        active: true
+        onPositionChanged: {
+            const here = position.coordinate
+            console.log(here.latitude, here.longitude, here.distanceTo(base))
+        }
+    }
+    property var base: QtPositioning.coordinate(-27.4698, 153.0251)
+    \endcode
+
+    PositionSource takes a source by name, the default source, or NMEA from \c nmeaSource: a file,
+    which it replays with the gaps between its fixes, or \c{socket://host:port}. The source named
+    \c nmea reads the PluginParameter \c nmea.source in the same way, for PositionSource and
+    SatelliteSource alike; Nt adds \c{serial:<port>}, with the baud rate in \c nmea.baudrate.
+
     \section1 Named Sources
 
     QGeoPositionInfoSource::createDefaultSource() and createSource() create a source by name.

@@ -4,11 +4,19 @@
 #include <QtCore/qbytearray.h>
 #include <QtCore/qobject.h>
 #include <QtCore/qlist.h>
+#include <QtCore/qpointer.h>
+#include <QtCore/qstringlist.h>
 #include <QtNetwork/qauthenticator.h>
+#include <QtNetwork/qnetworkproxy.h>
 #include <QtNetwork/qnetworkreply.h>
 #include <QtNetwork/qnetworkrequest.h>
 
+#include <memory>
+
 class QIODevice;
+class QAbstractNetworkCache;
+class QHttpMultiPart;
+class QNetworkCookieJar;
 
 class QNetworkAccessManager : public QObject {
     Q_OBJECT
@@ -32,9 +40,33 @@ public:
     QNetworkReply *post(const QNetworkRequest &request, QIODevice *data);
     QNetworkReply *put(const QNetworkRequest &request, const QByteArray &data);
     QNetworkReply *put(const QNetworkRequest &request, QIODevice *data);
+    QNetworkReply *post(const QNetworkRequest &request, QHttpMultiPart *multiPart);
+    QNetworkReply *put(const QNetworkRequest &request, QHttpMultiPart *multiPart);
     QNetworkReply *deleteResource(const QNetworkRequest &request);
     QNetworkReply *sendCustomRequest(const QNetworkRequest &request, const QByteArray &verb,
                                      const QByteArray &data = QByteArray());
+    QNetworkReply *sendCustomRequest(const QNetworkRequest &request, const QByteArray &verb, QIODevice *data);
+    QNetworkReply *sendCustomRequest(const QNetworkRequest &request, const QByteArray &verb, QHttpMultiPart *multiPart);
+
+    QNetworkProxy proxy() const;
+    void setProxy(const QNetworkProxy &proxy);
+    QNetworkProxyFactory *proxyFactory() const;
+    void setProxyFactory(QNetworkProxyFactory *factory);
+
+    QAbstractNetworkCache *cache() const;
+    void setCache(QAbstractNetworkCache *cache);
+
+    QNetworkCookieJar *cookieJar() const;
+    void setCookieJar(QNetworkCookieJar *cookieJar);
+
+    QStringList supportedSchemes() const;
+    void clearAccessCache();
+    void clearConnectionCache();
+
+    QNetworkRequest::RedirectPolicy redirectPolicy() const;
+    void setRedirectPolicy(QNetworkRequest::RedirectPolicy policy);
+    bool autoDeleteReplies() const;
+    void setAutoDeleteReplies(bool autoDelete);
 
     int transferTimeout() const;
     void setTransferTimeout(int timeout);
@@ -58,6 +90,19 @@ signals:
     */
     void authenticationRequired(QNetworkReply *reply, QAuthenticator *authenticator) {
         emitSignal(&QNetworkAccessManager::authenticationRequired, reply, authenticator);
+    }
+
+    /*!
+        This signal is emitted when \a proxy asks for credentials (HTTP status 407, or a SOCKS 5 proxy that wants a
+        user name). A slot fills in the user name and the password of \a authenticator, and the connection is made
+        again with them; if it leaves them empty, or gives the ones that failed already, the reply finishes with
+        QNetworkReply::ProxyAuthenticationRequiredError. Credentials that worked are used again for the same
+        proxy without asking.
+
+        \sa setProxy(), QNetworkProxy::setUser()
+    */
+    void proxyAuthenticationRequired(const QNetworkProxy &proxy, QAuthenticator *authenticator) {
+        emitSignal(&QNetworkAccessManager::proxyAuthenticationRequired, proxy, authenticator);
     }
 
 #ifndef QT_NO_SSL
@@ -84,7 +129,16 @@ private:
         QString password;
     };
     QNetworkReply *start(const QNetworkRequest &request, const QByteArray &verb, const QByteArray &body);
+    QNetworkReply *startMultiPart(const QNetworkRequest &request, const QByteArray &verb, QHttpMultiPart *multiPart);
+    QList<QNetworkProxy> proxiesFor(const QUrl &url) const;
 
     int m_timeout = 0;
-    QList<Credentials> m_credentials; // that worked, by server and realm
+    QList<Credentials> m_credentials;      // that worked, by server and realm
+    QList<Credentials> m_proxyCredentials; // that worked, by proxy ("host:port" as the origin)
+    QNetworkProxy m_proxy;
+    std::unique_ptr<QNetworkProxyFactory> m_proxyFactory;
+    QPointer<QAbstractNetworkCache> m_cache;
+    mutable QPointer<QNetworkCookieJar> m_cookieJar;
+    QNetworkRequest::RedirectPolicy m_redirectPolicy = QNetworkRequest::NoLessSafeRedirectPolicy;
+    bool m_autoDelete = false;
 };

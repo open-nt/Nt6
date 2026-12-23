@@ -30,6 +30,12 @@ public:
         TooManyRedirectsError,
         InsecureRedirectError,
         UnknownNetworkError = 99,
+        ProxyConnectionRefusedError = 101,
+        ProxyConnectionClosedError,
+        ProxyNotFoundError,
+        ProxyTimeoutError,
+        ProxyAuthenticationRequiredError,
+        UnknownProxyError = 199,
         ContentAccessDenied = 201,
         ContentOperationNotPermittedError,
         ContentNotFoundError,
@@ -146,6 +152,7 @@ private:
     QByteArray m_body;
     qint64 m_bodyPos = 0;
     bool m_http2 = false;
+    bool m_fromCache = false;
 #ifndef QT_NO_SSL
     QSslConfiguration m_sslConfiguration;
 #endif

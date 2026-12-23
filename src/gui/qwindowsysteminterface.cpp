@@ -57,6 +57,7 @@ struct TouchSequence {
     bool mouseUsed = false;
     QPointF lastLocal;
     QPointF lastGlobal;
+    quint64 lastTimestamp = 0; // of the last event of the sequence, for the release that a cancel sends
 };
 
 TouchSequence g_touch;
@@ -64,6 +65,11 @@ TouchSequence g_touch;
 } // namespace
 
 void QWindowSystemInterface::handleTouchEvent(QWindow *window, const QList<QEventPoint> &points,
+                                              Qt::KeyboardModifiers modifiers) {
+    handleTouchEvent(window, 0, points, modifiers);
+}
+
+void QWindowSystemInterface::handleTouchEvent(QWindow *window, quint64 timestamp, const QList<QEventPoint> &points,
                                               Qt::KeyboardModifiers modifiers) {
     TouchSequence &s = g_touch;
     const bool begin = s.down.isEmpty();
@@ -76,6 +82,7 @@ void QWindowSystemInterface::handleTouchEvent(QWindow *window, const QList<QEven
         s = TouchSequence();
         s.window = window;
     }
+    s.lastTimestamp = timestamp;
     QList<QEventPoint> list;
     for (const QEventPoint &source : points) {
         QEventPoint p = source;
@@ -94,6 +101,7 @@ void QWindowSystemInterface::handleTouchEvent(QWindow *window, const QList<QEven
     const QEvent::Type type = begin ? QEvent::TouchBegin : end ? QEvent::TouchEnd : QEvent::TouchUpdate;
     if (begin || s.accepted) {
         QTouchEvent event(type, modifiers, list);
+        event.setTimestamp(timestamp);
         QCoreApplication::sendEvent(window, &event);
         if (begin)
             s.accepted = event.isAccepted();
@@ -105,16 +113,16 @@ void QWindowSystemInterface::handleTouchEvent(QWindow *window, const QList<QEven
                 s.mouseFinger = p.id();
                 s.mouseUsed = true;
                 handleEnterEvent(window, p.scenePosition(), p.globalPosition());
-                handleMouseEvent(window, p.scenePosition(), p.globalPosition(), Qt::LeftButton, Qt::LeftButton,
+                handleMouseEvent(window, timestamp, p.scenePosition(), p.globalPosition(), Qt::LeftButton, Qt::LeftButton,
                                  QEvent::MouseButtonPress, modifiers);
             } else if (p.id() == s.mouseFinger) {
                 if (p.state() == QEventPoint::Released) {
                     s.mouseFinger = -1;
-                    handleMouseEvent(window, p.scenePosition(), p.globalPosition(), Qt::NoButton, Qt::LeftButton,
+                    handleMouseEvent(window, timestamp, p.scenePosition(), p.globalPosition(), Qt::NoButton, Qt::LeftButton,
                                      QEvent::MouseButtonRelease, modifiers);
                     handleLeaveEvent(window);
                 } else if (p.state() == QEventPoint::Updated) {
-                    handleMouseEvent(window, p.scenePosition(), p.globalPosition(), Qt::LeftButton, Qt::NoButton,
+                    handleMouseEvent(window, timestamp, p.scenePosition(), p.globalPosition(), Qt::LeftButton, Qt::NoButton,
                                      QEvent::MouseMove, modifiers);
                 }
                 s.lastLocal = p.scenePosition();
@@ -132,10 +140,13 @@ void QWindowSystemInterface::handleTouchCancel(QWindow *window) {
         return;
     if (s.accepted) {
         QTouchEvent event(QEvent::TouchCancel, Qt::NoModifier, QList<QEventPoint>());
+        event.setTimestamp(s.lastTimestamp);
         QCoreApplication::sendEvent(window, &event);
     } else if (s.mouseFinger >= 0) {
-        handleMouseEvent(window, s.lastLocal, s.lastGlobal, Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease,
-                         Qt::NoModifier);
+        // At the time of the last event, so that a receiver that measures by the events' times (Flickable) does not
+        // compare them with its own clock.
+        handleMouseEvent(window, s.lastTimestamp, s.lastLocal, s.lastGlobal, Qt::NoButton, Qt::LeftButton,
+                         QEvent::MouseButtonRelease, Qt::NoModifier);
         handleLeaveEvent(window);
     }
     s = TouchSequence();
@@ -155,9 +166,16 @@ void QWindowSystemInterface::handleLeaveEvent(QWindow *window) {
 void QWindowSystemInterface::handleMouseEvent(QWindow *window, const QPointF &local, const QPointF &global,
                                               Qt::MouseButtons buttons, Qt::MouseButton button, QEvent::Type type,
                                               Qt::KeyboardModifiers modifiers) {
+    handleMouseEvent(window, 0, local, global, buttons, button, type, modifiers);
+}
+
+void QWindowSystemInterface::handleMouseEvent(QWindow *window, quint64 timestamp, const QPointF &local,
+                                              const QPointF &global, Qt::MouseButtons buttons, Qt::MouseButton button,
+                                              QEvent::Type type, Qt::KeyboardModifiers modifiers) {
     QtPrivate::GuiAccess::setInput(buttons, modifiers);
     QtPrivate::GuiAccess::setCursorPosition(global.toPoint());
     QMouseEvent event(type, local, global, button, buttons, modifiers);
+    event.setTimestamp(timestamp);
     QCoreApplication::sendEvent(window, &event);
 }
 

@@ -304,6 +304,30 @@ Rectangle {
     CHECK(stats.rasterized == 0 && stats.segments == 0);
 }
 
+static void testCulling() {
+    // A clipped column of 20 rows, 2 of them in sight: the rows out of sight are passed over, as in software.
+    const QByteArray qml = R"(
+import QtQuick 2.15
+Rectangle {
+    color: "white"
+    Item { width: 100; height: 50; clip: true
+        Column { Repeater { model: 20; Rectangle { width: 100; height: 25; color: index % 2 ? "red" : "blue"
+                                                   Text { text: index; color: "white" } } } } }
+}
+)";
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    QQuickView view;
+    load(view, qml, QSize(120, 60));
+    view.show();
+    const QImage gpu = view.grabWindow().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    auto *renderer = QQuickWindowPrivate::get(&view)->rhiRenderer.get();
+    CHECK(renderer && renderer->lastStats().culled >= 15);
+    CHECK(near(gpu.pixelColor(90, 10), QColor(0, 0, 255)));
+    CHECK(near(gpu.pixelColor(90, 40), QColor(255, 0, 0)));
+    const double d = difference(gpu, draw(QSGRendererInterface::Software, qml, QSize(120, 60)), 2);
+    CHECK(d < 0.001);
+}
+
 static void testCachedRasters() {
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QQuickView view;
@@ -426,6 +450,7 @@ int main(int argc, char **argv) {
         testFallbacksKeepOrder();
         testGeometryMaterials();
         testBatching();
+        testCulling();
         testCachedRasters();
         testSwapChain();
     }

@@ -37,6 +37,7 @@ public:
         int cached = 0;     // painter nodes with bounds drawn from the texture of an earlier frame
         int segments = 0;   // pictures painted with QPainter for the nodes the GPU does not draw itself
         int solidFills = 0; // painter nodes drawn as a rectangle of one color
+        int culled = 0;     // items passed over with their children, as out of sight
         int textures = 0;   // textures held by the renderer at the end of the frame
     };
 

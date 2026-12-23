@@ -416,6 +416,15 @@ void RhiRenderer::Private::walk(QSGNode *node, const State &state) {
     case QSGNode::TransformNodeType: {
         State s = state;
         s.transform = static_cast<QSGTransformNode *>(node)->matrix().toTransform() * state.transform;
+        // An item whose subtree draws only out of sight is passed over with its children, as in software.
+        if (const auto *item = dynamic_cast<const ItemNode *>(node); item && item->bounded) {
+            const QRectF device =
+                s.transform.mapRect(item->bounds.adjusted(-kCullMargin, -kCullMargin, kCullMargin, kCullMargin));
+            if (!device.intersects(QRectF(state.scissor))) {
+                ++stats.culled;
+                return;
+            }
+        }
         walkChildren(node, s);
         return;
     }
@@ -549,6 +558,8 @@ void RhiRenderer::Private::geometry(QSGGeometryNode *node, const State &state) {
 void RhiRenderer::Private::painterNode(PainterNode *node, const State &state) {
     if (node->solidColor().isValid() && isAxisAligned(state.transform)) {
         ++stats.solidFills;
+        if (node->solidColor().alpha() == 0)
+            return; // a transparent fill draws nothing
         quad(state.transform, node->solidRect(), QRectF(0, 0, 1, 1), premultiplied(node->solidColor(), state.opacity),
              whiteTexture, sampler(false, QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge), state.scissor);
         return;

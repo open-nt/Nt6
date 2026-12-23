@@ -716,7 +716,7 @@ void QAndroidIntegration::touch(const Event &event) {
         points.append(QEventPoint(p.id, states[p.state & 3],
                                   global - QPointF(window->geometry().topLeft()) + QPointF(0, m_touchPan), global));
     }
-    QWindowSystemInterface::handleTouchEvent(window, points);
+    QWindowSystemInterface::handleTouchEvent(window, event.timeMs, points);
 }
 
 namespace {

@@ -4999,6 +4999,7 @@ nt_set_compile_options(nt_glassstyle_tests)
 
     # Flickable, ListView, GridView and ListModel.
     add_executable(nt_quick_views_tests tests/test_quick_views.cpp)
+    target_include_directories(nt_quick_views_tests PRIVATE src/gui src/quick)
     target_link_libraries(nt_quick_views_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_views_tests COMMAND nt_quick_views_tests)
     nt_set_compile_options(nt_quick_views_tests)

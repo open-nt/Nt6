@@ -136,6 +136,20 @@ private:
     bool m_owns = false;
 };
 
+// The node of an item: its transformation, and the rectangle, in the item's coordinates, that the item and its children
+// draw in (its clip, if it clips). The renderer passes over an item that is out of sight with all its children: a long
+// page in a Flickable is mostly outside the view, and would otherwise be painted whole on every frame of a scroll.
+class ItemNode : public QSGTransformNode {
+public:
+    QRectF bounds;
+    // Whether bounds holds what the subtree draws; not for a layer, whose effect may draw anywhere.
+    bool bounded = false;
+};
+
+// How far, in the item's units, an item may draw outside its rectangle and still be painted: shadows, text that is
+// wider or taller than its item, the antialiased edges.
+constexpr qreal kCullMargin = 48.0;
+
 // Paints the tree under root with painter, whose transformation maps the scene into the device.
 void renderTree(QPainter *painter, QSGNode *root);
 

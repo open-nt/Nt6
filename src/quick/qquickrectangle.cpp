@@ -195,9 +195,12 @@ QSGNode *QQuickRectangle::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData 
     const QColor bc = hasBorder ? m_border->color() : QColor();
     const bool rounded = radii[0] > 0 || radii[1] > 0 || radii[2] > 0 || radii[3] > 0;
     const bool smoothEdges = antialiasing() || rounded;
+    // A transparent color fills nothing (the state layers of controls are, until they are hovered or pressed): only
+    // its border, if it has one, is drawn.
+    const bool filled = brush.gradient() || brush.color().alpha() > 0;
     node->setFunction([rect, radii0 = radii[0], radii1 = radii[1], radii2 = radii[2], radii3 = radii[3], brush, bw, bc,
-                       rounded, smoothEdges](QPainter *p) {
-        if (rect.isEmpty())
+                       rounded, smoothEdges, filled](QPainter *p) {
+        if (rect.isEmpty() || (!filled && bw <= 0))
             return;
         p->setRenderHint(QPainter::Antialiasing, smoothEdges);
         const qreal r[4] = {radii0, radii1, radii2, radii3};
@@ -226,7 +229,8 @@ QSGNode *QQuickRectangle::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData 
             } else {
                 inner.addRect(in);
             }
-            p->fillPath(inner, brush);
+            if (filled)
+                p->fillPath(inner, brush);
             frame.addPath(inner);
         }
         p->fillPath(frame, bc);
@@ -234,7 +238,7 @@ QSGNode *QQuickRectangle::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData 
     // The rectangle paints inside itself, so the GPU backend can keep its picture; a plain one is drawn without one.
     node->setPaintBounds(rect);
     if (!rounded && bw <= 0 && brush.style() == Qt::SolidPattern)
-        node->setSolidFill(rect, m_color);
+        node->setSolidFill(rect, filled ? m_color : QColor(Qt::transparent));
     return node;
 }
 

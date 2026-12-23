@@ -5,6 +5,7 @@
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qeventloop.h>
 #include <QtCore/qtimer.h>
+#include <QtGui/qfontdatabase.h>
 #include <QtGui/qfontmetrics.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qpalette.h>
@@ -316,9 +317,17 @@ static void testFontLoader() {
     auto root = make(engine, qml);
     CHECK(root != nullptr);
     QObject *good = child(root.get(), "good");
-    CHECK(good && good->property("status").toInt() == 1); // Ready
-    CHECK(good && !good->property("name").toString().isEmpty());
-    CHECK(good && good->property("font").value<QFont>().family() == good->property("name").toString());
+    // Nt GUI built without FreeType loads no font files, so there even a good file ends in Error.
+    const int probe = QFontDatabase::addApplicationFont(QStringLiteral(NT_TEST_FONT));
+    if (probe >= 0) {
+        QFontDatabase::removeApplicationFont(probe);
+        CHECK(good && good->property("status").toInt() == 1); // Ready
+        CHECK(good && !good->property("name").toString().isEmpty());
+        CHECK(good && good->property("font").value<QFont>().family() == good->property("name").toString());
+    } else {
+        std::printf("  no font file support in this build: FontLoader's Ready path not checked\n");
+        CHECK(good && good->property("status").toInt() == 3); // Error
+    }
     QObject *bad = child(root.get(), "bad");
     CHECK(bad && bad->property("status").toInt() == 3); // Error
     CHECK(bad && bad->property("name").toString().isEmpty());

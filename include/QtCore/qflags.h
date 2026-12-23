@@ -134,7 +134,7 @@ public:
         Constructs an object with every flag in \a flags set.
     */
     constexpr QFlags(std::initializer_list<Enum> flags) noexcept {
-        for (Enum f : flags)
+        for (const Enum &f : flags)
             i |= static_cast<Int>(f);
     }
 

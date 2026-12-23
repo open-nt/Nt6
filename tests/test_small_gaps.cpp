@@ -313,9 +313,16 @@ void testStrictTransportSecurity() {
     loop.exec();
     CHECK(reply->isFinished());
     CHECK(server.requestLine == "GET /start HTTP/1.1");
+#ifndef QT_NO_SSL
     CHECK(redirects.size() == 1);
     if (!redirects.isEmpty())
         CHECK(redirects.first().scheme() == QStringLiteral("https"));
+#else
+    // Without TLS the upgraded target's scheme is not supported, so the redirect is refused rather than followed
+    // over plain http.
+    CHECK(redirects.isEmpty());
+    CHECK(reply->error() == QNetworkReply::InsecureRedirectError);
+#endif
     delete reply;
 }
 

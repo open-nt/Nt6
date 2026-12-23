@@ -1,7 +1,78 @@
 // MIT License - see LICENSE
 #pragma once
 
+#include <initializer_list>
 #include <type_traits>
+
+/*!
+    \class QFlag
+    \brief The QFlag class is a helper data type for QFlags.
+
+    It is an integer that an enum value converts to implicitly, so that
+    expressions such as \c{Option1 | Option2} on unrelated enums can be
+    recognized and converted back to a QFlags value. Applications rarely name
+    it directly.
+
+    \sa QFlags
+*/
+class QFlag {
+public:
+    /*!
+        Constructs a QFlag with the given \a value.
+    */
+    constexpr QFlag(int value) noexcept : i(value) {}
+    /*!
+        \overload
+
+        Constructs a QFlag with the unsigned \a value, reinterpreted as an \c int.
+    */
+    constexpr QFlag(unsigned int value) noexcept : i(static_cast<int>(value)) {}
+    /*!
+        \overload
+
+        Constructs a QFlag with the \a value.
+    */
+    constexpr QFlag(short value) noexcept : i(value) {}
+    /*!
+        \overload
+
+        Constructs a QFlag with the unsigned \a value.
+    */
+    constexpr QFlag(unsigned short value) noexcept : i(value) {}
+    /*!
+        Returns the value as an \c int.
+    */
+    constexpr operator int() const noexcept { return i; }
+
+private:
+    int i;
+};
+
+/*!
+    \class QIncompatibleFlag
+    \brief The QIncompatibleFlag class is a helper data type for QFlags.
+
+    It is what combining an enum value with an \c int gives for an enum
+    declared with Q_DECLARE_INCOMPATIBLE_FLAGS(). It converts to an \c int but
+    not to a QFlags, so passing such a combination as flags is a compile-time
+    error. Applications rarely name it directly.
+
+    \sa QFlags, QFlag
+*/
+class QIncompatibleFlag {
+public:
+    /*!
+        Constructs a QIncompatibleFlag with the given \a value.
+    */
+    constexpr explicit QIncompatibleFlag(int value) noexcept : i(value) {}
+    /*!
+        Returns the value as an \c int.
+    */
+    constexpr operator int() const noexcept { return i; }
+
+private:
+    int i;
+};
 
 /*!
     \class QFlags
@@ -53,6 +124,19 @@ public:
         Constructs an object with the single flag \a f set.
     */
     constexpr QFlags(Enum f) noexcept : i(static_cast<Int>(f)) {}
+    /*!
+        Constructs an object holding the integer value of \a flag, which
+        usually comes from combining enum values with \c |.
+    */
+    constexpr QFlags(QFlag flag) noexcept : i(static_cast<int>(flag)) {}
+    /*!
+        \since 5.4
+        Constructs an object with every flag in \a flags set.
+    */
+    constexpr QFlags(std::initializer_list<Enum> flags) noexcept {
+        for (Enum f : flags)
+            i |= static_cast<Int>(f);
+    }
 
     /*!
         Sets the flags in \a o and returns a reference to this object.
@@ -121,6 +205,13 @@ public:
         Toggles the flags in \a o and returns a reference to this object.
     */
     constexpr QFlags &operator^=(QFlags o) noexcept { i ^= o.i; return *this; }
+    /*!
+        Toggles the flag \a f and returns a reference to this object.
+    */
+    constexpr QFlags &operator^=(Enum f) noexcept {
+        i ^= static_cast<Int>(f);
+        return *this;
+    }
 
     /*!
         Returns the flags set in this object or in \a o.
@@ -155,7 +246,12 @@ public:
     */
     constexpr QFlags operator&(unsigned int mask) const noexcept { return fromInt(i & static_cast<Int>(mask)); }
     /*!
-        Returns the flags set in exactly one of this object and \a o.
+        Returns a QFlags object holding these flags with \a f toggled.
+    */
+    constexpr QFlags operator^(Enum f) const noexcept { return fromInt(i ^ static_cast<Int>(f)); }
+    /*!
+        Returns a QFlags object holding the flags set in exactly one of this
+        object and \a o.
     */
     constexpr QFlags operator^(QFlags o) const noexcept { return fromInt(i ^ o.i); }
     /*!
@@ -234,50 +330,6 @@ private:
     Int i = 0;
 };
 
-/*!
-    \class QFlag
-    \brief The QFlag class is a helper data type for QFlags.
-
-    It is an integer that an enum value converts to implicitly, so that
-    expressions such as \c{Option1 | Option2} on unrelated enums can be
-    recognized and converted back to a QFlags value. Applications rarely name
-    it directly.
-
-    \sa QFlags
-*/
-class QFlag {
-public:
-    /*!
-        Constructs a QFlag with the given \a value.
-    */
-    constexpr QFlag(int value) noexcept : i(value) {}
-    /*!
-        \overload
-
-        Constructs a QFlag with the unsigned \a value, reinterpreted as an \c int.
-    */
-    constexpr QFlag(unsigned int value) noexcept : i(static_cast<int>(value)) {}
-    /*!
-        \overload
-
-        Constructs a QFlag with the \a value.
-    */
-    constexpr QFlag(short value) noexcept : i(value) {}
-    /*!
-        \overload
-
-        Constructs a QFlag with the unsigned \a value.
-    */
-    constexpr QFlag(unsigned short value) noexcept : i(value) {}
-    /*!
-        Returns the value as an \c int.
-    */
-    constexpr operator int() const noexcept { return i; }
-
-private:
-    int i;
-};
-
 #define Q_DECLARE_FLAGS(Flags, Enum) typedef QFlags<Enum> Flags;
 
 #define Q_DECLARE_OPERATORS_FOR_FLAGS(Flags)                                                   \
@@ -288,4 +340,11 @@ private:
     constexpr inline QFlags<Flags::enum_type> operator|(Flags::enum_type f1,                   \
                                                         QFlags<Flags::enum_type> f2) noexcept {\
         return f2 | f1;                                                                        \
+    }
+
+// Makes combining a value of the enum of Flags with an int give a QIncompatibleFlag, which converts to an int but
+// not to a QFlags, so that passing such a combination as flags shows at compile time. Use at namespace scope.
+#define Q_DECLARE_INCOMPATIBLE_FLAGS(Flags)                                                                            \
+    constexpr inline QIncompatibleFlag operator|(Flags::enum_type f1, int f2) noexcept {                               \
+        return QIncompatibleFlag(int(f1) | f2);                                                                        \
     }

@@ -76,6 +76,9 @@ private slots:
     void nullTargets();
     void shortcutOnWidget();
     void styleSheetIsKept();
+    void eventList();
+    void eventListData();
+    void eventListData_data();
 };
 
 void TestQtestWidgets::waitForWindow() {
@@ -395,6 +398,80 @@ void TestQtestWidgets::styleSheetIsKept() {
     QCOMPARE(w.styleChanges, 1);
     w.setStyleSheet(css); // unchanged: no event
     QCOMPARE(w.styleChanges, 1);
+}
+
+void TestQtestWidgets::eventList() {
+    QWidget top;
+    top.resize(300, 100);
+    QLineEdit edit(&top);
+    edit.setGeometry(10, 10, 200, 30);
+    Probe probe(&top);
+    probe.setGeometry(10, 50, 200, 40);
+    top.show();
+    QVERIFY(QTest::qWaitForWindowActive(top.windowHandle()));
+    edit.setFocus();
+
+    QTestEventList keys;
+    QVERIFY(keys.isEmpty());
+    keys.addKeyClicks(QString::fromLatin1("Nt"));
+    keys.addKeyClick('x');
+    keys.addKeyClick(Qt::Key_Backspace);
+    keys.addDelay(1);
+    keys.addKeyClick(Qt::Key_A, Qt::ShiftModifier);
+    QCOMPARE(keys.size(), 5);
+    keys.simulate(&edit);
+    QCOMPARE(edit.text(), QString::fromLatin1("NtA"));
+
+    // A copy has its own events, and plays the same keys again.
+    QTestEventList copy = keys;
+    QCOMPARE(copy.size(), keys.size());
+    QVERIFY(copy.first() != keys.first());
+    keys.clear();
+    QVERIFY(keys.isEmpty());
+    copy.simulate(&edit);
+    QCOMPARE(edit.text(), QString::fromLatin1("NtANtA"));
+
+    QTestEventList mouse;
+    mouse.addMouseMove(QPoint(5, 5));
+    mouse.addMousePress(Qt::LeftButton, Qt::NoModifier, QPoint(10, 10));
+    mouse.addMouseRelease(Qt::LeftButton, Qt::NoModifier, QPoint(10, 10));
+    mouse.addMouseClick(Qt::RightButton, Qt::ControlModifier, QPoint(30, 20));
+    mouse.addKeyPress(Qt::Key_B);
+    mouse.addKeyRelease(Qt::Key_B);
+    mouse.simulate(&probe);
+    QVERIFY(probe.log.size() >= 7);
+    const QStringList mouseLog = probe.log.mid(probe.log.size() - 7, 5);
+    const QStringList expected{QString::fromLatin1("move"), QString::fromLatin1("press"),
+                               QString::fromLatin1("release"), QString::fromLatin1("press"),
+                               QString::fromLatin1("release")};
+    QCOMPARE(mouseLog, expected);
+    QVERIFY(probe.log.at(probe.log.size() - 2).startsWith(QString::fromLatin1("down 42")));
+    QVERIFY(probe.log.last().startsWith(QString::fromLatin1("up 42")));
+    QCOMPARE(probe.lastButtons, Qt::MouseButtons());
+    QCOMPARE(probe.lastPos, QPoint(30, 20));
+}
+
+void TestQtestWidgets::eventListData_data() {
+    QTest::addColumn<QTestEventList>("events");
+    QTest::addColumn<QString>("expected");
+    QTestEventList typed;
+    typed.addKeyClicks(QString::fromLatin1("abc"));
+    QTest::newRow("typed") << typed << QString::fromLatin1("abc");
+    QTestEventList corrected;
+    corrected.addKeyClicks(QString::fromLatin1("abd"));
+    corrected.addKeyClick(Qt::Key_Backspace);
+    corrected.addKeyClick('c');
+    QTest::newRow("corrected") << corrected << QString::fromLatin1("abc");
+}
+
+void TestQtestWidgets::eventListData() {
+    QFETCH(QTestEventList, events);
+    QFETCH(QString, expected);
+    QLineEdit edit;
+    edit.show();
+    QVERIFY(QTest::qWaitForWindowActive(edit.windowHandle()));
+    events.simulate(&edit);
+    QCOMPARE(edit.text(), expected);
 }
 
 QTEST_MAIN(TestQtestWidgets)

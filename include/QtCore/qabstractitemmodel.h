@@ -12,12 +12,149 @@
 #include <QtCore/qstringlist.h>
 #include <QtCore/qvariant.h>
 
+#include <iterator>
 #include <memory>
+#include <type_traits>
 
 class QAbstractItemModel;
 class QMimeData;
 struct QPersistentModelIndexData;
 struct QAbstractItemModelPrivate;
+
+/*!
+    \class QModelRoleData
+    \since 6.0
+    \brief The QModelRoleData class holds a role and the data associated to that role.
+
+    A QModelRoleData pairs an item data role with a QVariant. A list of them,
+    passed as a QModelRoleDataSpan to QAbstractItemModel::multiData(), asks a
+    model for several roles of one item in a single call.
+
+    \code
+    std::array<QModelRoleData, 2> roleData = {QModelRoleData(Qt::DisplayRole), QModelRoleData(Qt::ToolTipRole)};
+    index.multiData(roleData);
+    const QString text = roleData[0].data().toString();
+    \endcode
+
+    \differences
+    None.
+    \enddifferences
+
+    \sa QModelRoleDataSpan, QAbstractItemModel::multiData()
+*/
+class QModelRoleData {
+public:
+    /*!
+        Constructs a QModelRoleData for \a role, with no data.
+    */
+    explicit QModelRoleData(int role) noexcept : m_role(role) {}
+    /*!
+        Returns the role.
+    */
+    constexpr int role() const noexcept { return m_role; }
+    /*!
+        Returns the data held for the role.
+    */
+    QVariant &data() noexcept { return m_data; }
+    /*!
+        \overload
+    */
+    const QVariant &data() const noexcept { return m_data; }
+    /*!
+        Sets the data held for the role to \a value.
+    */
+    template <typename T> void setData(T &&value) noexcept(noexcept(m_data.setValue(std::forward<T>(value)))) {
+        m_data.setValue(std::forward<T>(value));
+    }
+    /*!
+        Clears the data held for the role.
+    */
+    void clearData() noexcept { m_data.clear(); }
+
+private:
+    int m_role;
+    QVariant m_data;
+};
+
+/*!
+    \class QModelRoleDataSpan
+    \since 6.0
+    \brief The QModelRoleDataSpan class provides a span over QModelRoleData objects.
+
+    A QModelRoleDataSpan refers to a contiguous run of QModelRoleData objects
+    that it does not own, such as an array, a QList or a std::vector, or a
+    single QModelRoleData. Models fill in the data for each role in
+    QAbstractItemModel::multiData().
+
+    \differences
+    None.
+    \enddifferences
+
+    \sa QModelRoleData, QAbstractItemModel::multiData()
+*/
+class QModelRoleDataSpan {
+public:
+    /*!
+        Constructs an empty span.
+    */
+    constexpr QModelRoleDataSpan() noexcept = default;
+    /*!
+        Constructs a span over the single object \a modelRoleData.
+    */
+    constexpr QModelRoleDataSpan(QModelRoleData &modelRoleData) noexcept : m_data(&modelRoleData), m_len(1) {}
+    /*!
+        Constructs a span over the \a len objects that start at \a modelRoleData.
+    */
+    constexpr QModelRoleDataSpan(QModelRoleData *modelRoleData, qsizetype len) : m_data(modelRoleData), m_len(len) {}
+    /*!
+        Constructs a span over the contiguous container \a c, such as a
+        QList, a std::vector or a std::array of QModelRoleData.
+    */
+    template <typename Container, typename = std::enable_if_t<std::is_convertible_v<
+                                      decltype(std::data(std::declval<Container &>())), QModelRoleData *>>>
+    constexpr QModelRoleDataSpan(Container &c) noexcept(noexcept(std::data(c)) && noexcept(std::size(c)))
+        : m_data(std::data(c)), m_len(qsizetype(std::size(c))) {}
+
+    /*!
+        Returns the number of objects in the span.
+    */
+    constexpr qsizetype size() const noexcept { return m_len; }
+    /*!
+        Returns the number of objects in the span; the same as size().
+    */
+    constexpr qsizetype length() const noexcept { return m_len; }
+    /*!
+        Returns a pointer to the first object in the span.
+    */
+    constexpr QModelRoleData *data() const noexcept { return m_data; }
+    /*!
+        Returns a pointer to the first object in the span.
+    */
+    constexpr QModelRoleData *begin() const noexcept { return m_data; }
+    /*!
+        Returns a pointer just past the last object in the span.
+    */
+    constexpr QModelRoleData *end() const noexcept { return m_data + m_len; }
+    /*!
+        Returns the object at position \a index, which must be valid.
+    */
+    constexpr QModelRoleData &operator[](qsizetype index) const { return m_data[index]; }
+    /*!
+        Returns a pointer to the data held for \a role, or \c nullptr if no
+        object in the span has that role.
+    */
+    constexpr QVariant *dataForRole(int role) const {
+        for (QModelRoleData *it = begin(); it != end(); ++it) {
+            if (it->role() == role)
+                return &it->data();
+        }
+        return nullptr;
+    }
+
+private:
+    QModelRoleData *m_data = nullptr;
+    qsizetype m_len = 0;
+};
 
 /*!
     \class QModelIndex
@@ -35,7 +172,7 @@ struct QAbstractItemModelPrivate;
     \endcode
 
     \differences
-    There is no \c multiData() and no QModelRoleDataSpan.
+    None.
     \enddifferences
 
     \sa QAbstractItemModel, QPersistentModelIndex
@@ -82,6 +219,7 @@ public:
     QModelIndex siblingAtColumn(int column) const;
     QModelIndex siblingAtRow(int row) const;
     QVariant data(int role = Qt::DisplayRole) const;
+    void multiData(QModelRoleDataSpan roleDataSpan) const;
     Qt::ItemFlags flags() const;
     /*!
         Returns the model that the index belongs to, or \c nullptr for an
@@ -164,6 +302,7 @@ public:
     QModelIndex parent() const;
     QModelIndex sibling(int row, int column) const;
     QVariant data(int role = Qt::DisplayRole) const;
+    void multiData(QModelRoleDataSpan roleDataSpan) const;
     Qt::ItemFlags flags() const;
     const QAbstractItemModel *model() const;
     bool isValid() const;
@@ -211,7 +350,7 @@ inline std::size_t qHash(const QPersistentModelIndex &index, std::size_t seed = 
 
     \differences
     The signals are ordinary public signals, without Qt's \c QPrivateSignal
-    argument. There is no \c multiData(), \c encodeData() or \c decodeData();
+    argument. There is no \c encodeData() or \c decodeData();
     the default mimeData() and dropMimeData() use their own encoding of the
     item data under the Qt MIME type. Item data in that encoding is limited to
     the types that QDataStream can store in a QVariant.
@@ -310,6 +449,7 @@ public:
                                   Qt::MatchFlags flags = Qt::MatchFlags(Qt::MatchStartsWith | Qt::MatchWrap)) const;
     virtual QSize span(const QModelIndex &index) const;
     virtual QHash<int, QByteArray> roleNames() const;
+    virtual void multiData(const QModelIndex &index, QModelRoleDataSpan roleDataSpan) const;
     bool checkIndex(const QModelIndex &index, CheckIndexOptions options = CheckIndexOption::NoOption) const;
 
 public slots:

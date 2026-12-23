@@ -71,7 +71,7 @@
     \li images and other formats than text on the clipboard of Windows, and drag and drop with other programs
     \li the file dialog of Windows (QFileDialog shows its own)
     \li the icon in the notification area: QSystemTrayIcon::isSystemTrayAvailable() returns \c false
-    \li accessibility
+    \li a bridge to UI Automation: the accessibility API (see \l{Accessibility}) works, but no screen reader sees it
     \li Mica, Acrylic and motion in the Fluent style (see \l{Fluent (windows11)})
     \endlist
 

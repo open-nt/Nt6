@@ -1,4 +1,6 @@
 // MIT License - see LICENSE
+#include "qaccessible_p.h"
+#include "qquickaccessible_p.h"
 #include "qquickwindow_p.h"
 
 #include "qquickitemlayer_p.h"
@@ -643,6 +645,11 @@ QQuickWindow::QQuickWindow(QWindow *parent) : QWindow(parent), d(std::make_uniqu
     d->contentItem->setObjectName(QStringLiteral("contentItem"));
     QQuickItemPrivate::get(d->contentItem)->refWindow(this);
     d->updateActiveFocus(Qt::OtherFocusReason);
+    QtPrivate::registerQuickAccessibility();
+    connect(this, &QQuickWindow::activeFocusItemChanged, this, [this] { QtPrivate::notifyQuickAccessibleFocus(this); });
+    connect(this, &QWindow::visibleChanged, this, [this](bool visible) {
+        QtPrivate::notifyAccessible(this, visible ? QAccessible::ObjectShow : QAccessible::ObjectHide);
+    });
 }
 
 /*!

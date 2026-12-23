@@ -3,6 +3,7 @@
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qicon.h>
 
+#include "qaccessible_p.h"
 #include "qcoreapplication_p.h"
 #include "qfont_p.h"
 #include "qicon_p.h"
@@ -245,6 +246,7 @@ QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc
     QtPrivate::GuiAccess::applyDesktopSettings();
     if (taken.contains(QStringLiteral("reverse")))
         setLayoutDirection(Qt::RightToLeft);
+    QtPrivate::initializePlatformAccessibility();
 }
 
 /*!
@@ -252,6 +254,7 @@ QGuiApplication::QGuiApplication(int &argc, char **argv) : QCoreApplication(argc
     connection to the window system is closed.
 */
 QGuiApplication::~QGuiApplication() {
+    QAccessible::cleanup();
     for (QWindow *w : g_state->windows)
         w->destroy();
     QtPrivate::GuiAccess::shutdown();

@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 // Registers the QtQuick and QtQuick.Window modules with every QML engine, and teaches the engine Nt Quick's
 // value types: colors, fonts and easing curves.
+#include "qquickaccessible_p.h"
 #include "qjsbuiltins_p.h"
 #include "qjsruntime_p.h"
 #include "qqmlengine_p.h"
@@ -65,6 +66,8 @@ void registerQuickTypes() {
     qmlRegisterUncreatableType<QQuickWheelEvent>(quickUri, 2, 0, "WheelEvent",
                                                  QStringLiteral("MouseArea makes wheel events"));
     qmlRegisterUncreatableType<QQuickKeyEvent>(quickUri, 2, 0, "KeyEvent", QStringLiteral("Keys makes key events"));
+    qmlRegisterUncreatableType<QQuickAccessibleAttached>(
+        quickUri, 2, 0, "Accessible", QStringLiteral("Accessible is only available as an attached object"));
     qmlRegisterUncreatableType<QQuickKeysAttached>(quickUri, 2, 0, "Keys",
                                                    QStringLiteral("Keys is only available as an attached object"));
     qmlRegisterUncreatableType<QQuickKeyNavigationAttached>(

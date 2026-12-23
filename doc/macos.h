@@ -158,7 +158,7 @@
     \li the file dialog of macOS (QFileDialog shows its own), and the window icon, which macOS does not show
     \li the icon in the menu bar: QSystemTrayIcon::isSystemTrayAvailable() returns \c false
     \li timers and posted events while the user drags a window's edge to resize it
-    \li accessibility
+    \li a bridge to VoiceOver: the accessibility API (see \l{Accessibility}) works, but no screen reader sees it
     \endlist
 
     \section1 Differences in Nt Core

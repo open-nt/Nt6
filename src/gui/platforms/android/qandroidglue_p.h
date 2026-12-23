@@ -6,6 +6,9 @@
 #include <android/native_window.h>
 #include <android/rect.h>
 
+#include "qandroidmotion_p.h"
+
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -30,18 +33,14 @@ struct Event {
         Close // the activity is being destroyed
     };
     // The fingers of a touch event: every finger that is down, with what it did.
-    struct TouchPoint {
-        int id = 0;
-        float x = 0;
-        float y = 0;
-        int state = 0; // 0 stationary, 1 pressed, 2 moved, 3 released
-    };
+    using TouchPoint = QtAndroidPrivate::TouchSample;
     Kind kind = Touch;
     int action = 0;
     int keyCode = 0;
     int meta = 0;
     float x = 0;
     float y = 0;
+    std::uint64_t timeMs = 0; // when a touch event happened, in milliseconds of the monotonic clock
     std::vector<TouchPoint> points;
     std::string text;
 };
@@ -100,6 +99,11 @@ private:
 
     ANativeActivity *m_activity = nullptr;
     AConfiguration *m_config = nullptr;
+    // Night mode (1 dark, 0 light) and density (dots per inch) as the activity's resources said at the last
+    // configuration change; -1 before one (then m_config says). The configuration read from the activity's first
+    // AssetManager does not follow changes.
+    std::atomic<int> m_night{-1};
+    std::atomic<int> m_density{-1};
     int m_pipe[2] = {-1, -1};
     std::mutex m_mutex;
     std::condition_variable m_changed;

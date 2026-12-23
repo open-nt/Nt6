@@ -2,6 +2,7 @@
 #pragma once
 
 #include "qandroidglue_p.h"
+#include "qandroidlayers_p.h"
 #include "qpa/qplatformbackingstore_p.h"
 #include "qpa/qplatformclipboard_p.h"
 #include "qpa/qplatformintegration_p.h"
@@ -12,12 +13,14 @@
 #include <QtCore/qsocketnotifier.h>
 #include <QtGui/qimage.h>
 
+#include <map>
 #include <memory>
 #include <vector>
 
-// The Android platform: one screen, which is the native window of the activity, and software rendering into it. The
-// windows of the application share that surface. A window fills it, except a dialog over another window, which keeps
-// its size, centred, with the windows below dimmed.
+// The Android platform: one screen, which is the native window of the activity. The windows of the application share
+// that surface. A window fills it, except a dialog over another window, which keeps its size, centred, with the
+// windows below dimmed. The frame is made in software from the images of the windows' backing stores, or, once a window
+// renders with OpenGL, on the GPU (QAndroidCompositor) from those and the textures of OpenGL windows.
 class QAndroidScreen : public QPlatformScreen {
 public:
     QAndroidScreen();
@@ -105,6 +108,29 @@ public:
     void resize(const QSize &size, const QRegion &staticContents) override;
     QImage toImage() const override { return m_image; }
 
+    // A window in the frame, and what it shows: the image of its backing store, or the frame of an OpenGL window, as a
+    // texture or an image read back from it.
+    struct FrameWindow {
+        const QAndroidWindow *window = nullptr;
+        QImage image;
+        unsigned texture = 0;
+        QSize textureSize;
+    };
+    struct Frame {
+        std::vector<FrameWindow> windows; // the window that fills the screen first
+        std::vector<QtAndroidPrivate::LayerWindow> layout;
+        QPoint origin;
+        int floor = 0;
+        int slid = 0;
+    };
+    // The windows that make the frame; empty if `window` is given and is not among them.
+    static Frame frame(const QAndroidScreen *screen, const QWindow *window = nullptr);
+    // Makes the frame in software, into the native window locked for the CPU.
+    static void composeInSoftware(const QAndroidScreen *screen, const QWindow *window = nullptr);
+    // The frame of an OpenGL window: its texture (0 when it has none), or an image read back from it.
+    static void setOpenGLFrame(const QWindow *window, unsigned texture, const QSize &size, const QImage &image);
+    static void forgetWindow(const QWindow *window);
+
 private:
     // The backing store of each window, for the frame is made of those of the windows that show.
     static std::vector<QAndroidBackingStore *> &stores();
@@ -112,6 +138,53 @@ private:
 
     QAndroidScreen *m_screen;
     QImage m_image;
+};
+
+// Makes the frame on the GPU: draws the textures of OpenGL windows, and the images of other windows, into an EGL window
+// surface of the activity's native window, laid out as layoutLayers() says. It has its own OpenGL ES context, which
+// the contexts of windows share their objects with. Everything happens on the thread of the application object.
+class QAndroidCompositor {
+public:
+    static QAndroidCompositor &instance();
+    ~QAndroidCompositor();
+
+    // The EGL context, made on first use; null if there is no OpenGL ES.
+    void *context();
+    // Whether the frame is made here: once it has been, the native window belongs to EGL, and the software frame can
+    // no longer lock it.
+    bool active() const { return m_started; }
+    // Makes and shows the frame. Returns false if it cannot (no EGL window surface could be made on the native
+    // window); true when it did, or when there is no native window to show it in.
+    bool compose(const QAndroidScreen *screen);
+    // The native window is going away: lets go of the EGL surface made on it.
+    void releaseSurface();
+    // A window is gone: drops the image of it that was uploaded.
+    void forget(const QWindow *window);
+
+private:
+    QAndroidCompositor() = default;
+    bool initialize();
+    bool ensureSurface(ANativeWindow *native);
+    unsigned imageTexture(const QWindow *window, const QImage &image);
+
+    struct Functions;
+    std::unique_ptr<Functions> m_gl;
+    void *m_display = nullptr;
+    void *m_config = nullptr;
+    void *m_context = nullptr;
+    void *m_surface = nullptr;
+    ANativeWindow *m_native = nullptr; // what m_surface was made on
+    ANativeWindow *m_refused = nullptr; // a native window EGL could not draw into (it was locked for the CPU)
+    bool m_failed = false;   // there is no OpenGL ES, or the program did not build
+    bool m_started = false;
+    unsigned m_program = 0;
+    unsigned m_quad = 0;
+    struct Uploaded {
+        unsigned texture = 0;
+        QSize size;
+        qint64 cacheKey = 0;
+    };
+    std::map<const QWindow *, Uploaded> m_uploaded;
 };
 
 class QAndroidIntegration : public QPlatformIntegration {
@@ -124,6 +197,11 @@ public:
     QPlatformWindow *createPlatformWindow(QWindow *window) const override;
     QPlatformBackingStore *createPlatformBackingStore(QWindow *window) const override;
     QEglNativePlatform eglPlatform() const override;
+    bool composesOpenGLTextures() const override { return true; }
+    void *openGLShareContext() const override;
+    bool presentOpenGLTexture(QWindow *window, unsigned texture, const QSize &size) override;
+    bool showsOpenGLFrames() const override { return true; }
+    void presentOpenGLFrame(QWindow *window, const QImage &frame) override;
     QPlatformClipboard *clipboard() const override;
     int maximumDialogWidth() const override;
     bool showsDialogTitles() const override { return false; }

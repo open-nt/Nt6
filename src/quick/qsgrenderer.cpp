@@ -7,6 +7,7 @@
 #include <QtQuick/qsgmaterial.h>
 
 #include <array>
+#include <cmath>
 #include <atomic>
 
 namespace QtQuickPrivate {
@@ -53,6 +54,21 @@ void drawTexture(QPainter *painter, const QRectF &target, const QSGTexture *text
     if (image.isNull() || target.isEmpty())
         return;
     QRectF src = source.isEmpty() ? QRectF(QPointF(0, 0), QSizeF(image.size())) : source;
+    // A texture that is as big on the screen as it is in pixels, give or take one, is copied to whole pixels of the
+    // device rather than resampled. That is what a painted item is (QQuickPaintedItem makes its image at the device
+    // pixel ratio, rounded up), and what a picture shown at its own size is; at a ratio such as 1.75, and as the
+    // content of a Flickable moves by fractions of a pixel, it would otherwise go through the transformed path of
+    // the raster engine, which samples every pixel, on every frame.
+    const QTransform toDevice = painter->deviceTransform();
+    if (!mirrorH && !mirrorV && toDevice.type() <= QTransform::TxScale && toDevice.m11() > 0 && toDevice.m22() > 0 &&
+        src == QRectF(src.toAlignedRect())) {
+        const QRectF exact = toDevice.mapRect(target);
+        if (std::abs(exact.width() - src.width()) < 1.0 && std::abs(exact.height() - src.height()) < 1.0) {
+            const QRectF pixels(QPointF(std::round(exact.left()), std::round(exact.top())), src.size());
+            painter->drawImage(toDevice.inverted().mapRect(pixels), image, src);
+            return;
+        }
+    }
     painter->save();
     painter->setRenderHint(QPainter::SmoothPixmapTransform, smooth);
     if (mirrorH || mirrorV) {
@@ -202,6 +218,24 @@ void drawGeometryNode(QPainter *painter, QSGGeometryNode *node, qreal opacity) {
     }
 }
 
+// The part of the device that can still be painted, in its pixels: the device, within the clips met on the way down.
+// Null when the device has no size (nothing is passed over then).
+QRectF g_visible;
+
+void narrowVisible(QPainter *painter, const QRectF &clip) {
+    if (!g_visible.isNull())
+        g_visible &= painter->deviceTransform().mapRect(clip);
+}
+
+// Whether `bounds`, in the painter's coordinates, is so far outside what can be painted that nothing in it shows.
+bool outOfSight(QPainter *painter, const QRectF &bounds) {
+    if (g_visible.isNull())
+        return false;
+    const QRectF device = painter->deviceTransform().mapRect(
+        bounds.adjusted(-kCullMargin, -kCullMargin, kCullMargin, kCullMargin));
+    return !device.intersects(g_visible);
+}
+
 void renderNode(QPainter *painter, QSGNode *node, qreal opacity) {
     if (node->isSubtreeBlocked())
         return;
@@ -216,7 +250,9 @@ void renderNode(QPainter *painter, QSGNode *node, qreal opacity) {
         auto *t = static_cast<QSGTransformNode *>(node);
         painter->save();
         painter->setTransform(t->matrix().toTransform(), true);
-        children(opacity);
+        const auto *item = dynamic_cast<const ItemNode *>(t);
+        if (!item || !item->bounded || !outOfSight(painter, item->bounds))
+            children(opacity);
         painter->restore();
         return;
     }
@@ -231,11 +267,17 @@ void renderNode(QPainter *painter, QSGNode *node, qreal opacity) {
     case QSGNode::ClipNodeType: {
         auto *c = static_cast<QSGClipNode *>(node);
         painter->save();
-        if (c->isRectangular() || !c->geometry())
+        const QRectF visible = g_visible;
+        if (c->isRectangular() || !c->geometry()) {
             painter->setClipRect(c->clipRect(), Qt::IntersectClip);
-        else
-            painter->setClipPath(geometryPath(c->geometry()), Qt::IntersectClip);
+            narrowVisible(painter, c->clipRect());
+        } else {
+            const QPainterPath path = geometryPath(c->geometry());
+            painter->setClipPath(path, Qt::IntersectClip);
+            narrowVisible(painter, path.boundingRect());
+        }
         children(opacity);
+        g_visible = visible;
         painter->restore();
         return;
     }
@@ -276,8 +318,15 @@ void renderNode(QPainter *painter, QSGNode *node, qreal opacity) {
 } // namespace
 
 void renderTree(QPainter *painter, QSGNode *root) {
-    if (root)
-        renderNode(painter, root, 1.0);
+    if (!root)
+        return;
+    const QRectF outer = g_visible; // a tree may be painted while another is (an item into its layer)
+    const QPaintDevice *device = painter->device();
+    g_visible = device && device->width() > 0 && device->height() > 0
+                    ? QRectF(0, 0, device->width(), device->height())
+                    : QRectF();
+    renderNode(painter, root, 1.0);
+    g_visible = outer;
 }
 
 } // namespace QtQuickPrivate

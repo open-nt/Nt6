@@ -13,11 +13,17 @@
 #include <QtGui/qevent.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qimage.h>
+#include <QtGui/qpainter.h>
 #include <QtGui/qstandarditemmodel.h>
 #include <QtQml/QtQml>
 #include <QtQuick/qquickitem.h>
 #include <QtQuick/qquickview.h>
 #include <QtQuick/qquickwindow.h>
+
+#include "platforms/offscreen/qoffscreenintegration_p.h"
+#include "qpa/qwindowsysteminterface_p.h"
+#include "qwindow_p.h"
+#include "qsgpainternode_p.h"
 
 #include <cmath>
 #include <cstdio>
@@ -277,6 +283,55 @@ Flickable {
     CHECK(!prop(root, "flicking").toBool());
     CHECK(prop(root, "flickStarts").toInt() == 1);
     CHECK(real(root, "contentY") > 40 && real(root, "contentY") <= 60);
+}
+
+// A finger on the touch screen, as the platform passes it, with the time it was there: the android platform gives the
+// times Android stamped the moves with, and when the UI thread was busy they all arrive, and are handled, at once.
+static void touch(QWindow *window, QEventPoint::State state, QPointF pos, quint64 timestamp) {
+    QWindowSystemInterface::handleTouchEvent(window, timestamp, {QEventPoint(0, state, pos, pos)});
+}
+
+static void testTouchFlick() {
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    auto view = show(engine, R"(
+import QtQuick
+Flickable {
+    width: 100; height: 400
+    contentHeight: 4000
+}
+)",
+                     &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QQuickWindow *window = view.get();
+
+    // Up 300 pixels in 80 ms in ten moves, as `adb shell input swipe 50 380 50 80 80` does, lifted at once: the
+    // events are handled in no time at all, but the speed comes from their timestamps, so the content flicks on.
+    const quint64 t0 = 500000;
+    touch(window, QEventPoint::Pressed, QPointF(50, 380), t0);
+    for (int i = 1; i <= 10; ++i)
+        touch(window, QEventPoint::Updated, QPointF(50, 380 - 30 * i), t0 + 8 * static_cast<quint64>(i));
+    touch(window, QEventPoint::Released, QPointF(50, 80), t0 + 81);
+    CHECK(prop(root, "flicking").toBool());
+    // About 3700 pixels a second, held to the most a flick may have (2500), less what its first step slowed it by.
+    CHECK(real(root, "verticalVelocity") >= 2300 && real(root, "verticalVelocity") <= 2500);
+    const qreal released = real(root, "contentY");
+    CHECK(released > 250);
+    // It goes on past where the finger left it, slows down and stops.
+    CHECK(waitUntil([&] { return !prop(root, "flicking").toBool(); }, 10000));
+    CHECK(real(root, "contentY") > released + 200);
+    CHECK(near(real(root, "verticalVelocity"), 0, 1));
+
+    // The same moves with a pause before the finger lifts do not flick.
+    root->setProperty("contentY", 0);
+    const quint64 t1 = t0 + 5000;
+    touch(window, QEventPoint::Pressed, QPointF(50, 380), t1);
+    for (int i = 1; i <= 10; ++i)
+        touch(window, QEventPoint::Updated, QPointF(50, 380 - 30 * i), t1 + 8 * static_cast<quint64>(i));
+    touch(window, QEventPoint::Released, QPointF(50, 80), t1 + 300);
+    CHECK(!prop(root, "flicking").toBool());
 }
 
 static void testFlick() {
@@ -857,6 +912,125 @@ ListView {
     }
 }
 
+// The software renderer copies a texture that is as big on the screen as it is in pixels, as a painted item's is at a
+// device pixel ratio of 1.75 and a position that is not on a whole pixel, rather than resampling it (which blurs it,
+// and costs a sample of four pixels for every pixel, on every frame of a scroll).
+static void testTextureAtDeviceSize() {
+    // Columns of one pixel, black and red, as big as an item 50.3 by 20 is at 1.75: 89 by 35.
+    QImage stripes(89, 35, QImage::Format_ARGB32_Premultiplied);
+    for (int y = 0; y < stripes.height(); ++y)
+        for (int x = 0; x < stripes.width(); ++x)
+            stripes.setPixel(x, y, (x + y) % 2 ? qRgb(255, 0, 0) : qRgb(0, 0, 0));
+    const QtQuickPrivate::PlainTexture texture(stripes);
+    QImage device(300, 100, QImage::Format_ARGB32_Premultiplied);
+    device.fill(Qt::white);
+    {
+        QPainter p(&device);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.scale(1.75, 1.75);
+        QtQuickPrivate::drawTexture(&p, QRectF(10.3, 5.1, 50.3, 20), &texture, QRectF(), false, false, true);
+    }
+    // At (18.025, 8.925) on the device, rounded to (18, 9): every pixel as it is in the texture, and nothing beside.
+    bool same = true;
+    for (int y = 0; y < stripes.height(); ++y)
+        for (int x = 0; x < stripes.width(); ++x)
+            same = same && device.pixel(18 + x, 9 + y) == stripes.pixel(x, y);
+    CHECK(same);
+    CHECK(device.pixel(17, 20) == qRgb(255, 255, 255) && device.pixel(18 + 89, 20) == qRgb(255, 255, 255));
+    CHECK(device.pixel(40, 8) == qRgb(255, 255, 255) && device.pixel(40, 9 + 35) == qRgb(255, 255, 255));
+
+    // Twice as big, it is still scaled smoothly: the columns mix.
+    device.fill(Qt::white);
+    {
+        QPainter p(&device);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.scale(1.75, 1.75);
+        QtQuickPrivate::drawTexture(&p, QRectF(10, 5, 100.6, 40), &texture, QRectF(), false, false, true);
+    }
+    bool mixed = false;
+    for (int x = 40; x < 60; ++x) {
+        const QRgb c = device.pixel(x, 40);
+        mixed = mixed || (qRed(c) > 20 && qRed(c) < 235);
+    }
+    CHECK(mixed);
+}
+
+// An item that counts how often it is painted.
+class PaintCounter : public QQuickItem {
+public:
+    explicit PaintCounter(QQuickItem *parent) : QQuickItem(parent) { setFlag(ItemHasContents); }
+    int paints = 0;
+
+protected:
+    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override {
+        if (old)
+            return old;
+        return new QtQuickPrivate::FunctionNode([this](QPainter *p) {
+            ++paints;
+            p->fillRect(boundingRect(), Qt::black);
+        });
+    }
+};
+
+// The renderer passes over what is out of sight: rows of a long page that are outside the view that clips them.
+static void testOutOfSightIsNotPainted() {
+    QQuickWindow window;
+    window.resize(100, 100);
+    auto *view = new QQuickItem(window.contentItem());
+    view->setSize(QSizeF(100, 100));
+    view->setClip(true);
+    auto *content = new QQuickItem(view); // as the content of a Flickable, moved by contentY
+    QList<PaintCounter *> rows;
+    for (int i = 0; i < 20; ++i) {
+        auto *row = new PaintCounter(content);
+        row->setY(50 * i);
+        row->setSize(QSizeF(100, 40));
+        rows.append(row);
+    }
+    window.show();
+    const auto paintsAfterGrab = [&] {
+        for (PaintCounter *row : rows)
+            row->paints = 0;
+        (void)window.grabWindow();
+    };
+    paintsAfterGrab();
+    // Rows 0 and 1 are in the view, row 2 is within the margin of 48 below it; row 4 and on are well out of it.
+    CHECK(rows[0]->paints == 1 && rows[1]->paints == 1);
+    bool skipped = true;
+    for (int i = 4; i < rows.size(); ++i)
+        skipped = skipped && rows[i]->paints == 0;
+    CHECK(skipped);
+
+    content->setY(-500); // scrolled: rows 10 and 11 are in view
+    paintsAfterGrab();
+    CHECK(rows[10]->paints == 1 && rows[11]->paints == 1);
+    CHECK(rows[0]->paints == 0 && rows[5]->paints == 0 && rows[19]->paints == 0);
+
+    // Text taller than its item still shows where it runs into the view, though its item is out of sight.
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(QByteArrayLiteral("import QtQuick\nText { width: 100; height: 1; color: \"black\"; "
+                                        "font.pixelSize: 40; text: \"\\u2588\\n\\u2588\\n\\u2588\\n\\u2588\" }"),
+                      QUrl(QStringLiteral("file:///text.qml")));
+    auto *text = qobject_cast<QQuickItem *>(component.create());
+    CHECK(text != nullptr);
+    if (!text)
+        return;
+    content->setY(0);
+    for (PaintCounter *row : rows)
+        row->setVisible(false);
+    text->setParentItem(content);
+    text->setParent(content);
+    text->setY(-100); // its one pixel of height is 100 above the view; its lines run down into it
+    const QImage image = window.grabWindow();
+    bool inked = false;
+    for (int y = 0; y < 40 && !image.isNull(); ++y)
+        for (int x = 0; x < 100; ++x)
+            inked = inked || qGray(image.pixel(x, y)) < 128;
+    CHECK(inked);
+}
+
 // Model indexes in scripts: the functions of an item model, the properties of an index, DelegateModel.rootIndex
 // and ItemSelectionModel.
 static void testModelIndexes() {
@@ -982,12 +1156,79 @@ Item {
     CHECK(prop(selection, "currentIndex").value<QModelIndex>() == tree.index(1, 0));
 }
 
+// A platform with an on-screen keyboard shows it when a text input takes the focus, is told where the input is so that
+// the window can slide up, puts it away when the focus goes to an item that takes no text, and shows it again when the
+// input that has the focus is pressed.
+static void testTextInputShowsKeyboard() {
+    auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
+    CHECK(platform != nullptr);
+    if (!platform)
+        return;
+    platform->inputPanel = {};
+    platform->inputPanel.present = true;
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    const std::unique_ptr<QQuickView> view = show(engine, R"(
+import QtQuick
+Item {
+    width: 200; height: 300
+    TextInput { objectName: "field"; x: 10; y: 200; width: 180; height: 30 }
+    TextInput { objectName: "secret"; x: 10; y: 100; width: 180; height: 30; echoMode: TextInput.Password }
+    TextInput { objectName: "fixed"; x: 10; y: 20; width: 180; height: 30; readOnly: true }
+    Item { objectName: "other"; focus: false; activeFocusOnTab: true }
+}
+)", &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    auto *field = root->findChild<QQuickItem *>(QStringLiteral("field"));
+    auto *other = root->findChild<QQuickItem *>(QStringLiteral("other"));
+    CHECK(field && other);
+    if (!field || !other)
+        return;
+    CHECK(!platform->inputPanel.visible);
+
+    mouse(view.get(), QEvent::MouseButtonPress, QPointF(50, 215));
+    mouse(view.get(), QEvent::MouseButtonRelease, QPointF(50, 215));
+    CHECK(field->hasActiveFocus());
+    CHECK(platform->inputPanel.visible);
+    CHECK(platform->inputPanel.window == view.get());
+    CHECK(platform->inputPanel.item == QRect(10, 200, 180, 30));
+    CHECK(platform->inputPanel.minimumHeight == view->height()); // slid up, not squeezed
+    CHECK(platform->inputPanel.hints == Qt::ImhNone);
+
+    // The user put it away (the Back key of Android); pressing the input brings it back.
+    platform->inputPanel.visible = false;
+    const int before = platform->inputPanel.requests;
+    mouse(view.get(), QEvent::MouseButtonPress, QPointF(60, 215));
+    mouse(view.get(), QEvent::MouseButtonRelease, QPointF(60, 215));
+    CHECK(platform->inputPanel.visible);
+    CHECK(platform->inputPanel.requests == before + 1);
+
+    // A password: the keyboard is told not to remember it.
+    mouse(view.get(), QEvent::MouseButtonPress, QPointF(50, 115));
+    mouse(view.get(), QEvent::MouseButtonRelease, QPointF(50, 115));
+    CHECK(platform->inputPanel.visible);
+    CHECK(platform->inputPanel.hints.testFlag(Qt::ImhHiddenText));
+    CHECK(platform->inputPanel.item == QRect(10, 100, 180, 30));
+
+    // An item that takes no text, and a read-only input, put it away.
+    other->forceActiveFocus();
+    CHECK(!platform->inputPanel.visible);
+    mouse(view.get(), QEvent::MouseButtonPress, QPointF(50, 35));
+    mouse(view.get(), QEvent::MouseButtonRelease, QPointF(50, 35));
+    CHECK(!platform->inputPanel.visible);
+    platform->inputPanel = {};
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     QGuiApplication app(argc, argv);
     testFlickableBasics();
     testFlickableDrag();
     testDragFlick();
+    testTouchFlick();
+    testTextInputShowsKeyboard();
     testFlick();
     testListModel();
     testListViewVirtual();
@@ -1000,6 +1241,8 @@ int main(int argc, char **argv) {
     testModelIndexes();
     testGridView();
     testRendering();
+    testTextureAtDeviceSize();
+    testOutOfSightIsNotPainted();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

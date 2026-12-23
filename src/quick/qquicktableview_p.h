@@ -171,6 +171,9 @@ public:
 
     static QQuickTableViewAttached *qmlAttachedProperties(QObject *object);
 
+    // The model whose rows and columns the view shows, as resolveViewModel() made it.
+    QAbstractItemModel *viewModel() const { return m_viewModel; }
+
 signals:
     void modelChanged() { emitSignal(&QQuickTableView::modelChanged); }
     void delegateChanged() { emitSignal(&QQuickTableView::delegateChanged); }
@@ -235,7 +238,8 @@ protected:
     // Called when the view model was reset, before the cells are made again.
     virtual void viewModelReset() {}
 
-    QAbstractItemModel *viewModel() const { return m_viewModel; }
+    // Called on each view whose syncView has just laid out, before it lays out too.
+    virtual void syncViewLaidOut() {}
     // Makes the view read its model again: the view model, its connections, the cells and the layout.
     void reloadModel();
     // Sets the current cell through the selection model, and the selection as a click or a key would.

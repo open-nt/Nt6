@@ -862,6 +862,173 @@ TreeView {
     CHECK(cellText(root, 0, 0) == QLatin1String("Cheese"));
 }
 
+static void testHeaderView() {
+    QQmlEngine engine;
+    auto model = tableModel(50, 20);
+    engine.rootContext()->setContextProperty(QStringLiteral("tableModel"), model.get());
+    QQuickItem *root = nullptr;
+    auto window = show(engine, R"(
+import QtQuick
+import QtQuick.Controls
+Item {
+    width: 340; height: 230
+    HorizontalHeaderView {
+        id: header
+        objectName: "header"
+        x: 40; width: 300; height: 30
+        syncView: main
+    }
+    VerticalHeaderView {
+        objectName: "rowHeader"
+        y: 30; width: 40; height: 200
+        syncView: main
+        model: ["a", "b", "c"]
+    }
+    TableView {
+        id: main
+        objectName: "main"
+        x: 40; y: 30; width: 300; height: 200
+        model: tableModel
+        columnSpacing: 2
+        delegate: Rectangle { objectName: "cell"; implicitWidth: 60; implicitHeight: 20 }
+    }
+    HorizontalHeaderView {
+        objectName: "labels"
+        y: 230; width: 300; height: 30
+        model: ["North", "East"]
+        delegate: Text { required property string modelData; text: modelData; implicitWidth: 50; implicitHeight: 20 }
+    }
+}
+)",
+                       &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QQuickItem *main = find(root, "main");
+    QQuickItem *header = find(root, "header");
+    QQuickItem *rowHeader = find(root, "rowHeader");
+    QQuickItem *labels = find(root, "labels");
+    // The header shows the header data of the sync view's model in one row, with its column widths.
+    CHECK(prop(header, "rows").toInt() == 1 && prop(header, "columns").toInt() == 20);
+    QQuickItem *h1 = itemAtCell(header, 1, 0);
+    QQuickItem *m1 = itemAtCell(main, 1, 0);
+    CHECK(h1 && m1 && near(h1->x(), m1->x()) && near(h1->width(), m1->width()));
+    CHECK(prop(h1, "text").toString() == QLatin1String("H1"));
+    CHECK(h1 && h1->height() > 10);
+    // It follows the sync view horizontally, and moves it.
+    main->setProperty("contentX", 400);
+    CHECK(near(real(header, "contentX"), 400));
+    QQuickItem *h8 = itemAtCell(header, 8, 0);
+    CHECK(h8 && prop(h8, "text").toString() == QLatin1String("H8"));
+    header->setProperty("contentX", 0);
+    CHECK(near(real(main, "contentX"), 0));
+    // Header data that changes shows.
+    model->setHeaderData(2, Qt::Horizontal, QStringLiteral("Speed"));
+    CHECK(prop(itemAtCell(header, 2, 0), "text").toString() == QLatin1String("Speed"));
+    // A drag on the edge of a section resizes the sync view's column.
+    drag(window.get(), QPointF(40 + 60, 15), QPointF(40 + 90, 15));
+    qreal w = 0;
+    QMetaObject::invokeMethod(main, "columnWidth", Q_RETURN_ARG(qreal, w), Q_ARG(int, 0));
+    CHECK(near(w, 90));
+    m1 = itemAtCell(main, 1, 0);
+    h1 = itemAtCell(header, 1, 0);
+    CHECK(h1 && m1 && near(h1->x(), 92) && near(m1->x(), 92));
+    // A model of its own: the vertical header shows the array down its column, with the rows' heights.
+    CHECK(prop(rowHeader, "rows").toInt() == 3 && prop(rowHeader, "columns").toInt() == 1);
+    QQuickItem *b = itemAtCell(rowHeader, 0, 1);
+    CHECK(b && prop(b, "text").toString() == QLatin1String("b") && near(b->y(), 20) && near(b->height(), 20));
+    // A horizontal header lays an array out in its row.
+    CHECK(prop(labels, "rows").toInt() == 1 && prop(labels, "columns").toInt() == 2);
+    CHECK(prop(itemAtCell(labels, 1, 0), "text").toString() == QLatin1String("East"));
+    // textRole picks the role the built-in delegate shows.
+    model->setHeaderData(3, Qt::Horizontal, QStringLiteral("tip"), Qt::ToolTipRole);
+    header->setProperty("textRole", QStringLiteral("toolTip"));
+    CHECK(prop(itemAtCell(header, 3, 0), "text").toString() == QLatin1String("tip"));
+}
+
+static void testTreeViewDelegate() {
+    QQmlEngine engine;
+    auto model = treeModel();
+    engine.rootContext()->setContextProperty(QStringLiteral("treeModel"), model.get());
+    QQuickItem *root = nullptr;
+    auto window = show(engine, R"(
+import QtQuick
+import QtQuick.Controls
+import QtQml.Models
+TreeView {
+    width: 300; height: 300
+    model: treeModel
+    selectionModel: ItemSelectionModel {}
+    delegate: TreeViewDelegate {}
+}
+)",
+                       &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QQuickItem *fruit = itemAtCell(root, 0, 0);
+    CHECK(fruit && prop(fruit, "text").toString() == QLatin1String("Fruit"));
+    CHECK(prop(itemAtCell(root, 1, 0), "text").toString() == QLatin1String("3"));
+    CHECK(prop(fruit, "isTreeNode").toBool() && prop(fruit, "hasChildren").toBool());
+    CHECK(!prop(fruit, "expanded").toBool() && prop(fruit, "depth").toInt() == 0);
+    QQuickItem *indicator = prop(fruit, "indicator").value<QQuickItem *>();
+    CHECK(indicator && indicator->isVisible());
+    // The indicator of a leaf, or of a cell out of the tree's column, is hidden.
+    QQuickItem *bread = itemAtCell(root, 0, 2);
+    QQuickItem *breadIndicator = prop(bread, "indicator").value<QQuickItem *>();
+    CHECK(breadIndicator && !breadIndicator->isVisible());
+    QQuickItem *countIndicator = prop(itemAtCell(root, 1, 0), "indicator").value<QQuickItem *>();
+    CHECK(countIndicator && !countIndicator->isVisible());
+    if (!fruit || !indicator)
+        return;
+    // A click on the indicator expands the row.
+    const QPointF onIndicator = indicator->mapToScene(QPointF(indicator->width() / 2, indicator->height() / 2));
+    click(window.get(), onIndicator);
+    CHECK(prop(root, "rows").toInt() == 5);
+    fruit = itemAtCell(root, 0, 0);
+    CHECK(prop(fruit, "expanded").toBool());
+    // A child is indented by one level.
+    QQuickItem *apples = itemAtCell(root, 0, 1);
+    CHECK(apples && prop(apples, "depth").toInt() == 1);
+    const qreal indentation = real(apples, "indentation");
+    CHECK(indentation > 0 && near(real(apples, "leftPadding") - real(fruit, "leftPadding"), indentation));
+    QQuickItem *appleIndicator = prop(apples, "indicator").value<QQuickItem *>();
+    CHECK(appleIndicator && near(appleIndicator->x(), real(apples, "leftMargin") + indentation));
+    // A click on the text selects the row's cell, and does not toggle.
+    click(window.get(), QPointF(80, apples ? apples->y() + apples->height() / 2 : 0));
+    CHECK(prop(root, "currentRow").toInt() == 1 && prop(root, "rows").toInt() == 5);
+    CHECK(prop(itemAtCell(root, 0, 1), "current").toBool() && prop(itemAtCell(root, 0, 1), "selected").toBool());
+    // Clicked again on the indicator, the row collapses.
+    fruit = itemAtCell(root, 0, 0);
+    indicator = prop(fruit, "indicator").value<QQuickItem *>();
+    if (indicator)
+        click(window.get(), indicator->mapToScene(QPointF(indicator->width() / 2, indicator->height() / 2)));
+    CHECK(prop(root, "rows").toInt() == 3);
+
+    // TableViewDelegate shows the display role and follows the selection.
+    QQuickItem *table = nullptr;
+    auto tableModelPtr = tableModel(3, 3);
+    engine.rootContext()->setContextProperty(QStringLiteral("tableModel"), tableModelPtr.get());
+    auto window2 = show(engine, R"(
+import QtQuick
+import QtQuick.Controls
+import QtQml.Models
+TableView {
+    width: 300; height: 100
+    model: tableModel
+    selectionModel: ItemSelectionModel {}
+    delegate: TableViewDelegate {}
+}
+)",
+                        &table);
+    CHECK(table != nullptr);
+    QQuickItem *cell = itemAtCell(table, 2, 1);
+    CHECK(prop(cell, "text").toString() == QLatin1String("1,2"));
+    CHECK(prop(cell, "tableView").value<QObject *>() == table);
+    click(window2.get(), cell ? cell->mapToScene(QPointF(5, 5)) : QPointF());
+    CHECK(prop(cell, "selected").toBool() && prop(cell, "current").toBool() && prop(cell, "highlighted").toBool());
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     QGuiApplication app(argc, argv);
@@ -875,6 +1042,8 @@ int main(int argc, char **argv) {
     testSync();
     testEditing();
     testTreeView();
+    testHeaderView();
+    testTreeViewDelegate();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

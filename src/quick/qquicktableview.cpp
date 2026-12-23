@@ -678,9 +678,13 @@ void QQuickTableView::layout() {
 
 void QQuickTableView::notifySyncChildren() {
     const QList<QPointer<QQuickTableView>> children = m_syncChildren;
-    for (const QPointer<QQuickTableView> &child : children)
+    for (const QPointer<QQuickTableView> &child : children) {
+        if (!child)
+            continue;
+        child->syncViewLaidOut();
         if (child)
             child->requestLayout();
+    }
 }
 
 void QQuickTableView::layoutOnce() {

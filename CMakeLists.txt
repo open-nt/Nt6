@@ -2386,6 +2386,7 @@ add_library(NtQuick
     src/quick/qquickdialogsmodule.cpp
     src/quick/qquickdelegates.cpp
     src/quick/qquickflickable.cpp
+    src/quick/qquickheaderview.cpp
     src/quick/qquickgraphs.cpp
     src/quick/qquickgraphsview.cpp
     src/quick/qquickimage.cpp
@@ -2409,6 +2410,7 @@ add_library(NtQuick
     src/quick/qquickshapesmodule.cpp
     src/quick/qquickstate.cpp
     src/quick/qquicktableview.cpp
+    src/quick/qquicktableviewdelegate.cpp
     src/quick/qquicktext.cpp
     src/quick/qquicktimeline.cpp
     src/quick/qquicktreeview.cpp

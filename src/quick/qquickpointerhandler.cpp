@@ -74,6 +74,38 @@ void attachPointerHandler(QQuickPointerHandler *handler, QQuickItem *item) { han
 
 } // namespace QtQuickPrivate
 
+/*
+    \qmltype PointerHandler
+    \inqmlmodule QtQuick
+    \brief Abstract handler for pointer events.
+
+    PointerHandler is the base of TapHandler, DragHandler, HoverHandler, WheelHandler, PinchHandler and
+    PointHandler. A handler is declared inside an item, its \c parent, and acts on its \c target, by default the
+    same item. It sees the events of points inside the parent, widened by \c margin, before the parent item does,
+    and from \c dragThreshold on a movement counts as a drag. Its \c cursorShape shows while it is active, or for
+    a HoverHandler while it is hovered.
+
+    A handler either watches a point (a passive grab), so that the items and handlers that take the point still
+    get it, or takes it for itself (an exclusive grab). \c grabPermissions say whether it may take a point from
+    an item or another handler, and whether it lets others take its points: \c PointerHandler.CanTakeOverFromItems,
+    \c CanTakeOverFromHandlersOfSameType, \c CanTakeOverFromHandlersOfDifferentType,
+    \c ApprovesTakeOverByHandlersOfSameType, \c ApprovesTakeOverByHandlersOfDifferentType and the others; an item
+    that keeps its grab (QQuickItem::keepMouseGrab()) keeps its point. The \c grabChanged signal tells of each
+    change, and \c canceled of a point lost before its release.
+
+    The types \c PointerDevice and \c EventPoint hold the enumerations that handlers use:
+    \c PointerDevice.Mouse, \c PointerDevice.TouchScreen and the other device types for \c acceptedDevices,
+    \c PointerDevice.Finger and the other pointer types for \c acceptedPointerTypes, the grab transitions, and
+    \c EventPoint.Pressed, \c Updated, \c Stationary and \c Released for the \c state of an event point.
+
+    \differences
+    Items always take a point from a handler when they grab the mouse (QQuickItem::grabMouse()), whatever the
+    handler's \c ApprovesTakeOverByItems. Items that filter the events of their children, such as Flickable, do
+    not see the events given to handlers. The default of \c acceptedModifiers stands for every modifier, since Nt
+    has no \c Qt.KeyboardModifierMask. Tablets, touchpad gestures and the \c device of points are not supported.
+    \enddifferences
+*/
+
 // QQuickPointerHandler
 
 QQuickPointerHandler::QQuickPointerHandler(QQuickItem *parent) : QObject(parent) {
@@ -402,9 +434,12 @@ void QQuickSinglePointHandler::onGrabChanged(QQuickPointerDevice::GrabTransition
     } else if (transition == QQuickPointerDevice::UngrabExclusive || transition == QQuickPointerDevice::UngrabPassive) {
         QQuickWindow *w = window();
         const QQuickWindowPrivate *wp = w ? QQuickWindowPrivate::get(w) : nullptr;
+        // Letting the point go before its release, as a handler that is disabled does, ends what it was doing.
         if (!wp ||
-            (!wp->isGrabbing(this, m_touch, m_pointId, true) && !wp->isGrabbing(this, m_touch, m_pointId, false)))
+            (!wp->isGrabbing(this, m_touch, m_pointId, true) && !wp->isGrabbing(this, m_touch, m_pointId, false))) {
             m_tracking = false;
+            onPointCanceled(point);
+        }
     }
 }
 
@@ -535,13 +570,21 @@ void QQuickMultiPointHandler::onGrabChanged(QQuickPointerDevice::GrabTransition 
     QQuickPointerHandler::onGrabChanged(transition, point);
     if (!m_ids.contains(point.id()))
         return;
-    if (transition == QQuickPointerDevice::CancelGrabExclusive ||
-        transition == QQuickPointerDevice::CancelGrabPassive) {
-        m_ids.clear();
-        if (active()) {
-            endGesture();
-            emit canceled(localPoint(point));
-        }
+    bool lost =
+        transition == QQuickPointerDevice::CancelGrabExclusive || transition == QQuickPointerDevice::CancelGrabPassive;
+    if (transition == QQuickPointerDevice::UngrabExclusive || transition == QQuickPointerDevice::UngrabPassive) {
+        // Let go of before its release: lost if the handler no longer holds it at all.
+        QQuickWindow *w = window();
+        const QQuickWindowPrivate *wp = w ? QQuickWindowPrivate::get(w) : nullptr;
+        lost = !wp ||
+               (!wp->isGrabbing(this, m_touch, point.id(), true) && !wp->isGrabbing(this, m_touch, point.id(), false));
+    }
+    if (!lost)
+        return;
+    m_ids.clear();
+    if (active()) {
+        endGesture();
+        emit canceled(localPoint(point));
     }
 }
 

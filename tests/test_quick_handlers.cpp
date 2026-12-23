@@ -116,7 +116,10 @@ Item {
     property int lastButton: -1
     property real singleX: -1
     property int stateSeen: -1
+    property bool releasedState: false
+    property string parentName: ""
     Rectangle {
+        objectName: "tapped rectangle"
         x: 20; y: 20; width: 100; height: 100
         TapHandler {
             objectName: "tap"
@@ -124,6 +127,8 @@ Item {
             onTapped: (eventPoint, button) => {
                 taps++; lastX = eventPoint.position.x; lastSceneX = eventPoint.scenePosition.x; lastButton = button
                 stateSeen = eventPoint.state
+                releasedState = eventPoint.state === EventPoint.Released
+                parentName = parent.objectName
             }
             onSingleTapped: { singles++; singleX = eventPoint.position.x }
             onDoubleTapped: doubles++
@@ -150,6 +155,8 @@ Item {
     CHECK(near(scene.prop("singleX").toDouble(), 10));
     CHECK(scene.prop("lastButton").toInt() == Qt::LeftButton);
     CHECK(scene.prop("stateSeen").toInt() == QEventPoint::Released);
+    CHECK(scene.prop("releasedState").toBool());
+    CHECK(scene.prop("parentName").toString() == QStringLiteral("tapped rectangle"));
     CHECK(tap && tap->property("tapCount").toInt() == 1);
 
     scene.click(QPointF(31, 41));
@@ -175,6 +182,18 @@ Item {
     scene.touch(QEvent::TouchEnd, {touchPoint(3, QEventPoint::Released, QPointF(50, 50))});
     CHECK(scene.prop("taps").toInt() == 3);
     CHECK(scene.prop("lastButton").toInt() == Qt::NoButton);
+
+    // A handler disabled during a press lets the point go and is no longer pressed.
+    scene.press(QPointF(30, 40));
+    CHECK(tap && tap->property("pressed").toBool());
+    if (tap)
+        tap->setProperty("enabled", false);
+    scene.move(QPointF(31, 40));
+    CHECK(tap && !tap->property("pressed").toBool());
+    scene.release(QPointF(31, 40));
+    CHECK(scene.prop("taps").toInt() == 3);
+    if (tap)
+        tap->setProperty("enabled", true);
 }
 
 // A TapHandler beside a MouseArea: both see the press, and the MouseArea still clicks.

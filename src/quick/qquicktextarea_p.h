@@ -345,6 +345,7 @@ private:
     QList<State> m_redo;
     EditKind m_lastEdit = EditKind::Other;
     QPointer<QQuickFlickable> m_flickable;
+    QQuickItem *m_flickableItem = nullptr;
     QQuickMouseEvent m_mouseEvent;
     QTimer m_holdTimer;
     QPointF m_pressPos;

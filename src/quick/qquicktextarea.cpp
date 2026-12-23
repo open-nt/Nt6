@@ -410,6 +410,7 @@ void QQuickTextArea::setFlickable(QQuickFlickable *flickable) {
     if (m_flickable)
         QQuickItemPrivate::get(m_flickable)->removeChangeListener(this, types);
     m_flickable = flickable;
+    m_flickableItem = flickable;
     if (flickable) {
         QQuickItemPrivate::get(flickable)->addChangeListener(this, types);
         if (parentItem() != flickable->contentItem())
@@ -1191,7 +1192,7 @@ void QQuickTextArea::itemImplicitHeightChanged(QQuickItem *item) {
 
 void QQuickTextArea::itemGeometryChanged(QQuickItem *item, const QRectF &oldGeometry) {
     Q_UNUSED(oldGeometry)
-    if (item == m_flickable) {
+    if (item == m_flickableItem) {
         updateFlickableSize();
         layoutParts();
     }
@@ -1200,8 +1201,11 @@ void QQuickTextArea::itemGeometryChanged(QQuickItem *item, const QRectF &oldGeom
 void QQuickTextArea::itemDestroyed(QQuickItem *item) {
     if (item == m_background)
         m_background = nullptr;
-    if (item == m_flickable)
+    // The flickable is only an item while it is destroyed: it is compared as one.
+    if (item == m_flickableItem) {
         m_flickable = nullptr;
+        m_flickableItem = nullptr;
+    }
 }
 
 QSGNode *QQuickTextArea::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {

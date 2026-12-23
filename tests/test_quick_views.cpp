@@ -11,6 +11,7 @@
 #include <QtCore/qitemselectionmodel.h>
 #include <QtCore/qtimer.h>
 #include <QtGui/qevent.h>
+#include <QtGui/qfontmetrics.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qimage.h>
 #include <QtGui/qpainter.h>
@@ -1009,7 +1010,12 @@ static void testOutOfSightIsNotPainted() {
 
     // Text taller than its item still shows where it runs into the view, though its item is out of sight. The
     // letters are ones every font has: Enterprise Linux 10's fonts have no block elements, and there the text drew
-    // nothing. The gap between two lines of them is shorter than the 40 rows looked at.
+    // nothing. The gap between two lines of them is shorter than the 40 rows looked at. Without a font (a bare
+    // container, as check.sh runs in) text has metrics but draws nothing, so there is nothing to look for.
+    if (!QFontMetrics(QFont()).inFont(QLatin1Char('M'))) {
+        std::puts("no fonts: text out of sight is not tested");
+        return;
+    }
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData(QByteArrayLiteral("import QtQuick\nText { width: 100; height: 1; color: \"black\"; "

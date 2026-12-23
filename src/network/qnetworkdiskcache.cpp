@@ -264,11 +264,10 @@ QIODevice *QNetworkDiskCache::prepare(const QNetworkCacheMetaData &metaData) {
 */
 void QNetworkDiskCache::insert(QIODevice *device) {
     auto *buffer = static_cast<QBuffer *>(device);
-    const auto it = m_pending.find(buffer);
-    if (it == m_pending.end())
+    if (!m_pending.contains(buffer))
         return;
-    const QNetworkCacheMetaData meta = it.value();
-    m_pending.erase(it);
+    // Taken out by value: the entry is gone once the buffer leaves the table.
+    const QNetworkCacheMetaData meta = m_pending.take(buffer);
     const QByteArray body = buffer->data();
     delete buffer;
     if (body.size() > m_maximum)

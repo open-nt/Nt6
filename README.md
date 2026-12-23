@@ -48,7 +48,7 @@ The same list, with each platform's guide, is on the [Supported Devices](https:/
 | **NXP i.MX 95** (Cortex-A55) | Linux | The arm64 packages. Nt Tsn uses gPTP and offloads `taprio` and `cbs` to the ENETC ports and the NETC switch (`FullOffload`). Its Cortex-M cores, under Zephyr, can run 802.1Qbv on the NETC switch's DSA ports (`CONFIG_NET_QBV`). See [Using Nt Tsn](https://open-nt.github.io/Nt6/nt-tsn.html). |
 | **NVIDIA Jetson AGX Orin** | Linux (Ubuntu, arm64) | The arm64 packages and the snap. Nt Tsn uses gPTP on the MGBE (10GbE) port with linuxptp; its driver sets scheduled traffic through a private ioctl rather than tc, so Nt Tsn runs the schedule in software. |
 | x86-64 Android emulator (Android 15) | Android (NDK r25 or r30, API 26 or newer) | Qt 6 Widgets, OpenGL ES, Vulkan (in software) and multi-touch apps run. See [Android](#android). |
-| Motorola moto g04s (`arm64-v8a`, Mali-G57) | Android 14 (NDK r30) | Qt 6 Widgets, OpenGL ES and Vulkan apps run and survive the background; touch, the on-screen keyboard, the clipboard and the `QJniObject` tests work. Multi-touch and rotation have not been tried on it. |
+| Motorola moto g04s (`arm64-v8a`, Mali-G57) | Android 14 (NDK r30) | Qt 6 Widgets, Qt Quick (on OpenGL ES), OpenGL ES and Vulkan apps run and survive the background; touch and fling scrolling, the on-screen keyboard, the clipboard and the `QJniObject` tests work, and applications follow the system's dark theme and display size as they change. Multi-touch and rotation have not been tried on it. |
 | x86-64 Linux (MinGW-w64 cross build) | Windows 64-bit | The Core and platform tests, and Widgets programs with the Fluent style, run on Windows and under Wine 10. See [Windows](#windows). |
 
 ## Quick start
@@ -694,7 +694,7 @@ Differences from Qt: interpreted, not compiled; no `Binding`; no JavaScript modu
 
 ### Nt Quick: QML user interfaces
 
-Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, drawn by a scene graph with OpenGL ES on eglfs, Wayland and X11 and in software elsewhere (linuxfb, Zephyr, or `QT_QUICK_BACKEND=software`). Link with `Nt::Quick`; documents `import QtQuick` and `QtQuick.Window`.
+Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, drawn by a scene graph with OpenGL ES on Android, eglfs, Wayland and X11 and in software elsewhere (linuxfb, Zephyr, or `QT_QUICK_BACKEND=software`). Link with `Nt::Quick`; documents `import QtQuick` and `QtQuick.Window`.
 
 | Class or type | Notes |
 |---|---|
@@ -1030,10 +1030,10 @@ cmake --build build        # build/<target>.apk, signed with the debug key
 adb install build/<target>.apk
 ```
 
-- **Works:** Nt Widgets and Nt GUI (raster, OpenGL ES with `QOpenGLWindow` and `QOpenGLWidget`, and `QVulkanWindow`), multi-touch (`QTouchEvent`), the on-screen keyboard, the system clipboard (plain text), rotation and returning from the background, and calls into Java with `QJniObject`, `QJniEnvironment` and `QNativeInterface::QAndroidApplication`. An application can bring its own activity, Java sources, services and prebuilt libraries, declare permissions and ask for them with `QCoreApplication::requestPermission()`, and read its APK's assets as `assets:/<path>` (the `nt_android_add_apk()` options). Nt Multimedia has the cameras, Nt Positioning the system's position source, Nt TextToSpeech the system's speech engine and Nt Sensors the device's sensors. Programs without a GUI can run from `adb shell`.
+- **Works:** Nt Widgets and Nt GUI (raster, OpenGL ES with `QOpenGLWindow` and `QOpenGLWidget`, and `QVulkanWindow`), Nt Quick (drawn with OpenGL ES, the frame put together on the GPU), multi-touch (`QTouchEvent`), the on-screen keyboard (for widgets and Qt Quick text inputs), the system clipboard (plain text), rotation and returning from the background, the system's dark theme (`QStyleHints::colorScheme()`) and display size, followed as they change, and calls into Java with `QJniObject`, `QJniEnvironment` and `QNativeInterface::QAndroidApplication`. An application can bring its own activity, Java sources, services and prebuilt libraries, declare permissions and ask for them with `QCoreApplication::requestPermission()`, and read its APK's assets as `assets:/<path>` (the `nt_android_add_apk()` options). Nt Multimedia has the cameras, Nt Positioning the system's position source, Nt TextToSpeech the system's speech engine and Nt Sensors the device's sensors. Programs without a GUI can run from `adb shell`.
 - **No TLS yet:** the NDK has no OpenSSL, so the build described here has no `QSslSocket` or `https:`. Nt SQL has the `QSQLITE` driver on the SQLite amalgamation that comes with Nt (`third_party/sqlite`); there is no `QPSQL` driver.
 - **Not yet:** gesture recognition (no `QPinchGesture` from touch), composing text and suggestions in the on-screen keyboard, and audio devices in Nt Multimedia. Nt Serial Port, Gamepad, Gltf, Barcode, Flags and the Wayland compositor are not built; other modules build, but only some have been run on Android.
-- **Different from Qt:** a top-level window fills the screen (a dialog is a card over the dimmed window below), there are no title bars, and OpenGL and Vulkan windows draw behind the system bars. `QSharedMemory` is not built and `QThread::terminate()` only warns.
+- **Different from Qt:** a top-level window fills the screen (a dialog is a card over the dimmed window below), there are no title bars, and Vulkan windows draw behind the system bars (other windows, OpenGL ones too, stay inside them). `QSharedMemory` is not built and `QThread::terminate()` only warns.
 
 The guide [Nt on Android](https://open-nt.github.io/Nt6/nt-android.html) has the details. CI (`android.yml`) builds Nt and an application for `arm64-v8a` and `x86_64`.
 

@@ -310,6 +310,16 @@ static void testSettingsReachTheDevice() {
     CHECK(::tcgetattr(observer, &tio) == 0);
     CHECK(::cfgetospeed(&tio) == B9600);
 
+    // A pseudo-terminal keeps eight data bits and no parity. Asking for others is no error with any C library,
+    // and the rest of the settings still reach the device.
+    CHECK(port.setFlowControl(QSerialPort::NoFlowControl));
+    CHECK(port.setParity(QSerialPort::EvenParity) && port.parity() == QSerialPort::EvenParity);
+    CHECK(port.setDataBits(QSerialPort::Data7) && port.dataBits() == QSerialPort::Data7);
+    CHECK(port.setBaudRate(QSerialPort::Baud19200));
+    CHECK(::tcgetattr(observer, &tio) == 0);
+    CHECK(::cfgetospeed(&tio) == B19200 && (tio.c_cflag & CREAD) != 0 && (tio.c_lflag & ICANON) == 0);
+    CHECK(port.setParity(QSerialPort::NoParity) && port.setDataBits(QSerialPort::Data8));
+
     // The device is left as it was found.
     port.close();
     CHECK(::tcgetattr(observer, &tio) == 0);

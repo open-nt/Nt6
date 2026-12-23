@@ -15,8 +15,12 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
@@ -30,6 +34,7 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Set;
 
@@ -53,6 +58,13 @@ public class NtActivity extends NativeActivity {
     // What the text-to-speech engine with the given id of Nt TextToSpeech did (see NtTts); registered by Nt
     // TextToSpeech when an engine is made.
     private static native void nativeTtsEvent(long engine, int kind, String utterance, int start, int end);
+
+    // What the speech recognizer with the given id of Nt TextToSpeech's QSpeechToText did (see NtStt); registered
+    // when an engine is made.
+    private static native void nativeSttEvent(long engine, int kind, String text, int code);
+
+    // Nt Bluetooth: what NtBle's scan or GATT connection with the given id did (see NtBle).
+    private static native void nativeBleEvent(long id, int kind, String a, String b, String c, byte[] value, int code);
 
     // The answer to openNtDocuments(): the content URIs that the user chose, or null if the picker was canceled or could
     // not be shown; registered by Nt GUI the first time a file dialog is shown.
@@ -386,6 +398,156 @@ public class NtActivity extends NativeActivity {
         }
     }
 
+    // Whether the system has a speech recognizer (android.speech.SpeechRecognizer); called through JNI.
+    public boolean ntSpeechRecognitionAvailable() {
+        return SpeechRecognizer.isRecognitionAvailable(this);
+    }
+
+    // Makes the speech recognizer of Nt TextToSpeech's QSpeechToText with the given id; called from the application
+    // thread through JNI.
+    public Object createNtStt(long engine) {
+        return new NtStt(this, engine);
+    }
+
+    // android.speech.SpeechRecognizer for one QSpeechToText. SpeechRecognizer must be used on the main thread, so the
+    // methods, called from the application thread, post there. The events go to nativeSttEvent(): kind 0 when the
+    // recognizer listens, 1 when the speaker stopped, 2 with a partial result, 3 with the result ("" when nothing
+    // was understood) and 4 when it failed (code is SpeechRecognizer's error).
+    static final class NtStt implements RecognitionListener {
+        private final long engine;
+        private final Context context;
+        private final Handler main = new Handler(Looper.getMainLooper());
+        private SpeechRecognizer recognizer;
+        private volatile String language = "";
+
+        NtStt(Context context, long engine) {
+            this.context = context;
+            this.engine = engine;
+        }
+
+        public void setLanguage(String tag) {
+            language = tag;
+        }
+
+        public void start() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (recognizer == null) {
+                            recognizer = SpeechRecognizer.createSpeechRecognizer(context);
+                            recognizer.setRecognitionListener(NtStt.this);
+                        }
+                        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                        if (!language.isEmpty())
+                            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+                        recognizer.startListening(intent);
+                    } catch (RuntimeException e) {
+                        event(4, e.toString(), SpeechRecognizer.ERROR_CLIENT);
+                    }
+                }
+            });
+        }
+
+        public void stop() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (recognizer != null)
+                        recognizer.stopListening();
+                }
+            });
+        }
+
+        public void cancel() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (recognizer != null)
+                        recognizer.cancel();
+                }
+            });
+        }
+
+        public void destroy() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (recognizer != null) {
+                        recognizer.destroy();
+                        recognizer = null;
+                    }
+                }
+            });
+        }
+
+        private static String first(Bundle results) {
+            if (results == null)
+                return "";
+            ArrayList<String> words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+            return words == null || words.isEmpty() || words.get(0) == null ? "" : words.get(0);
+        }
+
+        @Override
+        public void onReadyForSpeech(Bundle params) {
+            event(0, null, 0);
+        }
+
+        @Override
+        public void onBeginningOfSpeech() {
+        }
+
+        @Override
+        public void onRmsChanged(float rmsdB) {
+        }
+
+        @Override
+        public void onBufferReceived(byte[] buffer) {
+        }
+
+        @Override
+        public void onEndOfSpeech() {
+            event(1, null, 0);
+        }
+
+        @Override
+        public void onError(int error) {
+            // Nothing said, or nothing understood: an empty result, not a failure.
+            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                event(3, "", 0);
+            else
+                event(4, null, error);
+        }
+
+        @Override
+        public void onResults(Bundle results) {
+            event(3, first(results), 0);
+        }
+
+        @Override
+        public void onPartialResults(Bundle partialResults) {
+            String text = first(partialResults);
+            if (!text.isEmpty())
+                event(2, text, 0);
+        }
+
+        @Override
+        public void onEvent(int eventType, Bundle params) {
+        }
+
+        private void event(int kind, String text, int code) {
+            try {
+                nativeSttEvent(engine, kind, text, code);
+            } catch (UnsatisfiedLinkError e) {
+                // Nt TextToSpeech is not in the application.
+            }
+        }
+    }
+
     // Shows or hides the keyboard; called from the application thread through JNI.
     public void showNtInput(final boolean show) {
         runOnUiThread(new Runnable() {
@@ -513,6 +675,510 @@ public class NtActivity extends NativeActivity {
                     return true;
                 }
             };
+        }
+    }
+    // Makes the Bluetooth Low Energy helper of Nt Bluetooth with the given id; called from the application thread.
+    public Object createNtBle(long id) {
+        return new NtBle(this, id);
+    }
+
+    // android.bluetooth for one scan or one GATT connection of Nt Bluetooth. Calls come from the application thread;
+    // the events go to nativeBleEvent(): 0 a device found (a address, b name, c service UUIDs, code RSSI), 1 the scan
+    // failed (code: -1 Bluetooth off, -2 no adapter, -3 no permission, else ScanCallback's error), 10 connected,
+    // 11 disconnected, 12 the connection failed (code: the GATT status, -1 off, -2 unknown device, -3 no permission),
+    // 13 the services (a: lines "S uuid id primary", "C uuid id properties", "D uuid id"), 14 written, 15 read,
+    // 16 changed, 17 notifications set (a characteristic, value the configuration), 18 descriptor written,
+    // 19 descriptor read (a id, value, code the GATT status), 20 the MTU (code). Android runs one GATT request at a
+    // time, so they wait in a queue.
+    static final class NtBle {
+        private static final java.util.UUID CCCD = java.util.UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+        private final long id;
+        private final Context context;
+        private final Handler main = new Handler(Looper.getMainLooper());
+        private android.bluetooth.le.ScanCallback scanCallback;
+        private android.bluetooth.BluetoothGatt gatt;
+        private final ArrayList<android.bluetooth.BluetoothGattCharacteristic> characteristics = new ArrayList<>();
+        private final ArrayList<android.bluetooth.BluetoothGattDescriptor> descriptors = new ArrayList<>();
+        private final java.util.ArrayDeque<Runnable> queue = new java.util.ArrayDeque<>();
+        private boolean busy;
+        private String notifyId;
+        private byte[] notifyValue;
+        private boolean connected;
+
+        NtBle(Context context, long id) {
+            this.context = context;
+            this.id = id;
+        }
+
+        private android.bluetooth.BluetoothAdapter adapter() {
+            android.bluetooth.BluetoothManager manager =
+                    (android.bluetooth.BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
+            return manager == null ? null : manager.getAdapter();
+        }
+
+        public void startScan() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    android.bluetooth.BluetoothAdapter a = adapter();
+                    if (a == null) {
+                        nativeBleEvent(id, 1, null, null, null, null, -2);
+                        return;
+                    }
+                    try {
+                        if (!a.isEnabled()) {
+                            nativeBleEvent(id, 1, null, null, null, null, -1);
+                            return;
+                        }
+                        android.bluetooth.le.BluetoothLeScanner scanner = a.getBluetoothLeScanner();
+                        if (scanner == null) {
+                            nativeBleEvent(id, 1, null, null, null, null, -1);
+                            return;
+                        }
+                        scanCallback = new android.bluetooth.le.ScanCallback() {
+                            @Override
+                            public void onScanResult(int type, android.bluetooth.le.ScanResult result) {
+                                found(result);
+                            }
+
+                            @Override
+                            public void onBatchScanResults(java.util.List<android.bluetooth.le.ScanResult> results) {
+                                for (android.bluetooth.le.ScanResult r : results)
+                                    found(r);
+                            }
+
+                            @Override
+                            public void onScanFailed(int errorCode) {
+                                nativeBleEvent(id, 1, null, null, null, null, errorCode);
+                            }
+                        };
+                        android.bluetooth.le.ScanSettings settings = new android.bluetooth.le.ScanSettings.Builder()
+                                .setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_LATENCY).build();
+                        scanner.startScan(null, settings, scanCallback);
+                    } catch (SecurityException e) {
+                        nativeBleEvent(id, 1, null, null, null, null, -3);
+                    }
+                }
+            });
+        }
+
+        private void found(android.bluetooth.le.ScanResult result) {
+            String name = null;
+            StringBuilder uuids = new StringBuilder();
+            android.bluetooth.le.ScanRecord record = result.getScanRecord();
+            if (record != null) {
+                name = record.getDeviceName();
+                java.util.List<android.os.ParcelUuid> list = record.getServiceUuids();
+                if (list != null)
+                    for (android.os.ParcelUuid u : list)
+                        uuids.append(uuids.length() == 0 ? "" : ",").append(u.toString());
+            }
+            if (name == null) {
+                try {
+                    name = result.getDevice().getName();
+                } catch (SecurityException e) {
+                    name = null;
+                }
+            }
+            nativeBleEvent(id, 0, result.getDevice().getAddress(), name, uuids.toString(), null, result.getRssi());
+        }
+
+        public void stopScan() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    android.bluetooth.BluetoothAdapter a = adapter();
+                    if (scanCallback == null || a == null)
+                        return;
+                    try {
+                        android.bluetooth.le.BluetoothLeScanner scanner = a.getBluetoothLeScanner();
+                        if (scanner != null)
+                            scanner.stopScan(scanCallback);
+                    } catch (SecurityException | IllegalStateException e) {
+                        // Bluetooth went off or the permission went: the scan has stopped anyway.
+                    }
+                    scanCallback = null;
+                }
+            });
+        }
+
+        private final android.bluetooth.BluetoothGattCallback callback = new android.bluetooth.BluetoothGattCallback() {
+            @Override
+            public void onConnectionStateChange(android.bluetooth.BluetoothGatt g, int status, int state) {
+                if (state == android.bluetooth.BluetoothProfile.STATE_CONNECTED) {
+                    try {
+                        if (g.requestMtu(247))
+                            return;
+                    } catch (SecurityException e) {
+                        // No MTU then: report the connection.
+                    }
+                    connected = true;
+                    nativeBleEvent(id, 10, null, null, null, null, 0);
+                    return;
+                }
+                if (state == android.bluetooth.BluetoothProfile.STATE_DISCONNECTED) {
+                    final boolean was = connected;
+                    connected = false;
+                    close();
+                    nativeBleEvent(id, was ? 11 : 12, null, null, null, null, status);
+                }
+            }
+
+            @Override
+            public void onMtuChanged(android.bluetooth.BluetoothGatt g, int mtu, int status) {
+                if (status == android.bluetooth.BluetoothGatt.GATT_SUCCESS)
+                    nativeBleEvent(id, 20, null, null, null, null, mtu);
+                if (!connected) {
+                    connected = true;
+                    nativeBleEvent(id, 10, null, null, null, null, 0);
+                }
+            }
+
+            @Override
+            public void onServicesDiscovered(android.bluetooth.BluetoothGatt g, int status) {
+                StringBuilder tree = new StringBuilder();
+                characteristics.clear();
+                descriptors.clear();
+                if (status == android.bluetooth.BluetoothGatt.GATT_SUCCESS) {
+                    int s = 0;
+                    for (android.bluetooth.BluetoothGattService service : g.getServices()) {
+                        boolean primary = service.getType() == android.bluetooth.BluetoothGattService.SERVICE_TYPE_PRIMARY;
+                        tree.append("S ").append(service.getUuid()).append(" s").append(s++).append(' ')
+                                .append(primary ? 1 : 0).append('\n');
+                        for (android.bluetooth.BluetoothGattCharacteristic c : service.getCharacteristics()) {
+                            tree.append("C ").append(c.getUuid()).append(" c").append(characteristics.size()).append(' ')
+                                    .append(c.getProperties()).append('\n');
+                            characteristics.add(c);
+                            for (android.bluetooth.BluetoothGattDescriptor d : c.getDescriptors()) {
+                                tree.append("D ").append(d.getUuid()).append(" d").append(descriptors.size()).append('\n');
+                                descriptors.add(d);
+                            }
+                        }
+                    }
+                }
+                nativeBleEvent(id, 13, tree.toString(), null, null, null, status);
+                next();
+            }
+
+            @Override
+            public void onCharacteristicWrite(android.bluetooth.BluetoothGatt g,
+                    android.bluetooth.BluetoothGattCharacteristic c, int status) {
+                nativeBleEvent(id, 14, "c" + characteristics.indexOf(c), null, null, null, status);
+                next();
+            }
+
+            @Override
+            public void onCharacteristicRead(android.bluetooth.BluetoothGatt g,
+                    android.bluetooth.BluetoothGattCharacteristic c, byte[] value, int status) {
+                nativeBleEvent(id, 15, "c" + characteristics.indexOf(c), null, null, value, status);
+                next();
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public void onCharacteristicRead(android.bluetooth.BluetoothGatt g,
+                    android.bluetooth.BluetoothGattCharacteristic c, int status) {
+                onCharacteristicRead(g, c, c.getValue(), status);
+            }
+
+            @Override
+            public void onCharacteristicChanged(android.bluetooth.BluetoothGatt g,
+                    android.bluetooth.BluetoothGattCharacteristic c, byte[] value) {
+                nativeBleEvent(id, 16, "c" + characteristics.indexOf(c), null, null, value, 0);
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public void onCharacteristicChanged(android.bluetooth.BluetoothGatt g,
+                    android.bluetooth.BluetoothGattCharacteristic c) {
+                if (android.os.Build.VERSION.SDK_INT < 33)
+                    onCharacteristicChanged(g, c, c.getValue());
+            }
+
+            @Override
+            public void onDescriptorWrite(android.bluetooth.BluetoothGatt g,
+                    android.bluetooth.BluetoothGattDescriptor d, int status) {
+                if (notifyId != null && d.getUuid().equals(CCCD)) {
+                    nativeBleEvent(id, 17, notifyId, null, null, notifyValue, status);
+                    notifyId = null;
+                } else {
+                    nativeBleEvent(id, 18, "d" + descriptors.indexOf(d), null, null, null, status);
+                }
+                next();
+            }
+
+            @Override
+            public void onDescriptorRead(android.bluetooth.BluetoothGatt g,
+                    android.bluetooth.BluetoothGattDescriptor d, int status, byte[] value) {
+                nativeBleEvent(id, 19, "d" + descriptors.indexOf(d), null, null, value, status);
+                next();
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public void onDescriptorRead(android.bluetooth.BluetoothGatt g,
+                    android.bluetooth.BluetoothGattDescriptor d, int status) {
+                onDescriptorRead(g, d, status, d.getValue());
+            }
+        };
+
+        public void connect(final String address) {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    android.bluetooth.BluetoothAdapter a = adapter();
+                    if (a == null || !a.isEnabled()) {
+                        nativeBleEvent(id, 12, null, null, null, null, -1);
+                        return;
+                    }
+                    try {
+                        android.bluetooth.BluetoothDevice device = a.getRemoteDevice(address);
+                        gatt = device.connectGatt(context, false, callback,
+                                android.bluetooth.BluetoothDevice.TRANSPORT_LE);
+                        if (gatt == null)
+                            nativeBleEvent(id, 12, null, null, null, null, -2);
+                    } catch (IllegalArgumentException e) {
+                        nativeBleEvent(id, 12, null, null, null, null, -2);
+                    } catch (SecurityException e) {
+                        nativeBleEvent(id, 12, null, null, null, null, -3);
+                    }
+                }
+            });
+        }
+
+        public void disconnect() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (gatt == null)
+                        return;
+                    try {
+                        gatt.disconnect();
+                    } catch (SecurityException e) {
+                        close();
+                    }
+                }
+            });
+        }
+
+        // Closes the connection without telling the native side (it has gone).
+        public void destroy() {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    stopScanNow();
+                    if (gatt != null) {
+                        try {
+                            gatt.disconnect();
+                        } catch (SecurityException e) {
+                            // Closed below.
+                        }
+                    }
+                    close();
+                }
+            });
+        }
+
+        private void stopScanNow() {
+            android.bluetooth.BluetoothAdapter a = adapter();
+            if (scanCallback == null || a == null)
+                return;
+            try {
+                android.bluetooth.le.BluetoothLeScanner scanner = a.getBluetoothLeScanner();
+                if (scanner != null)
+                    scanner.stopScan(scanCallback);
+            } catch (SecurityException | IllegalStateException e) {
+                // Stopped anyway.
+            }
+            scanCallback = null;
+        }
+
+        private void close() {
+            if (gatt != null) {
+                try {
+                    gatt.close();
+                } catch (SecurityException e) {
+                    // Nothing more to do.
+                }
+                gatt = null;
+            }
+            queue.clear();
+            busy = false;
+        }
+
+        private void enqueue(Runnable op) {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    queue.add(op);
+                    if (!busy)
+                        next();
+                }
+            });
+        }
+
+        private void next() {
+            busy = false;
+            while (!queue.isEmpty() && !busy) {
+                Runnable op = queue.poll();
+                busy = true;
+                op.run();
+            }
+        }
+
+        private android.bluetooth.BluetoothGattCharacteristic characteristic(String cid) {
+            int i = Integer.parseInt(cid.substring(1));
+            return i >= 0 && i < characteristics.size() ? characteristics.get(i) : null;
+        }
+
+        private android.bluetooth.BluetoothGattDescriptor descriptor(String did) {
+            int i = Integer.parseInt(did.substring(1));
+            return i >= 0 && i < descriptors.size() ? descriptors.get(i) : null;
+        }
+
+        public void discoverServices() {
+            enqueue(new Runnable() {
+                @Override
+                public void run() {
+                    boolean ok = false;
+                    try {
+                        ok = gatt != null && gatt.discoverServices();
+                    } catch (SecurityException e) {
+                        ok = false;
+                    }
+                    if (!ok) {
+                        nativeBleEvent(id, 13, "", null, null, null, -1);
+                        busy = false;
+                    }
+                }
+            });
+        }
+
+        @SuppressWarnings("deprecation")
+        public void write(final String cid, final byte[] value, final boolean withResponse) {
+            enqueue(new Runnable() {
+                @Override
+                public void run() {
+                    android.bluetooth.BluetoothGattCharacteristic c = characteristic(cid);
+                    int type = withResponse ? android.bluetooth.BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                                            : android.bluetooth.BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
+                    boolean ok = false;
+                    try {
+                        if (gatt != null && c != null) {
+                            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                                ok = gatt.writeCharacteristic(c, value, type)
+                                        == android.bluetooth.BluetoothStatusCodes.SUCCESS;
+                            } else {
+                                c.setWriteType(type);
+                                c.setValue(value);
+                                ok = gatt.writeCharacteristic(c);
+                            }
+                        }
+                    } catch (SecurityException e) {
+                        ok = false;
+                    }
+                    if (!ok) {
+                        nativeBleEvent(id, 14, cid, null, null, null, -1);
+                        busy = false;
+                    }
+                }
+            });
+        }
+
+        public void read(final String cid) {
+            enqueue(new Runnable() {
+                @Override
+                public void run() {
+                    android.bluetooth.BluetoothGattCharacteristic c = characteristic(cid);
+                    boolean ok = false;
+                    try {
+                        ok = gatt != null && c != null && gatt.readCharacteristic(c);
+                    } catch (SecurityException e) {
+                        ok = false;
+                    }
+                    if (!ok) {
+                        nativeBleEvent(id, 15, cid, null, null, null, -1);
+                        busy = false;
+                    }
+                }
+            });
+        }
+
+        @SuppressWarnings("deprecation")
+        private boolean writeDescriptorNow(android.bluetooth.BluetoothGattDescriptor d, byte[] value) {
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                return gatt.writeDescriptor(d, value) == android.bluetooth.BluetoothStatusCodes.SUCCESS;
+            d.setValue(value);
+            return gatt.writeDescriptor(d);
+        }
+
+        public void setNotify(final String cid, final byte[] cccd) {
+            enqueue(new Runnable() {
+                @Override
+                public void run() {
+                    android.bluetooth.BluetoothGattCharacteristic c = characteristic(cid);
+                    boolean on = cccd.length > 0 && (cccd[0] & 0x03) != 0;
+                    boolean ok = false;
+                    try {
+                        if (gatt != null && c != null && gatt.setCharacteristicNotification(c, on)) {
+                            android.bluetooth.BluetoothGattDescriptor d = c.getDescriptor(CCCD);
+                            if (d == null) {
+                                nativeBleEvent(id, 17, cid, null, null, cccd, 0);
+                                busy = false;
+                                return;
+                            }
+                            notifyId = cid;
+                            notifyValue = cccd;
+                            ok = writeDescriptorNow(d, cccd);
+                        }
+                    } catch (SecurityException e) {
+                        ok = false;
+                    }
+                    if (!ok) {
+                        notifyId = null;
+                        nativeBleEvent(id, 17, cid, null, null, cccd, -1);
+                        busy = false;
+                    }
+                }
+            });
+        }
+
+        public void writeDescriptor(final String did, final byte[] value) {
+            enqueue(new Runnable() {
+                @Override
+                public void run() {
+                    android.bluetooth.BluetoothGattDescriptor d = descriptor(did);
+                    boolean ok = false;
+                    try {
+                        ok = gatt != null && d != null && writeDescriptorNow(d, value);
+                    } catch (SecurityException e) {
+                        ok = false;
+                    }
+                    if (!ok) {
+                        nativeBleEvent(id, 18, did, null, null, null, -1);
+                        busy = false;
+                    }
+                }
+            });
+        }
+
+        public void readDescriptor(final String did) {
+            enqueue(new Runnable() {
+                @Override
+                public void run() {
+                    android.bluetooth.BluetoothGattDescriptor d = descriptor(did);
+                    boolean ok = false;
+                    try {
+                        ok = gatt != null && d != null && gatt.readDescriptor(d);
+                    } catch (SecurityException e) {
+                        ok = false;
+                    }
+                    if (!ok) {
+                        nativeBleEvent(id, 19, did, null, null, null, -1);
+                        busy = false;
+                    }
+                }
+            });
         }
     }
 }

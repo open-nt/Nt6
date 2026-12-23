@@ -1050,6 +1050,11 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
     if (gradient && !raster::gradientShader(brush, toDevice, m_state.opacity(), &shader))
         return;
     const bool antialias = m_state.renderHints() & QPainter::Antialiasing;
+    // An opaque color over whole pixels replaces them: they are written as they are, not blended one by one.
+    const bool plain = !gradient && !m_masked &&
+                       (m_state.compositionMode() == QPainter::CompositionMode_Source ||
+                        (m_state.compositionMode() == QPainter::CompositionMode_SourceOver && qAlpha(solid) == 255));
+    const QRgb stored = fromPremultiplied(solid, m_image->format());
 
     // An axis-aligned rectangle (fillRect(), a QGraphicsRectItem, a background under a scaling view) covers a
     // pixel by the overlap of its column times that of its row, so it needs no coverage buffer: the same
@@ -1068,12 +1073,6 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
                 fullLast = x;
             }
         }
-        // An opaque color over whole pixels replaces them: such a run is written at once, not blended one by one.
-        const bool plain =
-            !gradient && !m_masked &&
-            (m_state.compositionMode() == QPainter::CompositionMode_Source ||
-             (m_state.compositionMode() == QPainter::CompositionMode_SourceOver && qAlpha(solid) == 255));
-        const QRgb stored = fromPremultiplied(solid, m_image->format());
         for (const QRect &clip : m_clip) {
             const QRect r = clip.intersected(box);
             for (int y = r.top(); y <= r.bottom(); ++y) {
@@ -1130,8 +1129,14 @@ void QRasterPaintEngine::paintCoverage(const void *polygonData, bool evenOdd, co
                     unsigned c = cov[x - area.x()] >> 24u;
                     if (!antialias)
                         c = c >= 128u ? 255u : 0u;
-                    if (c != 0u)
-                        c = static_cast<unsigned>(clipped(x, y, static_cast<int>(c)));
+                    if (c == 0u)
+                        continue;
+                    // The inside of an opaque shape (most of a rounded rectangle) replaces the pixels.
+                    if (c == 255u && plain) {
+                        line[x] = stored;
+                        continue;
+                    }
+                    c = static_cast<unsigned>(clipped(x, y, static_cast<int>(c)));
                     if (c != 0u)
                         blend(line + x, gradient ? shader.at(x + 0.5, y + 0.5) : solid, static_cast<int>(c));
                 }

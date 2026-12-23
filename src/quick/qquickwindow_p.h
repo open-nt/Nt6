@@ -43,6 +43,8 @@ public:
     void setFocusInScope(QQuickItem *scope, QQuickItem *item, Qt::FocusReason reason);
     void clearFocusInScope(QQuickItem *scope, QQuickItem *item, Qt::FocusReason reason);
     void updateActiveFocus(Qt::FocusReason reason);
+    // Shows a platform's on-screen keyboard for the item with the active focus if it takes text, or puts it away.
+    void updateInputPanel();
 
     // Input.
     // handlerMargins: an item whose handlers reach the point through their margin counts too.

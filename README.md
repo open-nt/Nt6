@@ -687,6 +687,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 | `QQuickWindow`, `QQuickView` | rendering with OpenGL ES or in software, `grabWindow()`, loading a document as the root item |
 | `QSGNode` and its subclasses, `QSGGeometry`, the flat, vertex-color and texture materials | the scene graph that items give the renderer |
 | `Item`, `Rectangle`, `Text`, `TextInput`, `Image`, `MouseArea`, `Keys`, `KeyNavigation`, `FocusScope` | the visual types, their input and focus |
+| `TapHandler`, `DragHandler`, `HoverHandler`, `WheelHandler`, `PinchHandler`, `PointHandler` | pointer handlers: taps, double taps and long presses, drags with axis limits, hover and cursors, wheel steps written to a property, two-finger pinch to scale and rotate |
 | `Column`, `Row`, `Grid`, `Flow`, `Repeater`, `Loader`, `Window` | positioners, delegates, components loaded on demand, windows declared in QML |
 | `State`, `Transition`, `PropertyChanges`, the animations, `Behavior` | states, transitions and animations, also as value sources (`NumberAnimation on x`) |
 | `Flickable`, `ListView`, `GridView`, `ListModel`, `ListElement` | dragging, flicking and the wheel with bounds that overshoot and come back; views that make delegates only for the entries in view, with a current item, a highlight, a header and footer, keys and `positionViewAtIndex()`; list models written in QML or filled from scripts |
@@ -716,7 +717,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
 
-Differences from Qt: no `PathView` or the groups of `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate`, calendar types, `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no `ShaderEffect`, `ShaderEffectSource` or `CustomParticle`, and no WebGL in `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
+Differences from Qt: no `PathView` or the groups of `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate`, calendar types, `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no `ShaderEffect`, `ShaderEffectSource` or `CustomParticle`, and no WebGL in `Canvas`; pointer handlers see no tablets or touchpad gestures, and filtering items such as `Flickable` do not see what goes to handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt Quick 3D: 3D scenes in QML
 

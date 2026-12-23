@@ -1,20 +1,22 @@
 // MIT License - see LICENSE
 #pragma once
 
-#include <QtBluetooth/qbluetoothaddress.h>
-#include <QtBluetooth/qbluetoothdeviceinfo.h>
-#include <QtBluetooth/qbluetoothuuid.h>
-#include <QtBluetooth/qlowenergyconnectionparameters.h>
 #include <QtCore/qlist.h>
 #include <QtCore/qobject.h>
 
 #include <memory>
 
+#include "qbluetoothaddress.h"
+#include "qbluetoothdeviceinfo.h"
+#include "qbluetoothuuid.h"
+#include "qlowenergyconnectionparameters.h"
+#include "qlowenergyservice.h"
+
 class QLowEnergyAdvertisingData;
 class QLowEnergyAdvertisingParameters;
-class QLowEnergyControllerPrivate;
-class QLowEnergyService;
 class QLowEnergyServiceData;
+
+class QLowEnergyControllerPrivate;
 
 class QLowEnergyController : public QObject {
     Q_OBJECT
@@ -31,7 +33,7 @@ public:
         RemoteHostClosedError,
         AuthorizationError,
         MissingPermissionsError,
-        RssiReadError
+        RssiReadError,
     };
     Q_ENUM(Error)
 
@@ -42,7 +44,7 @@ public:
         DiscoveringState,
         DiscoveredState,
         ClosingState,
-        AdvertisingState
+        AdvertisingState,
     };
     Q_ENUM(ControllerState)
 
@@ -62,17 +64,18 @@ public:
 
     QBluetoothAddress localAddress() const;
     QBluetoothAddress remoteAddress() const;
-    QBluetoothUuid remoteDeviceUuid() const;
     QString remoteName() const;
-
-    ControllerState state() const;
-
+    QBluetoothUuid remoteDeviceUuid() const;
     RemoteAddressType remoteAddressType() const;
     void setRemoteAddressType(RemoteAddressType type);
+    Role role() const;
+    ControllerState state() const;
+    Error error() const;
+    QString errorString() const;
+    int mtu() const;
 
     void connectToDevice();
     void disconnectFromDevice();
-
     void discoverServices();
     QList<QBluetoothUuid> services() const;
     QLowEnergyService *createServiceObject(const QBluetoothUuid &service, QObject *parent = nullptr);
@@ -83,34 +86,24 @@ public:
     void startAdvertising(const QLowEnergyAdvertisingParameters &parameters,
                           const QLowEnergyAdvertisingData &advertisingData);
     void stopAdvertising();
-
     QLowEnergyService *addService(const QLowEnergyServiceData &service, QObject *parent = nullptr);
-
     void requestConnectionUpdate(const QLowEnergyConnectionParameters &parameters);
-
-    Error error() const;
-    QString errorString() const;
-
-    Role role() const;
-
-    int mtu() const;
     void readRssi();
 
-Q_SIGNALS:
+signals:
     void connected();
     void disconnected();
     void stateChanged(QLowEnergyController::ControllerState state);
     void errorOccurred(QLowEnergyController::Error newError);
-    void mtuChanged(int mtu);
-    void rssiRead(qint16 rssi);
-
     void serviceDiscovered(const QBluetoothUuid &newService);
     void discoveryFinished();
+    void mtuChanged(int mtu);
+    void rssiRead(qint16 rssi);
     void connectionUpdated(const QLowEnergyConnectionParameters &parameters);
 
 private:
+    QLowEnergyController(Role role, const QBluetoothDeviceInfo &remoteDevice, const QBluetoothAddress &localDevice,
+                         QObject *parent);
     friend class QLowEnergyControllerPrivate;
-    explicit QLowEnergyController(Role role, const QBluetoothDeviceInfo &remoteDevice,
-                                  const QBluetoothAddress &localDevice, QObject *parent);
     std::unique_ptr<QLowEnergyControllerPrivate> d;
 };

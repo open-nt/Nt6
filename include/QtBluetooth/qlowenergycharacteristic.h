@@ -1,13 +1,14 @@
 // MIT License - see LICENSE
 #pragma once
 
-#include <QtBluetooth/qbluetooth.h>
-#include <QtBluetooth/qbluetoothuuid.h>
-#include <QtBluetooth/qlowenergydescriptor.h>
 #include <QtCore/qbytearray.h>
 #include <QtCore/qflags.h>
 #include <QtCore/qlist.h>
-#include <QtCore/qpointer.h>
+#include <QtCore/qsharedpointer.h>
+#include <QtCore/qstring.h>
+
+#include "qbluetoothuuid.h"
+#include "qlowenergydescriptor.h"
 
 class QLowEnergyServicePrivate;
 
@@ -22,7 +23,7 @@ public:
         Notify = 0x10,
         Indicate = 0x20,
         WriteSigned = 0x40,
-        ExtendedProperty = 0x80
+        ExtendedProperty = 0x80,
     };
     Q_DECLARE_FLAGS(PropertyTypes, PropertyType)
 
@@ -32,31 +33,28 @@ public:
 
     QLowEnergyCharacteristic() = default;
 
-    QString name() const;
+    bool isValid() const;
     QBluetoothUuid uuid() const;
+    QString name() const;
     QByteArray value() const;
     PropertyTypes properties() const;
-
+    QList<QLowEnergyDescriptor> descriptors() const;
     QLowEnergyDescriptor descriptor(const QBluetoothUuid &uuid) const;
     QLowEnergyDescriptor clientCharacteristicConfiguration() const;
-    QList<QLowEnergyDescriptor> descriptors() const;
-
-    bool isValid() const;
 
     friend bool operator==(const QLowEnergyCharacteristic &a, const QLowEnergyCharacteristic &b) {
-        return a.m_service == b.m_service && a.m_handle == b.m_handle;
+        return a.d == b.d && a.m_index == b.m_index;
     }
     friend bool operator!=(const QLowEnergyCharacteristic &a, const QLowEnergyCharacteristic &b) { return !(a == b); }
 
 private:
     friend class QLowEnergyService;
     friend class QLowEnergyServicePrivate;
-    QLowEnergyCharacteristic(QLowEnergyServicePrivate *service, QLowEnergyHandle handle);
+    QLowEnergyCharacteristic(const QSharedPointer<QLowEnergyServicePrivate> &service, qsizetype index)
+        : d(service), m_index(index) {}
 
-    QLowEnergyServicePrivate *service() const;
-
-    QPointer<QObject> m_service; // the QLowEnergyServicePrivate
-    QLowEnergyHandle m_handle = 0;
+    QSharedPointer<QLowEnergyServicePrivate> d;
+    qsizetype m_index = -1;
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(QLowEnergyCharacteristic::PropertyTypes)

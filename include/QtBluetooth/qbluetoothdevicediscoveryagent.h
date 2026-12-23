@@ -1,11 +1,14 @@
 // MIT License - see LICENSE
 #pragma once
 
-#include <QtBluetooth/qbluetoothaddress.h>
-#include <QtBluetooth/qbluetoothdeviceinfo.h>
+#include <QtCore/qflags.h>
+#include <QtCore/qlist.h>
 #include <QtCore/qobject.h>
 
 #include <memory>
+
+#include "qbluetoothaddress.h"
+#include "qbluetoothdeviceinfo.h"
 
 class QBluetoothDeviceDiscoveryAgentPrivate;
 
@@ -22,7 +25,7 @@ public:
         UnsupportedDiscoveryMethod,
         LocationServiceTurnedOffError,
         MissingPermissionsError,
-        UnknownError = 100
+        UnknownError = 100,
     };
     Q_ENUM(Error)
 
@@ -44,12 +47,12 @@ public:
 
     static DiscoveryMethods supportedDiscoveryMethods();
 
-public Q_SLOTS:
+public slots:
     void start();
     void start(QBluetoothDeviceDiscoveryAgent::DiscoveryMethods method);
     void stop();
 
-Q_SIGNALS:
+signals:
     void deviceDiscovered(const QBluetoothDeviceInfo &info);
     void deviceUpdated(const QBluetoothDeviceInfo &info, QBluetoothDeviceInfo::Fields updatedFields);
     void finished();

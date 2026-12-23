@@ -1,14 +1,16 @@
 // MIT License - see LICENSE
 #pragma once
 
-#include <QtBluetooth/qbluetoothuuid.h>
-#include <QtBluetooth/qlowenergycharacteristic.h>
-#include <QtBluetooth/qlowenergydescriptor.h>
+#include <QtCore/qbytearray.h>
+#include <QtCore/qlist.h>
 #include <QtCore/qobject.h>
+#include <QtCore/qsharedpointer.h>
+
+#include "qbluetoothuuid.h"
+#include "qlowenergycharacteristic.h"
+#include "qlowenergydescriptor.h"
 
 class QLowEnergyServicePrivate;
-class QLowEnergyController;
-class QLowEnergyControllerPrivate;
 
 class QLowEnergyService : public QObject {
     Q_OBJECT
@@ -25,7 +27,7 @@ public:
         DescriptorWriteError,
         UnknownError,
         CharacteristicReadError,
-        DescriptorReadError
+        DescriptorReadError,
     };
     Q_ENUM(ServiceError)
 
@@ -37,11 +39,11 @@ public:
         LocalService,
         DiscoveryRequired = RemoteService,
         DiscoveringService = RemoteServiceDiscovering,
-        ServiceDiscovered = RemoteServiceDiscovered
+        ServiceDiscovered = RemoteServiceDiscovered,
     };
     Q_ENUM(ServiceState)
 
-    enum class DiscoveryMode { FullDiscovery, SkipValueDiscovery };
+    enum DiscoveryMode { FullDiscovery, SkipValueDiscovery };
     Q_ENUM(DiscoveryMode)
 
     enum WriteMode { WriteWithResponse = 0, WriteWithoutResponse, WriteSigned };
@@ -49,30 +51,26 @@ public:
 
     ~QLowEnergyService() override;
 
-    QList<QBluetoothUuid> includedServices() const;
-
-    QLowEnergyService::ServiceTypes type() const;
-    QLowEnergyService::ServiceState state() const;
-
-    QLowEnergyCharacteristic characteristic(const QBluetoothUuid &uuid) const;
-    QList<QLowEnergyCharacteristic> characteristics() const;
     QBluetoothUuid serviceUuid() const;
     QString serviceName() const;
-
-    void discoverDetails(DiscoveryMode mode = DiscoveryMode::FullDiscovery);
-
+    QList<QBluetoothUuid> includedServices() const;
+    ServiceTypes type() const;
+    ServiceState state() const;
     ServiceError error() const;
 
+    QList<QLowEnergyCharacteristic> characteristics() const;
+    QLowEnergyCharacteristic characteristic(const QBluetoothUuid &uuid) const;
     bool contains(const QLowEnergyCharacteristic &characteristic) const;
+    bool contains(const QLowEnergyDescriptor &descriptor) const;
+
+    void discoverDetails(QLowEnergyService::DiscoveryMode mode = QLowEnergyService::FullDiscovery);
     void readCharacteristic(const QLowEnergyCharacteristic &characteristic);
     void writeCharacteristic(const QLowEnergyCharacteristic &characteristic, const QByteArray &newValue,
-                             WriteMode mode = WriteWithResponse);
-
-    bool contains(const QLowEnergyDescriptor &descriptor) const;
+                             QLowEnergyService::WriteMode mode = QLowEnergyService::WriteWithResponse);
     void readDescriptor(const QLowEnergyDescriptor &descriptor);
     void writeDescriptor(const QLowEnergyDescriptor &descriptor, const QByteArray &newValue);
 
-Q_SIGNALS:
+signals:
     void stateChanged(QLowEnergyService::ServiceState newState);
     void characteristicChanged(const QLowEnergyCharacteristic &info, const QByteArray &value);
     void characteristicRead(const QLowEnergyCharacteristic &info, const QByteArray &value);
@@ -82,11 +80,10 @@ Q_SIGNALS:
     void errorOccurred(QLowEnergyService::ServiceError error);
 
 private:
+    friend class QLowEnergyController;
     friend class QLowEnergyServicePrivate;
-    friend class QLowEnergyControllerPrivate;
-    explicit QLowEnergyService(QLowEnergyServicePrivate *d, QObject *parent = nullptr);
-
-    QLowEnergyServicePrivate *d;
+    QLowEnergyService(const QSharedPointer<QLowEnergyServicePrivate> &d, QObject *parent);
+    QSharedPointer<QLowEnergyServicePrivate> d;
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(QLowEnergyService::ServiceTypes)

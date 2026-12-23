@@ -1,10 +1,11 @@
 // MIT License - see LICENSE
 #pragma once
 
-#include <QtBluetooth/qbluetooth.h>
-#include <QtBluetooth/qbluetoothuuid.h>
 #include <QtCore/qbytearray.h>
-#include <QtCore/qpointer.h>
+#include <QtCore/qsharedpointer.h>
+#include <QtCore/qstring.h>
+
+#include "qbluetoothuuid.h"
 
 class QLowEnergyServicePrivate;
 
@@ -13,26 +14,25 @@ public:
     QLowEnergyDescriptor() = default;
 
     bool isValid() const;
-    QByteArray value() const;
     QBluetoothUuid uuid() const;
+    QByteArray value() const;
     QString name() const;
     QBluetoothUuid::DescriptorType type() const;
 
     friend bool operator==(const QLowEnergyDescriptor &a, const QLowEnergyDescriptor &b) {
-        return a.m_service == b.m_service && a.m_characteristic == b.m_characteristic && a.m_handle == b.m_handle;
+        return a.d == b.d && a.m_characteristic == b.m_characteristic && a.m_descriptor == b.m_descriptor;
     }
     friend bool operator!=(const QLowEnergyDescriptor &a, const QLowEnergyDescriptor &b) { return !(a == b); }
 
 private:
+    friend class QLowEnergyCharacteristic;
     friend class QLowEnergyService;
     friend class QLowEnergyServicePrivate;
-    friend class QLowEnergyCharacteristic;
-    QLowEnergyDescriptor(QLowEnergyServicePrivate *service, QLowEnergyHandle characteristic,
-                         QLowEnergyHandle descriptor);
+    QLowEnergyDescriptor(const QSharedPointer<QLowEnergyServicePrivate> &service, qsizetype characteristic,
+                         qsizetype descriptor)
+        : d(service), m_characteristic(characteristic), m_descriptor(descriptor) {}
 
-    QLowEnergyServicePrivate *service() const;
-
-    QPointer<QObject> m_service; // the QLowEnergyServicePrivate
-    QLowEnergyHandle m_characteristic = 0;
-    QLowEnergyHandle m_handle = 0;
+    QSharedPointer<QLowEnergyServicePrivate> d;
+    qsizetype m_characteristic = -1;
+    qsizetype m_descriptor = -1;
 };

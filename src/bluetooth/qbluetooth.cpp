@@ -15,7 +15,8 @@
     services described with QLowEnergyServiceData. QBluetoothLocalDevice controls the local adapter.
 
     On Linux it uses the BlueZ daemon, over Nt D-Bus, and the kernel's Bluetooth sockets, so it needs no
-    libbluetooth, neither its library nor its headers. Other platforms are not built yet.
+    libbluetooth, neither its library nor its headers. On Android it uses android.bluetooth, for Bluetooth Low
+    Energy in the central role only. Elsewhere the classes report that the platform is not supported.
 
     Qt 6 has no QML types for Bluetooth, and neither has Nt.
 

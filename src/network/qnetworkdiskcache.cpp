@@ -266,6 +266,7 @@ void QNetworkDiskCache::insert(QIODevice *device) {
     auto *buffer = static_cast<QBuffer *>(device);
     if (!m_pending.contains(buffer))
         return;
+    // Taken out by value: the entry is gone once the buffer leaves the table.
     const QNetworkCacheMetaData meta = m_pending.take(buffer);
     const QByteArray body = buffer->data();
     delete buffer;

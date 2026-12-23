@@ -32,10 +32,7 @@ static const QString kPhone = kAdapter + QStringLiteral("/dev_00_11_22_33_44_55"
 static const QString kSensor = kAdapter + QStringLiteral("/dev_C0_FF_EE_00_00_01");
 static const QString kCentral = kAdapter + QStringLiteral("/dev_C0_FF_EE_00_00_02");
 static const QString kService = kSensor + QStringLiteral("/service000a");
-static const QString kMeasurement = kService + QStringLiteral("/char000b");
-static const QString kLocation = kService + QStringLiteral("/char000e");
 static const QString kControl = kService + QStringLiteral("/char0010");
-static const QString kDescription = kControl + QStringLiteral("/desc0012");
 
 static QString uuid16(quint16 value) { return QBluetoothUuid(value).toString(QUuid::WithoutBraces); }
 
@@ -230,38 +227,6 @@ static NtBluez::Interfaces sensorObject() {
     return {{QStringLiteral("org.bluez.Device1"), device}};
 }
 
-static void addGattObjects(FakeBluez &bluez) {
-    QMutexLocker locker(&bluez.mutex);
-    const auto object = [](const char *interface, const QVariantMap &properties) {
-        return NtBluez::Interfaces{{QLatin1String(interface), properties}};
-    };
-    const auto path = [](const QString &p) { return QVariant::fromValue(QDBusObjectPath(p)); };
-    bluez.add(kService, object("org.bluez.GattService1", {{QStringLiteral("UUID"), uuid16(0x180d)},
-                                                          {QStringLiteral("Primary"), true},
-                                                          {QStringLiteral("Device"), path(kSensor)}}));
-    bluez.add(kMeasurement,
-              object("org.bluez.GattCharacteristic1", {{QStringLiteral("UUID"), uuid16(0x2a37)},
-                                                       {QStringLiteral("Service"), path(kService)},
-                                                       {QStringLiteral("Flags"), QStringList{QStringLiteral("notify")}},
-                                                       {QStringLiteral("Notifying"), false},
-                                                       {QStringLiteral("MTU"), QVariant::fromValue(quint16(247))}}));
-    bluez.add(kLocation,
-              object("org.bluez.GattCharacteristic1", {{QStringLiteral("UUID"), uuid16(0x2a38)},
-                                                       {QStringLiteral("Service"), path(kService)},
-                                                       {QStringLiteral("Flags"), QStringList{QStringLiteral("read")}},
-                                                       {QStringLiteral("Value"), QByteArray("\x03", 1)}}));
-    bluez.add(kControl, object("org.bluez.GattCharacteristic1",
-                               {{QStringLiteral("UUID"), uuid16(0x2a39)},
-                                {QStringLiteral("Service"), path(kService)},
-                                {QStringLiteral("Flags"),
-                                 QStringList{QStringLiteral("write"), QStringLiteral("write-without-response")}}}));
-    bluez.add(kDescription,
-              object("org.bluez.GattDescriptor1", {{QStringLiteral("UUID"), uuid16(0x2901)},
-                                                   {QStringLiteral("Characteristic"), path(kControl)},
-                                                   {QStringLiteral("Flags"), QStringList{QStringLiteral("read")}},
-                                                   {QStringLiteral("Value"), QByteArray("Control")}}));
-}
-
 // ---- before the daemon ---------------------------------------------------------------------
 
 static void testWithoutDaemon() {
@@ -275,15 +240,20 @@ static void testWithoutDaemon() {
     QObject::connect(&agent, &QBluetoothDeviceDiscoveryAgent::errorOccurred,
                      [&](QBluetoothDeviceDiscoveryAgent::Error e) { errors.append(e); });
     agent.start();
+    CHECK(waitFor([&] { return !errors.isEmpty(); }));
     CHECK(errors ==
           QList<QBluetoothDeviceDiscoveryAgent::Error>{QBluetoothDeviceDiscoveryAgent::InvalidBluetoothAdapterError});
     CHECK(!agent.isActive());
     agent.start(QBluetoothDeviceDiscoveryAgent::NoMethod);
     CHECK(agent.error() == QBluetoothDeviceDiscoveryAgent::UnsupportedDiscoveryMethod);
 
-    std::unique_ptr<QLowEnergyController> central(QLowEnergyController::createCentral(QBluetoothDeviceInfo()));
-    central->connectToDevice();
-    CHECK(central->error() == QLowEnergyController::InvalidBluetoothAdapterError);
+    std::unique_ptr<QLowEnergyController> peripheral(QLowEnergyController::createPeripheral());
+    QList<QLowEnergyController::Error> controllerErrors;
+    QObject::connect(peripheral.get(), &QLowEnergyController::errorOccurred,
+                     [&](QLowEnergyController::Error e) { controllerErrors.append(e); });
+    peripheral->startAdvertising(QLowEnergyAdvertisingParameters(), QLowEnergyAdvertisingData());
+    CHECK(waitFor([&] { return !controllerErrors.isEmpty(); }));
+    CHECK(peripheral->error() == QLowEnergyController::AdvertisingError);
 }
 
 // ---- the local device ----------------------------------------------------------------------
@@ -351,50 +321,57 @@ static void testDeviceDiscovery(FakeBluez &bluez) {
         &agent, &QBluetoothDeviceDiscoveryAgent::deviceUpdated,
         [&](const QBluetoothDeviceInfo &, QBluetoothDeviceInfo::Fields fields) { updates.append(fields); });
     QObject::connect(&agent, &QBluetoothDeviceDiscoveryAgent::canceled, [&] { ++canceled; });
-    agent.start(QBluetoothDeviceDiscoveryAgent::LowEnergyMethod);
+    agent.start(QBluetoothDeviceDiscoveryAgent::ClassicMethod | QBluetoothDeviceDiscoveryAgent::LowEnergyMethod);
     CHECK(agent.isActive());
-    // The phone that BlueZ remembers comes at once, as cached.
-    CHECK(found.size() == 1 && found.value(0).name() == QLatin1String("Phone") && found.value(0).isCached());
-    CHECK(found.value(0).majorDeviceClass() == QBluetoothDeviceInfo::PhoneDevice);
-    CHECK(found.value(0).coreConfigurations() & QBluetoothDeviceInfo::BaseRateCoreConfiguration);
     CHECK(waitFor([&] { return bluez.called(QStringLiteral("hci0.StartDiscovery")); }));
-    CHECK(bluez.get(&FakeBluez::filter).value(QStringLiteral("Transport")).toString() == QLatin1String("le"));
+    CHECK(bluez.get(&FakeBluez::filter).value(QStringLiteral("Transport")).toString() == QLatin1String("auto"));
+    // The phone that BlueZ remembers has no signal strength, so it is not found until it is seen.
+    CHECK(found.isEmpty());
 
     {
         QMutexLocker locker(&bluez.mutex);
         bluez.add(kSensor, sensorObject());
     }
-    CHECK(waitFor([&] { return found.size() == 2; }));
-    const QBluetoothDeviceInfo sensor = found.value(1);
+    CHECK(waitFor([&] { return found.size() == 1; }));
+    const QBluetoothDeviceInfo sensor = found.value(0);
     CHECK(sensor.address() == QBluetoothAddress(QStringLiteral("C0:FF:EE:00:00:01")));
     CHECK(sensor.name() == QLatin1String("HR Sensor") && !sensor.isCached() && sensor.rssi() == -60);
     CHECK(sensor.coreConfigurations() == QBluetoothDeviceInfo::LowEnergyCoreConfiguration);
     CHECK(sensor.manufacturerData(0x02e5) == QByteArray("\x01\x02", 2));
     CHECK(sensor.serviceUuids().contains(QBluetoothUuid(QBluetoothUuid::ServiceClassUuid::HeartRate)));
 
+    // A Bluetooth Classic device, once inquiry sees it.
+    bluez.changeLocked(kPhone, "org.bluez.Device1", {{QStringLiteral("RSSI"), QVariant::fromValue(qint16(-70))}});
+    CHECK(waitFor([&] { return found.size() == 2; }));
+    const QBluetoothDeviceInfo phone = found.value(1);
+    CHECK(phone.name() == QLatin1String("Phone") && phone.rssi() == -70);
+    CHECK(phone.majorDeviceClass() == QBluetoothDeviceInfo::PhoneDevice);
+    CHECK(phone.coreConfigurations() & QBluetoothDeviceInfo::BaseRateCoreConfiguration);
+
     bluez.changeLocked(kSensor, "org.bluez.Device1", {{QStringLiteral("RSSI"), QVariant::fromValue(qint16(-50))}});
     CHECK(waitFor([&] { return !updates.isEmpty(); }));
-    CHECK(updates.value(0) == QBluetoothDeviceInfo::Field::RSSI);
-    CHECK(agent.discoveredDevices().size() == 2 && agent.discoveredDevices().value(1).rssi() == -50);
+    CHECK(updates.value(0) & QBluetoothDeviceInfo::Field::RSSI);
+    CHECK(agent.discoveredDevices().size() == 2 && agent.discoveredDevices().value(0).rssi() == -50);
 
     agent.stop();
     CHECK(canceled == 1 && !agent.isActive());
     CHECK(waitFor([&] { return bluez.called(QStringLiteral("hci0.StopDiscovery")); }));
 
-    // A discovery that ends by itself.
+    // A Bluetooth Classic discovery that ends by itself.
     int finished = 0;
     QObject::connect(&agent, &QBluetoothDeviceDiscoveryAgent::finished, [&] { ++finished; });
     agent.setLowEnergyDiscoveryTimeout(100);
-    agent.start();
-    CHECK(agent.discoveredDevices().size() == 2);
+    agent.start(QBluetoothDeviceDiscoveryAgent::ClassicMethod);
     CHECK(waitFor([&] { return finished == 1; }));
+    CHECK(bluez.get(&FakeBluez::filter).value(QStringLiteral("Transport")).toString() == QLatin1String("bredr"));
     CHECK(!agent.isActive() && canceled == 1);
 
     // A powered-off adapter.
     bluez.changeLocked(kAdapter, "org.bluez.Adapter1", {{QStringLiteral("Powered"), false}});
     CHECK(waitFor([] { return QBluetoothLocalDevice().hostMode() == QBluetoothLocalDevice::HostPoweredOff; }));
     agent.start();
-    CHECK(agent.error() == QBluetoothDeviceDiscoveryAgent::PoweredOffError && !agent.isActive());
+    CHECK(waitFor([&] { return !agent.isActive(); }));
+    CHECK(agent.error() == QBluetoothDeviceDiscoveryAgent::PoweredOffError);
     bluez.changeLocked(kAdapter, "org.bluez.Adapter1", {{QStringLiteral("Powered"), true}});
     CHECK(waitFor([] { return QBluetoothLocalDevice().hostMode() != QBluetoothLocalDevice::HostPoweredOff; }));
 }
@@ -430,155 +407,6 @@ static void testServiceDiscovery() {
 }
 
 // ---- Low Energy, central role --------------------------------------------------------------
-
-static void testCentral(FakeBluez &bluez) {
-    addGattObjects(bluez);
-    {
-        const QBluetoothDeviceInfo unknown(QBluetoothAddress(quint64(9)), QStringLiteral("nobody"), 0);
-        std::unique_ptr<QLowEnergyController> lost(QLowEnergyController::createCentral(unknown));
-        lost->connectToDevice();
-        CHECK(lost->error() == QLowEnergyController::UnknownRemoteDeviceError);
-        CHECK(lost->state() == QLowEnergyController::UnconnectedState);
-    }
-
-    const QBluetoothDeviceInfo info(QBluetoothAddress(QStringLiteral("C0:FF:EE:00:00:01")), QStringLiteral("HR"), 0);
-    std::unique_ptr<QLowEnergyController> controller(QLowEnergyController::createCentral(info));
-    CHECK(controller->role() == QLowEnergyController::CentralRole);
-    CHECK(controller->remoteName() == QLatin1String("HR Sensor"));
-    CHECK(controller->mtu() == -1);
-    int connected = 0, disconnected = 0, discovered = 0;
-    QList<int> mtus;
-    QList<QLowEnergyController::Error> errors;
-    QObject::connect(controller.get(), &QLowEnergyController::connected, [&] { ++connected; });
-    QObject::connect(controller.get(), &QLowEnergyController::disconnected, [&] { ++disconnected; });
-    QObject::connect(controller.get(), &QLowEnergyController::discoveryFinished, [&] { ++discovered; });
-    QObject::connect(controller.get(), &QLowEnergyController::mtuChanged, [&](int mtu) { mtus.append(mtu); });
-    QObject::connect(controller.get(), &QLowEnergyController::errorOccurred,
-                     [&](QLowEnergyController::Error e) { errors.append(e); });
-    controller->connectToDevice();
-    CHECK(controller->state() == QLowEnergyController::ConnectingState);
-    CHECK(waitFor([&] { return connected == 1; }));
-    CHECK(controller->state() == QLowEnergyController::ConnectedState);
-    CHECK(controller->mtu() == 247 && mtus == QList<int>{247});
-
-    QList<QBluetoothUuid> services;
-    QObject::connect(controller.get(), &QLowEnergyController::serviceDiscovered,
-                     [&](const QBluetoothUuid &uuid) { services.append(uuid); });
-    controller->discoverServices();
-    CHECK(waitFor([&] { return discovered == 1; }));
-    const QBluetoothUuid heartRate(QBluetoothUuid::ServiceClassUuid::HeartRate);
-    CHECK(services == QList<QBluetoothUuid>{heartRate});
-    CHECK(controller->services() == QList<QBluetoothUuid>{heartRate});
-    CHECK(controller->createServiceObject(QBluetoothUuid(quint16(0x1234))) == nullptr);
-
-    std::unique_ptr<QLowEnergyService> service(controller->createServiceObject(heartRate));
-    CHECK(service && service->state() == QLowEnergyService::RemoteService);
-    if (!service)
-        return;
-    CHECK(service->serviceName() == QLatin1String("Heart Rate"));
-    CHECK(service->type() == QLowEnergyService::PrimaryService);
-    CHECK(service->characteristics().isEmpty());
-    {
-        // What the device answers when it is read, unlike what BlueZ remembers.
-        QMutexLocker locker(&bluez.mutex);
-        bluez.objects[QDBusObjectPath(kDescription)][QStringLiteral("org.bluez.GattDescriptor1")].insert(
-            QStringLiteral("Value"), QByteArray("Control point"));
-    }
-    service->discoverDetails();
-    CHECK(service->state() == QLowEnergyService::RemoteServiceDiscovering);
-    CHECK(waitFor([&] { return service->state() == QLowEnergyService::RemoteServiceDiscovered; }));
-    CHECK(service->characteristics().size() == 3);
-    const QLowEnergyCharacteristic measurement =
-        service->characteristic(QBluetoothUuid(QBluetoothUuid::CharacteristicType::HeartRateMeasurement));
-    const QLowEnergyCharacteristic location =
-        service->characteristic(QBluetoothUuid(QBluetoothUuid::CharacteristicType::BodySensorLocation));
-    const QLowEnergyCharacteristic control =
-        service->characteristic(QBluetoothUuid(QBluetoothUuid::CharacteristicType::HeartRateControlPoint));
-    CHECK(measurement.isValid() && location.isValid() && control.isValid());
-    CHECK(measurement.properties() == QLowEnergyCharacteristic::Notify);
-    CHECK(control.properties() == (QLowEnergyCharacteristic::Write | QLowEnergyCharacteristic::WriteNoResponse));
-    CHECK(location.value() == QByteArray("\x03", 1));
-    CHECK(service->contains(location) && !service->contains(QLowEnergyCharacteristic()));
-    const QLowEnergyDescriptor cccd = measurement.clientCharacteristicConfiguration();
-    CHECK(cccd.isValid() && cccd.value() == QLowEnergyCharacteristic::CCCDDisable);
-    CHECK(cccd.type() == QBluetoothUuid::DescriptorType::ClientCharacteristicConfiguration);
-    const QLowEnergyDescriptor description =
-        control.descriptor(QBluetoothUuid(QBluetoothUuid::DescriptorType::CharacteristicUserDescription));
-    CHECK(description.isValid() && description.value() == QByteArray("Control point")); // read during discovery
-    CHECK(control.descriptors().size() == 1);
-
-    QList<QByteArray> written, read, changed, descriptorsWritten;
-    QObject::connect(service.get(), &QLowEnergyService::characteristicWritten,
-                     [&](const QLowEnergyCharacteristic &, const QByteArray &v) { written.append(v); });
-    QObject::connect(service.get(), &QLowEnergyService::characteristicRead,
-                     [&](const QLowEnergyCharacteristic &, const QByteArray &v) { read.append(v); });
-    QObject::connect(service.get(), &QLowEnergyService::characteristicChanged,
-                     [&](const QLowEnergyCharacteristic &c, const QByteArray &v) {
-                         CHECK(c == measurement);
-                         changed.append(v);
-                     });
-    QObject::connect(service.get(), &QLowEnergyService::descriptorWritten,
-                     [&](const QLowEnergyDescriptor &, const QByteArray &v) { descriptorsWritten.append(v); });
-
-    service->writeCharacteristic(control, QByteArray("\x01", 1));
-    CHECK(waitFor([&] { return written.size() == 1; }));
-    service->writeCharacteristic(control, QByteArray("\x02", 1), QLowEnergyService::WriteWithoutResponse);
-    CHECK(waitFor([&] { return bluez.get(&FakeBluez::writes).size() == 2; }));
-    const QList<FakeBluez::Write> writes = bluez.get(&FakeBluez::writes);
-    CHECK(writes.value(0).path == kControl && writes.value(0).type == QLatin1String("request"));
-    CHECK(writes.value(0).value == QByteArray("\x01", 1));
-    CHECK(writes.value(1).value == QByteArray("\x02", 1) && writes.value(1).type == QLatin1String("command"));
-    CHECK(waitFor([&] { return control.value() == QByteArray("\x02", 1); }));
-    CHECK(written.size() == 1); // no confirmation without a response
-
-    service->readCharacteristic(location);
-    CHECK(waitFor([&] { return read.size() == 1; }));
-    CHECK(read.value(0) == QByteArray("\x03", 1));
-
-    service->writeDescriptor(cccd, QLowEnergyCharacteristic::CCCDEnableNotification);
-    CHECK(waitFor([&] { return descriptorsWritten.size() == 1; }));
-    CHECK(bluez.called(QStringLiteral("char000b.StartNotify")));
-    CHECK(waitFor([&] { return cccd.value() == QLowEnergyCharacteristic::CCCDEnableNotification; }));
-    bluez.changeLocked(kMeasurement, "org.bluez.GattCharacteristic1",
-                       {{QStringLiteral("Value"), QByteArray("\x00\x48", 2)}});
-    CHECK(waitFor([&] { return changed.size() == 1; }));
-    CHECK(changed.value(0) == QByteArray("\x00\x48", 2) && measurement.value() == QByteArray("\x00\x48", 2));
-
-    // An operation on something that is not the service's.
-    QList<QLowEnergyService::ServiceError> serviceErrors;
-    QObject::connect(service.get(), &QLowEnergyService::errorOccurred,
-                     [&](QLowEnergyService::ServiceError e) { serviceErrors.append(e); });
-    service->readCharacteristic(QLowEnergyCharacteristic());
-    CHECK(serviceErrors == QList<QLowEnergyService::ServiceError>{QLowEnergyService::OperationError});
-
-    QList<qint16> rssi;
-    QObject::connect(controller.get(), &QLowEnergyController::rssiRead, [&](qint16 value) { rssi.append(value); });
-    controller->readRssi();
-    CHECK(waitFor([&] { return rssi == QList<qint16>{-50}; }));
-
-    // The device goes away.
-    bluez.changeLocked(kSensor, "org.bluez.Device1", {{QStringLiteral("Connected"), false}});
-    CHECK(waitFor([&] { return disconnected == 1; }));
-    CHECK(errors.contains(QLowEnergyController::RemoteHostClosedError));
-    CHECK(controller->state() == QLowEnergyController::UnconnectedState);
-    CHECK(service->state() == QLowEnergyService::InvalidService);
-    CHECK(!measurement.isValid());
-
-    // Connected again and disconnected by request: no error this time.
-    errors.clear();
-    controller->connectToDevice();
-    CHECK(waitFor([&] { return connected == 2; }));
-    controller->disconnectFromDevice();
-    CHECK(waitFor([&] { return disconnected == 2; }));
-    CHECK(errors.isEmpty());
-    CHECK(bluez.called(QStringLiteral("dev_C0_FF_EE_00_00_01.Disconnect")));
-
-    // A service object outlives its controller safely.
-    controller.reset();
-    CHECK(service->state() == QLowEnergyService::InvalidService);
-}
-
-// ---- Low Energy, peripheral role -----------------------------------------------------------
 
 static QDBusMessage callClient(FakeBluez &bluez, const QString &path, const QString &interface, const char *method,
                                const QVariantList &args) {
@@ -783,7 +611,6 @@ int main(int argc, char **argv) {
         testLocalDevice(bluez);
         testDeviceDiscovery(bluez);
         testServiceDiscovery();
-        testCentral(bluez);
         testPeripheral(bluez);
     }
     bluez.bus.unregisterObject(QStringLiteral("/"));

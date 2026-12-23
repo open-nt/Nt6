@@ -1,90 +1,144 @@
 // MIT License - see LICENSE
 #pragma once
 
-// The state of a QLowEnergyService: its characteristics and descriptors by handle. A remote service (central role)
-// mirrors the org.bluez.GattService1 object of a connected device and its children; a local service (peripheral role)
-// is what QLowEnergyController::addService() made of a QLowEnergyServiceData, exported to BlueZ by the controller's
-// GATT application (qlowenergygattserver.cpp).
-//
-// QLowEnergyCharacteristic and QLowEnergyDescriptor hold a QPointer to this object and a handle, so that they become
-// invalid when the service is deleted.
-
-#include <QtBluetooth/qbluetooth.h>
-#include <QtBluetooth/qlowenergycharacteristic.h>
-#include <QtBluetooth/qlowenergydescriptor.h>
 #include <QtBluetooth/qlowenergyservice.h>
-#include <QtCore/qmap.h>
-#include <QtCore/qobject.h>
+#include <QtBluetooth/qlowenergyservicedata.h>
 #include <QtCore/qpointer.h>
 
-class QLowEnergyControllerPrivate;
+#include "qbluetoothbackend_p.h"
 
-class QLowEnergyServicePrivate : public QObject {
+// One GATT service, shared by its QLowEnergyService and the characteristic and descriptor handles. A remote service
+// (the central role) talks to backend; the controller keeps weak references to route backend events by attribute id,
+// and clears backend when it closes. A local service (the peripheral role, state LocalService) tells peripheral of
+// the values the application sets; the controller keeps it alive and routes what centrals write.
+class QLowEnergyServicePrivate {
 public:
-    struct Descriptor {
-        QBluetoothUuid uuid;
-        QByteArray value;
-        QString path;          // remote: the BlueZ object, empty for a CCCD that BlueZ does not show; local: ours
-        QStringList flags;     // remote: as BlueZ reports them
-        bool readable = true;  // local
-        bool writable = false; // local
-        QBluetooth::AttAccessConstraints readConstraints;
-        QBluetooth::AttAccessConstraints writeConstraints;
-    };
-    struct Characteristic {
-        QBluetoothUuid uuid;
-        QByteArray value;
-        QLowEnergyCharacteristic::PropertyTypes properties;
-        QString path;
-        QMap<QLowEnergyHandle, Descriptor> descriptors;
-        QBluetooth::AttAccessConstraints readConstraints;  // local
-        QBluetooth::AttAccessConstraints writeConstraints; // local
-        int minimumLength = 0;                             // local
-        int maximumLength = 512;                           // local
-        bool notifying = false;
-    };
-
-    QLowEnergyServicePrivate() = default;
-
-    // Access to the private parts of the public classes, for the controller.
-    static QLowEnergyServicePrivate *of(const QLowEnergyService *service) { return service->d; }
-    static QLowEnergyService *create(QLowEnergyServicePrivate *data, QObject *parent) {
-        return new QLowEnergyService(data, parent);
-    }
-    QLowEnergyCharacteristic characteristicObject(QLowEnergyHandle handle) {
-        return QLowEnergyCharacteristic(this, handle);
-    }
-    QLowEnergyDescriptor descriptorObject(QLowEnergyHandle characteristic, QLowEnergyHandle descriptor) {
-        return QLowEnergyDescriptor(this, characteristic, descriptor);
-    }
-
-    // Remote: fills the characteristics in from BlueZ's objects below `path`.
-    void loadRemote();
-    // The handle of a characteristic or descriptor by its object path, 0 if none.
-    QLowEnergyHandle characteristicByPath(const QString &objectPath) const;
-
-    void setState(QLowEnergyService::ServiceState newState);
-    void setError(QLowEnergyService::ServiceError newError);
-
-    // The remote operations.
-    void readRemoteValues(QList<QPair<QLowEnergyHandle, QLowEnergyHandle>> pending, quint64 round);
-    void remotePropertiesChanged(const QString &objectPath, const QString &interface, const QVariantMap &changed);
-
-    QLowEnergyService *q = nullptr;
-    QPointer<QObject> controller; // the QLowEnergyControllerPrivate that made it
-    QBluetoothUuid uuid;
-    QString path;
-    QList<QBluetoothUuid> includedUuids;
-    QMap<QLowEnergyHandle, Characteristic> characteristics;
-    QLowEnergyService::ServiceTypes type = QLowEnergyService::PrimaryService;
-    QLowEnergyService::ServiceState state = QLowEnergyService::InvalidService;
+    QtBluetoothPrivate::GattService data;
+    QLowEnergyService::ServiceState state = QLowEnergyService::RemoteService;
     QLowEnergyService::ServiceError error = QLowEnergyService::NoError;
-    quint64 round = 0;
-    QLowEnergyHandle syntheticHandle = 0xf000; // for a CCCD that BlueZ does not show as an object
-    bool local = false;
-};
+    QPointer<QLowEnergyService> q;
+    QtBluetoothPrivate::CentralBackend *backend = nullptr;
+    QtBluetoothPrivate::PeripheralBackend *peripheral = nullptr;
+    QList<QBluetoothUuid> includedUuids; // a local service's
+    // Writes without response that are pending, by characteristic id: they report failures only.
+    QList<QString> quietWrites;
 
-// The CCCD's uuid, which BlueZ keeps to itself: notifications are switched with StartNotify and StopNotify.
-inline QBluetoothUuid cccdUuid() {
-    return QBluetoothUuid(QBluetoothUuid::DescriptorType::ClientCharacteristicConfiguration);
-}
+    // The suffix of the id of a client configuration descriptor that Nt adds when the backend has none (BlueZ
+    // keeps it to itself: notifications are switched with StartNotify).
+    static QString cccdSuffix() { return QStringLiteral("#cccd"); }
+
+    qsizetype characteristicIndex(const QString &id) const {
+        for (qsizetype i = 0; i < data.characteristics.size(); ++i)
+            if (data.characteristics.at(i).id == id)
+                return i;
+        return -1;
+    }
+    bool descriptorIndex(const QString &id, qsizetype *c, qsizetype *d) const {
+        for (qsizetype i = 0; i < data.characteristics.size(); ++i) {
+            const auto &descriptors = data.characteristics.at(i).descriptors;
+            for (qsizetype j = 0; j < descriptors.size(); ++j)
+                if (descriptors.at(j).id == id) {
+                    *c = i;
+                    *d = j;
+                    return true;
+                }
+        }
+        return false;
+    }
+    qsizetype cccdIndex(qsizetype c) const {
+        const auto &descriptors = data.characteristics.at(c).descriptors;
+        const QBluetoothUuid cccd(QBluetoothUuid::DescriptorType::ClientCharacteristicConfiguration);
+        for (qsizetype j = 0; j < descriptors.size(); ++j)
+            if (descriptors.at(j).uuid == cccd)
+                return j;
+        return -1;
+    }
+
+    // Takes the details the backend found, adding a client configuration descriptor where one is missing.
+    void setDetails(const QtBluetoothPrivate::GattService &details) {
+        data.characteristics = details.characteristics;
+        for (qsizetype i = 0; i < data.characteristics.size(); ++i) {
+            auto &c = data.characteristics[i];
+            if (!(c.properties & (QLowEnergyCharacteristic::Notify | QLowEnergyCharacteristic::Indicate)))
+                continue;
+            if (cccdIndex(i) >= 0)
+                continue;
+            c.descriptors.append({QBluetoothUuid(QBluetoothUuid::DescriptorType::ClientCharacteristicConfiguration),
+                                  QLowEnergyCharacteristic::CCCDDisable, c.id + cccdSuffix()});
+        }
+    }
+
+    bool isLocal() const { return state == QLowEnergyService::LocalService; }
+    bool hasDetails() const { return isLocal() || state == QLowEnergyService::RemoteServiceDiscovered; }
+
+    // A local service from the data given to QLowEnergyController::addService(), with ids below \a id. A
+    // characteristic that notifies or indicates gets a client configuration descriptor if it has none.
+    static QtBluetoothPrivate::GattService fromData(const QLowEnergyServiceData &service, const QString &id) {
+        QtBluetoothPrivate::GattService g;
+        g.uuid = service.uuid();
+        g.id = id;
+        g.primary = service.type() == QLowEnergyServiceData::ServiceTypePrimary;
+        const QBluetoothUuid cccd(QBluetoothUuid::DescriptorType::ClientCharacteristicConfiguration);
+        const QList<QLowEnergyCharacteristicData> characteristics = service.characteristics();
+        for (qsizetype i = 0; i < characteristics.size(); ++i) {
+            const QLowEnergyCharacteristicData &cd = characteristics.at(i);
+            QtBluetoothPrivate::GattCharacteristic c;
+            c.uuid = cd.uuid();
+            c.properties = cd.properties();
+            c.value = cd.value();
+            c.id = id + QStringLiteral("/c%1").arg(i);
+            c.readConstraints = cd.readConstraints();
+            c.writeConstraints = cd.writeConstraints();
+            c.minimumLength = cd.minimumValueLength();
+            c.maximumLength = cd.maximumValueLength();
+            bool hasCccd = false;
+            const QList<QLowEnergyDescriptorData> descriptors = cd.descriptors();
+            for (qsizetype j = 0; j < descriptors.size(); ++j) {
+                const QLowEnergyDescriptorData &dd = descriptors.at(j);
+                QtBluetoothPrivate::GattDescriptor d;
+                d.uuid = dd.uuid();
+                d.value = dd.value();
+                d.id = c.id + QStringLiteral("/d%1").arg(j);
+                d.readable = dd.isReadable();
+                d.writable = dd.isWritable();
+                d.readConstraints = dd.readConstraints();
+                d.writeConstraints = dd.writeConstraints();
+                hasCccd = hasCccd || d.uuid == cccd;
+                c.descriptors.append(d);
+            }
+            if (!hasCccd && (c.properties & (QLowEnergyCharacteristic::Notify | QLowEnergyCharacteristic::Indicate))) {
+                QtBluetoothPrivate::GattDescriptor d;
+                d.uuid = cccd;
+                d.value = QLowEnergyCharacteristic::CCCDDisable;
+                d.id = c.id + cccdSuffix();
+                d.writable = true;
+                c.descriptors.append(d);
+            }
+            g.characteristics.append(c);
+        }
+        return g;
+    }
+
+    // Handles, made here because their constructors are private to the friends of the public classes.
+    static QLowEnergyCharacteristic characteristicHandle(const QSharedPointer<QLowEnergyServicePrivate> &s,
+                                                         qsizetype c) {
+        return QLowEnergyCharacteristic(s, c);
+    }
+    static QLowEnergyDescriptor descriptorHandle(const QSharedPointer<QLowEnergyServicePrivate> &s, qsizetype c,
+                                                 qsizetype d) {
+        return QLowEnergyDescriptor(s, c, d);
+    }
+
+    void setState(QLowEnergyService::ServiceState s) {
+        if (state == s)
+            return;
+        state = s;
+        if (q)
+            emit q->stateChanged(s);
+    }
+    void setError(QLowEnergyService::ServiceError e) {
+        error = e;
+        if (q)
+            emit q->errorOccurred(e);
+    }
+};

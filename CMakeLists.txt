@@ -2408,6 +2408,7 @@ add_library(NtQuick
     src/quick/qquickshapes.cpp
     src/quick/qquickshapesmodule.cpp
     src/quick/qquickstate.cpp
+    src/quick/qquicktableview.cpp
     src/quick/qquicktext.cpp
     src/quick/qquicktimeline.cpp
     src/quick/qquickeffects.cpp
@@ -4993,6 +4994,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_views_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_views_tests COMMAND nt_quick_views_tests)
     nt_set_compile_options(nt_quick_views_tests)
+
+    # TableView, TreeView, the header views and the table and tree delegates.
+    add_executable(nt_quick_tableview_tests tests/test_quick_tableview.cpp)
+    target_link_libraries(nt_quick_tableview_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_tableview_tests COMMAND nt_quick_tableview_tests)
+    nt_set_compile_options(nt_quick_tableview_tests)
 
     # Qt Quick 3D: the renderer, the QtQuick3D types, picking and RuntimeLoader.
     if(TARGET NtQuick3D)

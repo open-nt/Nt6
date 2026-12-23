@@ -141,6 +141,7 @@ static QImage draw(QSGRendererInterface::GraphicsApi api, const QByteArray &qml,
     QQuickItem *root = load(view, qml, size);
     if (root && withGeometry) {
         auto *g = new GeometryItem;
+        g->setParent(root);
         g->setParentItem(root);
         g->setSize(QSizeF(size));
     }

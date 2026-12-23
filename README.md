@@ -27,7 +27,7 @@
 
 - **MIT, all the way down.** The libraries and the tools (`ntmoc`, `ntrcc`, `ntuic`, `ntprotobufgen`, `ntgrpcgen`, `ntrepc`, `ndoc`, `ntgltfview`, `ntdesigner`, `ntlinguist` and the Linguist tools) are MIT licensed, so you can link Nt statically into any program, open or closed. The exceptions are optional icon libraries that keep the licenses of their icons, each a package of its own that nothing else in Nt uses: [Nt Material Symbols](#material-symbols-not-mit) (Apache 2.0), Nt Brand Icons (CC0; the logos are trademarks of their owners), Nt Font Awesome (SIL OFL 1.1 and CC BY 4.0) and Nt Icon Packs (ISC, Apache 2.0, MIT and CC BY 4.0). Nt Flags draws flags that are in the public domain (Oman's is under the Open Government Licence - Oman), and about 240 Nt Icons follow Lucide's strokes (ISC); see `third_party/` and `assets/icons/NOTICE.md`.
 - **Source compatible.** `#include <QTimer>`, `Q_OBJECT`, `signals:`, `connect()` and the `Qt6::` CMake targets work as they do in Qt.
-- **Built module by module.** More than 50 modules, among them `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt PDF`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Quick`, `Nt Quick 3D`, `Nt Multimedia` (audio and cameras, in C++ and QML), `Nt Positioning`, `Nt Location` (geocoding, routing and maps, in C++ and QML), `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt GRPC`, `Nt Remote Objects`, `Nt State Machine`, `Nt SCXML`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt ZeroConf` (DNS-SD), `Nt Installer`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test`; [Status](#status) lists what each one has and what is missing.
+- **Built module by module.** More than 50 modules, among them `Nt Core`, `Nt Network`, `Nt Serial Port`, `Nt SQL`, `Nt D-Bus`, `Nt Bluetooth` (Low Energy), `Nt HTTP Server`, `Nt WebSockets`, `Nt GUI`, `Nt Widgets`, `Nt SVG`, `Nt PDF`, `Nt Charts`, `Nt OpenGL`, `Nt OpenGL Widgets`, `Nt Qml`, `Nt Quick`, `Nt Quick 3D`, `Nt Multimedia` (audio and cameras, in C++ and QML), `Nt Positioning`, `Nt Location` (geocoding, routing and maps, in C++ and QML), `Nt TextToSpeech`, `Nt Sensors`, `Nt Protobuf`, `Nt GRPC`, `Nt Remote Objects`, `Nt State Machine`, `Nt SCXML`, `Nt SerialBus` (CAN), `Nt Mqtt`, `Nt Cast`, `Nt ZeroConf` (DNS-SD), `Nt Installer`, `Nt Device` (watchdog and firmware updates), `Nt FM`, `Nt Concurrent`, `Nt XML` and `Nt Test`; [Status](#status) lists what each one has and what is missing.
 - **Checked on every commit.** Tests run under AddressSanitizer, UBSan and ThreadSanitizer, and release packages carry SLSA level 3 provenance.
 
 Nt is young: Core, Network, GUI and Widgets are partial. It is developed on Linux/POSIX first; [Android](#android), [Windows](#windows), [macOS](#macos), the web ([WebAssembly](https://open-nt.github.io/Nt6/nt-wasm.html), Core and GUI) and [Zephyr](#zephyr-embedded-headless), headless or on a board's display, are early ports. It is not affiliated with The Qt Company, and no Qt source code is used.
@@ -48,7 +48,7 @@ The same list, with each platform's guide, is on the [Supported Devices](https:/
 | **NXP i.MX 95** (Cortex-A55) | Linux | The arm64 packages. Nt Tsn uses gPTP and offloads `taprio` and `cbs` to the ENETC ports and the NETC switch (`FullOffload`). Its Cortex-M cores, under Zephyr, can run 802.1Qbv on the NETC switch's DSA ports (`CONFIG_NET_QBV`). See [Using Nt Tsn](https://open-nt.github.io/Nt6/nt-tsn.html). |
 | **NVIDIA Jetson AGX Orin** | Linux (Ubuntu, arm64) | The arm64 packages and the snap. Nt Tsn uses gPTP on the MGBE (10GbE) port with linuxptp; its driver sets scheduled traffic through a private ioctl rather than tc, so Nt Tsn runs the schedule in software. |
 | x86-64 Android emulator (Android 15) | Android (NDK r25 or r30, API 26 or newer) | Qt 6 Widgets, OpenGL ES, Vulkan (in software) and multi-touch apps run. See [Android](#android). |
-| Motorola moto g04s (`arm64-v8a`, Mali-G57) | Android 14 (NDK r30) | Qt 6 Widgets, OpenGL ES and Vulkan apps run and survive the background; touch, the on-screen keyboard, the clipboard and the `QJniObject` tests work. Multi-touch and rotation have not been tried on it. |
+| Motorola moto g04s (`arm64-v8a`, Mali-G57) | Android 14 (NDK r30) | Qt 6 Widgets, Qt Quick (on OpenGL ES), OpenGL ES and Vulkan apps run and survive the background; touch and fling scrolling, the on-screen keyboard, the clipboard and the `QJniObject` tests work, and applications follow the system's dark theme and display size as they change. Multi-touch and rotation have not been tried on it. |
 | x86-64 Linux (MinGW-w64 cross build) | Windows 64-bit | The Core and platform tests, and Widgets programs with the Fluent style, run on Windows and under Wine 10. See [Windows](#windows). |
 
 ## Quick start
@@ -233,6 +233,21 @@ Nt D-Bus implements the D-Bus wire protocol itself (no libdbus) and works with `
 Guide: [Using Nt D-Bus](https://open-nt.github.io/Nt6/nt-dbus.html). The [`dbus_clock`](https://github.com/open-nt/nt6-examples/blob/main/dbus/clock.cpp) example exports a clock on the session bus (`dbus_clock server`) and calls it (`dbus_clock client`).
 
 Differences from Qt: only `unix:` addresses (no `tcp:`, `nonce-tcp:` or `autolaunch:`), and no `DBUS_COOKIE_SHA1` authentication; `QDBusInterface` has no meta-object built from introspection, so connect to remote signals with `QDBusConnection::connect()`; no `qdbusxml2cpp`, `qdbuscpp2xml`, `qdbus` or `qdbusviewer` tools.
+
+### Nt Bluetooth: implemented
+
+Nt Bluetooth is the Bluetooth Low Energy part of Qt Bluetooth, in the central role. On Linux it talks to BlueZ over Nt D-Bus (no libbluetooth); on Android it uses `android.bluetooth` through `NtActivity`.
+
+| Class | Notes |
+|---|---|
+| `QBluetoothDeviceDiscoveryAgent` | Low Energy scans with a timeout, `deviceDiscovered` and `deviceUpdated` (signal strength), errors for Bluetooth off, no adapter and missing permissions; never turns Bluetooth on |
+| `QLowEnergyController` | `createCentral`, connect and disconnect, service discovery, the ATT MTU, errors for unknown devices, pairing and lost connections |
+| `QLowEnergyService`, `QLowEnergyCharacteristic`, `QLowEnergyDescriptor` | detail discovery, reads, writes with and without response, notifications and indications through the client configuration descriptor, descriptor reads and writes |
+| `QBluetoothDeviceInfo`, `QBluetoothAddress`, `QBluetoothUuid` | device details, addresses, 16-, 32- and 128-bit UUIDs with the standard names of common services, characteristics and descriptors |
+
+Guide: [Using Nt Bluetooth](https://open-nt.github.io/Nt6/nt-bluetooth.html).
+
+Differences from Qt: no Bluetooth Classic (discovery, `QBluetoothSocket`, `QBluetoothServer`, `QBluetoothLocalDevice`), no peripheral role; values are not read during service discovery; on Linux Nt adds the client configuration descriptor that BlueZ keeps to itself.
 
 ### Nt HTTP Server: implemented
 
@@ -679,7 +694,7 @@ Differences from Qt: interpreted, not compiled; no `Binding`; no JavaScript modu
 
 ### Nt Quick: QML user interfaces
 
-Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, drawn by a scene graph with OpenGL ES on eglfs, Wayland and X11 and in software elsewhere (linuxfb, Zephyr, or `QT_QUICK_BACKEND=software`). Link with `Nt::Quick`; documents `import QtQuick` and `QtQuick.Window`.
+Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, drawn by a scene graph with OpenGL ES on Android, eglfs, Wayland and X11 and in software elsewhere (linuxfb, Zephyr, or `QT_QUICK_BACKEND=software`). Link with `Nt::Quick`; documents `import QtQuick` and `QtQuick.Window`.
 
 | Class or type | Notes |
 |---|---|
@@ -799,7 +814,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt Active Qt | Nt Active Qt |  |
 | (none, [Nt Only](#nt-only)) | Nt Barcode | ✔ |
 | (none, [Nt Only](#nt-only)) | Nt Flags | ✔ (partial) |
-| Qt Bluetooth | Nt Bluetooth |  |
+| Qt Bluetooth | Nt Bluetooth | ✔ (partial: Bluetooth Low Energy in the central role, `QBluetoothDeviceDiscoveryAgent` (Low Energy scan), `QLowEnergyController`, `QLowEnergyService`, `QLowEnergyCharacteristic`, `QLowEnergyDescriptor`, `QBluetoothDeviceInfo`, `QBluetoothAddress`, `QBluetoothUuid`; BlueZ over Nt D-Bus on Linux, `android.bluetooth` on Android; no Bluetooth Classic, peripheral role or `QBluetoothSocket`. Guide: [Using Nt Bluetooth](https://open-nt.github.io/Nt6/nt-bluetooth.html)) |
 | Qt Canvas Painter | Nt Canvas Painter |  |
 | Qt CoAP | Nt CoAP | ✔ (`QCoapClient` with GET, PUT, POST and DELETE, confirmable messages retransmitted with back-off, separate responses, Block1 and Block2 transfers (RFC 7959), observation with freshness checks (RFC 7641), discovery at a server or a multicast group (RFC 6690) and forward proxies; checked against aiocoap. No DTLS: `coaps` and the secure modes are refused. |
 | Qt Concurrent | Nt Concurrent | ✔ |
@@ -1015,10 +1030,10 @@ cmake --build build        # build/<target>.apk, signed with the debug key
 adb install build/<target>.apk
 ```
 
-- **Works:** Nt Widgets and Nt GUI (raster, OpenGL ES with `QOpenGLWindow` and `QOpenGLWidget`, and `QVulkanWindow`), multi-touch (`QTouchEvent`), the on-screen keyboard, the system clipboard (plain text), rotation and returning from the background, and calls into Java with `QJniObject`, `QJniEnvironment` and `QNativeInterface::QAndroidApplication`. An application can bring its own activity, Java sources, services and prebuilt libraries, declare permissions and ask for them with `QCoreApplication::requestPermission()`, and read its APK's assets as `assets:/<path>` (the `nt_android_add_apk()` options). Nt Multimedia has the cameras, Nt Positioning the system's position source, Nt TextToSpeech the system's speech engine and Nt Sensors the device's sensors. Programs without a GUI can run from `adb shell`.
+- **Works:** Nt Widgets and Nt GUI (raster, OpenGL ES with `QOpenGLWindow` and `QOpenGLWidget`, and `QVulkanWindow`), Nt Quick (drawn with OpenGL ES, the frame put together on the GPU), multi-touch (`QTouchEvent`), the on-screen keyboard (for widgets and Qt Quick text inputs), the system clipboard (plain text), rotation and returning from the background, the system's dark theme (`QStyleHints::colorScheme()`) and display size, followed as they change, and calls into Java with `QJniObject`, `QJniEnvironment` and `QNativeInterface::QAndroidApplication`. An application can bring its own activity, Java sources, services and prebuilt libraries, declare permissions and ask for them with `QCoreApplication::requestPermission()`, and read its APK's assets as `assets:/<path>` (the `nt_android_add_apk()` options). Nt Multimedia has the cameras, Nt Positioning the system's position source, Nt TextToSpeech the system's speech engine and Nt Sensors the device's sensors. Programs without a GUI can run from `adb shell`.
 - **No TLS yet:** the NDK has no OpenSSL, so the build described here has no `QSslSocket` or `https:`. Nt SQL has the `QSQLITE` driver on the SQLite amalgamation that comes with Nt (`third_party/sqlite`); there is no `QPSQL` driver.
 - **Not yet:** gesture recognition (no `QPinchGesture` from touch), composing text and suggestions in the on-screen keyboard, and audio devices in Nt Multimedia. Nt Serial Port, Gamepad, Gltf, Barcode, Flags and the Wayland compositor are not built; other modules build, but only some have been run on Android.
-- **Different from Qt:** a top-level window fills the screen (a dialog is a card over the dimmed window below), there are no title bars, and OpenGL and Vulkan windows draw behind the system bars. `QSharedMemory` is not built and `QThread::terminate()` only warns.
+- **Different from Qt:** a top-level window fills the screen (a dialog is a card over the dimmed window below), there are no title bars, and Vulkan windows draw behind the system bars (other windows, OpenGL ones too, stay inside them). `QSharedMemory` is not built and `QThread::terminate()` only warns.
 
 The guide [Nt on Android](https://open-nt.github.io/Nt6/nt-android.html) has the details. CI (`android.yml`) builds Nt and an application for `arm64-v8a` and `x86_64`.
 

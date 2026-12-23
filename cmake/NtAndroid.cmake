@@ -201,6 +201,10 @@ if(NOT COMMAND qt_add_executable)
             set_target_properties(${target} PROPERTIES
                 CXX_VISIBILITY_PRESET default
                 POSITION_INDEPENDENT_CODE ON)
+            # Nt is linked in statically: its calls to itself are bound inside the library, not made through the
+            # procedure linkage table as if another library could replace them, which costs a jump for each one
+            # (the raster engine calls its helpers for every pixel).
+            target_link_options(${target} PRIVATE "-Wl,-Bsymbolic-functions")
         else()
             set(_flags)
             if(ARG_WIN32)

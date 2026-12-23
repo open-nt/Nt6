@@ -6,6 +6,8 @@
 #include <android/native_window.h>
 #include <android/rect.h>
 
+#include "qandroidmotion_p.h"
+
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -30,18 +32,14 @@ struct Event {
         Close // the activity is being destroyed
     };
     // The fingers of a touch event: every finger that is down, with what it did.
-    struct TouchPoint {
-        int id = 0;
-        float x = 0;
-        float y = 0;
-        int state = 0; // 0 stationary, 1 pressed, 2 moved, 3 released
-    };
+    using TouchPoint = QtAndroidPrivate::TouchSample;
     Kind kind = Touch;
     int action = 0;
     int keyCode = 0;
     int meta = 0;
     float x = 0;
     float y = 0;
+    std::uint64_t timeMs = 0; // when a touch event happened, in milliseconds of the monotonic clock
     std::vector<TouchPoint> points;
     std::string text;
 };

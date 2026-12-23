@@ -1,7 +1,12 @@
 // MIT License - see LICENSE
 #include "qquickwindow_p.h"
 
+#include "qpa/qplatformintegration_p.h"
+#include "qwindow_p.h"
+
 #include "qquickitemlayer_p.h"
+#include "qquickshapes_p.h"
+#include "qquicktext_p.h"
 #include "qsgpainternode_p.h"
 
 #include <QtCore/qcoreapplication.h>
@@ -9,6 +14,7 @@
 #include <QtCore/qmath.h>
 #include <QtGui/qbackingstore.h>
 #include <QtGui/qguiapplication.h>
+#include <QtGui/qinputmethod.h>
 #include <QtGui/qopenglcontext.h>
 #include <QtGui/qopenglfunctions.h>
 #include <QtGui/qpainter.h>
@@ -36,8 +42,9 @@ QSGRendererInterface::GraphicsApi chooseApi() {
     if (rhi == QLatin1String("opengl") || rhi == QLatin1String("gl"))
         return QSGRendererInterface::OpenGL;
     const QString platform = QGuiApplication::platformName();
+    // On Android the platform composes the frames of windows on the GPU (QAndroidCompositor).
     if (platform.startsWith(QLatin1String("eglfs")) || platform.startsWith(QLatin1String("wayland")) ||
-        platform == QLatin1String("xcb"))
+        platform == QLatin1String("xcb") || platform == QLatin1String("android"))
         return QSGRendererInterface::OpenGL;
     return QSGRendererInterface::Software;
 }
@@ -118,14 +125,43 @@ void QQuickWindowPrivate::syncSceneGraph() {
     emit q->afterSynchronizing();
 }
 
+namespace {
+
+// Where an item draws itself, in its coordinates: its rectangle, and more for the items that draw past it, as text that
+// does not fit (however it is aligned) and a shape, whose paths may go anywhere.
+QRectF ownPaintBounds(const QQuickItem *item) {
+    QRectF bounds = item->boundingRect();
+    if (const auto *text = dynamic_cast<const QQuickText *>(item)) {
+        const qreal w = text->contentWidth(), h = text->contentHeight();
+        bounds.adjust(-w, -h, w, h);
+    } else if (const auto *shape = dynamic_cast<const QQuickShape *>(item)) {
+        bounds |= shape->shapeBoundingRect();
+    }
+    return bounds;
+}
+
+} // namespace
+
 QSGNode *QQuickWindowPrivate::syncItem(QQuickItem *item) {
     QQuickItemPrivate *d = QQuickItemPrivate::get(item);
     if (!d->effectiveVisible || d->opacity <= 0)
         return nullptr;
     if (!d->itemNode) {
-        d->itemNode = new QSGTransformNode;
+        d->itemNode = new QtQuickPrivate::ItemNode;
         d->itemNode->setFlag(QSGNode::OwnedByParent, false);
     }
+    auto *itemNode = static_cast<QtQuickPrivate::ItemNode *>(d->itemNode);
+    // Where the subtree draws, in the item's coordinates: the item, its children, or the clip if it has one.
+    itemNode->bounded = false;
+    itemNode->bounds = ownPaintBounds(item);
+    bool bounded = true;
+    const auto addChild = [&](QQuickItem *child, QSGNode *node) {
+        const auto *childNode = static_cast<const QtQuickPrivate::ItemNode *>(node);
+        if (!childNode->bounded)
+            bounded = false;
+        else
+            itemNode->bounds |= QQuickItemPrivate::get(child)->itemToParentTransform().mapRect(childNode->bounds);
+    };
     d->itemNode->setMatrix(QMatrix4x4(d->itemToParentTransform()));
     d->itemNode->removeAllChildNodes();
     QSGNode *container = d->itemNode;
@@ -200,15 +236,25 @@ QSGNode *QQuickWindowPrivate::syncItem(QQuickItem *item) {
     const QList<QQuickItem *> children = d->paintOrderChildItems();
     qsizetype i = 0;
     for (; i < children.size() && QQuickItemPrivate::get(children[i])->z < 0; ++i)
-        if (QSGNode *node = syncItem(children[i]))
+        if (QSGNode *node = syncItem(children[i])) {
             container->appendChildNode(node);
+            addChild(children[i], node);
+        }
 
     if (QSGNode *paintNode = d->ensurePaintNode(d->itemNode))
         container->appendChildNode(paintNode);
 
     for (; i < children.size(); ++i)
-        if (QSGNode *node = syncItem(children[i]))
+        if (QSGNode *node = syncItem(children[i])) {
             container->appendChildNode(node);
+            addChild(children[i], node);
+        }
+    // Nothing is drawn outside the clip, whatever the children do.
+    if (d->clip) {
+        itemNode->bounds = item->clipRect();
+        bounded = true;
+    }
+    itemNode->bounded = bounded;
     return d->itemNode;
 }
 
@@ -406,7 +452,26 @@ void QQuickWindowPrivate::updateActiveFocus(Qt::FocusReason reason) {
             QCoreApplication::sendEvent(newItem, &in);
         }
         emit q->activeFocusItemChanged();
+        updateInputPanel();
     }
+}
+
+// As for widgets: the platform is told what the item takes and where it is, so that the window can slide up until the
+// item is above the keyboard. The window is not made shorter, as its contents are laid out for its height.
+void QQuickWindowPrivate::updateInputPanel() {
+    QPlatformIntegration *integration = QtPrivate::GuiAccess::integration();
+    if (!integration || !integration->hasInputPanel())
+        return;
+    QQuickItem *item = activeFocusItem;
+    const bool takesText = item && item->flags().testFlag(QQuickItem::ItemAcceptsInputMethod) &&
+                           item->inputMethodQuery(Qt::ImEnabled).toBool();
+    if (takesText) {
+        const int hints = item->inputMethodQuery(Qt::ImHints).toInt();
+        integration->setInputMethodHints(Qt::InputMethodHints(static_cast<Qt::InputMethodHint>(hints)));
+        const QRectF rect = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+        integration->setInputItem(q, q->height(), rect.toAlignedRect());
+    }
+    QGuiApplication::inputMethod()->setVisible(takesText);
 }
 
 QList<QQuickItem *> QQuickWindowPrivate::itemsAt(QQuickItem *item, const QPointF &scenePos,
@@ -1016,6 +1081,7 @@ void QQuickWindow::touchEvent(QTouchEvent *event) {
     for (QEventPoint &point : points)
         point.setPosition(target->mapFromScene(point.scenePosition()));
     QTouchEvent local(event->type(), event->modifiers(), points);
+    local.setTimestamp(event->timestamp());
     local.setAccepted(true);
     QCoreApplication::sendEvent(target, &local);
     event->setAccepted(local.isAccepted());

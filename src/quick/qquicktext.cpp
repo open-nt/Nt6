@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include "qquicktext_p.h"
 
+#include "qquickwindow_p.h"
 #include "qsgpainternode_p.h"
 
 #include <QtGui/qclipboard.h>
@@ -851,8 +852,12 @@ void QQuickTextInput::keyPressEvent(QKeyEvent *event) {
 }
 
 void QQuickTextInput::mousePressEvent(QMouseEvent *event) {
+    const bool hadFocus = hasActiveFocus();
     if (m_focusOnPress)
         forceActiveFocus(Qt::MouseFocusReason);
+    // Pressed again while it has the focus: the keyboard comes back, if the user put it away.
+    if (hadFocus && m_focusOnPress && window())
+        QQuickWindowPrivate::get(window())->updateInputPanel();
     moveCursor(positionAt(event->position().x()), (event->modifiers() & Qt::ShiftModifier) && m_selectByMouse);
     event->accept();
 }

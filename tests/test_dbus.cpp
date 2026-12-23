@@ -162,6 +162,21 @@ static void testMessages() {
     CHECK(list.size() == 2 && list.at(1).toString() == "two");
     CHECK(back.isReplyRequired());
 
+    // A byte array or string list followed by more arguments (BlueZ's WriteValue takes "aya{sv}") still comes as a
+    // QByteArray or QStringList, and the dictionary after it as one value.
+    QDBusMessage write = QDBusMessage::createMethodCall(kService, "/clock", "org.example.Clock", "WriteValue");
+    write << QByteArray("ATZ\r") << QVariantMap{{"type", "command"}} << QStringList{"a", "b"} << 7;
+    CHECK(write.signature() == "aya{sv}asi");
+    const QDBusMessage writeBack = roundTrip(write);
+    CHECK(writeBack.arguments().size() == 4);
+    CHECK(writeBack.arguments().value(0).metaType() == QMetaType::fromType<QByteArray>());
+    CHECK(writeBack.arguments().value(0).toByteArray() == QByteArray("ATZ\r"));
+    const QDBusArgument options = writeBack.arguments().value(1).value<QDBusArgument>();
+    CHECK(options.currentSignature() == "a{sv}");
+    CHECK(qdbus_cast<QVariantMap>(writeBack.arguments().value(1)).value("type").toString() == "command");
+    CHECK(writeBack.arguments().value(2).toStringList() == QStringList({"a", "b"}));
+    CHECK(writeBack.arguments().value(3).toInt() == 7);
+
     QDBusMessage error = back.createErrorReply(QDBusError::InvalidArgs, "bad");
     const QDBusMessage errorBack = roundTrip(error);
     CHECK(errorBack.type() == QDBusMessage::ErrorMessage);

@@ -11,7 +11,7 @@
 
     Nt Quick draws user interfaces written in QML. Items (QQuickItem) form a visual tree inside a
     QQuickWindow; each item gives the scene graph the nodes that draw it, and the window renders them on the GPU
-    with QRhi where the platform has OpenGL (eglfs, Wayland and X11) and in software elsewhere, such as on
+    with QRhi where the platform has OpenGL (Android, eglfs, Wayland and X11) and in software elsewhere, such as on
     linuxfb or when OpenGL cannot start. The \c QtQuick module gives QML its visual types.
 
     \code
@@ -872,7 +872,7 @@
 
     \section1 Rendering
 
-    Where the platform has OpenGL (eglfs, Wayland and X11), the window draws on the GPU with QRhi and its
+    Where the platform has OpenGL (Android, eglfs, Wayland and X11), the window draws on the GPU with QRhi and its
     OpenGLES2 backend, on OpenGL ES 3.0 or OpenGL 3.3, presenting through a QRhiSwapChain (QQuickWindow::rhi() and
     QQuickWindow::swapChain() give them). The renderer walks the node tree each frame in paint order:
 

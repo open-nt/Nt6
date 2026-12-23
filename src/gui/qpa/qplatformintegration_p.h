@@ -116,6 +116,23 @@ public:
         (void)window;
         (void)frame;
     }
+    // Whether the platform composes the frames of OpenGL windows on the GPU: each window renders into a framebuffer
+    // object with a texture, which QOpenGLContext::swapBuffers() passes to presentOpenGLTexture(). The default does
+    // not, and the frames are read back for presentOpenGLFrame() if showsOpenGLFrames() says so.
+    virtual bool composesOpenGLTextures() const { return false; }
+    // The EGL context that a new OpenGL context shares its objects with when it was given no share context of its
+    // own: that of a platform that composes textures, so that it can draw them. Null by default.
+    virtual void *openGLShareContext() const { return nullptr; }
+    // `texture` (GL_TEXTURE_2D, RGBA, its first row at the bottom, `size` pixels) holds the latest frame of `window`,
+    // finished with glFlush(); the window's context is current on the calling thread, and is made current again when
+    // this returns. A texture of 0 says that the window's frame is gone (its context let go of it). Returns false if
+    // the platform cannot show the frame now; it is then read back for presentOpenGLFrame(), if showsOpenGLFrames().
+    virtual bool presentOpenGLTexture(QWindow *window, unsigned texture, const QSize &size) {
+        (void)window;
+        (void)texture;
+        (void)size;
+        return false;
+    }
     // The clipboard of the platform: by default one that keeps the data in the process.
     virtual QPlatformClipboard *clipboard() const;
     // The input method that QInputMethod forwards to. The default is the one that QT_IM_MODULE names, made the first

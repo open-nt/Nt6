@@ -11,6 +11,7 @@
 #include <QtCore/qitemselectionmodel.h>
 #include <QtCore/qtimer.h>
 #include <QtGui/qevent.h>
+#include <QtGui/qfontmetrics.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qimage.h>
 #include <QtGui/qpainter.h>
@@ -20,7 +21,9 @@
 #include <QtQuick/qquickview.h>
 #include <QtQuick/qquickwindow.h>
 
+#include "platforms/offscreen/qoffscreenintegration_p.h"
 #include "qpa/qwindowsysteminterface_p.h"
+#include "qwindow_p.h"
 #include "qsgpainternode_p.h"
 
 #include <cmath>
@@ -1005,11 +1008,18 @@ static void testOutOfSightIsNotPainted() {
     CHECK(rows[10]->paints == 1 && rows[11]->paints == 1);
     CHECK(rows[0]->paints == 0 && rows[5]->paints == 0 && rows[19]->paints == 0);
 
-    // Text taller than its item still shows where it runs into the view, though its item is out of sight.
+    // Text taller than its item still shows where it runs into the view, though its item is out of sight. The
+    // letters are ones every font has: Enterprise Linux 10's fonts have no block elements, and there the text drew
+    // nothing. The gap between two lines of them is shorter than the 40 rows looked at. Without a font (a bare
+    // container, as check.sh runs in) text has metrics but draws nothing, so there is nothing to look for.
+    if (!QFontMetrics(QFont()).inFont(QLatin1Char('M'))) {
+        std::puts("no fonts: text out of sight is not tested");
+        return;
+    }
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData(QByteArrayLiteral("import QtQuick\nText { width: 100; height: 1; color: \"black\"; "
-                                        "font.pixelSize: 40; text: \"\\u2588\\n\\u2588\\n\\u2588\\n\\u2588\" }"),
+                                        "font.pixelSize: 40; text: \"MMM\\nMMM\\nMMM\\nMMM\\nMMM\" }"),
                       QUrl(QStringLiteral("file:///text.qml")));
     auto *text = qobject_cast<QQuickItem *>(component.create());
     CHECK(text != nullptr);
@@ -1154,6 +1164,71 @@ Item {
     CHECK(prop(selection, "currentIndex").value<QModelIndex>() == tree.index(1, 0));
 }
 
+// A platform with an on-screen keyboard shows it when a text input takes the focus, is told where the input is so that
+// the window can slide up, puts it away when the focus goes to an item that takes no text, and shows it again when the
+// input that has the focus is pressed.
+static void testTextInputShowsKeyboard() {
+    auto *platform = dynamic_cast<QOffscreenIntegration *>(QtPrivate::GuiAccess::integration());
+    CHECK(platform != nullptr);
+    if (!platform)
+        return;
+    platform->inputPanel = {};
+    platform->inputPanel.present = true;
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    const std::unique_ptr<QQuickView> view = show(engine, R"(
+import QtQuick
+Item {
+    width: 200; height: 300
+    TextInput { objectName: "field"; x: 10; y: 200; width: 180; height: 30 }
+    TextInput { objectName: "secret"; x: 10; y: 100; width: 180; height: 30; echoMode: TextInput.Password }
+    TextInput { objectName: "fixed"; x: 10; y: 20; width: 180; height: 30; readOnly: true }
+    Item { objectName: "other"; focus: false; activeFocusOnTab: true }
+}
+)", &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    auto *field = root->findChild<QQuickItem *>(QStringLiteral("field"));
+    auto *other = root->findChild<QQuickItem *>(QStringLiteral("other"));
+    CHECK(field && other);
+    if (!field || !other)
+        return;
+    CHECK(!platform->inputPanel.visible);
+
+    mouse(view.get(), QEvent::MouseButtonPress, QPointF(50, 215));
+    mouse(view.get(), QEvent::MouseButtonRelease, QPointF(50, 215));
+    CHECK(field->hasActiveFocus());
+    CHECK(platform->inputPanel.visible);
+    CHECK(platform->inputPanel.window == view.get());
+    CHECK(platform->inputPanel.item == QRect(10, 200, 180, 30));
+    CHECK(platform->inputPanel.minimumHeight == view->height()); // slid up, not squeezed
+    CHECK(platform->inputPanel.hints == Qt::ImhNone);
+
+    // The user put it away (the Back key of Android); pressing the input brings it back.
+    platform->inputPanel.visible = false;
+    const int before = platform->inputPanel.requests;
+    mouse(view.get(), QEvent::MouseButtonPress, QPointF(60, 215));
+    mouse(view.get(), QEvent::MouseButtonRelease, QPointF(60, 215));
+    CHECK(platform->inputPanel.visible);
+    CHECK(platform->inputPanel.requests == before + 1);
+
+    // A password: the keyboard is told not to remember it.
+    mouse(view.get(), QEvent::MouseButtonPress, QPointF(50, 115));
+    mouse(view.get(), QEvent::MouseButtonRelease, QPointF(50, 115));
+    CHECK(platform->inputPanel.visible);
+    CHECK(platform->inputPanel.hints.testFlag(Qt::ImhHiddenText));
+    CHECK(platform->inputPanel.item == QRect(10, 100, 180, 30));
+
+    // An item that takes no text, and a read-only input, put it away.
+    other->forceActiveFocus();
+    CHECK(!platform->inputPanel.visible);
+    mouse(view.get(), QEvent::MouseButtonPress, QPointF(50, 35));
+    mouse(view.get(), QEvent::MouseButtonRelease, QPointF(50, 35));
+    CHECK(!platform->inputPanel.visible);
+    platform->inputPanel = {};
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     QGuiApplication app(argc, argv);
@@ -1161,6 +1236,7 @@ int main(int argc, char **argv) {
     testFlickableDrag();
     testDragFlick();
     testTouchFlick();
+    testTextInputShowsKeyboard();
     testFlick();
     testListModel();
     testListViewVirtual();

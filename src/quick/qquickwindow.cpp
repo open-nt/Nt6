@@ -1,6 +1,9 @@
 // MIT License - see LICENSE
 #include "qquickwindow_p.h"
 
+#include "qpa/qplatformintegration_p.h"
+#include "qwindow_p.h"
+
 #include "qquickitemlayer_p.h"
 #include "qquickshapes_p.h"
 #include "qquicktext_p.h"
@@ -12,6 +15,7 @@
 #include <QtCore/qmath.h>
 #include <QtGui/qbackingstore.h>
 #include <QtGui/qguiapplication.h>
+#include <QtGui/qinputmethod.h>
 #include <QtGui/qoffscreensurface.h>
 #include <QtGui/qopenglcontext.h>
 #include <QtGui/qpainter.h>
@@ -40,8 +44,9 @@ QSGRendererInterface::GraphicsApi chooseApi() {
     if (rhi == QLatin1String("opengl") || rhi == QLatin1String("gl"))
         return QSGRendererInterface::OpenGL;
     const QString platform = QGuiApplication::platformName();
+    // On Android the platform composes the frames of windows on the GPU (QAndroidCompositor).
     if (platform.startsWith(QLatin1String("eglfs")) || platform.startsWith(QLatin1String("wayland")) ||
-        platform == QLatin1String("xcb"))
+        platform == QLatin1String("xcb") || platform == QLatin1String("android"))
         return QSGRendererInterface::OpenGL;
     return QSGRendererInterface::Software;
 }
@@ -513,7 +518,26 @@ void QQuickWindowPrivate::updateActiveFocus(Qt::FocusReason reason) {
             QCoreApplication::sendEvent(newItem, &in);
         }
         emit q->activeFocusItemChanged();
+        updateInputPanel();
     }
+}
+
+// As for widgets: the platform is told what the item takes and where it is, so that the window can slide up until the
+// item is above the keyboard. The window is not made shorter, as its contents are laid out for its height.
+void QQuickWindowPrivate::updateInputPanel() {
+    QPlatformIntegration *integration = QtPrivate::GuiAccess::integration();
+    if (!integration || !integration->hasInputPanel())
+        return;
+    QQuickItem *item = activeFocusItem;
+    const bool takesText = item && item->flags().testFlag(QQuickItem::ItemAcceptsInputMethod) &&
+                           item->inputMethodQuery(Qt::ImEnabled).toBool();
+    if (takesText) {
+        const int hints = item->inputMethodQuery(Qt::ImHints).toInt();
+        integration->setInputMethodHints(Qt::InputMethodHints(static_cast<Qt::InputMethodHint>(hints)));
+        const QRectF rect = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+        integration->setInputItem(q, q->height(), rect.toAlignedRect());
+    }
+    QGuiApplication::inputMethod()->setVisible(takesText);
 }
 
 QList<QQuickItem *> QQuickWindowPrivate::itemsAt(QQuickItem *item, const QPointF &scenePos,
@@ -691,7 +715,7 @@ void QQuickWindowPrivate::deliverKey(QKeyEvent *event) {
     frame whenever one of them changes: it lays out items that asked for polish(), asks items with contents
     for their scene graph nodes, and paints the nodes.
 
-    On platforms with OpenGL (eglfs, Wayland and X11) the window draws on the GPU, with QRhi and its OpenGLES2
+    On platforms with OpenGL (Android, eglfs, Wayland and X11) the window draws on the GPU, with QRhi and its OpenGLES2
     backend, on OpenGL ES 3.0 or OpenGL 3.3: rectangles, images and the geometry of the built-in materials are drawn as
     batched triangles, and what items paint with QPainter, such as text, is rasterized into textures that are kept from
     one frame to the next while the item does not change. Elsewhere, and when OpenGL fails, it paints in software into

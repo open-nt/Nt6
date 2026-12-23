@@ -2411,6 +2411,7 @@ add_library(NtQuick
     src/quick/qquicktableview.cpp
     src/quick/qquicktext.cpp
     src/quick/qquicktimeline.cpp
+    src/quick/qquicktreeview.cpp
     src/quick/qquickeffects.cpp
     src/quick/qquickitemlayer.cpp
     src/quick/qquickparticlepainters.cpp

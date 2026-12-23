@@ -23,6 +23,7 @@
 #include "qquicksprite_p.h"
 #include "qquickstate_p.h"
 #include "qquicktableview_p.h"
+#include "qquicktreeview_p.h"
 #include "qquicktext_p.h"
 #include "qquickvaluetypes_p.h"
 #include "qquickwindowmodule_p.h"
@@ -87,6 +88,7 @@ void registerQuickTypes() {
     qmlRegisterType<QQuickGridView>(quickUri, 2, 0, "GridView");
     qmlRegisterType<QQuickTableView>(quickUri, 2, 12, "TableView");
     qmlRegisterAnonymousType<QQuickTableViewAttached>(quickUri, 2);
+    qmlRegisterType<QQuickTreeView>(quickUri, 6, 3, "TreeView");
     // ListModel and ListElement belong to QtQml.Models, which QtQuick brings along.
     for (const char *uri : {quickUri, "QtQml.Models"}) {
         qmlRegisterType<QQuickListModel>(uri, 2, 0, "ListModel");

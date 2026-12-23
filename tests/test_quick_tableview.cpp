@@ -693,6 +693,175 @@ TableView {
     CHECK(!prop(cell, "editing").toBool());
 }
 
+// A tree of fruit and vegetables, two columns: name and count.
+static std::unique_ptr<QStandardItemModel> treeModel() {
+    auto model = std::make_unique<QStandardItemModel>(0, 2);
+    const auto row = [](const QString &name, int count) {
+        return QList<QStandardItem *>{new QStandardItem(name), new QStandardItem(QString::number(count))};
+    };
+    QList<QStandardItem *> fruit = row(QStringLiteral("Fruit"), 3);
+    QList<QStandardItem *> apples = row(QStringLiteral("Apples"), 2);
+    apples.first()->appendRow(row(QStringLiteral("Braeburn"), 1));
+    apples.first()->appendRow(row(QStringLiteral("Gala"), 1));
+    fruit.first()->appendRow(apples);
+    fruit.first()->appendRow(row(QStringLiteral("Pears"), 1));
+    QList<QStandardItem *> veg = row(QStringLiteral("Vegetables"), 1);
+    veg.first()->appendRow(row(QStringLiteral("Leek"), 1));
+    model->appendRow(fruit);
+    model->appendRow(veg);
+    model->appendRow(row(QStringLiteral("Bread"), 0));
+    return model;
+}
+
+static QString cellText(QQuickItem *view, int column, int row) {
+    return prop(itemAtCell(view, column, row), "text").toString();
+}
+
+static int callInt(QObject *view, const char *method, int row) {
+    int result = -1;
+    if (view)
+        QMetaObject::invokeMethod(view, method, Q_RETURN_ARG(int, result), Q_ARG(int, row));
+    return result;
+}
+
+static bool callBool(QObject *view, const char *method, int row) {
+    bool result = false;
+    if (view)
+        QMetaObject::invokeMethod(view, method, Q_RETURN_ARG(bool, result), Q_ARG(int, row));
+    return result;
+}
+
+static void testTreeView() {
+    QQmlEngine engine;
+    auto model = treeModel();
+    engine.rootContext()->setContextProperty(QStringLiteral("treeModel"), model.get());
+    QQuickItem *root = nullptr;
+    auto window = show(engine, R"(
+import QtQuick
+import QtQml.Models
+TreeView {
+    width: 300; height: 300
+    model: treeModel
+    selectionModel: ItemSelectionModel {}
+    rowHeightProvider: () => 20
+    property string log
+    onExpanded: (row, depth) => log += "e" + row + ":" + depth + " "
+    onCollapsed: (row, recursively) => log += "c" + row + ":" + recursively + " "
+    delegate: Text {
+        objectName: "cell"
+        required property TreeView treeView
+        required property bool isTreeNode
+        required property bool expanded
+        required property bool hasChildren
+        required property int depth
+        required property int row
+        implicitWidth: 100; implicitHeight: 20
+        text: display
+        property string flags: (isTreeNode ? "T" : "-") + (expanded ? "E" : "-") + (hasChildren ? "C" : "-") + depth
+    }
+}
+)",
+                       &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    // Collapsed: the three top-level rows, two columns.
+    CHECK(prop(root, "rows").toInt() == 3 && prop(root, "columns").toInt() == 2);
+    CHECK(cellText(root, 0, 1) == QLatin1String("Vegetables"));
+    CHECK(cellText(root, 1, 0) == QLatin1String("3"));
+    CHECK(prop(itemAtCell(root, 0, 0), "flags").toString() == QLatin1String("T-C0"));
+    CHECK(prop(itemAtCell(root, 1, 0), "flags").toString() == QLatin1String("--C0"));
+    CHECK(prop(itemAtCell(root, 0, 0), "treeView").value<QObject *>() == root);
+    CHECK(callBool(root, "hasChildren", 0) && !callBool(root, "hasChildren", 2));
+    CHECK(callBool(root, "hasSiblings", 0));
+
+    // Expanding a row shows its children under it.
+    QMetaObject::invokeMethod(root, "expand", Q_ARG(int, 0));
+    CHECK(prop(root, "rows").toInt() == 5);
+    CHECK(cellText(root, 0, 1) == QLatin1String("Apples") && cellText(root, 0, 2) == QLatin1String("Pears"));
+    CHECK(cellText(root, 0, 3) == QLatin1String("Vegetables"));
+    CHECK(callInt(root, "depth", 1) == 1 && callBool(root, "isExpanded", 0));
+    CHECK(prop(itemAtCell(root, 0, 0), "flags").toString() == QLatin1String("TEC0"));
+    CHECK(prop(itemAtCell(root, 0, 1), "flags").toString() == QLatin1String("T-C1"));
+    // index() gives the tree's own indexes, and rowAtIndex() goes back.
+    const QModelIndex pears = viewIndex(root, 2, 1);
+    CHECK(pears.isValid() && pears.model() == model.get() && pears.parent() == model->index(0, 0));
+    CHECK(pears.data().toString() == QLatin1String("1"));
+    int r = -1;
+    QMetaObject::invokeMethod(root, "rowAtIndex", Q_RETURN_ARG(int, r), Q_ARG(QModelIndex, model->index(1, 0)));
+    CHECK(r == 3);
+    QQuickItem *item = nullptr;
+    QMetaObject::invokeMethod(root, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(QModelIndex, pears));
+    CHECK(item && item == itemAtCell(root, 1, 2));
+
+    QMetaObject::invokeMethod(root, "collapse", Q_ARG(int, 0));
+    CHECK(prop(root, "rows").toInt() == 3);
+    QMetaObject::invokeMethod(root, "toggleExpanded", Q_ARG(int, 1));
+    CHECK(prop(root, "rows").toInt() == 4 && cellText(root, 0, 2) == QLatin1String("Leek"));
+    CHECK(prop(root, "log").toString() == QLatin1String("e0:1 c0:false e1:1 "));
+
+    // Everything at once, then everything collapsed.
+    QMetaObject::invokeMethod(root, "expandRecursively", Q_ARG(int, -1), Q_ARG(int, -1));
+    CHECK(prop(root, "rows").toInt() == 8);
+    CHECK(cellText(root, 0, 3) == QLatin1String("Gala") && callInt(root, "depth", 3) == 2);
+    QMetaObject::invokeMethod(root, "collapseRecursively", Q_ARG(int, -1));
+    CHECK(prop(root, "rows").toInt() == 3);
+    // One level from the first row.
+    QMetaObject::invokeMethod(root, "expandRecursively", Q_ARG(int, 0), Q_ARG(int, 1));
+    CHECK(prop(root, "rows").toInt() == 5 && !callBool(root, "isExpanded", 1));
+    QMetaObject::invokeMethod(root, "collapseRecursively", Q_ARG(int, 0));
+    CHECK(prop(root, "rows").toInt() == 3);
+    // expandToIndex() opens the ancestors of an index.
+    const QModelIndex gala = model->index(1, 0, model->index(0, 0, model->index(0, 0)));
+    QMetaObject::invokeMethod(root, "expandToIndex", Q_ARG(QModelIndex, gala));
+    QMetaObject::invokeMethod(root, "rowAtIndex", Q_RETURN_ARG(int, r), Q_ARG(QModelIndex, gala));
+    CHECK(r == 3 && cellText(root, 0, 3) == QLatin1String("Gala"));
+    CHECK(prop(root, "log").toString().endsWith(QLatin1String("e3:2 ")));
+
+    // Model changes under an expanded row.
+    QStandardItem *apples = model->item(0)->child(0);
+    apples->appendRow({new QStandardItem(QStringLiteral("Jazz")), new QStandardItem(QStringLiteral("5"))});
+    CHECK(prop(root, "rows").toInt() == 8);
+    CHECK(cellText(root, 0, 4) == QLatin1String("Jazz") && cellText(root, 1, 4) == QLatin1String("5"));
+    model->item(0)->child(1)->setText(QStringLiteral("Quince"));
+    CHECK(cellText(root, 0, 5) == QLatin1String("Quince"));
+    model->insertRow(0, {new QStandardItem(QStringLiteral("Cheese")), new QStandardItem(QStringLiteral("2"))});
+    CHECK(prop(root, "rows").toInt() == 9 && cellText(root, 0, 0) == QLatin1String("Cheese"));
+    CHECK(callBool(root, "isExpanded", 1) && callBool(root, "isExpanded", 2));
+    apples->removeRows(0, 2);
+    CHECK(prop(root, "rows").toInt() == 7 && cellText(root, 0, 3) == QLatin1String("Jazz"));
+
+    // Keys: Right expands, Left collapses, Space toggles; Up and Down move between rows.
+    auto *sm = prop(root, "selectionModel").value<QItemSelectionModel *>();
+    CHECK(sm != nullptr);
+    if (!sm)
+        return;
+    QMetaObject::invokeMethod(root, "collapseRecursively", Q_ARG(int, -1));
+    root->forceActiveFocus();
+    CHECK(prop(root, "rows").toInt() == 4);
+    click(window.get(), QPointF(50, 30)); // Fruit
+    CHECK(prop(root, "currentRow").toInt() == 1);
+    key(window.get(), Qt::Key_Right);
+    CHECK(callBool(root, "isExpanded", 1) && prop(root, "rows").toInt() == 6);
+    key(window.get(), Qt::Key_Down);
+    CHECK(prop(root, "currentRow").toInt() == 2 && sm->currentIndex() == model->index(0, 0, model->index(1, 0)));
+    key(window.get(), Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+    CHECK(callBool(root, "isExpanded", 2) && prop(root, "rows").toInt() == 7);
+    key(window.get(), Qt::Key_Left);
+    CHECK(!callBool(root, "isExpanded", 2) && prop(root, "rows").toInt() == 6);
+    // The current cell stays on its node when rows above it go.
+    QMetaObject::invokeMethod(root, "collapse", Q_ARG(int, 1));
+    CHECK(prop(root, "currentRow").toInt() == -1 || sm->currentIndex() == model->index(0, 0, model->index(1, 0)));
+    // A double click toggles a row.
+    doubleClick(window.get(), QPointF(50, 50)); // Vegetables
+    CHECK(callBool(root, "isExpanded", 2));
+    // rootIndex shows a branch.
+    root->setProperty("rootIndex", QVariant::fromValue(model->index(1, 0)));
+    CHECK(prop(root, "rows").toInt() == 2 && cellText(root, 0, 0) == QLatin1String("Apples"));
+    root->setProperty("rootIndex", QVariant::fromValue(QModelIndex()));
+    CHECK(cellText(root, 0, 0) == QLatin1String("Cheese"));
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     QGuiApplication app(argc, argv);
@@ -705,6 +874,7 @@ int main(int argc, char **argv) {
     testResize();
     testSync();
     testEditing();
+    testTreeView();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

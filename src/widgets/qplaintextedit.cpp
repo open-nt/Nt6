@@ -2,6 +2,7 @@
 #include <QtWidgets/qplaintextedit.h>
 #include <QtWidgets/qtextedit.h>
 
+#include "gui/qtextcursor_p.h"
 #include "gui/qtextdocument_p.h"
 #include "qmaterialstyle_p.h"
 
@@ -99,11 +100,53 @@ bool isWordChar(QChar c) { return c.isLetterOrNumber() || c == QChar('_'); }
     \brief The format the part is drawn with.
 */
 
+// The editor of the cursors of a QPlainTextEdit: they move through its text as it is laid out, and change it.
+class QPlainTextEditCursorHost final : public QtPrivate::TextCursorEditor {
+public:
+    explicit QPlainTextEditCursorHost(QPlainTextEdit *edit) : TextCursorEditor(edit), m_edit(edit) {}
+
+    QString text() const override { return m_edit->m_text; }
+    int moved(int position, QTextCursor::MoveOperation operation, int n) const override {
+        int goal = -1;
+        return m_edit->moved(position, operation, n, &goal);
+    }
+    int blockOf(int position) const override { return m_edit->blockOf(position); }
+    int blockStart(int block) const override { return m_edit->blockStart(block); }
+    int blockEnd(int block) const override { return m_edit->blockEnd(block); }
+    int wordStart(int position) const override { return m_edit->wordStart(position); }
+    int wordEnd(int position) const override { return m_edit->wordEnd(position); }
+    void lineBounds(int position, int *start, int *end) const override {
+        const auto line = static_cast<std::size_t>(m_edit->vlineOf(position));
+        *start = m_edit->m_lines[line].start;
+        *end = *start + m_edit->m_lines[line].length;
+    }
+    QTextDocument *richDocument(bool isHtml) const override {
+        // An editor that shows rich text keeps its formats: the change goes to its document, which it shows again.
+        if (auto *rich = qobject_cast<QTextEdit *>(m_edit); rich && (rich->showsRichText() || isHtml))
+            return rich->document();
+        return nullptr;
+    }
+    void applyEdit(int from, int to, const QString &text) override { m_edit->applyEdit(from, to, text); }
+    void beginEditBlock() override {
+        if (m_edit->m_editBlock == 0)
+            m_edit->pushUndo();
+        ++m_edit->m_editBlock;
+    }
+    void endEditBlock() override {
+        if (m_edit->m_editBlock > 0)
+            --m_edit->m_editBlock;
+    }
+
+private:
+    QPlainTextEdit *m_edit;
+};
+
 /*!
     Constructs an empty editor with the given \a parent.
 */
 QPlainTextEdit::QPlainTextEdit(QWidget *parent) : QAbstractScrollArea(parent) {
     setFocusPolicy(Qt::StrongFocus);
+    m_cursorHost = new QPlainTextEditCursorHost(this);
     m_blockStarts.push_back(0);
     m_lines.push_back(VLine{0, 0, 0});
     layoutText();
@@ -117,7 +160,10 @@ QPlainTextEdit::QPlainTextEdit(const QString &text, QWidget *parent) : QPlainTex
 /*!
     Destroys the editor.
 */
-QPlainTextEdit::~QPlainTextEdit() = default;
+QPlainTextEdit::~QPlainTextEdit() {
+    // The cursors of the editor become null before its text goes.
+    delete m_cursorHost;
+}
 
 /*!
     \fn QString QPlainTextEdit::toPlainText() const
@@ -412,7 +458,7 @@ bool QPlainTextEdit::find(const QRegularExpression &exp, QTextDocument::FindFlag
     \sa setTextCursor()
 */
 QTextCursor QPlainTextEdit::textCursor() const {
-    return QTextCursor(const_cast<QPlainTextEdit *>(this), m_position, m_anchor);
+    return m_cursorHost->cursor(m_position, m_anchor);
 }
 
 /*!
@@ -445,7 +491,7 @@ void QPlainTextEdit::doSetTextCursor(const QTextCursor &cursor) {
 */
 QTextCursor QPlainTextEdit::cursorForPosition(const QPoint &pos) const {
     const int p = positionAt(pos);
-    return QTextCursor(const_cast<QPlainTextEdit *>(this), p, p);
+    return m_cursorHost->cursor(p, p);
 }
 
 /*!
@@ -813,6 +859,10 @@ int QPlainTextEdit::moved(int position, QTextCursor::MoveOperation operation, in
     int p = position;
     switch (operation) {
     case QTextCursor::NoMove:
+    case QTextCursor::NextCell: // a plain text has no tables
+    case QTextCursor::PreviousCell:
+    case QTextCursor::NextRow:
+    case QTextCursor::PreviousRow:
         break;
     case QTextCursor::Start:
         p = 0;
@@ -1612,6 +1662,7 @@ QTextDocument *QPlainTextEdit::document() const {
     auto *self = const_cast<QPlainTextEdit *>(this); // NOLINT(cppcoreguidelines-pro-type-const-cast): made on demand
     if (!m_plainDocument) {
         m_plainDocument = new QTextDocument(self);
+        QtPrivate::setCursorEditor(m_plainDocument, m_cursorHost);
         m_plainDocument->setModified(m_modified);
         QObject::connect(m_plainDocument, &QTextDocument::contentsChanged, self, [self] {
             if (!self->m_syncing && self->m_plainDocument->toPlainText() != self->m_text)

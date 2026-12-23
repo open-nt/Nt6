@@ -809,6 +809,38 @@ target_include_directories(NtDBus
 target_link_libraries(NtDBus PUBLIC NtCore)
 nt_set_compile_options(NtDBus)
 
+# Bluetooth Low Energy: BlueZ over Nt D-Bus on Linux, android.bluetooth through NtActivity on Android, nothing
+# elsewhere (the classes report that the platform is not supported).
+add_library(NtBluetooth
+    src/bluetooth/qbluetoothaddress.cpp
+    src/bluetooth/qbluetoothdevicediscoveryagent.cpp
+    src/bluetooth/qbluetoothdeviceinfo.cpp
+    src/bluetooth/qbluetoothuuid.cpp
+    src/bluetooth/qlowenergycharacteristic.cpp
+    src/bluetooth/qlowenergycontroller.cpp
+    src/bluetooth/qlowenergyservice.cpp
+)
+add_library(Nt::Bluetooth ALIAS NtBluetooth)
+add_library(Qt6::Bluetooth ALIAS NtBluetooth)
+target_include_directories(NtBluetooth
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtBluetooth>
+        $<INSTALL_INTERFACE:include/nt6/QtBluetooth>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtBluetooth PUBLIC NtCore)
+if(NT_ANDROID)
+    target_sources(NtBluetooth PRIVATE src/bluetooth/qbluetoothbackend_android.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(NtBluetooth PRIVATE src/bluetooth/qbluetoothbackend_bluez.cpp)
+    target_link_libraries(NtBluetooth PRIVATE NtDBus)
+else()
+    target_sources(NtBluetooth PRIVATE src/bluetooth/qbluetoothbackend_null.cpp)
+endif()
+nt_set_compile_options(NtBluetooth)
+
 endif() # NOT NT_ZEPHYR
 
 # WebSockets and the HTTP server need nothing but Nt Network, so Zephyr builds them when CONFIG_NT_HTTPSERVER asks.
@@ -3222,6 +3254,7 @@ endif()
 if(NOT NT_ZEPHYR)
 nt_moc_library(NtSql include/QtSql)
 nt_moc_library(NtDBus include/QtDBus)
+nt_moc_library(NtBluetooth include/QtBluetooth src/bluetooth)
 endif() # NOT NT_ZEPHYR
 if(NOT NT_ZEPHYR OR CONFIG_NT_SENSORS)
 nt_moc_library(NtSensors include/QtSensors)
@@ -4328,6 +4361,17 @@ if(NT_BUILD_TESTS)
     endif()
     add_test(NAME nt_dbus_tests COMMAND nt_dbus_tests)
     nt_set_compile_options(nt_dbus_tests)
+
+    # Nt Bluetooth against a fake BlueZ on a private bus (skipped without dbus-daemon).
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT NT_ANDROID)
+        add_executable(nt_bluetooth_tests tests/test_bluetooth.cpp)
+        target_link_libraries(nt_bluetooth_tests PRIVATE Nt::Bluetooth Nt::DBus Nt::Test)
+        if(NT_DBUS_DAEMON_EXECUTABLE)
+            target_compile_definitions(nt_bluetooth_tests PRIVATE NT_DBUS_DAEMON="${NT_DBUS_DAEMON_EXECUTABLE}")
+        endif()
+        add_test(NAME nt_bluetooth_tests COMMAND nt_bluetooth_tests)
+        nt_set_compile_options(nt_bluetooth_tests)
+    endif()
 
     # Nt Wayland Compositor against libwayland-client, with the xdg-shell client code that wayland-scanner
     # generates from wayland-protocols. Skipped when any of the three is missing.

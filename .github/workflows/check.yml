@@ -1,21 +1,15 @@
-# Runs check.sh, the same quality gate contributors run before committing:
-# -Werror build, tests, complete ndoc comments, clang-format, clang-tidy,
-# cppcheck, the tests under ASan and UBSan and the thread tests under TSan.
+# DIAG (not for merge): prints clang-tidy findings, which check.sh only keeps in a log file.
 name: Check
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    name: check.sh (Ubuntu 26.04)
+  one:
+    name: clang-tidy on the serial port engine
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     steps:
@@ -24,18 +18,29 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ \
               pkg-config zlib1g-dev libjpeg-dev libzstd-dev libsqlite3-dev libvulkan-dev mesa-vulkan-drivers \
-              libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri \
-              clang-format clang-tidy clang-tools cppcheck shellcheck
-
+              libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri clang-format clang-tidy clang-tools
       - uses: actions/checkout@v4
-        with:
-          # clang-format is checked on the lines changed since the base commit.
-          fetch-depth: 0
-
-      - name: Mark the checkout as safe
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Run check.sh
-        env:
-          NT_CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: ./check.sh
+      - name: Build and tidy
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j4 --target NtSerialPort
+          clang-tidy -p build -quiet src/serialport/qserialportengine_unix.cpp 2>&1 | grep -E "(warning|error):" || echo "no findings"
+  all:
+    name: clang-tidy on src, findings only
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - name: Install tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build g++ \
+              pkg-config zlib1g-dev libjpeg-dev libzstd-dev libsqlite3-dev libvulkan-dev mesa-vulkan-drivers \
+              libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri clang-format clang-tidy clang-tools
+      - uses: actions/checkout@v4
+      - name: Build and tidy
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j4
+          runner=$(command -v run-clang-tidy || compgen -c run-clang-tidy- | sort -V | tail -n 1)
+          "$runner" -p build -quiet -j 4 "$PWD/src/.*\\.cpp\$" > tidy.log 2>&1 || true
+          grep -E "(warning|error): " tidy.log | sort -u | head -200

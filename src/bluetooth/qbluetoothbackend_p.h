@@ -4,6 +4,7 @@
 #include <QtBluetooth/qbluetoothdevicediscoveryagent.h>
 #include <QtBluetooth/qbluetoothdeviceinfo.h>
 #include <QtBluetooth/qlowenergycharacteristic.h>
+#include <QtBluetooth/qbluetoothsocket.h>
 #include <QtBluetooth/qlowenergycontroller.h>
 
 #include <memory>
@@ -104,6 +105,41 @@ protected:
 private:
     Listener *m_listener;
 };
+
+// One RFCOMM connection. A backend reports back through the listener, never from its destructor or close().
+class SocketBackend {
+public:
+    class Listener {
+    public:
+        virtual ~Listener() = default;
+        virtual void socketConnected(quint16 channel) = 0;
+        virtual void socketData(const QByteArray &data) = 0;
+        virtual void socketWritten(qint64 bytes) = 0;
+        virtual void socketClosed() = 0; // by the other side
+        virtual void socketFailed(QBluetoothSocket::SocketError error, const QString &text) = 0;
+    };
+
+    explicit SocketBackend(Listener *listener) : m_listener(listener) {}
+    virtual ~SocketBackend() = default;
+    SocketBackend(const SocketBackend &) = delete;
+    SocketBackend &operator=(const SocketBackend &) = delete;
+
+    // Connects to the service with this UUID, finding its channel (SDP).
+    virtual void connectToUuid(const QBluetoothAddress &address, const QBluetoothUuid &uuid) = 0;
+    // Connects to an RFCOMM channel.
+    virtual void connectToPort(const QBluetoothAddress &address, quint16 channel) = 0;
+    virtual void write(const QByteArray &data) = 0;
+    virtual qint64 bytesToWrite() const = 0;
+    virtual void close() = 0;
+
+protected:
+    Listener *listener() const { return m_listener; }
+
+private:
+    Listener *m_listener;
+};
+
+std::unique_ptr<SocketBackend> createSocketBackend(SocketBackend::Listener *listener);
 
 // Null when this platform has no Low Energy support.
 std::unique_ptr<ScanBackend> createScanBackend(ScanBackend::Listener *listener);

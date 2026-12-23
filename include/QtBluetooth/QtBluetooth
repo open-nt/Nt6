@@ -7,3 +7,5 @@
 #include "qlowenergycharacteristic.h"
 #include "qlowenergyservice.h"
 #include "qlowenergycontroller.h"
+#include "qbluetoothserviceinfo.h"
+#include "qbluetoothsocket.h"

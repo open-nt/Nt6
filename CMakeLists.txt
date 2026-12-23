@@ -815,6 +815,8 @@ add_library(NtBluetooth
     src/bluetooth/qbluetoothaddress.cpp
     src/bluetooth/qbluetoothdevicediscoveryagent.cpp
     src/bluetooth/qbluetoothdeviceinfo.cpp
+    src/bluetooth/qbluetoothserviceinfo.cpp
+    src/bluetooth/qbluetoothsocket.cpp
     src/bluetooth/qbluetoothuuid.cpp
     src/bluetooth/qlowenergycharacteristic.cpp
     src/bluetooth/qlowenergycontroller.cpp

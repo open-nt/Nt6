@@ -16,7 +16,7 @@ void registerBuiltinAccessibleFactory(QAccessible::InterfaceFactory factory);
 
 // Gives the object whose interface stands for a window in the tree: the widget of a widget window, a Quick window
 // itself. Each module registers one; the first that returns an object wins.
-using AccessibleWindowRoot = QObject *(*)(QWindow *window);
+using AccessibleWindowRoot = QObject *(*)(QWindow *);
 void registerAccessibleWindowRoot(AccessibleWindowRoot hook);
 QObject *accessibleRootOfWindow(QWindow *window);
 

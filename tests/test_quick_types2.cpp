@@ -432,6 +432,72 @@ Item {
     CHECK(near(real(image, "speed"), 2.0, 0.001));
 }
 
+// ---- Shortcut ----
+
+static void testShortcut() {
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    auto view = show(engine, R"(
+import QtQuick
+Item {
+    width: 50; height: 50
+    property int kays: 0
+    property int jays: 0
+    property int copies: 0
+    property int apps: 0
+    Shortcut { objectName: "k"; sequence: "Ctrl+K"; onActivated: kays++ }
+    Shortcut { objectName: "j"; sequence: "Ctrl+J"; enabled: false; onActivated: jays++ }
+    Shortcut { sequence: StandardKey.Copy; onActivated: copies++ }
+    Shortcut { sequences: ["F5", "Ctrl+R"]; context: Qt.ApplicationShortcut; onActivated: apps++ }
+}
+)",
+                     &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QObject *k = root->findChild<QObject *>(QStringLiteral("k"));
+    QObject *j = root->findChild<QObject *>(QStringLiteral("j"));
+    CHECK(k && j);
+    if (!k || !j)
+        return;
+    CHECK(prop(k, "portableText").toString() == QStringLiteral("Ctrl+K"));
+    CHECK(!prop(k, "nativeText").toString().isEmpty());
+    CHECK(prop(k, "enabled").toBool() && !prop(j, "enabled").toBool());
+
+    QTestPrivate::sendKeyEvent(view.get(), QEvent::KeyPress, Qt::Key_K, Qt::ControlModifier, QString());
+    QTestPrivate::sendKeyEvent(view.get(), QEvent::KeyRelease, Qt::Key_K, Qt::ControlModifier, QString());
+    CHECK(prop(root, "kays").toInt() == 1);
+    // A plain K is not the shortcut.
+    QTestPrivate::sendKeyEvent(view.get(), QEvent::KeyPress, Qt::Key_K, Qt::NoModifier, QStringLiteral("k"));
+    CHECK(prop(root, "kays").toInt() == 1);
+    // Disabled, a shortcut does nothing; enabled, it fires.
+    QTestPrivate::sendKeyEvent(view.get(), QEvent::KeyPress, Qt::Key_J, Qt::ControlModifier, QString());
+    CHECK(prop(root, "jays").toInt() == 0);
+    j->setProperty("enabled", true);
+    QTestPrivate::sendKeyEvent(view.get(), QEvent::KeyPress, Qt::Key_J, Qt::ControlModifier, QString());
+    CHECK(prop(root, "jays").toInt() == 1);
+    // A standard key, and a list of sequences.
+    QTestPrivate::sendKeyEvent(view.get(), QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier, QString());
+    CHECK(prop(root, "copies").toInt() == 1);
+    QTestPrivate::sendKeyEvent(view.get(), QEvent::KeyPress, Qt::Key_R, Qt::ControlModifier, QString());
+    QTestPrivate::sendKeyEvent(view.get(), QEvent::KeyPress, Qt::Key_F5, Qt::NoModifier, QString());
+    CHECK(prop(root, "apps").toInt() == 2);
+    // The sequence can change.
+    k->setProperty("sequence", QStringLiteral("Ctrl+L"));
+    QTestPrivate::sendKeyEvent(view.get(), QEvent::KeyPress, Qt::Key_K, Qt::ControlModifier, QString());
+    QTestPrivate::sendKeyEvent(view.get(), QEvent::KeyPress, Qt::Key_L, Qt::ControlModifier, QString());
+    CHECK(prop(root, "kays").toInt() == 2);
+
+    // In another window, only the application shortcut is active.
+    QQuickView other(&engine, nullptr);
+    other.resize(20, 20);
+    other.show();
+    QTestPrivate::sendKeyEvent(&other, QEvent::KeyPress, Qt::Key_L, Qt::ControlModifier, QString());
+    CHECK(prop(root, "kays").toInt() == 2);
+    QTestPrivate::sendKeyEvent(&other, QEvent::KeyPress, Qt::Key_F5, Qt::NoModifier, QString());
+    CHECK(prop(root, "apps").toInt() == 3);
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     QGuiApplication app(argc, argv);
@@ -439,6 +505,7 @@ int main(int argc, char **argv) {
     testFlipable();
     testBorderImage();
     testAnimatedImage();
+    testShortcut();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

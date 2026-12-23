@@ -2410,6 +2410,7 @@ add_library(NtQuick
     src/quick/qquickscrollbar.cpp
     src/quick/qquickshapes.cpp
     src/quick/qquickshapesmodule.cpp
+    src/quick/qquickshortcut.cpp
     src/quick/qquickstate.cpp
     src/quick/qquicktext.cpp
     src/quick/qquicktimeline.cpp

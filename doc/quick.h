@@ -81,6 +81,10 @@
              y axis seen in perspective (\c axis, \c origin, \c angle, \c distanceToPlane); an item with a
              \c front and a \c back, whose \c side is the one its transform turns towards the viewer, the back
              mirrored so that it reads the right way round
+    \row \li \c Shortcut, \c StandardKey
+         \li a key sequence (\c{"Ctrl+S"}, a \c StandardKey or a list in \c sequences) that emits
+             \c activated in its window, or in every window with \c Qt.ApplicationShortcut; \c enabled,
+             \c autoRepeat, \c nativeText, \c portableText and \c activatedAmbiguously
     \row \li \c MouseArea, \c Keys, \c KeyNavigation, \c FocusScope
          \li clicks, double clicks, press and hold, hover, wheel and dragging with \c drag; key handling with
              \c Keys.onPressed and the key-specific handlers, \c forwardTo and arrow-key navigation

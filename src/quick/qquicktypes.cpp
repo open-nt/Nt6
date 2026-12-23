@@ -23,6 +23,7 @@
 #include "qquickpositioners_p.h"
 #include "qquickrectangle_p.h"
 #include "qquickrepeater_p.h"
+#include "qquickshortcut_p.h"
 #include "qquicksprite_p.h"
 #include "qquickstate_p.h"
 #include "qquicktext_p.h"
@@ -68,6 +69,9 @@ void registerQuickTypes() {
     qmlRegisterType<QQuickScale>(quickUri, 2, 0, "Scale");
     qmlRegisterType<QQuickTranslate>(quickUri, 2, 0, "Translate");
     qmlRegisterType<QQuickFlipable>(quickUri, 2, 0, "Flipable");
+    qmlRegisterType<QQuickShortcut>(quickUri, 2, 0, "Shortcut");
+    qmlRegisterUncreatableType<QQuickStandardKey>(quickUri, 2, 0, "StandardKey",
+                                                  QStringLiteral("StandardKey holds the standard key sequences"));
     qmlRegisterType<QQuickSprite>(quickUri, 2, 0, "Sprite");
     qmlRegisterType<QQuickAnimatedSprite>(quickUri, 2, 0, "AnimatedSprite");
     qmlRegisterType<QQuickSpriteSequence>(quickUri, 2, 0, "SpriteSequence");

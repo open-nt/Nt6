@@ -2435,7 +2435,9 @@ endif()
 add_library(NtQuick
     src/quick/qqmlmodels.cpp
     src/quick/qquickanchors.cpp
+    src/quick/qquickanimatedimage.cpp
     src/quick/qquickanimation.cpp
+    src/quick/qquickborderimage.cpp
     src/quick/qquickbuttons.cpp
     src/quick/qquickcanvas.cpp
     src/quick/qquickcontainer.cpp
@@ -2445,6 +2447,7 @@ add_library(NtQuick
     src/quick/qquickdialogsmodule.cpp
     src/quick/qquickdelegates.cpp
     src/quick/qquickflickable.cpp
+    src/quick/qquickflipable.cpp
     src/quick/qquickheaderview.cpp
     src/quick/qquickgraphs.cpp
     src/quick/qquickgraphsview.cpp
@@ -2459,6 +2462,7 @@ add_library(NtQuick
     src/quick/qquickmousearea.cpp
     src/quick/qquickpainteditem.cpp
     src/quick/qquickpath.cpp
+    src/quick/qquickpathview.cpp
     src/quick/qquickpopup.cpp
     src/quick/qquickpositioners.cpp
     src/quick/qquickrangecontrols.cpp
@@ -2467,11 +2471,13 @@ add_library(NtQuick
     src/quick/qquickscrollbar.cpp
     src/quick/qquickshapes.cpp
     src/quick/qquickshapesmodule.cpp
+    src/quick/qquickshortcut.cpp
     src/quick/qquickstate.cpp
     src/quick/qquicktableview.cpp
     src/quick/qquicktableviewdelegate.cpp
     src/quick/qquicktext.cpp
     src/quick/qquicktimeline.cpp
+    src/quick/qquicktransform.cpp
     src/quick/qquicktreeview.cpp
     src/quick/qquickeffects.cpp
     src/quick/qquickitemlayer.cpp
@@ -5096,6 +5102,11 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_quick_views_tests COMMAND nt_quick_views_tests)
     nt_set_compile_options(nt_quick_views_tests)
 
+    # BorderImage, AnimatedImage, PathView, Shortcut, Flipable and Item.transform.
+    add_executable(nt_quick_types2_tests tests/test_quick_types2.cpp)
+    target_link_libraries(nt_quick_types2_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_types2_tests COMMAND nt_quick_types2_tests)
+    nt_set_compile_options(nt_quick_types2_tests)
     # TableView, TreeView, the header views and the table and tree delegates.
     add_executable(nt_quick_tableview_tests tests/test_quick_tableview.cpp)
     target_link_libraries(nt_quick_tableview_tests PRIVATE Nt::Quick)

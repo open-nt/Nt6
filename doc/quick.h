@@ -70,6 +70,21 @@
              transitions; rounded rectangles with borders and gradients; plain text with
              wrapping, eliding, styles and \c lineCount; single-line editing with validators, echo modes
              and selection; images from files and resources, with fill modes, mirroring and \c sourceSize
+    \row \li \c BorderImage, \c AnimatedImage
+         \li an image cut into nine parts by \c border (\c left, \c top, \c right, \c bottom), whose corners keep
+             their size while the edges and the middle fill the item as \c horizontalTileMode and
+             \c verticalTileMode say (\c Stretch, \c Repeat or \c Round), with \c status, \c progress,
+             \c sourceSize and \c mirror; the frames of an animated GIF or WebP file, each for the time the file
+             gives it, with \c playing, \c paused, \c currentFrame, \c frameCount, \c speed and \c frameChanged
+    \row \li \c Rotation, \c Scale, \c Translate (in \c Item.transform), \c Flipable
+         \li transforms applied in order after the item's own \c scale and \c rotation, a rotation about the x or
+             y axis seen in perspective (\c axis, \c origin, \c angle, \c distanceToPlane); an item with a
+             \c front and a \c back, whose \c side is the one its transform turns towards the viewer, the back
+             mirrored so that it reads the right way round
+    \row \li \c Shortcut, \c StandardKey
+         \li a key sequence (\c{"Ctrl+S"}, a \c StandardKey or a list in \c sequences) that emits
+             \c activated in its window, or in every window with \c Qt.ApplicationShortcut; \c enabled,
+             \c autoRepeat, \c nativeText, \c portableText and \c activatedAmbiguously
     \row \li \c MouseArea, \c Keys, \c KeyNavigation, \c FocusScope
          \li clicks, double clicks, press and hold, hover, wheel and dragging with \c drag; key handling with
              \c Keys.onPressed and the key-specific handlers, \c forwardTo and arrow-key navigation
@@ -100,6 +115,16 @@
              \c positionViewAtBeginning(), \c positionViewAtEnd(), \c indexAt(), \c itemAtIndex(); the
              attached \c ListView.view, \c ListView.isCurrentItem, \c GridView.view and
              \c GridView.isCurrentItem
+    \row \li \c PathView
+         \li a model's delegates along a \c Path, spread evenly or as its \c PathPercent elements say, each reading
+             the values of the path's \c PathAttribute elements at its place as \c{PathView.<name>}; \c offset,
+             \c currentIndex and \c currentItem, \c incrementCurrentIndex() and \c decrementCurrentIndex(),
+             \c movementDirection, \c pathItemCount and \c cacheItemCount, \c highlight and \c highlightItem,
+             \c preferredHighlightBegin, \c highlightRangeMode and \c highlightMoveDuration; dragging along the path
+             (from a delegate, or within \c dragMargin of the path) and flicking, with \c snapMode,
+             \c flickDeceleration, \c maximumFlickVelocity, \c interactive, \c moving, \c flicking, \c dragging
+             and their signals; \c positionViewAtIndex(), \c indexAt(), \c itemAt(), \c itemAtIndex() and the
+             attached \c PathView.view, \c PathView.isCurrentItem and \c PathView.onPath
     \row \li \c TableView, \c TreeView
          \li the cells of a model in rows and columns, made only for the cells in view and one row and column
              around them, and put in a pool to be used again (\c reuseItems, \c TableView.pooled,
@@ -989,7 +1014,12 @@
 
     \section1 Not Yet Supported
 
-    PathView; the groups and \c Package delegates of \c DelegateModel and objects made asynchronously by
+    The \c Shear and \c Matrix4x4 transforms; shortcuts of more than one key (\c{"Ctrl+K, Ctrl+C"}), as Nt key
+    sequences have one key; \c .sci files for \c BorderImage, which repeats its tiles from the left and the top;
+    a \c PathView flick slows down by ten times \c flickDeceleration pixels per second each second, and its
+    \c preferredHighlightEnd and \c ApplyRange are read as \c preferredHighlightBegin and
+    \c StrictlyEnforceRange when the current index changes, without keeping the range while dragging; the groups and
+    \c Package delegates of \c DelegateModel and objects made asynchronously by
     \c Instantiator; the \c section, \c snapMode,
     \c highlightRangeMode and \c add, \c remove and \c displaced transitions of the views, delegate reuse in
     \c ListView and \c GridView, moving rows and columns of \c TableView (\c moveColumn(), \c movableColumns),

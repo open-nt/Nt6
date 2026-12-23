@@ -809,16 +809,28 @@ target_include_directories(NtDBus
 target_link_libraries(NtDBus PUBLIC NtCore)
 nt_set_compile_options(NtDBus)
 
-# Bluetooth Low Energy: BlueZ over Nt D-Bus on Linux, android.bluetooth through NtActivity on Android, nothing
-# elsewhere (the classes report that the platform is not supported).
+# Nt Bluetooth (the API of Qt Bluetooth). Bluetooth Low Energy in the central role: BlueZ over Nt D-Bus on Linux,
+# android.bluetooth through NtActivity on Android. On Linux also Bluetooth Classic (device and service discovery,
+# RFCOMM and L2CAP sockets and servers, the local adapter) and the Low Energy peripheral role, through BlueZ and the
+# kernel's own sockets (AF_BLUETOOTH), so it needs neither libbluetooth nor its headers. Elsewhere the classes report
+# that the platform is not supported.
 add_library(NtBluetooth
+    src/bluetooth/qbluetooth.cpp
     src/bluetooth/qbluetoothaddress.cpp
     src/bluetooth/qbluetoothdevicediscoveryagent.cpp
     src/bluetooth/qbluetoothdeviceinfo.cpp
+    src/bluetooth/qbluetoothhostinfo.cpp
+    src/bluetooth/qbluetoothserviceinfo.cpp
     src/bluetooth/qbluetoothuuid.cpp
+    src/bluetooth/qlowenergyadvertisingdata.cpp
+    src/bluetooth/qlowenergyadvertisingparameters.cpp
     src/bluetooth/qlowenergycharacteristic.cpp
+    src/bluetooth/qlowenergycharacteristicdata.cpp
+    src/bluetooth/qlowenergyconnectionparameters.cpp
     src/bluetooth/qlowenergycontroller.cpp
+    src/bluetooth/qlowenergydescriptordata.cpp
     src/bluetooth/qlowenergyservice.cpp
+    src/bluetooth/qlowenergyservicedata.cpp
 )
 add_library(Nt::Bluetooth ALIAS NtBluetooth)
 add_library(Qt6::Bluetooth ALIAS NtBluetooth)
@@ -830,14 +842,27 @@ target_include_directories(NtBluetooth
         ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
-target_link_libraries(NtBluetooth PUBLIC NtCore)
+target_link_libraries(NtBluetooth PUBLIC NtCore NtNetwork)
 if(NT_ANDROID)
-    target_sources(NtBluetooth PRIVATE src/bluetooth/qbluetoothbackend_android.cpp)
+    target_sources(NtBluetooth PRIVATE
+        src/bluetooth/qbluetoothbackend_android.cpp
+        src/bluetooth/qbluetoothclassic_null.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(NtBluetooth PRIVATE src/bluetooth/qbluetoothbackend_bluez.cpp)
+    target_sources(NtBluetooth PRIVATE
+        src/bluetooth/qbluetoothbackend_bluez.cpp
+        src/bluetooth/qbluetoothlocaldevice.cpp
+        src/bluetooth/qbluetoothsdp.cpp
+        src/bluetooth/qbluetoothserver.cpp
+        src/bluetooth/qbluetoothservicediscoveryagent.cpp
+        src/bluetooth/qbluetoothserviceinfo_bluez.cpp
+        src/bluetooth/qbluetoothsocket.cpp
+        src/bluetooth/qbluez.cpp
+        src/bluetooth/qlowenergyperipheral_bluez.cpp)
     target_link_libraries(NtBluetooth PRIVATE NtDBus)
 else()
-    target_sources(NtBluetooth PRIVATE src/bluetooth/qbluetoothbackend_null.cpp)
+    target_sources(NtBluetooth PRIVATE
+        src/bluetooth/qbluetoothbackend_null.cpp
+        src/bluetooth/qbluetoothclassic_null.cpp)
 endif()
 nt_set_compile_options(NtBluetooth)
 
@@ -2423,6 +2448,7 @@ add_library(NtQuick
     src/quick/qquickdelegates.cpp
     src/quick/qquickflickable.cpp
     src/quick/qquickflipable.cpp
+    src/quick/qquickheaderview.cpp
     src/quick/qquickgraphs.cpp
     src/quick/qquickgraphsview.cpp
     src/quick/qquickimage.cpp
@@ -2447,9 +2473,12 @@ add_library(NtQuick
     src/quick/qquickshapesmodule.cpp
     src/quick/qquickshortcut.cpp
     src/quick/qquickstate.cpp
+    src/quick/qquicktableview.cpp
+    src/quick/qquicktableviewdelegate.cpp
     src/quick/qquicktext.cpp
     src/quick/qquicktimeline.cpp
     src/quick/qquicktransform.cpp
+    src/quick/qquicktreeview.cpp
     src/quick/qquickeffects.cpp
     src/quick/qquickitemlayer.cpp
     src/quick/qquickparticlepainters.cpp
@@ -2462,6 +2491,7 @@ add_library(NtQuick
     src/quick/qquickwindowmodule.cpp
     src/quick/qsgnode.cpp
     src/quick/qsgrenderer.cpp
+    src/quick/qsgrhirenderer.cpp
 )
 add_library(Nt::Quick ALIAS NtQuick)
 add_library(Qt6::Quick ALIAS NtQuick)
@@ -5051,6 +5081,14 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_quick_tests COMMAND nt_quick_tests)
     nt_set_compile_options(nt_quick_tests)
 
+    # Nt Quick on the GPU: QRhi on OpenGL ES or OpenGL, with Mesa in CI; skipped where there is no OpenGL.
+    add_executable(nt_quick_rhi_tests tests/test_quick_rhi.cpp)
+    target_include_directories(nt_quick_rhi_tests PRIVATE src/quick src/qml src/gui)
+    target_link_libraries(nt_quick_rhi_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_rhi_tests COMMAND nt_quick_rhi_tests)
+    set_tests_properties(nt_quick_rhi_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_quick_rhi_tests)
+
     # Qt Quick Layouts.
     add_executable(nt_quick_layouts_tests tests/test_quick_layouts.cpp)
     target_link_libraries(nt_quick_layouts_tests PRIVATE Nt::Quick)
@@ -5069,6 +5107,11 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_types2_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_types2_tests COMMAND nt_quick_types2_tests)
     nt_set_compile_options(nt_quick_types2_tests)
+    # TableView, TreeView, the header views and the table and tree delegates.
+    add_executable(nt_quick_tableview_tests tests/test_quick_tableview.cpp)
+    target_link_libraries(nt_quick_tableview_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_tableview_tests COMMAND nt_quick_tableview_tests)
+    nt_set_compile_options(nt_quick_tableview_tests)
 
     # Qt Quick 3D: the renderer, the QtQuick3D types, picking and RuntimeLoader.
     if(TARGET NtQuick3D)
@@ -5349,6 +5392,29 @@ nt_set_compile_options(nt_glassstyle_tests)
         endif()
         add_test(NAME nt_zeroconf_tests COMMAND nt_zeroconf_tests)
         nt_set_compile_options(nt_zeroconf_tests)
+    endif()
+
+    # Nt Bluetooth: the value classes; classic sockets on socket pairs, SDP records and the profile that registers a
+    # service; and classic discovery, the local device and the Low Energy peripheral role against a stand-in for BlueZ
+    # on a private bus, which dbus-daemon runs (skipped without it). No test needs a Bluetooth radio.
+    if(TARGET NtBluetooth)
+        add_executable(nt_bluetooth_types_tests tests/test_bluetooth_types.cpp)
+        target_link_libraries(nt_bluetooth_types_tests PRIVATE Nt::Bluetooth Nt::Test)
+        add_test(NAME nt_bluetooth_types_tests COMMAND nt_bluetooth_types_tests)
+        nt_set_compile_options(nt_bluetooth_types_tests)
+    endif()
+    if(TARGET NtBluetooth AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT NT_ANDROID)
+        foreach(_nt_bt_name classic bluez)
+            add_executable(nt_bluetooth_${_nt_bt_name}_tests tests/test_bluetooth_${_nt_bt_name}.cpp)
+            target_include_directories(nt_bluetooth_${_nt_bt_name}_tests PRIVATE src/bluetooth src)
+            target_link_libraries(nt_bluetooth_${_nt_bt_name}_tests PRIVATE Nt::Bluetooth Nt::DBus Nt::Test)
+            if(NT_DBUS_DAEMON_EXECUTABLE)
+                target_compile_definitions(nt_bluetooth_${_nt_bt_name}_tests
+                    PRIVATE NT_DBUS_DAEMON="${NT_DBUS_DAEMON_EXECUTABLE}")
+            endif()
+            add_test(NAME nt_bluetooth_${_nt_bt_name}_tests COMMAND nt_bluetooth_${_nt_bt_name}_tests)
+            nt_set_compile_options(nt_bluetooth_${_nt_bt_name}_tests)
+        endforeach()
     endif()
 
     # Nt Cast: the bytes of messages and mDNS packets, and Discovery, Device and MediaController against a fake

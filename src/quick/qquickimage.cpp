@@ -312,6 +312,8 @@ QSGNode *QQuickImage::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
         }
         p->drawImage(target, image, source);
     });
+    // Every fill mode draws inside the item: Pad and the tiles clip to it.
+    node->setPaintBounds(bounds);
     return node;
 }
 

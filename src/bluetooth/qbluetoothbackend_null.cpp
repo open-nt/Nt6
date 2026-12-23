@@ -10,6 +10,10 @@ std::unique_ptr<CentralBackend> createCentralBackend(const QBluetoothDeviceInfo 
     return nullptr;
 }
 
+std::unique_ptr<PeripheralBackend> createPeripheralBackend(const QBluetoothAddress &, PeripheralBackend::Listener *) {
+    return nullptr;
+}
+
 QBluetoothDeviceDiscoveryAgent::DiscoveryMethods supportedDiscoveryMethods() {
     return QBluetoothDeviceDiscoveryAgent::NoMethod;
 }

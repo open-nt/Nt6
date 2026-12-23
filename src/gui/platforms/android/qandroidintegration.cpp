@@ -21,6 +21,7 @@
 #include <android/keycodes.h>
 
 #include <algorithm>
+#include <map>
 #include <utility>
 #include <atomic>
 #include <cmath>
@@ -106,6 +107,8 @@ QAndroidWindow::QAndroidWindow(QWindow *window, QAndroidScreen *screen)
 QAndroidWindow::~QAndroidWindow() {
     auto &s = stack();
     s.erase(std::remove(s.begin(), s.end(), this), s.end());
+    QAndroidBackingStore::forgetWindow(window());
+    QAndroidCompositor::instance().forget(window());
 }
 
 bool QAndroidWindow::isDialog() const {
@@ -308,19 +311,101 @@ void QAndroidBackingStore::resize(const QSize &size, const QRegion &staticConten
     m_image = image;
 }
 
-// Makes the frame in the buffer of the native window: the window that fills the screen, and on it the dialogs, each
-// with what is below it dimmed. Windows under the one that fills the screen paint into their own images only.
-void QAndroidBackingStore::flush(QWindow *window, const QRegion &region, const QPoint &offset) {
-    (void)region;
-    (void)offset;
+namespace {
+
+// What a window that is not drawn by a backing store last showed: the frame of an OpenGL window, as a texture for
+// QAndroidCompositor or, where that cannot show it, as an image read back from it.
+struct OpenGLFrame {
+    unsigned texture = 0;
+    QSize size;
+    QImage image;
+};
+
+std::map<const QWindow *, OpenGLFrame> &openGLFrames() {
+    static std::map<const QWindow *, OpenGLFrame> frames;
+    return frames;
+}
+
+} // namespace
+
+void QAndroidBackingStore::setOpenGLFrame(const QWindow *window, unsigned texture, const QSize &size,
+                                          const QImage &image) {
+    OpenGLFrame &f = openGLFrames()[window];
+    f.texture = texture;
+    f.size = size;
+    f.image = image;
+}
+
+void QAndroidBackingStore::forgetWindow(const QWindow *window) { openGLFrames().erase(window); }
+
+// The windows the frame is made of: the window that fills the screen and the dialogs over it, the topmost last, with
+// what the layout needs of each. Windows under the one that fills the screen paint into their own images only. Empty if
+// `window`, when given, is not one of them, and nothing needs to be shown again for it.
+QAndroidBackingStore::Frame QAndroidBackingStore::frame(const QAndroidScreen *screen, const QWindow *window) {
+    Frame f;
     const auto &windows = QAndroidWindow::stack();
     if (windows.empty())
-        return;
+        return f;
     std::size_t base = windows.size() - 1;
     while (base > 0 && windows[base]->isOverlay())
         --base;
-    if (std::none_of(windows.begin() + static_cast<std::ptrdiff_t>(base), windows.end(),
-                     [window](const QAndroidWindow *w) { return w->window() == window; }))
+    if (window && std::none_of(windows.begin() + static_cast<std::ptrdiff_t>(base), windows.end(),
+                               [window](const QAndroidWindow *w) { return w->window() == window; }))
+        return f;
+    const qreal ratio = screen->ratio();
+    f.slid = qRound(windows[base]->pan() * ratio); // in pixels
+    for (std::size_t i = base; i < windows.size(); ++i) {
+        const QAndroidWindow *w = windows[i];
+        FrameWindow fw;
+        fw.window = w;
+        if (const QAndroidBackingStore *store = storeOf(w->window())) {
+            fw.image = store->m_image;
+        } else if (const auto it = openGLFrames().find(w->window()); it != openGLFrames().end()) {
+            fw.texture = it->second.texture;
+            fw.image = it->second.image;
+            fw.textureSize = it->second.size;
+        }
+        QtAndroidPrivate::LayerWindow lw;
+        lw.image = fw.texture ? fw.textureSize : fw.image.size();
+        if (i > base) {
+            // The scrim of Material: black at 32 percent over what is below the dialog, or as much as a style says
+            // while it fades in or out (QMaterialStyle does).
+            const QVariant scrim = w->window()->property("_nt_scrimOpacity");
+            lw.scrim = scrim.isValid() ? scrim.toDouble() : 0.32;
+            const QPoint corner = w->geometry().topLeft() - screen->availableGeometry().topLeft();
+            lw.corner = QPoint(qRound(corner.x() * ratio), qRound(corner.y() * ratio));
+            // A style may ask for rounded corners, in dp (QMaterialStyle does for dialogs).
+            lw.radius = w->window()->property("_nt_cornerRadius").toDouble() * ratio;
+            const QString sheet = w->window()->property("_nt_sheet").toString();
+            lw.sheetBottom = sheet == QLatin1String("bottom");
+            lw.sheetDrawer = sheet == QLatin1String("drawer");
+        }
+        f.windows.push_back(fw);
+        f.layout.push_back(lw);
+    }
+    f.origin = screen->pixelOrigin();
+    // A dialog that reaches below the room, as a sheet that rests half open or collapsed, stops at the bar at the
+    // bottom; it may go behind the keyboard, which hides it.
+    f.floor = f.origin.y() + qRound(screen->unobstructedGeometry().height() * ratio);
+    return f;
+}
+
+// Makes the frame in the buffer of the native window: in software, or on the GPU once windows render with OpenGL (the
+// window then belongs to EGL, and cannot be locked for the CPU).
+void QAndroidBackingStore::flush(QWindow *window, const QRegion &region, const QPoint &offset) {
+    (void)region;
+    (void)offset;
+    QAndroidCompositor &compositor = QAndroidCompositor::instance();
+    if (compositor.active()) {
+        compositor.compose(m_screen);
+        return;
+    }
+    composeInSoftware(m_screen, window);
+}
+
+void QAndroidBackingStore::composeInSoftware(const QAndroidScreen *screen, const QWindow *window) {
+    const Frame f = frame(screen, window);
+    if (f.windows.empty())
         return;
     ANativeWindow *native = Glue::instance().window();
     if (!native)
@@ -340,20 +425,16 @@ void QAndroidBackingStore::flush(QWindow *window, const QRegion &region, const Q
     }
     auto *pixels = static_cast<std::uint32_t *>(buffer.bits);
     const auto line = [&](int y) { return pixels + static_cast<std::ptrdiff_t>(y) * buffer.stride; };
-    // The windows lie inside the system bars.
-    const QPoint origin = m_screen->pixelOrigin();
-    const QRect inside(origin, QSize(buffer.width - origin.x(), buffer.height - origin.y()));
-    const qreal ratio = m_screen->ratio();
-    // A dialog that reaches below the room, as a sheet that rests half open or collapsed, stops at the bar at the
-    // bottom; it may go behind the keyboard, which hides it.
-    const int floor = origin.y() + qRound(m_screen->unobstructedGeometry().height() * ratio);
+    const std::vector<QtAndroidPrivate::Layer> layers =
+        QtAndroidPrivate::layoutLayers(QSize(buffer.width, buffer.height), f.origin, f.floor, f.slid, f.layout);
     // Black where the window that fills the screen is not: under the system bars. Every time: the buffers take turns,
     // and one may still hold a frame that was painted before the sizes of the bars were known. The whole frame is made
     // each time: to keep what has not changed, the system would copy it from the frame before, which takes longer.
-    const QAndroidBackingStore *bottom = storeOf(windows[base]->window());
-    const int slid = qRound(windows[base]->pan() * ratio); // in pixels
-    const QRect under =
-        bottom && !bottom->m_image.isNull() ? QRect(origin, bottom->m_image.size() - QSize(0, slid)) : QRect();
+    const QtAndroidPrivate::Layer &bottom = layers.front();
+    const QRect under = !f.windows.front().image.isNull() && bottom.visible()
+                            ? QRect(bottom.at + QPoint(bottom.left, bottom.first),
+                                    QPoint(bottom.at.x() + bottom.right - 1, bottom.at.y() + bottom.last - 1))
+                            : QRect();
     for (int y = 0; y < buffer.height; ++y) {
         const bool beside = y >= under.top() && y <= under.bottom();
         const int before = beside ? std::clamp(under.left(), 0, buffer.width) : buffer.width;
@@ -361,67 +442,60 @@ void QAndroidBackingStore::flush(QWindow *window, const QRegion &region, const Q
         std::fill(line(y), line(y) + before, 0xff000000u);
         std::fill(line(y) + after, line(y) + buffer.width, 0xff000000u);
     }
-    for (std::size_t i = base; i < windows.size(); ++i) {
-        const QAndroidBackingStore *store = storeOf(windows[i]->window());
-        if (!store || store->m_image.isNull())
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+        const QImage &image = f.windows[i].image;
+        if (image.isNull())
             continue;
-        const QImage &image = store->m_image;
-        QPoint at = origin;
-        double radius = 0;
-        QString sheet;
-        if (i == base)
-            at.ry() -= slid;
-        if (i > base) {
-            // The scrim of Material: black at 32 percent over what is below the dialog, or as much as a style says
-            // while it fades in or out (QMaterialStyle does).
-            const QVariant scrim = windows[i]->window()->property("_nt_scrimOpacity");
-            const double opacity = scrim.isValid() ? std::clamp(scrim.toDouble(), 0.0, 1.0) : 0.32;
-            const auto weight = static_cast<std::uint32_t>(std::lround(opacity * 256));
-            for (int y = std::max(0, inside.top()); weight > 0 && y < buffer.height; ++y) {
-                std::uint32_t *row = line(y);
-                for (int x = std::max(0, inside.left()); x < buffer.width; ++x)
-                    row[x] = mixPixels(row[x], 0xff000000u, weight);
-            }
-            const QPoint corner = windows[i]->geometry().topLeft() - m_screen->availableGeometry().topLeft();
-            at += QPoint(qRound(corner.x() * ratio), qRound(corner.y() * ratio));
-            // A style may ask for rounded corners, in dp (QMaterialStyle does for dialogs).
-            radius = std::min(windows[i]->window()->property("_nt_cornerRadius").toDouble() * ratio,
-                              std::min(image.width(), image.height()) / 2.0);
-            sheet = windows[i]->window()->property("_nt_sheet").toString();
+        const QtAndroidPrivate::Layer &layer = layers[i];
+        const auto weight = static_cast<std::uint32_t>(std::lround(layer.scrim * 256));
+        for (int y = layer.scrimRect.top(); weight > 0 && y <= layer.scrimRect.bottom(); ++y) {
+            std::uint32_t *row = line(y);
+            for (int x = layer.scrimRect.left(); x <= layer.scrimRect.right(); ++x)
+                row[x] = mixPixels(row[x], 0xff000000u, weight);
         }
-        const int left = std::max(0, -at.x());
-        const int right = std::min(image.width(), buffer.width - at.x());
-        // What is slid up does not go over the bar at the top.
-        const int first = std::max({0, -at.y(), i == base ? origin.y() - at.y() : 0});
-        const int last =
-            std::min(image.height(), (i == base ? buffer.height : std::min(buffer.height, floor)) - at.y());
-        for (int y = first; y < last; ++y) {
+        const QPoint at = layer.at;
+        for (int y = layer.first; y < layer.last; ++y) {
             const auto *source = reinterpret_cast<const std::uint32_t *>(image.constScanLine(y));
             std::uint32_t *row = line(at.y() + y) + at.x();
-            // How far into a rounded corner this row and a column are.
-            // The corners of a sheet that touch its edge of the screen are square.
-            const bool squareBottom = sheet == QLatin1String("bottom");
-            const bool squareLeft = sheet == QLatin1String("drawer");
-            const double dy = radius - (squareBottom ? y + 0.5 : std::min(y + 0.5, image.height() - y - 0.5));
-            if (dy <= 0) {
-                // Not at a corner: the whole row is copied.
-                if (right > left)
-                    copyPixels(source + left, row + left, right - left);
+            // Not at a corner: the whole row is copied.
+            if (QtAndroidPrivate::cornerCoverage(layer.left, y, image.width(), image.height(), layer.radius,
+                                                 layer.squareBottom, layer.squareLeft) >= 1.0 &&
+                QtAndroidPrivate::cornerCoverage(layer.right - 1, y, image.width(), image.height(), layer.radius,
+                                                 layer.squareBottom, layer.squareLeft) >= 1.0) {
+                if (layer.right > layer.left)
+                    copyPixels(source + layer.left, row + layer.left, layer.right - layer.left);
                 continue;
             }
-            for (int x = left; x < right; ++x) {
-                const double fromRight = image.width() - x - 0.5;
-                const double dx = radius - (squareLeft ? fromRight : std::min(x + 0.5, fromRight));
-                if (dx <= 0) {
+            for (int x = layer.left; x < layer.right; ++x) {
+                const double covered = QtAndroidPrivate::cornerCoverage(x, y, image.width(), image.height(),
+                                                                        layer.radius, layer.squareBottom,
+                                                                        layer.squareLeft);
+                if (covered >= 1.0)
                     row[x] = screenPixel(source[x]);
-                    continue;
-                }
-                const double covered = std::clamp(radius - std::hypot(dx, dy) + 0.5, 0.0, 1.0);
-                row[x] = mixPixels(row[x], screenPixel(source[x]), static_cast<std::uint32_t>(covered * 256));
+                else
+                    row[x] = mixPixels(row[x], screenPixel(source[x]), static_cast<std::uint32_t>(covered * 256));
             }
         }
     }
     ANativeWindow_unlockAndPost(native);
+}
+
+void *QAndroidIntegration::openGLShareContext() const { return QAndroidCompositor::instance().context(); }
+
+bool QAndroidIntegration::presentOpenGLTexture(QWindow *window, unsigned texture, const QSize &size) {
+    QAndroidBackingStore::setOpenGLFrame(window, texture, size, QImage());
+    if (!texture)
+        return true;
+    return QAndroidCompositor::instance().compose(m_screen.get());
+}
+
+// The frame of an OpenGL window read back, where the compositor could not draw its texture (the native window was
+// locked for the CPU before): the frame is made in software, as for a backing store.
+void QAndroidIntegration::presentOpenGLFrame(QWindow *window, const QImage &frame) {
+    QAndroidBackingStore::setOpenGLFrame(window, 0, QSize(), frame);
+    QAndroidCompositor &compositor = QAndroidCompositor::instance();
+    if (!compositor.active() || !compositor.compose(m_screen.get()))
+        QAndroidBackingStore::composeInSoftware(m_screen.get(), window);
 }
 
 QAndroidIntegration *QAndroidIntegration::create() {
@@ -585,7 +659,8 @@ quint64 QAndroidIntegration::createVulkanSurface(QWindow *window, void *instance
 QEglNativePlatform QAndroidIntegration::eglPlatform() const {
     QEglNativePlatform native;
     native.platform = 0x3141; // EGL_PLATFORM_ANDROID_KHR
-    native.windowSurfaces = true;
+    // Windows render into framebuffer objects, whose textures QAndroidCompositor draws into the one native window.
+    native.windowSurfaces = false;
     return native;
 }
 
@@ -628,6 +703,7 @@ void QAndroidIntegration::processEvents() {
                     w->vulkanSurface = 0;
                 }
             }
+            QAndroidCompositor::instance().releaseSurface();
             m_surfaceLost = true;
             glue.windowReleased();
             break;
@@ -716,7 +792,7 @@ void QAndroidIntegration::touch(const Event &event) {
         points.append(QEventPoint(p.id, states[p.state & 3],
                                   global - QPointF(window->geometry().topLeft()) + QPointF(0, m_touchPan), global));
     }
-    QWindowSystemInterface::handleTouchEvent(window, points);
+    QWindowSystemInterface::handleTouchEvent(window, event.timeMs, points);
 }
 
 namespace {

@@ -21,6 +21,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <string>
+#include <utility>
 
 // main() may not be named in C++ code; this declares the symbol of the application under another name.
 extern "C" int ntAndroidApplicationMain(int argc, char *argv[]) __asm__("main");
@@ -461,6 +462,25 @@ void nativeInsetsChanged(JNIEnv *, jclass) {
     Glue::instance().post(e);
 }
 
+// Reads a motion event for touchFrames().
+struct MotionReader {
+    const AInputEvent *event;
+    int action() const { return AMotionEvent_getAction(event); }
+    std::size_t pointerCount() const { return AMotionEvent_getPointerCount(event); }
+    int pointerId(std::size_t i) const { return AMotionEvent_getPointerId(event, i); }
+    std::size_t historySize() const { return AMotionEvent_getHistorySize(event); }
+    bool current(std::size_t h) const { return h >= historySize(); }
+    float x(std::size_t i, std::size_t h) const {
+        return current(h) ? AMotionEvent_getX(event, i) : AMotionEvent_getHistoricalX(event, i, h);
+    }
+    float y(std::size_t i, std::size_t h) const {
+        return current(h) ? AMotionEvent_getY(event, i) : AMotionEvent_getHistoricalY(event, i, h);
+    }
+    std::int64_t timeNs(std::size_t h) const {
+        return current(h) ? AMotionEvent_getEventTime(event) : AMotionEvent_getHistoricalEventTime(event, h);
+    }
+};
+
 int inputCallback(int, int, void *data) {
     auto *queue = static_cast<AInputQueue *>(data);
     AInputEvent *event = nullptr;
@@ -470,30 +490,14 @@ int inputCallback(int, int, void *data) {
         bool handled = false;
         const int32_t type = AInputEvent_getType(event);
         if (type == AINPUT_EVENT_TYPE_MOTION) {
-            const int32_t action = AMotionEvent_getAction(event);
-            const int32_t masked = action & AMOTION_EVENT_ACTION_MASK;
-            const size_t index =
-                (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
-            Event e;
-            e.kind = Event::Touch;
-            e.action = masked;
-            const size_t count = AMotionEvent_getPointerCount(event);
-            for (size_t i = 0; i < count; ++i) {
-                Event::TouchPoint p;
-                p.id = AMotionEvent_getPointerId(event, i);
-                p.x = AMotionEvent_getX(event, i);
-                p.y = AMotionEvent_getY(event, i);
-                const bool changed = i == index;
-                if (masked == AMOTION_EVENT_ACTION_MOVE)
-                    p.state = 2;
-                else if (changed &&
-                         (masked == AMOTION_EVENT_ACTION_DOWN || masked == AMOTION_EVENT_ACTION_POINTER_DOWN))
-                    p.state = 1;
-                else if (changed && (masked == AMOTION_EVENT_ACTION_UP || masked == AMOTION_EVENT_ACTION_POINTER_UP))
-                    p.state = 3;
-                e.points.push_back(p);
+            for (QtAndroidPrivate::TouchFrame &frame : QtAndroidPrivate::touchFrames(MotionReader{event})) {
+                Event e;
+                e.kind = Event::Touch;
+                e.action = frame.action;
+                e.timeMs = frame.timeMs;
+                e.points = std::move(frame.points);
+                Glue::instance().post(e);
             }
-            Glue::instance().post(e);
             handled = true;
         } else if (type == AINPUT_EVENT_TYPE_KEY) {
             Event e;

@@ -1428,12 +1428,14 @@ add_library(NtGui
     src/gui/qwindowsysteminterface.cpp
 )
 if(NT_ANDROID)
-    # The platform of Android: an activity (NativeActivity, so no Java), software rendering into its window, touch
-    # as the mouse, and the keys. See doc/android.h.
+    # The platform of Android: an activity (NativeActivity, so no Java), its frame put together in software or, once
+    # a window renders with OpenGL, on the GPU (qandroidcompositor.cpp), touch as the mouse, and the keys. See
+    # doc/android.h.
     target_sources(NtGui PRIVATE
         src/gui/platforms/android/qandroidfiledialog.cpp
         src/gui/platforms/android/qandroidglue.cpp
-        src/gui/platforms/android/qandroidintegration.cpp)
+        src/gui/platforms/android/qandroidintegration.cpp
+        src/gui/platforms/android/qandroidcompositor.cpp)
     target_link_libraries(NtGui PRIVATE android log)
     # ANativeActivity_onCreate lives in a static library, which the linker would not otherwise pull in.
     target_link_options(NtGui INTERFACE "LINKER:--undefined=ANativeActivity_onCreate")
@@ -4994,6 +4996,7 @@ nt_set_compile_options(nt_glassstyle_tests)
 
     # Flickable, ListView, GridView and ListModel.
     add_executable(nt_quick_views_tests tests/test_quick_views.cpp)
+    target_include_directories(nt_quick_views_tests PRIVATE src/gui src/quick)
     target_link_libraries(nt_quick_views_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_views_tests COMMAND nt_quick_views_tests)
     nt_set_compile_options(nt_quick_views_tests)

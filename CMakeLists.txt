@@ -2374,6 +2374,7 @@ endif()
 # Nt Quick: QQuickItem, QQuickWindow and QQuickView, a scene graph drawn with OpenGL or in software, and the
 # QtQuick QML module (Item, Rectangle, Text, Image, MouseArea, positioners, states and animations).
 add_library(NtQuick
+    src/quick/qqmldelegatechooser.cpp
     src/quick/qqmlmodels.cpp
     src/quick/qquickanchors.cpp
     src/quick/qquickanimation.cpp

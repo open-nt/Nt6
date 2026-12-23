@@ -342,9 +342,10 @@ static void testDocumentsAndModules() {
     CHECK(app.rootObjects().size() == 1 && created == app.rootObjects().first());
 }
 
-// A collection while a component is being made (here from a binding of a component in a file of its own, which is
-// completed first) must not free what the creator still holds: the scope of an object's declaration, which its
-// handlers look names up in, and the handlers of Connections objects.
+// A collection while a component is being made must not free what the creator still holds: the scope of an
+// object's declaration, which its handlers look names up in until they are installed, and the handlers of
+// Connections objects. Here the collection follows a handler that a component in a file of its own installed
+// when it was completed, called when the value set where it is declared reaches it.
 static void testCollectionDuringCreation() {
     QTemporaryDir dir;
     CHECK(dir.isValid());
@@ -353,11 +354,13 @@ static void testCollectionDuringCreation() {
         CHECK(f.open(QIODevice::WriteOnly));
         f.write(text);
     };
-    // Enough garbage for the engine to collect when the binding returns.
+    // Enough garbage for the engine to collect when the handler returns.
     write("Button.qml", R"QML(
         import QtQml
         QtObject {
-            property int heavy: { var a = []; for (var i = 0; i < 30000; i++) a.push({ n: i }); return a.length }
+            property int level: 0
+            property int made: 0
+            onLevelChanged: { var a = []; for (var i = 0; i < 30000; i++) a.push({ n: i }); made = a.length }
         }
     )QML");
     write("main.qml", R"QML(
@@ -367,7 +370,7 @@ static void testCollectionDuringCreation() {
             property int handled: 0
             property int connected: 0
             property QtObject sibling: QtObject { id: sibling; property int value: 41 }
-            property Button button: Button { onObjectNameChanged: root.handled = sibling.value + 1 }
+            property Button button: Button { level: 1; onObjectNameChanged: root.handled = sibling.value + 1 }
             property QtObject source: QtObject { id: source }
             property Connections connections: Connections {
                 target: source
@@ -386,7 +389,7 @@ static void testCollectionDuringCreation() {
         return;
     QObject *button = prop(root.get(), "button").value<QObject *>();
     QObject *source = prop(root.get(), "source").value<QObject *>();
-    CHECK(button && prop(button, "heavy").toInt() == 30000);
+    CHECK(button && prop(button, "made").toInt() == 30000);
     CHECK(source);
     if (!button || !source)
         return;

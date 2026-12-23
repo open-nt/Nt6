@@ -715,6 +715,7 @@ QObject *Creator::instantiate(const QmlObjectNode *node, QQmlContext *context, Q
     attachedEnv->object = rt->heap.make<AttachedScope>(m_imports, o);
     Env *scope = rt->heap.make<Env>(attachedEnv);
     scope->object = rt->wrapQObject(o).asObject();
+    keep.push_back(scope);
     ObjectData *d = m_data->data(o, true);
     if (!d->context)
         d->context = context;

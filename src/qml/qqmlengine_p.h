@@ -307,8 +307,11 @@ public:
     void complete();
 
     QList<QQmlError> errors;
-    // Values the creator holds until it completes; the engine marks them as roots.
-    std::vector<Object *> keep;
+    // Cells the creator holds until it completes, which the engine marks as roots: the closures of bindings, and
+    // the scope of each object it makes. An object made from a document of its own keeps the scope that document
+    // gave it, so the scope of its declaration (where its handlers look names up) is held only here until the
+    // handlers are installed.
+    std::vector<QtJSPrivate::Cell *> keep;
 
 private:
     struct TypeRef {

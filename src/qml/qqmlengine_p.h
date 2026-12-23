@@ -338,6 +338,9 @@ private:
     // True if the property `name` of `object` holds a Component: an object declared for it is then wrapped in
     // one, as the delegate of a Repeater is.
     bool takesComponent(QObject *object, const QString &name) const;
+    // True if `node` makes a component by itself: a Component, or a type derived from QQmlComponent such as
+    // DelegateChooser. Such an object is given to a property that holds a Component as it is, not wrapped.
+    bool makesComponent(const QmlObjectNode *node);
     // Makes `node` the body of a new component made in `context`.
     QQmlComponent *implicitComponent(const QmlObjectNode *node, QQmlContext *context);
     bool applyAttached(QObject *object, const QtJSPrivate::QmlBinding *b, QQmlContext *context, Env *scope,

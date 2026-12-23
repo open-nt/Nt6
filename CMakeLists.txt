@@ -1038,6 +1038,50 @@ target_link_libraries(NtZeroConf PUBLIC NtNetwork PRIVATE NtDBus)
 nt_set_compile_options(NtZeroConf)
 endif()
 
+# Nt Bluetooth (the API of Qt Bluetooth): finds devices, talks to them over RFCOMM and L2CAP, finds their services, and
+# is a Bluetooth Low Energy central or peripheral. On Linux the BlueZ daemon does the work, over Nt D-Bus, and the
+# sockets are the kernel's own (AF_BLUETOOTH), so it needs neither libbluetooth nor its headers; it is built for Linux
+# only for now.
+if(NOT NT_ZEPHYR AND NOT NT_ANDROID AND NOT WIN32 AND NOT NT_WASM AND NOT NT_MACOS)
+add_library(NtBluetooth
+    src/bluetooth/qbluetooth.cpp
+    src/bluetooth/qbluetoothaddress.cpp
+    src/bluetooth/qbluetoothuuid.cpp
+    src/bluetooth/qbluetoothdeviceinfo.cpp
+    src/bluetooth/qbluetoothhostinfo.cpp
+    src/bluetooth/qbluetoothserviceinfo.cpp
+    src/bluetooth/qbluetoothserviceinfo_bluez.cpp
+    src/bluetooth/qbluez.cpp
+    src/bluetooth/qbluetoothdevicediscoveryagent.cpp
+    src/bluetooth/qbluetoothlocaldevice.cpp
+    src/bluetooth/qbluetoothservicediscoveryagent.cpp
+    src/bluetooth/qbluetoothsdp.cpp
+    src/bluetooth/qbluetoothsocket.cpp
+    src/bluetooth/qbluetoothserver.cpp
+    src/bluetooth/qlowenergyadvertisingdata.cpp
+    src/bluetooth/qlowenergyadvertisingparameters.cpp
+    src/bluetooth/qlowenergyconnectionparameters.cpp
+    src/bluetooth/qlowenergydescriptordata.cpp
+    src/bluetooth/qlowenergycharacteristicdata.cpp
+    src/bluetooth/qlowenergyservicedata.cpp
+    src/bluetooth/qlowenergydescriptor.cpp
+    src/bluetooth/qlowenergycharacteristic.cpp
+    src/bluetooth/qlowenergyservice.cpp
+    src/bluetooth/qlowenergycontroller.cpp
+    src/bluetooth/qlowenergygattserver.cpp)
+add_library(Nt::Bluetooth ALIAS NtBluetooth)
+target_include_directories(NtBluetooth
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtBluetooth>
+        $<INSTALL_INTERFACE:include/nt6/QtBluetooth>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtBluetooth PUBLIC NtNetwork PRIVATE NtDBus)
+nt_set_compile_options(NtBluetooth)
+endif()
+
 # Nt Cast (Nt only): finds Cast devices on the network and plays media on them, on Nt Network. Cast devices take
 # only TLS connections, so it is built only when Nt Network has TLS (NT_HAVE_TLS). Not on Zephyr.
 if(NOT NT_ZEPHYR AND NT_HAVE_TLS)
@@ -3104,6 +3148,9 @@ endif()
 if(TARGET NtZeroConf)
 nt_moc_library(NtZeroConf include/QtZeroConf src/zeroconf)
 endif()
+if(TARGET NtBluetooth)
+nt_moc_library(NtBluetooth include/QtBluetooth src/bluetooth)
+endif()
 if(TARGET NtInstaller)
 set(NT_MOC_HEADER_GLOB "*.h")
 nt_moc_library(NtInstaller include/QtInstaller)
@@ -5092,6 +5139,27 @@ nt_set_compile_options(nt_glassstyle_tests)
         endif()
         add_test(NAME nt_zeroconf_tests COMMAND nt_zeroconf_tests)
         nt_set_compile_options(nt_zeroconf_tests)
+    endif()
+
+    # Nt Bluetooth: the value classes; classic sockets on socket pairs, SDP records and the profile that registers a
+    # service; and discovery, the local device and Low Energy against a stand-in for BlueZ on a private bus, which
+    # dbus-daemon runs (skipped without it). No test needs a Bluetooth radio.
+    if(TARGET NtBluetooth)
+        add_executable(nt_bluetooth_types_tests tests/test_bluetooth_types.cpp)
+        target_link_libraries(nt_bluetooth_types_tests PRIVATE Nt::Bluetooth Nt::Test)
+        add_test(NAME nt_bluetooth_types_tests COMMAND nt_bluetooth_types_tests)
+        nt_set_compile_options(nt_bluetooth_types_tests)
+        foreach(_nt_bt_name classic bluez)
+            add_executable(nt_bluetooth_${_nt_bt_name}_tests tests/test_bluetooth_${_nt_bt_name}.cpp)
+            target_include_directories(nt_bluetooth_${_nt_bt_name}_tests PRIVATE src/bluetooth src)
+            target_link_libraries(nt_bluetooth_${_nt_bt_name}_tests PRIVATE Nt::Bluetooth Nt::DBus Nt::Test)
+            if(NT_DBUS_DAEMON_EXECUTABLE)
+                target_compile_definitions(nt_bluetooth_${_nt_bt_name}_tests
+                    PRIVATE NT_DBUS_DAEMON="${NT_DBUS_DAEMON_EXECUTABLE}")
+            endif()
+            add_test(NAME nt_bluetooth_${_nt_bt_name}_tests COMMAND nt_bluetooth_${_nt_bt_name}_tests)
+            nt_set_compile_options(nt_bluetooth_${_nt_bt_name}_tests)
+        endforeach()
     endif()
 
     # Nt Cast: the bytes of messages and mDNS packets, and Discovery, Device and MediaController against a fake

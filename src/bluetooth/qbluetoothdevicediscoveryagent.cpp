@@ -55,7 +55,7 @@ public:
     \class QBluetoothDeviceDiscoveryAgent
     \inmodule NtBluetooth
     \since 6.5
-    \brief The QBluetoothDeviceDiscoveryAgent class finds Bluetooth Low Energy devices nearby.
+    \brief The QBluetoothDeviceDiscoveryAgent class finds Bluetooth devices nearby.
 
     start() scans for lowEnergyDiscoveryTimeout() milliseconds; each device found is reported by deviceDiscovered()
     once, and again by deviceUpdated() when its signal strength changes. finished() follows the scan:
@@ -73,9 +73,10 @@ public:
     application asks for QBluetoothPermission first.
 
     \differences
-    Only Low Energy devices are found (LowEnergyMethod); ClassicMethod fails with UnsupportedDiscoveryMethod.
-    On Linux it uses BlueZ over D-Bus, on Android the system's Low Energy scanner. The adapter address given to
-    the constructor is ignored: the first adapter that is on is used.
+    On Linux it uses BlueZ over D-Bus and finds Low Energy and Bluetooth Classic devices; a scan with
+    ClassicMethod also lasts lowEnergyDiscoveryTimeout(). On Android it uses the system's Low Energy scanner, and
+    ClassicMethod fails with UnsupportedDiscoveryMethod. The adapter address given to the constructor is ignored:
+    the first adapter that is on is used.
     \enddifferences
 */
 
@@ -97,7 +98,7 @@ public:
     \enum QBluetoothDeviceDiscoveryAgent::DiscoveryMethod
     What to look for.
     \value NoMethod Nothing.
-    \value ClassicMethod Bluetooth Classic devices (not supported).
+    \value ClassicMethod Bluetooth Classic devices (Linux only).
     \value LowEnergyMethod Bluetooth Low Energy devices.
 */
 
@@ -159,19 +160,21 @@ void QBluetoothDeviceDiscoveryAgent::setLowEnergyDiscoveryTimeout(int msTimeout)
 int QBluetoothDeviceDiscoveryAgent::lowEnergyDiscoveryTimeout() const { return d->timeout; }
 
 /*!
-    Returns the methods this platform supports: LowEnergyMethod on Linux and Android, else NoMethod.
+    Returns the methods this platform supports: LowEnergyMethod and ClassicMethod on Linux, LowEnergyMethod on
+    Android, else NoMethod.
 */
 QBluetoothDeviceDiscoveryAgent::DiscoveryMethods QBluetoothDeviceDiscoveryAgent::supportedDiscoveryMethods() {
     return QtBluetoothPrivate::supportedDiscoveryMethods();
 }
 
 /*!
-    Starts scanning for Low Energy devices.
+    Starts scanning with every method this platform supports.
 */
 void QBluetoothDeviceDiscoveryAgent::start() { start(supportedDiscoveryMethods()); }
 
 /*!
-    Starts scanning with \a method. Only LowEnergyMethod is supported.
+    Starts scanning with \a method; a method that supportedDiscoveryMethods() does not list fails with
+    UnsupportedDiscoveryMethod.
 */
 void QBluetoothDeviceDiscoveryAgent::start(DiscoveryMethods method) {
     if (d->active)
@@ -180,8 +183,9 @@ void QBluetoothDeviceDiscoveryAgent::start(DiscoveryMethods method) {
     d->errorString.clear();
     d->devices.clear();
     d->index.clear();
-    if (!(method & LowEnergyMethod) || (method & ClassicMethod)) {
-        d->scanFailed(UnsupportedDiscoveryMethod, tr("Only Bluetooth Low Energy devices can be found."));
+    const DiscoveryMethods supported = supportedDiscoveryMethods();
+    if (supported && (method == NoMethod || (method & ~supported))) {
+        d->scanFailed(UnsupportedDiscoveryMethod, tr("This platform cannot find devices that way."));
         return;
     }
     d->backend = QtBluetoothPrivate::createScanBackend(d.get());
@@ -190,7 +194,7 @@ void QBluetoothDeviceDiscoveryAgent::start(DiscoveryMethods method) {
         return;
     }
     d->active = true;
-    d->backend->start(d->timeout);
+    d->backend->start(d->timeout, method);
 }
 
 /*!

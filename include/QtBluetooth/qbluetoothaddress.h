@@ -5,10 +5,12 @@
 #include <QtCore/qmetatype.h>
 #include <QtCore/qstring.h>
 
+class QDebug;
+
 class QBluetoothAddress {
 public:
     constexpr QBluetoothAddress() noexcept = default;
-    constexpr explicit QBluetoothAddress(quint64 address) noexcept : m_address(address & 0xFFFFFFFFFFFFULL) {}
+    constexpr explicit QBluetoothAddress(quint64 address) noexcept : m_address(address & 0xffffffffffffULL) {}
     explicit QBluetoothAddress(const QString &address);
 
     bool isNull() const noexcept { return m_address == 0; }
@@ -19,16 +21,18 @@ public:
     friend bool operator==(const QBluetoothAddress &a, const QBluetoothAddress &b) noexcept {
         return a.m_address == b.m_address;
     }
-    friend bool operator!=(const QBluetoothAddress &a, const QBluetoothAddress &b) noexcept { return !(a == b); }
+    friend bool operator!=(const QBluetoothAddress &a, const QBluetoothAddress &b) noexcept {
+        return a.m_address != b.m_address;
+    }
     friend bool operator<(const QBluetoothAddress &a, const QBluetoothAddress &b) noexcept {
         return a.m_address < b.m_address;
     }
-    friend size_t qHash(const QBluetoothAddress &address, size_t seed = 0) noexcept {
-        return qHash(address.m_address, seed);
-    }
+    friend size_t qHash(const QBluetoothAddress &key, size_t seed = 0) noexcept { return qHash(key.m_address, seed); }
 
 private:
     quint64 m_address = 0;
 };
+
+QDebug operator<<(QDebug debug, const QBluetoothAddress &address);
 
 Q_DECLARE_METATYPE(QBluetoothAddress)

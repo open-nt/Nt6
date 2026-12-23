@@ -1,79 +1,130 @@
 // MIT License - see LICENSE
-#include "qbluetoothaddress.h"
+#include <QtBluetooth/qbluetoothaddress.h>
 
-#include <QtCore/qstringlist.h>
+#include <QtCore/qdebug.h>
 
 /*!
     \class QBluetoothAddress
     \inmodule NtBluetooth
-    \since 6.5
-    \brief The QBluetoothAddress class holds a Bluetooth device address.
+    \brief The QBluetoothAddress class holds the 48-bit address of a Bluetooth device.
+    \since Nt 6.5
 
-    A Bluetooth address is 48 bits, written as six hexadecimal bytes separated by colons, most significant first:
+    An address is written as six bytes in hexadecimal, the most significant first, separated by colons, such as
+    \c{"00:11:22:AA:BB:CC"}. toUInt64() gives it as a number, with the most significant byte of the address in bits 40
+    to 47. The address \c{00:00:00:00:00:00} is the null address, which also stands for "no address" or "any local
+    adapter".
 
-    \code
-    QBluetoothAddress address(QStringLiteral("00:00:00:00:00:01"));
-    address.toUInt64(); // 1
-    \endcode
+    Addresses can be compared, ordered and used as keys of a QHash.
 
     \differences
-    Nt Bluetooth is a subset of Qt Bluetooth for Bluetooth Low Energy (see \l{Using Nt Bluetooth}).
+    None known.
     \enddifferences
+
+    \sa QBluetoothDeviceInfo, QBluetoothLocalDevice
 */
 
 /*!
-    \fn QBluetoothAddress::QBluetoothAddress()
+    \fn constexpr QBluetoothAddress::QBluetoothAddress() noexcept
+
     Constructs a null address.
+
+    \sa isNull()
 */
 
 /*!
-    \fn QBluetoothAddress::QBluetoothAddress(quint64 address)
-    Constructs an address from the low 48 bits of \a address.
+    \fn constexpr QBluetoothAddress::QBluetoothAddress(quint64 address) noexcept
+
+    Constructs an address from the number \a address, whose bits 0 to 47 hold the six bytes of the address, the most
+    significant byte in bits 40 to 47. Higher bits are ignored.
+
+    \sa toUInt64()
 */
 
+namespace {
+
+int hexValue(QChar c) {
+    const char16_t u = c.unicode();
+    if (u >= u'0' && u <= u'9')
+        return int(u - u'0');
+    if (u >= u'a' && u <= u'f')
+        return int(u - u'a') + 10;
+    if (u >= u'A' && u <= u'F')
+        return int(u - u'A') + 10;
+    return -1;
+}
+
+} // namespace
+
 /*!
-    Constructs an address from its text, \a address, as six hexadecimal bytes separated by colons (\c{XX:XX:XX:XX:XX:XX}).
-    Text that is not an address gives a null address.
+    Constructs an address from the text \a address: six bytes of two hexadecimal digits each, in upper or lower case,
+    separated by colons, such as \c{"00:11:22:aa:bb:cc"}. Text in another form gives the null address.
+
+    \sa toString()
 */
 QBluetoothAddress::QBluetoothAddress(const QString &address) {
-    const QStringList bytes = address.split(QLatin1Char(':'));
-    if (bytes.size() != 6)
+    if (address.size() != 17)
         return;
     quint64 value = 0;
-    for (const QString &byte : bytes) {
-        bool ok = false;
-        const uint b = byte.toUInt(&ok, 16);
-        if (!ok || byte.size() != 2 || b > 0xFF)
+    for (qsizetype i = 0; i < 17; ++i) {
+        const QChar c = address.at(i);
+        if (i % 3 == 2) {
+            if (c != QLatin1Char(':'))
+                return;
+            continue;
+        }
+        const int digit = hexValue(c);
+        if (digit < 0)
             return;
-        value = (value << 8) | b;
+        value = (value << 4) | quint64(digit);
     }
     m_address = value;
 }
 
 /*!
-    \fn bool QBluetoothAddress::isNull() const
-    Returns \c true if the address is all zeros.
+    \fn bool QBluetoothAddress::isNull() const noexcept
+
+    Returns \c true if this is the null address, \c{00:00:00:00:00:00}; otherwise returns \c false.
 */
 
 /*!
-    \fn void QBluetoothAddress::clear()
-    Sets the address to all zeros.
+    \fn void QBluetoothAddress::clear() noexcept
+
+    Makes this the null address.
 */
 
 /*!
-    \fn quint64 QBluetoothAddress::toUInt64() const
-    Returns the address as a number.
+    \fn quint64 QBluetoothAddress::toUInt64() const noexcept
+
+    Returns the address as a number, the most significant byte in bits 40 to 47.
+
+    \sa toString()
 */
 
 /*!
-    Returns the address as six hexadecimal bytes in capitals, separated by colons.
+    Returns the address as text: six bytes of two upper-case hexadecimal digits each, separated by colons, such as
+    \c{"00:11:22:AA:BB:CC"}.
+
+    \sa toUInt64()
 */
 QString QBluetoothAddress::toString() const {
+    static const char digits[] = "0123456789ABCDEF";
     QString text;
-    for (int shift = 40; shift >= 0; shift -= 8) {
-        if (!text.isEmpty())
-            text += QLatin1Char(':');
-        text += QStringLiteral("%1").arg(uint((m_address >> shift) & 0xFF), 2, 16, QLatin1Char('0')).toUpper();
+    text.reserve(17);
+    for (int i = 5; i >= 0; --i) {
+        const auto byte = static_cast<unsigned>((m_address >> (8 * i)) & 0xff);
+        text.append(QLatin1Char(digits[byte >> 4]));
+        text.append(QLatin1Char(digits[byte & 0xf]));
+        if (i > 0)
+            text.append(QLatin1Char(':'));
     }
     return text;
+}
+
+/*
+    Writes the address to the debug stream, as toString() gives it.
+*/
+QDebug operator<<(QDebug debug, const QBluetoothAddress &address) {
+    QDebugStateSaver saver(debug);
+    debug.noquote() << address.toString();
+    return debug;
 }

@@ -809,6 +809,38 @@ target_include_directories(NtDBus
 target_link_libraries(NtDBus PUBLIC NtCore)
 nt_set_compile_options(NtDBus)
 
+# Bluetooth Low Energy: BlueZ over Nt D-Bus on Linux, android.bluetooth through NtActivity on Android, nothing
+# elsewhere (the classes report that the platform is not supported).
+add_library(NtBluetooth
+    src/bluetooth/qbluetoothaddress.cpp
+    src/bluetooth/qbluetoothdevicediscoveryagent.cpp
+    src/bluetooth/qbluetoothdeviceinfo.cpp
+    src/bluetooth/qbluetoothuuid.cpp
+    src/bluetooth/qlowenergycharacteristic.cpp
+    src/bluetooth/qlowenergycontroller.cpp
+    src/bluetooth/qlowenergyservice.cpp
+)
+add_library(Nt::Bluetooth ALIAS NtBluetooth)
+add_library(Qt6::Bluetooth ALIAS NtBluetooth)
+target_include_directories(NtBluetooth
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtBluetooth>
+        $<INSTALL_INTERFACE:include/nt6/QtBluetooth>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/bluetooth
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtBluetooth PUBLIC NtCore)
+if(NT_ANDROID)
+    target_sources(NtBluetooth PRIVATE src/bluetooth/qbluetoothbackend_android.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(NtBluetooth PRIVATE src/bluetooth/qbluetoothbackend_bluez.cpp)
+    target_link_libraries(NtBluetooth PRIVATE NtDBus)
+else()
+    target_sources(NtBluetooth PRIVATE src/bluetooth/qbluetoothbackend_null.cpp)
+endif()
+nt_set_compile_options(NtBluetooth)
+
 endif() # NOT NT_ZEPHYR
 
 # WebSockets and the HTTP server need nothing but Nt Network, so Zephyr builds them when CONFIG_NT_HTTPSERVER asks.
@@ -2742,10 +2774,12 @@ if(TARGET NtSensors AND TARGET NtQml)
 endif()
 
 # Nt TextToSpeech: Qt TextToSpeech, with the engine of Android (android.speech.tts), and on Linux speech-dispatcher
-# (spoken to over its socket, no libspeechd) and Piper (run as a process).
+# (spoken to over its socket, no libspeechd) and Piper (run as a process). QSpeechToText (Nt's own) hears speech
+# with Android's recognizer, and on Linux with whisper.cpp when whisper.h is found (NT_STT_WHISPER).
 add_library(NtTextToSpeech
     src/texttospeech/qtexttospeech.cpp
     src/texttospeech/qvoice.cpp
+    src/texttospeech/qspeechtotext.cpp
 )
 add_library(Nt::TextToSpeech ALIAS NtTextToSpeech)
 target_include_directories(NtTextToSpeech
@@ -2757,7 +2791,8 @@ target_include_directories(NtTextToSpeech
 )
 target_link_libraries(NtTextToSpeech PUBLIC NtCore)
 if(NT_ANDROID)
-    target_sources(NtTextToSpeech PRIVATE src/texttospeech/qtexttospeech_android.cpp)
+    target_sources(NtTextToSpeech PRIVATE src/texttospeech/qtexttospeech_android.cpp
+        src/texttospeech/qspeechtotext_android.cpp)
 elseif(UNIX AND NOT APPLE)
     target_sources(NtTextToSpeech PRIVATE src/texttospeech/qtexttospeech_speechd.cpp
         src/texttospeech/qtexttospeech_piper.cpp src/texttospeech/qtexttospeech_flite.cpp
@@ -2765,6 +2800,20 @@ elseif(UNIX AND NOT APPLE)
     # Flite is loaded with dlopen when the engine is made; nothing of it is needed to build.
     target_compile_definitions(NtTextToSpeech PRIVATE NT_TTS_SPEECHD NT_TTS_PIPER NT_TTS_FLITE)
     target_link_libraries(NtTextToSpeech PRIVATE NtNetwork ${CMAKE_DL_LIBS})
+    # whisper.cpp is loaded with dlopen too; only its header (MIT, from the system) is needed, for the types.
+    option(NT_STT_WHISPER "Build the whisper engine of QSpeechToText when whisper.h is found" ON)
+    if(NT_STT_WHISPER)
+        find_path(NT_WHISPER_INCLUDE_DIR whisper.h)
+        if(NT_WHISPER_INCLUDE_DIR)
+            set(_nt_whisper_source src/texttospeech/qspeechtotext_whisper.cpp)
+            target_sources(NtTextToSpeech PRIVATE ${_nt_whisper_source})
+            # A system include for this file only: the rest of the library never sees that folder.
+            set_property(SOURCE ${_nt_whisper_source} APPEND PROPERTY COMPILE_OPTIONS
+                "-isystem" "${NT_WHISPER_INCLUDE_DIR}")
+            target_compile_definitions(NtTextToSpeech PRIVATE NT_STT_WHISPER)
+            message(STATUS "Nt TextToSpeech: the whisper engine of QSpeechToText, with ${NT_WHISPER_INCLUDE_DIR}/whisper.h")
+        endif()
+    endif()
 endif()
 nt_set_compile_options(NtTextToSpeech)
 
@@ -3209,6 +3258,7 @@ endif()
 if(NOT NT_ZEPHYR)
 nt_moc_library(NtSql include/QtSql)
 nt_moc_library(NtDBus include/QtDBus)
+nt_moc_library(NtBluetooth include/QtBluetooth src/bluetooth)
 endif() # NOT NT_ZEPHYR
 if(NOT NT_ZEPHYR OR CONFIG_NT_SENSORS)
 nt_moc_library(NtSensors include/QtSensors)
@@ -4316,6 +4366,17 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_dbus_tests COMMAND nt_dbus_tests)
     nt_set_compile_options(nt_dbus_tests)
 
+    # Nt Bluetooth against a fake BlueZ on a private bus (skipped without dbus-daemon).
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT NT_ANDROID)
+        add_executable(nt_bluetooth_tests tests/test_bluetooth.cpp)
+        target_link_libraries(nt_bluetooth_tests PRIVATE Nt::Bluetooth Nt::DBus Nt::Test)
+        if(NT_DBUS_DAEMON_EXECUTABLE)
+            target_compile_definitions(nt_bluetooth_tests PRIVATE NT_DBUS_DAEMON="${NT_DBUS_DAEMON_EXECUTABLE}")
+        endif()
+        add_test(NAME nt_bluetooth_tests COMMAND nt_bluetooth_tests)
+        nt_set_compile_options(nt_bluetooth_tests)
+    endif()
+
     # Nt Wayland Compositor against libwayland-client, with the xdg-shell client code that wayland-scanner
     # generates from wayland-protocols. Skipped when any of the three is missing.
     if(NT_HAVE_WAYLAND)
@@ -5352,6 +5413,12 @@ nt_set_compile_options(nt_glassstyle_tests)
         target_link_libraries(nt_texttospeech_tests PRIVATE Nt::TextToSpeech Nt::Network)
         add_test(NAME nt_texttospeech_tests COMMAND nt_texttospeech_tests)
         nt_set_compile_options(nt_texttospeech_tests)
+        # QSpeechToText: the states and errors, and the whisper engine on a sentence spoken by espeak-ng or Piper
+        # (skipped when whisper.cpp, a model or a voice is missing).
+        add_executable(nt_speechtotext_tests tests/test_speechtotext.cpp)
+        target_link_libraries(nt_speechtotext_tests PRIVATE Nt::TextToSpeech Nt::Test)
+        add_test(NAME nt_speechtotext_tests COMMAND nt_speechtotext_tests)
+        nt_set_compile_options(nt_speechtotext_tests)
     endif()
 
     # Nt Twin: geodesy checked against reference values from PROJ and by round trips.

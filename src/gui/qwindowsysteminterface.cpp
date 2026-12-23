@@ -57,6 +57,7 @@ struct TouchSequence {
     bool mouseUsed = false;
     QPointF lastLocal;
     QPointF lastGlobal;
+    quint64 lastTimestamp = 0; // of the last event of the sequence, for the release that a cancel sends
 };
 
 TouchSequence g_touch;
@@ -81,6 +82,7 @@ void QWindowSystemInterface::handleTouchEvent(QWindow *window, quint64 timestamp
         s = TouchSequence();
         s.window = window;
     }
+    s.lastTimestamp = timestamp;
     QList<QEventPoint> list;
     for (const QEventPoint &source : points) {
         QEventPoint p = source;
@@ -138,10 +140,13 @@ void QWindowSystemInterface::handleTouchCancel(QWindow *window) {
         return;
     if (s.accepted) {
         QTouchEvent event(QEvent::TouchCancel, Qt::NoModifier, QList<QEventPoint>());
+        event.setTimestamp(s.lastTimestamp);
         QCoreApplication::sendEvent(window, &event);
     } else if (s.mouseFinger >= 0) {
-        handleMouseEvent(window, s.lastLocal, s.lastGlobal, Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease,
-                         Qt::NoModifier);
+        // At the time of the last event, so that a receiver that measures by the events' times (Flickable) does not
+        // compare them with its own clock.
+        handleMouseEvent(window, s.lastTimestamp, s.lastLocal, s.lastGlobal, Qt::NoButton, Qt::LeftButton,
+                         QEvent::MouseButtonRelease, Qt::NoModifier);
         handleLeaveEvent(window);
     }
     s = TouchSequence();

@@ -204,6 +204,13 @@ void testTouchTimestamps() {
     CHECK((window.touchTimes == QList<quint64>{2000}));
     CHECK((window.mouseTimes == QList<quint64>{2000, 2008, 2016}));
 
+    // A cancelled sequence releases the mouse at the time of its last event.
+    window.mouseTimes.clear();
+    QWindowSystemInterface::handleTouchEvent(&window, 3000, {point(3, QEventPoint::Pressed, QPointF(5, 5))});
+    QWindowSystemInterface::handleTouchEvent(&window, 3008, {point(3, QEventPoint::Updated, QPointF(5, 9))});
+    QWindowSystemInterface::handleTouchCancel(&window);
+    CHECK((window.mouseTimes == QList<quint64>{3000, 3008, 3008}));
+
     // Without a time the events carry none, and their receivers use their own clocks.
     window.mouseTimes.clear();
     QWindowSystemInterface::handleTouchEvent(&window, {point(2, QEventPoint::Pressed, QPointF(5, 5))});

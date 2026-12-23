@@ -33,6 +33,10 @@ public:
     static void handleLeaveEvent(QWindow *window);
     static void handleMouseEvent(QWindow *window, const QPointF &local, const QPointF &global, Qt::MouseButtons buttons,
                                  Qt::MouseButton button, QEvent::Type type, Qt::KeyboardModifiers modifiers);
+    // The same, with when it happened in milliseconds (QInputEvent::timestamp()); 0 when the platform does not say.
+    static void handleMouseEvent(QWindow *window, quint64 timestamp, const QPointF &local, const QPointF &global,
+                                 Qt::MouseButtons buttons, Qt::MouseButton button, QEvent::Type type,
+                                 Qt::KeyboardModifiers modifiers);
     static void handleWheelEvent(QWindow *window, const QPointF &local, const QPointF &global, const QPoint &pixelDelta,
                                  const QPoint &angleDelta, Qt::KeyboardModifiers modifiers);
     // The fingers that changed or are down, in one call. A point has its id and state, its position in the window
@@ -40,6 +44,11 @@ public:
     // down) sends QEvent::TouchBegin to the window; if the window does not accept it, the first finger is sent as
     // the mouse instead.
     static void handleTouchEvent(QWindow *window, const QList<QEventPoint> &points,
+                                 Qt::KeyboardModifiers modifiers = Qt::NoModifier);
+    // The same, with when the fingers were there, in milliseconds of a monotonic clock: the touch event and the mouse
+    // events made of it carry it as QInputEvent::timestamp(), so that the speed of a drag (a flick) is measured from
+    // when the fingers moved rather than from when the application handled it. 0 when the platform does not say.
+    static void handleTouchEvent(QWindow *window, quint64 timestamp, const QList<QEventPoint> &points,
                                  Qt::KeyboardModifiers modifiers = Qt::NoModifier);
     // The system took the touch sequence away (a gesture of the system, or the window going away).
     static void handleTouchCancel(QWindow *window);

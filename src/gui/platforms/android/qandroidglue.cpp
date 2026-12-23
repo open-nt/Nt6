@@ -418,12 +418,53 @@ void Glue::setContentRect(const ARect &rect) {
 }
 
 bool Glue::nightMode() const {
+    if (const int night = m_night.load(); night >= 0)
+        return night == 1;
     return m_config && AConfiguration_getUiModeNight(m_config) == ACONFIGURATION_UI_MODE_NIGHT_YES;
+}
+
+// Whether the activity's resources are in night mode now (getResources().getConfiguration().uiMode), or -1 if JNI
+// fails. Called on the activity's main thread, whose JNIEnv the activity gives.
+static int resourcesNightMode(ANativeActivity *activity) {
+    JNIEnv *env = activity ? activity->env : nullptr;
+    if (!env || !activity->clazz)
+        return -1;
+    int night = -1;
+    jclass activityClass = env->GetObjectClass(activity->clazz);
+    jmethodID getResources = env->GetMethodID(activityClass, "getResources", "()Landroid/content/res/Resources;");
+    jobject resources = getResources ? env->CallObjectMethod(activity->clazz, getResources) : nullptr;
+    if (resources && !env->ExceptionCheck()) {
+        jclass resourcesClass = env->GetObjectClass(resources);
+        jmethodID getConfiguration =
+            env->GetMethodID(resourcesClass, "getConfiguration", "()Landroid/content/res/Configuration;");
+        jobject config = getConfiguration ? env->CallObjectMethod(resources, getConfiguration) : nullptr;
+        if (config && !env->ExceptionCheck()) {
+            jclass configClass = env->GetObjectClass(config);
+            jfieldID uiMode = env->GetFieldID(configClass, "uiMode", "I");
+            if (uiMode && !env->ExceptionCheck()) {
+                constexpr jint kNightMask = 0x30; // Configuration.UI_MODE_NIGHT_MASK
+                constexpr jint kNightYes = 0x20;  // Configuration.UI_MODE_NIGHT_YES
+                night = (env->GetIntField(config, uiMode) & kNightMask) == kNightYes ? 1 : 0;
+            }
+            env->DeleteLocalRef(configClass);
+            env->DeleteLocalRef(config);
+        }
+        env->DeleteLocalRef(resourcesClass);
+        env->DeleteLocalRef(resources);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        night = -1;
+    }
+    env->DeleteLocalRef(activityClass);
+    return night;
 }
 
 void Glue::configurationChanged() {
     if (m_config)
         AConfiguration_fromAssetManager(m_config, m_activity->assetManager);
+    const int night = resourcesNightMode(m_activity);
+    m_night.store(night);
     Event e;
     e.kind = Event::ConfigChanged;
     post(e);

@@ -8,6 +8,7 @@
 
 #include "qandroidmotion_p.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -98,6 +99,10 @@ private:
 
     ANativeActivity *m_activity = nullptr;
     AConfiguration *m_config = nullptr;
+    // Night mode as the activity's resources said at the last configuration change: 1 dark, 0 light, -1 not asked
+    // yet (then m_config says). The configuration read from the activity's first AssetManager does not follow
+    // changes.
+    std::atomic<int> m_night{-1};
     int m_pipe[2] = {-1, -1};
     std::mutex m_mutex;
     std::condition_variable m_changed;

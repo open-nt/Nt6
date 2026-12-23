@@ -8,7 +8,11 @@
 #include <poll.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/sysmacros.h>
+#endif
 
 #include <cerrno>
 #include <cstring>
@@ -71,6 +75,20 @@ const Speed *findSpeed(qint32 rate) {
 }
 
 bool isSoftError(int err) { return err == EAGAIN || err == EWOULDBLOCK; }
+
+// Whether fd is the slave end of a Linux pseudo-terminal: major 136 to 143 for /dev/pts, 3 for the old BSD ptys.
+bool isLinuxPtySlave(int fd) {
+#ifdef __linux__
+    struct stat st = {};
+    if (::fstat(fd, &st) != 0 || !S_ISCHR(st.st_mode))
+        return false;
+    const unsigned int devMajor = major(st.st_rdev);
+    return (devMajor >= 136 && devMajor <= 143) || devMajor == 3;
+#else
+    static_cast<void>(fd);
+    return false;
+#endif
+}
 
 } // namespace
 
@@ -266,12 +284,25 @@ bool SerialEngine::apply(const SerialSettings &settings) {
     if (!fillSerialTermios(tio, settings, m_readable))
         return failed();
     if (::tcsetattr(m_fd, TCSANOW, &tio) != 0) {
-        // Pseudo-terminals always keep the receiver on, and some systems report that as EINVAL.
-        // A port that is only written to loses nothing by leaving the receiver on.
-        const bool receiverRefused = errno == EINVAL && !m_readable && (tio.c_cflag & CREAD) == 0;
-        if (!receiverRefused)
+        if (errno != EINVAL)
             return failed();
-        tio.c_cflag |= CREAD;
+        if (isLinuxPtySlave(m_fd)) {
+            // A Linux pseudo-terminal always has eight data bits, no parity and the receiver on, and drops
+            // any other request without an error. Some C libraries (the glibc of Enterprise Linux 9 and 10) read
+            // the settings back and report the difference as EINVAL, although the rest took effect. Ask for
+            // what the device keeps, so that the result is the same with every C library.
+            tio.c_cflag &= ~static_cast<tcflag_t>(CSIZE | PARENB | PARODD);
+#ifdef CMSPAR
+            tio.c_cflag &= ~static_cast<tcflag_t>(CMSPAR);
+#endif
+            tio.c_cflag |= CS8 | CREAD;
+        } else if (!m_readable && (tio.c_cflag & CREAD) == 0) {
+            // Pseudo-terminals always keep the receiver on, and some systems report that as EINVAL.
+            // A port that is only written to loses nothing by leaving the receiver on.
+            tio.c_cflag |= CREAD;
+        } else {
+            return failed();
+        }
         if (::tcsetattr(m_fd, TCSANOW, &tio) != 0)
             return failed();
     }

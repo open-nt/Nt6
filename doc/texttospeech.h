@@ -7,7 +7,8 @@
     \page nt-texttospeech.html
     \title Using Nt TextToSpeech
     \ingroup guides
-    \brief How to speak text with the speech engine of Android, or speech-dispatcher, Piper or Flite on Linux.
+    \brief How to speak text with the speech engine of Android, or speech-dispatcher, Piper or Flite on Linux, and
+    how to hear speech with QSpeechToText.
 
     Nt TextToSpeech is Qt TextToSpeech: QTextToSpeech speaks text with the engine of the system,
     and QVoice describes its voices. It depends only on Nt Core, and on Linux on Nt Network too,
@@ -149,5 +150,45 @@
     goes on from the last word. The rate sets the length of the sounds (a rate of 1.0 speaks
     twice as fast) and the pitch moves the voice up or down by half an octave at most.
 
-    \sa QTextToSpeech, QVoice
+    \section1 Listening
+
+    QSpeechToText is the other way round, and Nt's own (Qt has no speech recognition): start()
+    listens for one utterance, partialResult() gives the words so far where the engine can, and
+    result() gives the words when the speaker stops, or an empty string when nothing was
+    understood:
+
+    \code
+    QSpeechToText ears;
+    connect(&ears, &QSpeechToText::result, this, [this](const QString &words) {
+        if (!words.isEmpty())
+            answer(words);
+    });
+    qApp->requestPermission(QMicrophonePermission(), this, [&ears](const QPermission &p) {
+        if (p.status() == Qt::PermissionStatus::Granted)
+            ears.start();
+    });
+    \endcode
+
+    stop() ends listening at once and keeps what was heard; cancel() drops it. The application
+    needs the microphone permission; an APK declares it with
+    \c{nt_android_add_apk(... PERMISSIONS RECORD_AUDIO)}.
+
+    On Android the \c android engine uses \c android.speech.SpeechRecognizer, the recognizer of
+    the system, through \c org.nt.NtActivity, and reports partial results. Without the network it
+    works for the languages that the phone has downloaded; otherwise it fails with
+    QSpeechToText::ErrorReason::Recognition.
+
+    On Linux the \c whisper engine uses whisper.cpp, loaded at run time from \c libwhisper.so;
+    Nt is built with it when CMake finds \c whisper.h (\c{-DNT_STT_WHISPER=OFF} leaves it out).
+    It needs a \c ggml model, such as \c ggml-base.en.bin from the whisper.cpp project, in
+    \c whisper under \c{$XDG_DATA_HOME} (\c{~/.local/share/whisper}) or one of
+    \c{$XDG_DATA_DIRS}, or named with the parameter \c model or \c NT_WHISPER_MODEL. Of the models
+    found it takes \c base first, then \c small, \c tiny, \c medium and \c large, and an
+    English-only one (\c .en) for English. The sound is recorded with \c pw-record, \c parecord
+    or \c arecord; the engine notices when the speaker starts and stops, and then works out the
+    words on a thread of its own, so there are no partial results. Silence is never given to
+    whisper, which would make words up from it. The parameter \c file hears a WAV file instead
+    of the microphone.
+
+    \sa QTextToSpeech, QVoice, QSpeechToText
 */

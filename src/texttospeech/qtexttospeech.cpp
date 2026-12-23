@@ -14,6 +14,7 @@
 
     Nt TextToSpeech is Qt TextToSpeech: QTextToSpeech speaks text and reports its progress, and
     QVoice describes the voices. The engines are Android's, speech-dispatcher and Piper on Linux.
+    QSpeechToText, Nt's own, hears speech with Android's recognizer or whisper.cpp on Linux.
     It depends on Nt Core, and on Linux on Nt Network.
 
     See \l{Using Nt TextToSpeech} for an introduction.

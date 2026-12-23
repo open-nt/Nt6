@@ -2433,12 +2433,14 @@ endif()
 # Nt Quick: QQuickItem, QQuickWindow and QQuickView, a scene graph drawn with OpenGL or in software, and the
 # QtQuick QML module (Item, Rectangle, Text, Image, MouseArea, positioners, states and animations).
 add_library(NtQuick
+    src/quick/qqmldelegatechooser.cpp
     src/quick/qqmlmodels.cpp
     src/quick/qquickanchors.cpp
     src/quick/qquickanimatedimage.cpp
     src/quick/qquickanimation.cpp
     src/quick/qquickborderimage.cpp
     src/quick/qquickbuttons.cpp
+    src/quick/qquickcalendar.cpp
     src/quick/qquickcanvas.cpp
     src/quick/qquickcontainer.cpp
     src/quick/qquickcontrol.cpp
@@ -2473,9 +2475,11 @@ add_library(NtQuick
     src/quick/qquickshapesmodule.cpp
     src/quick/qquickshortcut.cpp
     src/quick/qquickstate.cpp
+    src/quick/qquickswipedelegate.cpp
     src/quick/qquicktableview.cpp
     src/quick/qquicktableviewdelegate.cpp
     src/quick/qquicktext.cpp
+    src/quick/qquicktextarea.cpp
     src/quick/qquicktimeline.cpp
     src/quick/qquicktransform.cpp
     src/quick/qquicktreeview.cpp
@@ -5147,6 +5151,12 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_controls_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_controls_tests COMMAND nt_quick_controls_tests)
     nt_set_compile_options(nt_quick_controls_tests)
+
+    # TextArea, SwipeDelegate, the calendar types and DelegateChooser.
+    add_executable(nt_quick_controls3_tests tests/test_quick_controls3.cpp)
+    target_link_libraries(nt_quick_controls3_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_controls3_tests COMMAND nt_quick_controls3_tests)
+    nt_set_compile_options(nt_quick_controls3_tests)
 
     # QtQuick.Dialogs, answered through their user interfaces.
     add_executable(nt_quick_dialogs_tests tests/test_quick_dialogs.cpp)

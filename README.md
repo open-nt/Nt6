@@ -690,7 +690,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 | `Column`, `Row`, `Grid`, `Flow`, `Repeater`, `Loader`, `Window` | positioners, delegates, components loaded on demand, windows declared in QML |
 | `State`, `Transition`, `PropertyChanges`, the animations, `Behavior` | states, transitions and animations, also as value sources (`NumberAnimation on x`) |
 | `Flickable`, `ListView`, `GridView`, `ListModel`, `ListElement` | dragging, flicking and the wheel with bounds that overshoot and come back; views that make delegates only for the entries in view, with a current item, a highlight, a header and footer, keys and `positionViewAtIndex()`; list models written in QML or filled from scripts |
-| `ObjectModel`, `DelegateModel`, `Instantiator`, `ItemSelectionModel` (also `import QtQml.Models`, `Qt6::QmlModels`) | items that a view or a `Repeater` shows as they are, with `ObjectModel.index`; a model and its delegate as one object, with `rootIndex` to show the children of an item of a tree; objects made from a delegate for each entry of a model, without a visual parent; the selection and current item of a model |
+| `ObjectModel`, `DelegateModel`, `Instantiator`, `ItemSelectionModel` (also `import QtQml.Models`, `Qt6::QmlModels`) | items that a view or a `Repeater` shows as they are, with `ObjectModel.index`; a model and its delegate as one object, with `rootIndex` to show the children of an item of a tree; `DelegateChooser` (also `import Qt.labs.models`) to pick a delegate by role, row or column; objects made from a delegate for each entry of a model, without a visual parent; the selection and current item of a model |
 
 `import QtQuick.Layouts` gives `RowLayout`, `ColumnLayout`, `GridLayout` and `StackLayout`, with the `Layout` attached properties: minimum, preferred and maximum sizes, `fillWidth` and `fillHeight`, `alignment`, margins, stretch factors, and the cell, row and column spans of a grid. They are part of `Nt::Quick` (also `Qt6::QuickLayouts`).
 
@@ -699,13 +699,14 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 | Types | Notes |
 |---|---|
 | `Button`, `ToolButton`, `RoundButton`, `CheckBox`, `RadioButton`, `Switch`, `ButtonGroup` | clicks, `pressed` and `checked`, tristate check boxes, exclusive groups, `autoRepeat`, keys |
-| `Slider`, `ProgressBar`, `BusyIndicator`, `SpinBox`, `TextField` | ranges with `stepSize` and `snapMode`, editable spin boxes, text entry with placeholder text |
+| `Slider`, `ProgressBar`, `BusyIndicator`, `SpinBox`, `TextField`, `TextArea` | ranges with `stepSize` and `snapMode`, editable spin boxes, text entry with placeholder text; multi-line plain text with wrapping, undo and redo, in a `ScrollView` or with `TextArea.flickable` |
 | `ComboBox` | models of numbers, string lists, arrays of objects with `textRole` and `valueRole`, `find()`, keys and wheel |
 | `Label`, `Pane`, `Frame`, `GroupBox`, `ToolBar`, `Page`, `TabBar`, `TabButton` | containers with padding, a page's header and footer, tabs |
 | `Popup`, `Dialog`, `StackView`, `ApplicationWindow` | popups with close policies and modality, dialogs with standard buttons, `push()` and `pop()`, a window's menu bar, header and footer |
 | `Menu`, `MenuItem`, `MenuSeparator`, `MenuBar`, `MenuBarItem`, `Action`, `ActionGroup` | menus of items, actions and cascading sub-menus with keys, `popup()` at a point; a window's menu bar; actions shared by buttons and menus, exclusive groups |
 | `ScrollBar`, `ScrollIndicator`, `ScrollView` | bars attached to any `Flickable` (`ScrollBar.vertical`) that follow it and drag it; a pane that scrolls its content, or the `ListView` inside it |
-| `ItemDelegate`, `CheckDelegate`, `RadioDelegate`, `SwitchDelegate` | rows for views, with the indicator at the right-hand end |
+| `ItemDelegate`, `CheckDelegate`, `RadioDelegate`, `SwitchDelegate`, `SwipeDelegate` | rows for views, with the indicator at the right-hand end; rows swiped aside to show items behind them |
+| `MonthGrid`, `DayOfWeekRow`, `WeekNumberColumn`, `CalendarModel` | the days of a month in the locale's week, the names of the week days, ISO week numbers, a model of the months between two dates |
 | `RangeSlider`, `Dial`, `Tumbler`, `DelayButton`, `ToolSeparator` | two handles that keep their order; a knob turned round or dragged; a wheel of entries; a button held down to act |
 | `ToolTip`, `Drawer` | tool tips for any item (`ToolTip.text`, `ToolTip.visible`) with a delay and a timeout; a panel from an edge of the window, dragged open from that edge |
 
@@ -716,7 +717,7 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 
 Guide: [Using Nt Quick](https://open-nt.github.io/Nt6/nt-quick.html).
 
-Differences from Qt: no `PathView` or the groups of `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `TextArea`, `SwipeDelegate`, calendar types, `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no `ShaderEffect`, `ShaderEffectSource` or `CustomParticle`, and no WebGL in `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
+Differences from Qt: no `PathView` or the groups of `DelegateModel`, and views without sections, snapping, highlight ranges or add and remove transitions; no `LayoutMirroring`; Controls have no styles other than the built-in look (no Material, Universal, Fusion or Imagine), and no `HeaderView` or the table and tree delegates; drawers, swipe views and tool tips move without animation, and action shortcuts are not bound to keys; no `TextEdit` or rich text; no `ShaderEffect`, `ShaderEffectSource` or `CustomParticle`, and no WebGL in `Canvas`; no pointer handlers; one render thread, and no Vulkan, Metal or Direct3D.
 
 ### Nt Quick 3D: 3D scenes in QML
 

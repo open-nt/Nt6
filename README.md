@@ -688,7 +688,8 @@ Nt Quick draws QML user interfaces: items in a `QQuickWindow` or `QQuickView`, d
 | `QSGNode` and its subclasses, `QSGGeometry`, the flat, vertex-color and texture materials | the scene graph that items give the renderer |
 | `Item`, `Rectangle`, `Text`, `TextInput`, `Image`, `MouseArea`, `Keys`, `KeyNavigation`, `FocusScope` | the visual types, their input and focus |
 | `Column`, `Row`, `Grid`, `Flow`, `Repeater`, `Loader`, `Window` | positioners, delegates, components loaded on demand, windows declared in QML |
-| `State`, `Transition`, `PropertyChanges`, the animations, `Behavior` | states, transitions and animations, also as value sources (`NumberAnimation on x`) |
+| `State`, `Transition`, `PropertyChanges`, the animations, `Behavior` | states, transitions and animations, also as value sources (`NumberAnimation on x`); `RotationAnimation` (clockwise, counterclockwise or the shortest way), `SmoothedAnimation` and `SpringAnimation`, which keep their speed when a `Behavior` retargets them, and `FrameAnimation` |
+| `FontMetrics`, `TextMetrics`, `FontLoader`, `SystemPalette` | font and text metrics, fonts loaded from files and resources, the colors of the application palette |
 | `Flickable`, `ListView`, `GridView`, `ListModel`, `ListElement` | dragging, flicking and the wheel with bounds that overshoot and come back; views that make delegates only for the entries in view, with a current item, a highlight, a header and footer, keys and `positionViewAtIndex()`; list models written in QML or filled from scripts |
 | `ObjectModel`, `DelegateModel`, `Instantiator`, `ItemSelectionModel` (also `import QtQml.Models`, `Qt6::QmlModels`) | items that a view or a `Repeater` shows as they are, with `ObjectModel.index`; a model and its delegate as one object, with `rootIndex` to show the children of an item of a tree; objects made from a delegate for each entry of a model, without a visual parent; the selection and current item of a model |
 

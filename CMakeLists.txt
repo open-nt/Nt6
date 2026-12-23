@@ -2422,6 +2422,7 @@ add_library(NtQuick
     src/quick/qquickwindowmodule.cpp
     src/quick/qsgnode.cpp
     src/quick/qsgrenderer.cpp
+    src/quick/qsgrhirenderer.cpp
 )
 add_library(Nt::Quick ALIAS NtQuick)
 add_library(Qt6::Quick ALIAS NtQuick)
@@ -4981,6 +4982,14 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_tests COMMAND nt_quick_tests)
     nt_set_compile_options(nt_quick_tests)
+
+    # Nt Quick on the GPU: QRhi on OpenGL ES or OpenGL, with Mesa in CI; skipped where there is no OpenGL.
+    add_executable(nt_quick_rhi_tests tests/test_quick_rhi.cpp)
+    target_include_directories(nt_quick_rhi_tests PRIVATE src/quick src/qml src/gui)
+    target_link_libraries(nt_quick_rhi_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_quick_rhi_tests COMMAND nt_quick_rhi_tests)
+    set_tests_properties(nt_quick_rhi_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_quick_rhi_tests)
 
     # Qt Quick Layouts.
     add_executable(nt_quick_layouts_tests tests/test_quick_layouts.cpp)

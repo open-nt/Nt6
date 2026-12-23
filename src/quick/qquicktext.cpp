@@ -301,11 +301,12 @@ void QQuickText::setOnePadding(int side, qreal padding) {
 
 void QQuickText::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
-    if (!qFuzzyCompare(newGeometry.width(), oldGeometry.width()) ||
-        (!qFuzzyCompare(newGeometry.height(), oldGeometry.height()) && m_elide != ElideNone))
+    const bool widthChanged = !qFuzzyCompare(newGeometry.width(), oldGeometry.width());
+    const bool heightChanged = !qFuzzyCompare(newGeometry.height(), oldGeometry.height());
+    if (widthChanged || (heightChanged && m_elide != ElideNone))
         relayout();
-    else
-        update();
+    else if (heightChanged)
+        update(); // the lines keep their place in the item when it only moves, so its picture stays as it is
 }
 
 void QQuickText::componentComplete() {
@@ -346,6 +347,14 @@ QSGNode *QQuickText::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
     const QColor styleColor = m_styleColor;
     const TextStyle style = m_style;
     const bool smoothText = antialiasing() || smooth();
+    // Where the glyphs can be: the advance and height of each line, with room for overhangs and the style's offset.
+    QRectF bounds;
+    const qreal padX = fm.height() / 2 + 1;
+    const qreal padY = fm.height() / 4 + 2;
+    for (const Run &r : runs) {
+        const QRectF line(r.pos.x(), r.pos.y() - fm.ascent(), fm.horizontalAdvance(r.text), fm.height());
+        bounds |= line.adjusted(-padX, -padY, padX, padY);
+    }
     node->setFunction([runs, font, color, styleColor, style, smoothText](QPainter *p) {
         p->setFont(font);
         p->setRenderHint(QPainter::TextAntialiasing, smoothText);
@@ -363,6 +372,7 @@ QSGNode *QQuickText::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
             p->drawText(r.pos, r.text);
         }
     });
+    node->setPaintBounds(bounds);
     return node;
 }
 

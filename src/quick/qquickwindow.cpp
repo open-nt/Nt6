@@ -3,17 +3,19 @@
 
 #include "qquickitemlayer_p.h"
 #include "qsgpainternode_p.h"
+#include "qsgrhirenderer_p.h"
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdebug.h>
 #include <QtCore/qmath.h>
 #include <QtGui/qbackingstore.h>
 #include <QtGui/qguiapplication.h>
+#include <QtGui/qoffscreensurface.h>
 #include <QtGui/qopenglcontext.h>
-#include <QtGui/qopenglfunctions.h>
 #include <QtGui/qpainter.h>
-#include <QtOpenGL/qopenglpaintdevice.h>
 #include <QtQuick/qquickitem.h>
+#include <rhi/qrhi.h>
+#include <rhi/qrhigles2.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -50,8 +52,14 @@ public:
         (void)window;
         if (resource == PainterResource)
             return m_window->painter;
-        if (resource == OpenGLContextResource)
-            return m_window->glContext.get();
+        if (resource == RhiResource)
+            return m_window->rhi.get();
+        if (resource == RhiSwapchainResource)
+            return m_window->swapChain.get();
+        if (resource == OpenGLContextResource && m_window->rhi) {
+            const auto *handles = static_cast<const QRhiGles2NativeHandles *>(m_window->rhi->nativeHandles());
+            return handles ? handles->context : nullptr;
+        }
         return nullptr;
     }
 
@@ -97,7 +105,7 @@ QQuickWindowPrivate::QQuickWindowPrivate(QQuickWindow *window)
     : q(window), rootNode(std::make_unique<QSGRootNode>()),
       rendererInterface(std::make_unique<WindowRendererInterface>(this)), api(chooseApi()) {}
 
-QQuickWindowPrivate::~QQuickWindowPrivate() = default;
+QQuickWindowPrivate::~QQuickWindowPrivate() { releaseRhi(); }
 
 void QQuickWindowPrivate::polishItems() {
     for (int round = 0; round < 100 && !itemsToPolish.isEmpty(); ++round) {
@@ -243,7 +251,7 @@ void QQuickWindowPrivate::renderFrame() {
         emit q->beforeRendering();
         bool rendered = false;
         if (activeApi() == QSGRendererInterface::OpenGL)
-            rendered = renderOpenGL();
+            rendered = renderRhi();
         if (!rendered)
             renderSoftware();
         emit q->afterRendering();
@@ -255,45 +263,103 @@ void QQuickWindowPrivate::renderFrame() {
         q->requestUpdate();
 }
 
-bool QQuickWindowPrivate::renderOpenGL() {
-    if (glFailed)
+bool QQuickWindowPrivate::ensureRhi() {
+    if (rhiFailed)
         return false;
-    if (!glContext) {
+    if (rhi)
+        return true;
+    // OpenGL ES 3.0, or desktop OpenGL 3.3 where there is no OpenGL ES, as the OpenGLES2 backend needs.
+    QSurfaceFormat requested = q->requestedFormat();
+    if (QQuickWindow::hasDefaultAlphaBuffer())
+        requested.setAlphaBufferSize(8);
+    QSurfaceFormat es = requested;
+    es.setRenderableType(QSurfaceFormat::OpenGLES);
+    if (es.majorVersion() < 3)
+        es.setVersion(3, 0);
+    QSurfaceFormat core = requested;
+    core.setRenderableType(QSurfaceFormat::OpenGL);
+    core.setProfile(QSurfaceFormat::CoreProfile);
+    if (core.majorVersion() * 10 + core.minorVersion() < 33)
+        core.setVersion(3, 3);
+    const bool wantsDesktop = requested.renderableType() == QSurfaceFormat::OpenGL;
+    for (const QSurfaceFormat &format :
+         wantsDesktop ? QList<QSurfaceFormat>{core, es} : QList<QSurfaceFormat>{es, core}) {
+        std::unique_ptr<QOffscreenSurface> surface(QRhiGles2InitParams::newFallbackSurface(format));
+        QRhiGles2InitParams params;
+        params.format = format;
+        params.fallbackSurface = surface.get();
+        params.window = q;
+        std::unique_ptr<QRhi> made(QRhi::create(QRhi::OpenGLES2, &params));
+        if (made) {
+            fallbackSurface = std::move(surface);
+            rhi = std::move(made);
+            break;
+        }
+    }
+    if (!rhi) {
+        rhiFailed = true;
+        emit q->sceneGraphError(QQuickWindow::ContextNotAvailable,
+                                QStringLiteral("No OpenGL context could be made for QRhi; drawing in software"));
+        return false;
+    }
+    rhiRenderer = std::make_unique<QtQuickPrivate::RhiRenderer>(rhi.get());
+    rhiRenderer->setPainterSlot(&painter);
+    return true;
+}
+
+bool QQuickWindowPrivate::renderRhi() {
+    if (!ensureRhi())
+        return false;
+    if (!swapChain) {
         q->create();
-        auto context = std::make_unique<QOpenGLContext>();
-        context->setScreen(q->screen());
-        context->setFormat(q->requestedFormat());
-        if (!context->create()) {
-            glFailed = true;
+        swapChain.reset(rhi->newSwapChain());
+        swapChain->setWindow(q);
+        if (QQuickWindow::hasDefaultAlphaBuffer())
+            swapChain->setFlags(QRhiSwapChain::SurfaceHasPreMulAlpha);
+        swapChainPass.reset(swapChain->newCompatibleRenderPassDescriptor());
+        swapChain->setRenderPassDescriptor(swapChainPass.get());
+        swapChainBuilt = false;
+    }
+    if (!swapChainBuilt || swapChain->currentPixelSize() != swapChain->surfacePixelSize()) {
+        if (!swapChain->createOrResize()) {
+            rhiFailed = true;
+            releaseRhi();
             emit q->sceneGraphError(QQuickWindow::ContextNotAvailable,
-                                    QStringLiteral("No OpenGL context could be made; drawing in software"));
+                                    QStringLiteral("The swap chain could not be made; drawing in software"));
             return false;
         }
-        glContext = std::move(context);
+        swapChainBuilt = true;
     }
-    if (!glContext->makeCurrent(q)) {
-        glFailed = true;
-        glContext.reset();
-        emit q->sceneGraphError(QQuickWindow::ContextNotAvailable,
-                                QStringLiteral("The OpenGL context could not be made current; drawing in software"));
-        return false;
+    QRhi::FrameOpResult result = rhi->beginFrame(swapChain.get());
+    if (result == QRhi::FrameOpSwapChainOutOfDate) {
+        if (!swapChain->createOrResize())
+            return false;
+        result = rhi->beginFrame(swapChain.get());
     }
-    QOpenGLFunctions *f = glContext->functions();
-    const qreal dpr = q->effectiveDevicePixelRatio();
-    const QSize px(qRound(q->width() * dpr), qRound(q->height() * dpr));
-    f->glBindFramebuffer(GL_FRAMEBUFFER, glContext->defaultFramebufferObject());
-    f->glViewport(0, 0, px.width(), px.height());
-    f->glClearColor(static_cast<GLfloat>(color.redF()), static_cast<GLfloat>(color.greenF()),
-                    static_cast<GLfloat>(color.blueF()), static_cast<GLfloat>(color.alphaF()));
-    f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-    {
-        QOpenGLPaintDevice device(px);
-        device.setDevicePixelRatio(dpr);
-        QPainter p(&device);
-        paintScene(&p, q->size(), false);
+    if (result != QRhi::FrameOpSuccess) {
+        if (result == QRhi::FrameOpError || result == QRhi::FrameOpDeviceLost) {
+            rhiFailed = true;
+            releaseRhi();
+            emit q->sceneGraphError(QQuickWindow::ContextNotAvailable,
+                                    QStringLiteral("A frame could not be drawn with QRhi; drawing in software"));
+            return false;
+        }
+        return true; // not drawable now; the next frame tries again
     }
-    glContext->swapBuffers(q);
+    QRhiRenderTarget *target = swapChain->currentFrameRenderTarget();
+    const qreal scale = q->width() > 0 ? qreal(target->pixelSize().width()) / q->width() : 1.0;
+    rhiRenderer->render(swapChain->currentFrameCommandBuffer(), target, rootNode.get(), color, scale);
+    rhi->endFrame(swapChain.get());
     return true;
+}
+
+void QQuickWindowPrivate::releaseRhi() {
+    rhiRenderer.reset();
+    swapChain.reset();
+    swapChainPass.reset();
+    swapChainBuilt = false;
+    rhi.reset();
+    fallbackSurface.reset();
 }
 
 void QQuickWindowPrivate::renderSoftware() {
@@ -584,9 +650,13 @@ void QQuickWindowPrivate::deliverKey(QKeyEvent *event) {
     frame whenever one of them changes: it lays out items that asked for polish(), asks items with contents
     for their scene graph nodes, and paints the nodes.
 
-    The window paints with OpenGL ES on platforms that have it (eglfs, Wayland and X11) and in software,
-    into its backing store, elsewhere and when OpenGL fails. Set the environment variable
-    \c QT_QUICK_BACKEND to \c software, or call setGraphicsApi(), to choose software rendering.
+    On platforms with OpenGL (eglfs, Wayland and X11) the window draws on the GPU, with QRhi and its OpenGLES2
+    backend, on OpenGL ES 3.0 or OpenGL 3.3: rectangles, images and the geometry of the built-in materials are drawn as
+    batched triangles, and what items paint with QPainter, such as text, is rasterized into textures that are kept from
+    one frame to the next while the item does not change. Elsewhere, and when OpenGL fails, it paints in software into
+    its backing store. Set the environment variable \c QT_QUICK_BACKEND to \c software, or call setGraphicsApi()
+    with QSGRendererInterface::Software, to choose software rendering at run time, as on boards with no GPU; set
+    \c QSG_RHI_BACKEND to \c opengl to draw on the GPU on another platform, such as \c offscreen.
 
     \code
     QQuickWindow window;
@@ -596,9 +666,10 @@ void QQuickWindowPrivate::deliverKey(QKeyEvent *event) {
     \endcode
 
     \differences
-    The scene graph is built and painted on the GUI thread; there is no render thread and no RHI, so
-    Vulkan, Metal and Direct3D are not available. Shaders of QSGMaterial subclasses are not run: the
-    built-in materials are drawn with QPainter.
+    The scene graph is built and drawn on the GUI thread; there is no render thread. The GPU backend is OpenGL only:
+    Vulkan, Metal and Direct3D are not available to Qt Quick. Shaders of QSGMaterial subclasses are not run: the
+    built-in materials are drawn by Nt, and other materials with QPainter. Clips that are not rectangles, and
+    geometry drawn as lines or points, are painted with QPainter on the GPU backend too.
     \enddifferences
 
     \sa QQuickView, QQuickItem
@@ -657,9 +728,7 @@ QQuickWindow::~QQuickWindow() {
     d->activeFocusChain.clear();
     d->activeFocusItem = nullptr;
     d->rootNode.reset();
-    if (d->glContext && d->glContext->makeCurrent(this))
-        d->glContext->doneCurrent();
-    d->glContext.reset();
+    d->releaseRhi();
     d->backingStore.reset();
 }
 
@@ -679,12 +748,25 @@ QQuickItem *QQuickWindow::activeFocusItem() const { return d->activeFocusItem; }
 QQuickItem *QQuickWindow::mouseGrabberItem() const { return d->mouseGrabber; }
 
 /*!
-    Draws the window into an image and returns it. This works when the window is not shown.
+    Draws the window into an image and returns it. This works when the window is not shown. A shown window that draws
+    on the GPU is drawn there and read back; others are painted in software.
 */
 QImage QQuickWindow::grabWindow() {
     d->polishItems();
     d->syncSceneGraph();
     const qreal dpr = effectiveDevicePixelRatio();
+    const QSize pixels(qRound(width() * dpr), qRound(height() * dpr));
+    // A window that draws on the GPU is grabbed from the GPU once it is shown; until then it is painted in software,
+    // so that a window that is only grabbed, as the one of a QQuickWidget, needs no OpenGL.
+    if (d->activeApi() == QSGRendererInterface::OpenGL && !pixels.isEmpty() && (isVisible() || d->rhi) &&
+        d->ensureRhi()) {
+        QImage drawn = d->rhiRenderer->grab(d->rootNode.get(), pixels, d->color, dpr);
+        if (!drawn.isNull()) {
+            drawn = drawn.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            drawn.setDevicePixelRatio(dpr);
+            return drawn;
+        }
+    }
     QImage image(QSize(qRound(width() * dpr), qRound(height() * dpr)), QImage::Format_ARGB32_Premultiplied);
     image.setDevicePixelRatio(dpr);
     image.fill(Qt::transparent);
@@ -694,6 +776,26 @@ QImage QQuickWindow::grabWindow() {
     }
     return image;
 }
+
+/*!
+    \since Nt 6.4
+
+    Returns the QRhi that the window draws with, or \c nullptr when it draws in software or has not drawn yet. The QRhi
+    is made with the first frame of a window that draws on the GPU, or when it is shown and grabbed.
+
+    \sa swapChain(), rendererInterface()
+*/
+QRhi *QQuickWindow::rhi() const { return d->rhi.get(); }
+
+/*!
+    \since Nt 6.4
+
+    Returns the swap chain that the window presents its frames with, or \c nullptr when it draws in software or has
+    not shown a frame yet.
+
+    \sa rhi()
+*/
+QRhiSwapChain *QQuickWindow::swapChain() const { return d->swapChain.get(); }
 
 /*!
     Sets the color the window is filled with under its items to \a color.
@@ -827,9 +929,11 @@ void QQuickWindow::update() { d->scheduleUpdate(); }
 */
 void QQuickWindow::releaseResources() {
     if (!d->persistentGraphics || !isVisible()) {
-        d->glContext.reset();
+        d->releaseRhi();
         d->backingStore.reset();
-        d->glFailed = false;
+        d->rhiFailed = false;
+    } else if (d->rhiRenderer) {
+        d->rhiRenderer->releaseResources();
     }
 }
 

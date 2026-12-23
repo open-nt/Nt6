@@ -11,12 +11,35 @@
 
 namespace QtQuickPrivate {
 
-PainterNode::PainterNode() : QSGNode(RenderNodeType) {}
-PainterNode::~PainterNode() = default;
-
 namespace {
 std::atomic<qint64> g_textureKeys{1};
+std::atomic<quint64> g_contentVersions{1};
 } // namespace
+
+PainterNode::PainterNode() : QSGNode(RenderNodeType), m_version(g_contentVersions.fetch_add(1)) {}
+PainterNode::~PainterNode() = default;
+
+void PainterNode::markContentChanged() { m_version = g_contentVersions.fetch_add(1); }
+
+void PainterNode::setPaintBounds(const QRectF &bounds) {
+    m_bounds = bounds;
+    m_hasBounds = true;
+    markContentChanged();
+}
+
+void PainterNode::clearPaintBounds() {
+    m_bounds = QRectF();
+    m_hasBounds = false;
+    m_solidRect = QRectF();
+    m_solidColor = QColor();
+    markContentChanged();
+}
+
+void PainterNode::setSolidFill(const QRectF &rect, const QColor &color) {
+    m_solidRect = rect;
+    m_solidColor = color;
+    markContentChanged();
+}
 
 PlainTexture::PlainTexture(const QImage &image, bool hasAlpha) : m_image(image), m_hasAlpha(hasAlpha) {
     setObjectName(QString::number(g_textureKeys.fetch_add(1)));
@@ -202,14 +225,16 @@ void drawGeometryNode(QPainter *painter, QSGGeometryNode *node, qreal opacity) {
     }
 }
 
-void renderNode(QPainter *painter, QSGNode *node, qreal opacity) {
+void renderNode(QPainter *painter, QSGNode *node, qreal opacity, bool withChildren = true, bool preprocess = true) {
     if (node->isSubtreeBlocked())
         return;
     const auto children = [&](qreal o) {
+        if (!withChildren)
+            return;
         for (QSGNode *c = node->firstChild(); c; c = c->nextSibling())
             renderNode(painter, c, o);
     };
-    if (node->flags() & QSGNode::UsePreprocess)
+    if (preprocess && (node->flags() & QSGNode::UsePreprocess))
         node->preprocess();
     switch (node->type()) {
     case QSGNode::TransformNodeType: {
@@ -279,5 +304,14 @@ void renderTree(QPainter *painter, QSGNode *root) {
     if (root)
         renderNode(painter, root, 1.0);
 }
+
+void renderSubtree(QPainter *painter, QSGNode *node, qreal opacity, bool withChildren) {
+    if (node)
+        renderNode(painter, node, opacity, withChildren, false);
+}
+
+QList<std::array<int, 3>> geometryTriangles(const QSGGeometry *geometry) { return triangles(geometry); }
+
+QPointF geometryVertex(const QSGGeometry *geometry, int index) { return vertexPosition(geometry, index); }
 
 } // namespace QtQuickPrivate

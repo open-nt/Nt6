@@ -2412,6 +2412,7 @@ add_library(NtQuick
     src/quick/qquickstate.cpp
     src/quick/qquickswipedelegate.cpp
     src/quick/qquicktext.cpp
+    src/quick/qquicktextarea.cpp
     src/quick/qquicktimeline.cpp
     src/quick/qquickeffects.cpp
     src/quick/qquickitemlayer.cpp

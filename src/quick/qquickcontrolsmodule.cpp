@@ -9,6 +9,7 @@
 #include "qquickpopup_p.h"
 #include "qquickscrollbar_p.h"
 #include "qquickswipedelegate_p.h"
+#include "qquicktextarea_p.h"
 
 #include <QtQml/qqml.h>
 
@@ -74,6 +75,7 @@ void registerControls(const char *uri) {
     qmlRegisterType<QQuickMenuBar>(uri, 2, 3, "MenuBar");
     qmlRegisterType<QQuickToolTip>(uri, 2, 0, "ToolTip");
     qmlRegisterType<QQuickDrawer>(uri, 2, 0, "Drawer");
+    qmlRegisterType<QQuickTextArea>(uri, 2, 0, "TextArea");
     qmlRegisterType<QQuickSwipeDelegate>(uri, 2, 0, "SwipeDelegate");
     qmlRegisterAnonymousType<QQuickSwipe>(uri, 2);
     // The calendar types came from Qt.labs.calendar in Qt 6.3.

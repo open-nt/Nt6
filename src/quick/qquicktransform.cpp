@@ -148,9 +148,9 @@ void QQuickRotation::applyTo(QMatrix4x4 *matrix) const {
         turn = r.toTransform(static_cast<float>(m_distanceToPlane));
     }
     QTransform t;
-    t.translate(m_origin.x(), m_origin.y());
+    t.translate(static_cast<qreal>(m_origin.x()), static_cast<qreal>(m_origin.y()));
     t = turn * t;
-    t.translate(-m_origin.x(), -m_origin.y());
+    t.translate(-static_cast<qreal>(m_origin.x()), -static_cast<qreal>(m_origin.y()));
     *matrix *= QMatrix4x4(t);
 }
 
@@ -197,9 +197,9 @@ void QQuickScale::setZScale(qreal scale) {
 
 void QQuickScale::applyTo(QMatrix4x4 *matrix) const {
     QTransform t;
-    t.translate(m_origin.x(), m_origin.y());
+    t.translate(static_cast<qreal>(m_origin.x()), static_cast<qreal>(m_origin.y()));
     t.scale(m_xScale, m_yScale);
-    t.translate(-m_origin.x(), -m_origin.y());
+    t.translate(-static_cast<qreal>(m_origin.x()), -static_cast<qreal>(m_origin.y()));
     *matrix *= QMatrix4x4(t);
 }
 

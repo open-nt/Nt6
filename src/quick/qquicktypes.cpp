@@ -5,7 +5,9 @@
 #include "qjsruntime_p.h"
 #include "qqmlengine_p.h"
 #include "qquickanchors_p.h"
+#include "qquickanimatedimage_p.h"
 #include "qquickanimation_p.h"
+#include "qquickborderimage_p.h"
 #include "qquickflickable_p.h"
 #include "qquickflipable_p.h"
 #include "qquickimage_p.h"
@@ -57,6 +59,9 @@ void registerQuickTypes() {
     qmlRegisterType<QQuickText>(quickUri, 2, 0, "Text");
     qmlRegisterType<QQuickTextInput>(quickUri, 2, 0, "TextInput");
     qmlRegisterType<QQuickImage>(quickUri, 2, 0, "Image");
+    qmlRegisterType<QQuickAnimatedImage>(quickUri, 2, 0, "AnimatedImage");
+    qmlRegisterType<QQuickBorderImage>(quickUri, 2, 0, "BorderImage");
+    qmlRegisterAnonymousType<QQuickScaleGrid>(quickUri, 2);
     qmlRegisterUncreatableType<QQuickTransform>(
         quickUri, 2, 0, "Transform", QStringLiteral("Transform is the base of Rotation, Scale and Translate"));
     qmlRegisterType<QQuickRotation>(quickUri, 2, 0, "Rotation");

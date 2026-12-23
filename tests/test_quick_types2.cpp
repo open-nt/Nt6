@@ -198,11 +198,247 @@ Item {
     CHECK(prop(flipable, "side").toInt() == frontSide);
 }
 
+// ---- BorderImage ----
+
+static qreal real(const QObject *o, const char *name) { return prop(o, name).toReal(); }
+
+static void wait(int ms) {
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+}
+
+template <typename Done> static bool waitUntil(Done done, int timeoutMs = 3000) {
+    for (int waited = 0; !done() && waited < timeoutMs; waited += 10)
+        wait(10);
+    return done();
+}
+
+static QString dataUrl(const QByteArray &bytes, const char *type) {
+    return QStringLiteral("data:%1;base64,%2").arg(QLatin1String(type), QString::fromLatin1(bytes.toBase64()));
+}
+
+// A 30 by 30 image cut by borders of 10: a colour for each corner, edge and the middle; the top edge is yellow on
+// its left half and cyan on its right half.
+static QImage ninePatchImage() {
+    QImage image(30, 30, QImage::Format_ARGB32);
+    const QColor colors[3][3] = {{Qt::red, Qt::yellow, Qt::green},
+                                 {Qt::magenta, Qt::white, Qt::darkCyan},
+                                 {Qt::darkRed, Qt::darkBlue, Qt::black}};
+    for (int y = 0; y < 30; ++y)
+        for (int x = 0; x < 30; ++x)
+            image.setPixelColor(x, y, colors[y / 10][x / 10]);
+    for (int y = 0; y < 10; ++y)
+        for (int x = 15; x < 20; ++x)
+            image.setPixelColor(x, y, Qt::cyan);
+    return image;
+}
+
+static void testBorderImage() {
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    CHECK(ninePatchImage().save(&buffer, "PNG"));
+    const QString url = dataUrl(png, "image/png");
+
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    const QByteArray qml = QStringLiteral(R"(
+import QtQuick
+Item {
+    width: 85; height: 60
+    BorderImage {
+        objectName: "image"
+        width: 85; height: 60
+        smooth: false
+        source: "%1"
+        border { left: 10; top: 10; right: 10; bottom: 10 }
+    }
+}
+)")
+                               .arg(url)
+                               .toUtf8();
+    auto view = show(engine, qml, &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QObject *image = root->findChild<QObject *>(QStringLiteral("image"));
+    CHECK(image != nullptr);
+    if (!image)
+        return;
+    CHECK(prop(image, "status").toInt() == 1); // Ready
+    CHECK(near(real(image, "progress"), 1.0, 0.001));
+    CHECK(prop(image, "sourceSize").toSize() == QSize(30, 30));
+    QObject *border = prop(image, "border").value<QObject *>();
+    CHECK(border && prop(border, "left").toInt() == 10 && prop(border, "bottom").toInt() == 10);
+    CHECK(near(real(image, "implicitWidth"), 30));
+
+    QImage shot = view->grabWindow();
+    // The corners at their size.
+    CHECK(sameColor(shot.pixel(4, 4), Qt::red));
+    CHECK(sameColor(shot.pixel(80, 4), Qt::green));
+    CHECK(sameColor(shot.pixel(4, 55), Qt::darkRed));
+    CHECK(sameColor(shot.pixel(80, 55), Qt::black));
+    // The edges and the middle fill the rest.
+    CHECK(sameColor(shot.pixel(4, 30), Qt::magenta));
+    CHECK(sameColor(shot.pixel(80, 30), Qt::darkCyan));
+    CHECK(sameColor(shot.pixel(42, 55), Qt::darkBlue));
+    CHECK(sameColor(shot.pixel(42, 30), Qt::white));
+    // Stretched, the top edge is yellow on the left half of the space between the corners, cyan on the right.
+    CHECK(sameColor(shot.pixel(27, 4), Qt::yellow));
+    CHECK(sameColor(shot.pixel(60, 4), Qt::cyan));
+
+    // Repeated at its size: yellow and cyan every five pixels from the corner, the last copy cut.
+    image->setProperty("horizontalTileMode", 1);
+    shot = view->grabWindow();
+    CHECK(sameColor(shot.pixel(12, 4), Qt::yellow));
+    CHECK(sameColor(shot.pixel(17, 4), Qt::cyan));
+    CHECK(sameColor(shot.pixel(27, 4), Qt::cyan));
+    CHECK(sameColor(shot.pixel(72, 4), Qt::yellow));
+    // Rounded: seven whole copies, a little narrower, so that the last ends in cyan.
+    image->setProperty("horizontalTileMode", 2);
+    shot = view->grabWindow();
+    CHECK(sameColor(shot.pixel(72, 4), Qt::cyan));
+    CHECK(sameColor(shot.pixel(12, 4), Qt::yellow));
+
+    // Mirrored, the right corner shows the left one.
+    image->setProperty("mirror", true);
+    shot = view->grabWindow();
+    CHECK(sameColor(shot.pixel(80, 4), Qt::red));
+
+    // A source that cannot be read is an error.
+    image->setProperty("source", QUrl(QStringLiteral("file:///no/such/image.png")));
+    CHECK(prop(image, "status").toInt() == 3);
+}
+
+// ---- AnimatedImage ----
+
+// An animated GIF of 2 by 2 pixels with three frames, red, green and blue, each shown for 30 ms, looping forever.
+static QByteArray threeFrameGif() {
+    QByteArray gif("GIF89a");
+    const auto word = [&gif](int v) {
+        gif.append(char(v & 0xff));
+        gif.append(char((v >> 8) & 0xff));
+    };
+    word(2);
+    word(2);
+    gif.append(char(0x91)); // a global table of 4 colours
+    gif.append(char(0));
+    gif.append(char(0));
+    const unsigned char table[] = {255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0};
+    gif.append(reinterpret_cast<const char *>(table), sizeof table);
+    const unsigned char loop[] = {0x21, 0xFF, 0x0B, 'N', 'E',  'T',  'S',  'C',  'A', 'P',
+                                  'E',  '2',  '.',  '0', 0x03, 0x01, 0x00, 0x00, 0x00};
+    gif.append(reinterpret_cast<const char *>(loop), sizeof loop);
+    for (int frame = 0; frame < 3; ++frame) {
+        const unsigned char control[] = {0x21, 0xF9, 0x04, 0x04, 3, 0, 0, 0};
+        gif.append(reinterpret_cast<const char *>(control), sizeof control);
+        gif.append(char(0x2C));
+        word(0);
+        word(0);
+        word(2);
+        word(2);
+        gif.append(char(0));
+        // LZW with codes of 3 bits: a clear code before each pixel, so that the table never grows.
+        gif.append(char(2));
+        const int codes[] = {4, frame, 4, frame, 4, frame, 4, frame, 5};
+        QByteArray data;
+        quint32 bits = 0;
+        int count = 0;
+        for (int code : codes) {
+            bits |= quint32(code) << count;
+            count += 3;
+            while (count >= 8) {
+                data.append(char(bits & 0xff));
+                bits >>= 8;
+                count -= 8;
+            }
+        }
+        if (count > 0)
+            data.append(char(bits & 0xff));
+        gif.append(char(data.size()));
+        gif.append(data);
+        gif.append(char(0));
+    }
+    gif.append(char(0x3B));
+    return gif;
+}
+
+static void testAnimatedImage() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("frames.gif"));
+    {
+        QFile file(path);
+        CHECK(file.open(QIODevice::WriteOnly));
+        file.write(threeFrameGif());
+    }
+    QQmlEngine engine;
+    QQuickItem *root = nullptr;
+    const QByteArray qml = QStringLiteral(R"(
+import QtQuick
+Item {
+    width: 20; height: 20
+    AnimatedImage {
+        objectName: "image"
+        anchors.fill: parent
+        smooth: false
+        source: "%1"
+        property int frames: 0
+        onFrameChanged: frames++
+    }
+}
+)")
+                               .arg(QUrl::fromLocalFile(path).toString())
+                               .toUtf8();
+    auto view = show(engine, qml, &root);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    QObject *image = root->findChild<QObject *>(QStringLiteral("image"));
+    CHECK(image != nullptr);
+    if (!image)
+        return;
+    CHECK(prop(image, "status").toInt() == 1);
+    CHECK(prop(image, "frameCount").toInt() == 3);
+    CHECK(prop(image, "playing").toBool());
+    CHECK(!prop(image, "paused").toBool());
+    CHECK(near(real(image, "implicitWidth"), 2));
+    // It plays: every frame comes, and loops round.
+    CHECK(waitUntil([&] { return prop(image, "currentFrame").toInt() == 1; }));
+    CHECK(waitUntil([&] { return prop(image, "currentFrame").toInt() == 2; }));
+    CHECK(waitUntil([&] { return prop(image, "currentFrame").toInt() == 0; }));
+    CHECK(prop(image, "frames").toInt() >= 3);
+
+    // Paused, it holds its frame, and shows the frame it is set to.
+    image->setProperty("paused", true);
+    image->setProperty("currentFrame", 2);
+    CHECK(prop(image, "currentFrame").toInt() == 2);
+    wait(150);
+    CHECK(prop(image, "currentFrame").toInt() == 2);
+    QImage shot = view->grabWindow();
+    CHECK(sameColor(shot.pixel(10, 10), Qt::blue));
+    image->setProperty("currentFrame", 1);
+    shot = view->grabWindow();
+    CHECK(sameColor(shot.pixel(10, 10), Qt::green));
+    image->setProperty("paused", false);
+    CHECK(waitUntil([&] { return prop(image, "currentFrame").toInt() != 1; }));
+
+    // Stopped, it stays where it is.
+    image->setProperty("playing", false);
+    const int stoppedAt = prop(image, "currentFrame").toInt();
+    wait(150);
+    CHECK(prop(image, "currentFrame").toInt() == stoppedAt);
+    image->setProperty("speed", 2.0);
+    CHECK(near(real(image, "speed"), 2.0, 0.001));
+}
+
 int main(int argc, char **argv) {
     ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
     QGuiApplication app(argc, argv);
     testTransforms();
     testFlipable();
+    testBorderImage();
+    testAnimatedImage();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

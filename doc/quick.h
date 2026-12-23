@@ -70,6 +70,12 @@
              transitions; rounded rectangles with borders and gradients; plain text with
              wrapping, eliding, styles and \c lineCount; single-line editing with validators, echo modes
              and selection; images from files and resources, with fill modes, mirroring and \c sourceSize
+    \row \li \c BorderImage, \c AnimatedImage
+         \li an image cut into nine parts by \c border (\c left, \c top, \c right, \c bottom), whose corners keep
+             their size while the edges and the middle fill the item as \c horizontalTileMode and
+             \c verticalTileMode say (\c Stretch, \c Repeat or \c Round), with \c status, \c progress,
+             \c sourceSize and \c mirror; the frames of an animated GIF or WebP file, each for the time the file
+             gives it, with \c playing, \c paused, \c currentFrame, \c frameCount, \c speed and \c frameChanged
     \row \li \c Rotation, \c Scale, \c Translate (in \c Item.transform), \c Flipable
          \li transforms applied in order after the item's own \c scale and \c rotation, a rotation about the x or
              y axis seen in perspective (\c axis, \c origin, \c angle, \c distanceToPlane); an item with a

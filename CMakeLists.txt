@@ -2376,7 +2376,9 @@ endif()
 add_library(NtQuick
     src/quick/qqmlmodels.cpp
     src/quick/qquickanchors.cpp
+    src/quick/qquickanimatedimage.cpp
     src/quick/qquickanimation.cpp
+    src/quick/qquickborderimage.cpp
     src/quick/qquickbuttons.cpp
     src/quick/qquickcanvas.cpp
     src/quick/qquickcontainer.cpp

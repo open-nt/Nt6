@@ -11,6 +11,7 @@
 #include <QtCore/qitemselectionmodel.h>
 #include <QtCore/qtimer.h>
 #include <QtGui/qevent.h>
+#include <QtGui/qfontinfo.h>
 #include <QtGui/qguiapplication.h>
 #include <QtGui/qimage.h>
 #include <QtGui/qpainter.h>
@@ -1024,6 +1025,36 @@ static void testOutOfSightIsNotPainted() {
     text->setParent(content);
     text->setY(-100); // its one pixel of height is 100 above the view; its lines run down into it
     const QImage image = window.grabWindow();
+    {
+        auto rowsInked = [](const QImage &img) {
+            QByteArray out;
+            int first = -1, last = -1;
+            for (int y = 0; y < img.height(); ++y) {
+                bool any = false;
+                for (int x = 0; x < img.width(); ++x)
+                    any = any || qGray(img.pixel(x, y)) < 128;
+                if (any && first < 0)
+                    first = y;
+                if (any)
+                    last = y;
+            }
+            return QString::asprintf("%dx%d ink rows %d..%d", img.width(), img.height(), first, last);
+        };
+        std::printf("DIAG contentHeight=%g contentWidth=%g lineCount=%d family=%s\n",
+                    text->property("contentHeight").toDouble(), text->property("contentWidth").toDouble(),
+                    text->property("lineCount").toInt(),
+                    qPrintable(QFontInfo(text->property("font").value<QFont>()).family()));
+        std::printf("DIAG at y=-100: %s\n", qPrintable(rowsInked(image)));
+        text->setY(0);
+        std::printf("DIAG at y=0: %s\n", qPrintable(rowsInked(window.grabWindow())));
+        text->setProperty("text", QStringLiteral("MMM\nMMM\nMMM\nMMM"));
+        std::printf("DIAG MMM at y=0: %s ch=%g\n", qPrintable(rowsInked(window.grabWindow())),
+                    text->property("contentHeight").toDouble());
+        text->setY(-100);
+        std::printf("DIAG MMM at y=-100: %s\n", qPrintable(rowsInked(window.grabWindow())));
+        text->setProperty("text", QStringLiteral("\u2588\n\u2588\n\u2588\n\u2588"));
+        std::fflush(stdout);
+    }
     bool inked = false;
     for (int y = 0; y < 40 && !image.isNull(); ++y)
         for (int x = 0; x < 100; ++x)

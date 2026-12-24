@@ -249,7 +249,9 @@ static void testFallbacksKeepOrder() {
     const QImage gpu = view.grabWindow().convertToFormat(QImage::Format_ARGB32_Premultiplied);
     CHECK(view.rhi() != nullptr);
     auto *renderer = QQuickWindowPrivate::get(&view)->rhiRenderer.get();
-    CHECK(renderer && renderer->lastStats().segments >= 2); // the shape, then the rotated clip
+    // The shape has bounds, so it is a picture of its own; the rotated clip is painted with QPainter.
+    CHECK(renderer && renderer->lastStats().segments >= 1 &&
+          renderer->lastStats().rasterized + renderer->lastStats().cached >= 1);
     // Red under the blue shape, which is under the green rectangle.
     CHECK(near(gpu.pixelColor(15, 15), QColor(255, 0, 0)));
     CHECK(near(gpu.pixelColor(30, 30), QColor(0, 0, 255)));
@@ -381,6 +383,65 @@ Rectangle {
     CHECK(d < 0.001);
 }
 
+// A shape says where it paints, its strokes included: it is drawn into a texture of its own and kept while it does not
+// change, not painted into a window-sized picture every frame, and nothing of a wide stroke is cut off.
+static void testShapeBounds() {
+    const QByteArray scene = R"(
+import QtQuick 2.15
+import QtQuick.Shapes 1.15
+Rectangle {
+    color: "white"
+    Shape {
+        objectName: "arc"
+        ShapePath { fillColor: "transparent"; strokeColor: "navy"; strokeWidth: 16; capStyle: ShapePath.RoundCap
+            PathAngleArc { centerX: 50; centerY: 50; radiusX: 30; radiusY: 30; startAngle: 135; sweepAngle: 270 } }
+        ShapePath { fillColor: "transparent"; strokeColor: "darkred"; strokeWidth: 10; joinStyle: ShapePath.MiterJoin
+            startX: 110; startY: 80
+            PathLine { x: 130; y: 20 } PathLine { x: 150; y: 80 } }
+    }
+}
+)";
+    const QSize size(170, 100);
+    const double d = difference(draw(QSGRendererInterface::OpenGL, scene, size),
+                                draw(QSGRendererInterface::Software, scene, size), 2);
+    CHECK(d < 0.001);
+
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    QQuickView view;
+    QQuickItem *root = load(view, scene, size);
+    CHECK(root != nullptr);
+    if (!root)
+        return;
+    view.show();
+    view.grabWindow();
+    auto *renderer = QQuickWindowPrivate::get(&view)->rhiRenderer.get();
+    CHECK(renderer != nullptr);
+    if (!renderer)
+        return;
+    CHECK(renderer->lastStats().segments == 0);
+    view.grabWindow();
+    CHECK(renderer->lastStats().segments == 0 && renderer->lastStats().rasterized == 0 &&
+          renderer->lastStats().cached == 1);
+
+    // A shape that moves by fractions of a pixel (a flicked page) keeps its texture while it moves, and is painted
+    // again once it is at rest.
+    auto *arc = root->findChild<QQuickItem *>(QStringLiteral("arc"));
+    CHECK(arc != nullptr);
+    if (!arc)
+        return;
+    arc->setY(2.25);
+    view.grabWindow();
+    arc->setY(4.5);
+    const QImage moving = view.grabWindow();
+    CHECK(renderer->lastStats().rasterized == 0 && renderer->lastStats().cached == 1);
+    // The arc's stroke went down with it: its bottom-left cap, once at y 71, is now near y 75.
+    CHECK(near(moving.pixelColor(29, 76), QColor(0, 0, 128)));
+    view.grabWindow();
+    CHECK(renderer->lastStats().rasterized == 1);
+    view.grabWindow();
+    CHECK(renderer->lastStats().rasterized == 0 && renderer->lastStats().cached == 1);
+}
+
 static void wait(int ms) {
     QEventLoop loop;
     QTimer::singleShot(ms, &loop, &QEventLoop::quit);
@@ -452,6 +513,7 @@ int main(int argc, char **argv) {
         testBatching();
         testCulling();
         testCachedRasters();
+        testShapeBounds();
         testSwapChain();
     }
     std::printf("quick rhi: %s\n", g_failures ? "FAILED" : "all checks passed");

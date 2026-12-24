@@ -553,6 +553,31 @@ QSGNode *QQuickShape::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
                 p->strokePath(item.path, item.pen);
         }
     });
+    // Where the shape paints: its paths' control points, which hold the curves, and half the stroke past them (more
+    // for miter joins). With bounds the GPU backend draws the shape into a texture of its own size, not into a
+    // window-sized image uploaded every frame. A cosmetic pen is as wide in pixels at any scale: no bounds then.
+    QRectF bounds;
+    bool bounded = true;
+    for (const Item &item : std::as_const(items)) {
+        QRectF r = item.path.controlPointRect();
+        if (item.pen.style() != Qt::NoPen) {
+            if (item.pen.isCosmetic()) {
+                bounded = false;
+                break;
+            }
+            // A miter reaches up to miterLimit pen widths from its point, a square cap half the width diagonally.
+            const qreal width = item.pen.widthF();
+            qreal reach = width / 2;
+            if (item.pen.joinStyle() == Qt::MiterJoin || item.pen.joinStyle() == Qt::SvgMiterJoin)
+                reach = std::max(reach, item.pen.miterLimit() * width);
+            if (item.pen.capStyle() == Qt::SquareCap)
+                reach = std::max(reach, width / 2 * std::sqrt(qreal(2)));
+            r.adjust(-reach, -reach, reach, reach);
+        }
+        bounds |= r;
+    }
+    if (bounded && bounds.isValid())
+        node->setPaintBounds(transform.mapRect(bounds));
     return node;
 }
 

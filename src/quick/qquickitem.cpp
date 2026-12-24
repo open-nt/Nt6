@@ -10,6 +10,7 @@
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qdebug.h>
 #include <QtCore/qpointer.h>
+#include <QtGui/qmatrix4x4.h>
 #include <QtQuick/qquickwindow.h>
 #include <QtQuick/qsgnode.h>
 
@@ -160,6 +161,13 @@ QPointF QQuickItemPrivate::computeTransformOrigin() const {
 QTransform QQuickItemPrivate::itemToParentTransform() const {
     QTransform t;
     t.translate(x, y);
+    // QTransform's operations act on points before what is already there: the list goes in from its end, so that its
+    // first transform acts first, after the item's own scale and rotation, added below.
+    for (qsizetype i = transforms.size() - 1; i >= 0; --i) {
+        QMatrix4x4 m;
+        transforms.at(i)->applyTo(&m);
+        t = m.toTransform() * t;
+    }
     if (!qFuzzyCompare(scale, 1.0) || !qFuzzyIsNull(rotation)) {
         const QPointF o = computeTransformOrigin();
         t.translate(o.x(), o.y());
@@ -167,6 +175,8 @@ QTransform QQuickItemPrivate::itemToParentTransform() const {
         t.scale(scale, scale);
         t.translate(-o.x(), -o.y());
     }
+    if (!flipTransform.isIdentity())
+        t = flipTransform * t;
     return t;
 }
 
@@ -607,6 +617,9 @@ QQuickItem::~QQuickItem() {
     d->inDestructor = true;
     d->notify(QQuickItemChangeListener::Destroyed, [this](QQuickItemChangeListener *l) { l->itemDestroyed(this); });
     d->keyHandler = nullptr;
+    for (QQuickTransform *transform : std::as_const(d->transforms))
+        transform->m_items.removeAll(this);
+    d->transforms.clear();
     delete d->anchors;
     d->anchors = nullptr;
     delete d->layer;
@@ -1553,6 +1566,48 @@ QQmlListProperty<QQuickState> QQuickItem::states() { return d->stateGroup()->sta
     Returns the list of transitions between the states of the item.
 */
 QQmlListProperty<QQuickTransition> QQuickItem::transitions() { return d->stateGroup()->transitionsProperty(); }
+
+/*!
+    Returns the list of transformations of the item, such as a Rotation or a Scale in QML. They are applied in order,
+    after the item's own scale() and rotation() and before its position.
+
+    \since Nt 6.5
+    \sa QQuickTransform
+*/
+QQmlListProperty<QQuickTransform> QQuickItem::transform() {
+    return QQmlListProperty<QQuickTransform>(this, nullptr, &QQuickItemPrivate::transform_append,
+                                             &QQuickItemPrivate::transform_count, &QQuickItemPrivate::transform_at,
+                                             &QQuickItemPrivate::transform_clear);
+}
+
+void QQuickItemPrivate::transform_append(QQmlListProperty<QQuickTransform> *prop, QQuickTransform *transform) {
+    // The list holds what QML gives it: only transforms count.
+    auto *t = qobject_cast<QQuickTransform *>(static_cast<QObject *>(transform));
+    if (t)
+        t->appendToItem(static_cast<QQuickItem *>(prop->object));
+}
+
+qsizetype QQuickItemPrivate::transform_count(QQmlListProperty<QQuickTransform> *prop) {
+    return get(static_cast<QQuickItem *>(prop->object))->transforms.size();
+}
+
+QQuickTransform *QQuickItemPrivate::transform_at(QQmlListProperty<QQuickTransform> *prop, qsizetype index) {
+    return get(static_cast<QQuickItem *>(prop->object))->transforms.value(index);
+}
+
+void QQuickItemPrivate::transform_clear(QQmlListProperty<QQuickTransform> *prop) {
+    auto *item = static_cast<QQuickItem *>(prop->object);
+    QQuickItemPrivate *d = get(item);
+    for (QQuickTransform *t : std::as_const(d->transforms))
+        t->m_items.removeAll(item);
+    d->transforms.clear();
+    d->transformChanged();
+}
+
+void QQuickItemPrivate::transformChanged() {
+    dirty(false);
+    notifyItemChange(QQuickItem::ItemTransformHasChanged, QQuickItem::ItemChangeData(q));
+}
 
 /*!
     Returns the anchors of the item, which place it against its parent and siblings.

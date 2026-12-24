@@ -715,6 +715,7 @@ QObject *Creator::instantiate(const QmlObjectNode *node, QQmlContext *context, Q
     attachedEnv->object = rt->heap.make<AttachedScope>(m_imports, o);
     Env *scope = rt->heap.make<Env>(attachedEnv);
     scope->object = rt->wrapQObject(o).asObject();
+    keep.push_back(scope);
     ObjectData *d = m_data->data(o, true);
     if (!d->context)
         d->context = context;
@@ -747,6 +748,17 @@ QQmlComponent *Creator::implicitComponent(const QmlObjectNode *node, QQmlContext
     c->setStatus(node ? QQmlComponent::Ready : QQmlComponent::Error);
     QQmlEngine::setContextForObject(c, context);
     return c;
+}
+
+bool Creator::makesComponent(const QmlObjectNode *node) {
+    if (isComponentNode(node))
+        return true;
+    if (!m_imports) {
+        m_imports = std::make_shared<Imports>(m_data, m_doc);
+        m_imports->prepare(&errors);
+    }
+    const Imports::Type t = m_imports->resolve(node->typeName);
+    return t.cpp && t.cpp->metaObject && t.cpp->metaObject->inherits(&QQmlComponent::staticMetaObject);
 }
 
 QString Creator::defaultPropertyName(QObject *object) const {
@@ -927,7 +939,7 @@ void Creator::applyMembers(QObject *o, const QmlObjectNode *node, QQmlContext *c
         connections->location = location(node->line);
     const bool defaultTakesComponent = !node->children.empty() && takesComponent(o, defaultPropertyName(o));
     for (const QmlObjectNode *child : node->children) {
-        if (defaultTakesComponent && !isComponentNode(child))
+        if (defaultTakesComponent && !makesComponent(child))
             addToDefault(o, implicitComponent(child, context), child->line);
         else
             instantiate(child, context, o, &root);
@@ -1040,7 +1052,7 @@ void Creator::applyBinding(QObject *o, const QmlBinding *b, QQmlContext *context
     }
     QPointer<QObject> target = o;
     if (b->object) {
-        QObject *child = takesComponent(o, name) && !isComponentNode(b->object)
+        QObject *child = takesComponent(o, name) && !makesComponent(b->object)
                              ? implicitComponent(b->object, context)
                              : instantiate(b->object, context, nullptr, &root);
         if (!child)

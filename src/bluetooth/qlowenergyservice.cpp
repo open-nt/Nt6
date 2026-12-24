@@ -7,7 +7,7 @@
     \class QLowEnergyService
     \inmodule NtBluetooth
     \since 6.5
-    \brief The QLowEnergyService class reads, writes and watches the characteristics of a remote GATT service.
+    \brief The QLowEnergyService class reads, writes and watches the characteristics of a GATT service.
 
     Services come from QLowEnergyController::createServiceObject(). A new one is in the RemoteService state;
     discoverDetails() finds its characteristics and descriptors and moves it to RemoteServiceDiscovered:
@@ -30,10 +30,16 @@
     descriptorRead(), descriptorWritten() or errorOccurred(). When the controller disconnects, the service
     becomes InvalidService.
 
+    A service from QLowEnergyController::addService() is a local service, in the peripheral role: its state is
+    LocalService, and its characteristics are there at once. writeCharacteristic() sets a value, which a central
+    that asked for notifications or indications gets; characteristicChanged() reports a value a central wrote,
+    and descriptorWritten() a descriptor it wrote (the client configuration descriptor, when it switches
+    notifications).
+
     \differences
-    Only remote services in the central role are supported; included services are not listed. A discovery with
-    SkipValueDiscovery is the same as FullDiscovery: values are not read during discovery on either platform,
-    so value() is empty until a read, write or notification.
+    Included services of remote services are not listed. A discovery with SkipValueDiscovery is the same as
+    FullDiscovery: values are not read during discovery on either platform, so value() is empty until a read,
+    write or notification. Local services are on Linux only.
     \enddifferences
 */
 
@@ -68,7 +74,7 @@
     \value RemoteService The service is known; its details are not.
     \value RemoteServiceDiscovering discoverDetails() is running.
     \value RemoteServiceDiscovered The characteristics and descriptors are known.
-    \value LocalService A local service (not supported).
+    \value LocalService A local service, in the peripheral role.
     \value DiscoveryRequired Another name for RemoteService.
     \value DiscoveringService Another name for RemoteServiceDiscovering.
     \value ServiceDiscovered Another name for RemoteServiceDiscovered.
@@ -114,6 +120,11 @@ QString QLowEnergyService::serviceName() const {
 }
 
 /*!
+    Returns the UUIDs of the services this one includes; for a remote service an empty list.
+*/
+QList<QBluetoothUuid> QLowEnergyService::includedServices() const { return d->includedUuids; }
+
+/*!
     Returns PrimaryService, or IncludedService for a secondary service.
 */
 QLowEnergyService::ServiceTypes QLowEnergyService::type() const {
@@ -135,7 +146,7 @@ QLowEnergyService::ServiceError QLowEnergyService::error() const { return d->err
 */
 QList<QLowEnergyCharacteristic> QLowEnergyService::characteristics() const {
     QList<QLowEnergyCharacteristic> list;
-    if (d->state != RemoteServiceDiscovered)
+    if (!d->hasDetails())
         return list;
     for (qsizetype i = 0; i < d->data.characteristics.size(); ++i)
         list.append(QLowEnergyCharacteristic(d, i));
@@ -146,7 +157,7 @@ QList<QLowEnergyCharacteristic> QLowEnergyService::characteristics() const {
     Returns the first characteristic with \a uuid, or an invalid one.
 */
 QLowEnergyCharacteristic QLowEnergyService::characteristic(const QBluetoothUuid &uuid) const {
-    if (d->state != RemoteServiceDiscovered)
+    if (!d->hasDetails())
         return {};
     for (qsizetype i = 0; i < d->data.characteristics.size(); ++i)
         if (d->data.characteristics.at(i).uuid == uuid)
@@ -184,9 +195,14 @@ void QLowEnergyService::discoverDetails(DiscoveryMode mode) {
 }
 
 /*!
-    Reads \a characteristic; characteristicRead() follows.
+    Reads \a characteristic; characteristicRead() follows. For a local service it reports the local value.
 */
 void QLowEnergyService::readCharacteristic(const QLowEnergyCharacteristic &characteristic) {
+    if (contains(characteristic) && d->isLocal()) {
+        const QByteArray value = d->data.characteristics.at(characteristic.m_index).value;
+        emit characteristicRead(characteristic, value);
+        return;
+    }
     if (!contains(characteristic) || !d->backend) {
         d->setError(OperationError);
         return;
@@ -197,9 +213,25 @@ void QLowEnergyService::readCharacteristic(const QLowEnergyCharacteristic &chara
 /*!
     Writes \a newValue to \a characteristic with \a mode. With WriteWithResponse, characteristicWritten()
     follows. A value longer than the connection allows (see QLowEnergyController::mtu()) may fail.
+
+    For a local service the value changes, a connected central that asked for notifications or indications gets
+    it, and characteristicWritten() follows; \a mode is ignored. A value longer than the characteristic's
+    maximum length fails with CharacteristicWriteError.
 */
 void QLowEnergyService::writeCharacteristic(const QLowEnergyCharacteristic &characteristic, const QByteArray &newValue,
                                             WriteMode mode) {
+    if (contains(characteristic) && d->isLocal()) {
+        auto &c = d->data.characteristics[characteristic.m_index];
+        if (newValue.size() > c.maximumLength) {
+            d->setError(CharacteristicWriteError);
+            return;
+        }
+        c.value = newValue;
+        if (d->peripheral)
+            d->peripheral->setValue(c.id, newValue);
+        emit characteristicWritten(characteristic, newValue);
+        return;
+    }
     if (!contains(characteristic) || !d->backend) {
         d->setError(OperationError);
         return;
@@ -215,6 +247,12 @@ void QLowEnergyService::writeCharacteristic(const QLowEnergyCharacteristic &char
     Reads \a descriptor; descriptorRead() follows.
 */
 void QLowEnergyService::readDescriptor(const QLowEnergyDescriptor &descriptor) {
+    if (contains(descriptor) && d->isLocal()) {
+        const QByteArray value =
+            d->data.characteristics.at(descriptor.m_characteristic).descriptors.at(descriptor.m_descriptor).value;
+        emit descriptorRead(descriptor, value);
+        return;
+    }
     if (!contains(descriptor) || !d->backend) {
         d->setError(OperationError);
         return;
@@ -231,9 +269,17 @@ void QLowEnergyService::readDescriptor(const QLowEnergyDescriptor &descriptor) {
 
 /*!
     Writes \a newValue to \a descriptor; descriptorWritten() follows. Writing the client configuration
-    descriptor turns notifications or indications on or off.
+    descriptor turns notifications or indications on or off. For a local service the local value changes.
 */
 void QLowEnergyService::writeDescriptor(const QLowEnergyDescriptor &descriptor, const QByteArray &newValue) {
+    if (contains(descriptor) && d->isLocal()) {
+        auto &item = d->data.characteristics[descriptor.m_characteristic].descriptors[descriptor.m_descriptor];
+        item.value = newValue;
+        if (d->peripheral)
+            d->peripheral->setDescriptorValue(item.id, newValue);
+        emit descriptorWritten(descriptor, newValue);
+        return;
+    }
     if (!contains(descriptor) || !d->backend) {
         d->setError(OperationError);
         return;

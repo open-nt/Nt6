@@ -306,7 +306,7 @@ private:
 static void testScan(FakeBluez &bluez) {
     QBluetoothDeviceDiscoveryAgent agent;
     CHECK(QBluetoothDeviceDiscoveryAgent::supportedDiscoveryMethods() ==
-          QBluetoothDeviceDiscoveryAgent::LowEnergyMethod);
+          (QBluetoothDeviceDiscoveryAgent::LowEnergyMethod | QBluetoothDeviceDiscoveryAgent::ClassicMethod));
     agent.setLowEnergyDiscoveryTimeout(400);
     CHECK(agent.lowEnergyDiscoveryTimeout() == 400);
     QList<QBluetoothDeviceInfo> found;
@@ -339,11 +339,21 @@ static void testScan(FakeBluez &bluez) {
     CHECK(updates == 1);
     CHECK(agent.discoveredDevices().size() == 1 && agent.discoveredDevices().value(0).rssi() == -55);
 
-    // Bluetooth Classic is not supported.
+    // Bluetooth Classic asks BlueZ for BR/EDR, both methods for either; no method is not a scan.
     QBluetoothDeviceDiscoveryAgent::Error error = QBluetoothDeviceDiscoveryAgent::NoError;
     QObject::connect(&agent, &QBluetoothDeviceDiscoveryAgent::errorOccurred,
                      [&](QBluetoothDeviceDiscoveryAgent::Error e) { error = e; });
     agent.start(QBluetoothDeviceDiscoveryAgent::ClassicMethod);
+    CHECK(waitFor([&] { return bluez.discovering; }));
+    CHECK(bluez.filterTransport() == QStringLiteral("bredr"));
+    agent.stop();
+    CHECK(waitFor([&] { return !bluez.discovering; }));
+    agent.start();
+    CHECK(waitFor([&] { return bluez.discovering; }));
+    CHECK(bluez.filterTransport() == QStringLiteral("auto"));
+    agent.stop();
+    CHECK(waitFor([&] { return !bluez.discovering; }));
+    agent.start(QBluetoothDeviceDiscoveryAgent::NoMethod);
     CHECK(error == QBluetoothDeviceDiscoveryAgent::UnsupportedDiscoveryMethod && !agent.isActive());
 
     // Bluetooth off: the agent says so and does not turn it on.

@@ -10,9 +10,12 @@
 #include <QtGui/qpaintdevice.h>
 #include <QtGui/qrgb.h>
 
+#include <QtCore/qstringlist.h>
+
 #include <memory>
 
 class QIODevice;
+class QTransform;
 
 class QVariant;
 
@@ -21,6 +24,8 @@ public:
     operator QVariant() const;
     enum Format {
         Format_Invalid = 0,
+        Format_Mono = 1,
+        Format_MonoLSB = 2,
         Format_RGB32 = 4,
         Format_ARGB32 = 5,
         Format_ARGB32_Premultiplied = 6,
@@ -30,6 +35,15 @@ public:
         Format_RGBA8888_Premultiplied = 18,
         Format_Grayscale8 = 24
     };
+    /*!
+        \enum QImage::InvertMode
+
+        This enum tells invertPixels() whether to invert the alpha channel too.
+
+        \value InvertRgb Invert the red, green and blue; keep the alpha.
+        \value InvertRgba Invert the alpha too.
+    */
+    enum InvertMode { InvertRgb, InvertRgba };
 
     QImage() noexcept;
     QImage(const QSize &size, Format format);
@@ -88,6 +102,38 @@ public:
     QImage copy(const QRect &rect = QRect()) const;
     QImage copy(int x, int y, int w, int h) const { return copy(QRect(x, y, w, h)); }
     QImage convertToFormat(Format format) const;
+    QImage convertToFormat(Format format, Qt::ImageConversionFlags flags) const;
+    QImage convertedTo(Format format, Qt::ImageConversionFlags flags = Qt::AutoColor) const;
+    void convertTo(Format format, Qt::ImageConversionFlags flags = Qt::AutoColor);
+    bool reinterpretAsFormat(Format format);
+    int bitPlaneCount() const noexcept;
+    /*! Returns \c true if every pixel is a shade of gray; the same as isGrayscale(). */
+    bool allGray() const { return isGrayscale(); }
+
+    QImage mirrored(bool horizontally = false, bool vertically = true) const;
+    void mirror(bool horizontally = false, bool vertically = true);
+    QImage flipped(Qt::Orientations orient = Qt::Vertical) const;
+    void flip(Qt::Orientations orient = Qt::Vertical);
+    QImage rgbSwapped() const;
+    void rgbSwap();
+    void invertPixels(InvertMode mode = InvertRgb);
+    QImage transformed(const QTransform &matrix, Qt::TransformationMode mode = Qt::FastTransformation) const;
+    static QTransform trueMatrix(const QTransform &matrix, int width, int height);
+
+    QImage createAlphaMask(Qt::ImageConversionFlags flags = Qt::AutoColor) const;
+    QImage createHeuristicMask(bool clipTight = true) const;
+    QImage createMaskFromColor(QRgb color, Qt::MaskMode mode = Qt::MaskInColor) const;
+
+    QString text(const QString &key = QString()) const;
+    void setText(const QString &key, const QString &value);
+    QStringList textKeys() const;
+    int dotsPerMeterX() const;
+    int dotsPerMeterY() const;
+    void setDotsPerMeterX(int x);
+    void setDotsPerMeterY(int y);
+    QPoint offset() const;
+    void setOffset(const QPoint &offset);
+    QSizeF deviceIndependentSize() const;
     QImage scaled(int width, int height, Qt::AspectRatioMode aspectMode = Qt::IgnoreAspectRatio,
                   Qt::TransformationMode mode = Qt::FastTransformation) const;
     QImage scaled(const QSize &size, Qt::AspectRatioMode aspectMode = Qt::IgnoreAspectRatio,

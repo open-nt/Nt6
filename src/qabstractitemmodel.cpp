@@ -113,6 +113,17 @@ QModelIndex QModelIndex::siblingAtRow(int row) const { return sibling(row, c); }
 QVariant QModelIndex::data(int role) const { return m ? m->data(*this, role) : QVariant(); }
 
 /*!
+    \since 6.0
+    Fills \a roleDataSpan with the data of the item for the roles it holds,
+    with QAbstractItemModel::multiData(). On an invalid index the span is left
+    unchanged.
+*/
+void QModelIndex::multiData(QModelRoleDataSpan roleDataSpan) const {
+    if (m)
+        m->multiData(*this, roleDataSpan);
+}
+
+/*!
     Returns the flags of the item.
 */
 Qt::ItemFlags QModelIndex::flags() const { return m ? m->flags(*this) : Qt::ItemFlags(); }
@@ -214,6 +225,16 @@ QModelIndex QPersistentModelIndex::sibling(int row, int column) const { return Q
 QVariant QPersistentModelIndex::data(int role) const { return QModelIndex(*this).data(role); }
 
 /*!
+    \since 6.0
+    Fills \a roleDataSpan with the data of the item for the roles it holds.
+
+    \sa QModelIndex::multiData()
+*/
+void QPersistentModelIndex::multiData(QModelRoleDataSpan roleDataSpan) const {
+    QModelIndex(*this).multiData(roleDataSpan);
+}
+
+/*!
     Returns the flags of the item.
 */
 Qt::ItemFlags QPersistentModelIndex::flags() const { return QModelIndex(*this).flags(); }
@@ -304,6 +325,20 @@ bool QAbstractItemModel::setHeaderData(int section, Qt::Orientation orientation,
     Q_UNUSED(value)
     Q_UNUSED(role)
     return false;
+}
+
+/*!
+    \since 6.0
+    Fills each QModelRoleData in \a roleDataSpan with the data of the item at
+    \a index for its role. The default implementation calls data() once for
+    each role; models that can fetch several roles at once more cheaply should
+    reimplement it.
+
+    \sa data(), QModelIndex::multiData()
+*/
+void QAbstractItemModel::multiData(const QModelIndex &index, QModelRoleDataSpan roleDataSpan) const {
+    for (QModelRoleData &roleData : roleDataSpan)
+        roleData.data() = data(index, roleData.role());
 }
 
 /*!

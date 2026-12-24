@@ -38,8 +38,8 @@ bool isHandlerName(const QString &name) {
 
     \differences
     Properties declared in QML documents are read and written through their dynamic properties. There is
-    no \c propertyTypeCategory() of \c List for list properties declared in QML, no \c QQmlPropertyMap, and
-    no \c{read()} of attached properties by name.
+    no \c propertyTypeCategory() of \c List for list properties declared in QML, the keys of a QQmlPropertyMap are
+    not its properties here, and there is no \c{read()} of attached properties by name.
     \enddifferences
 
     \sa QQmlPropertyValueSource

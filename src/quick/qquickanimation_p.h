@@ -3,6 +3,7 @@
 
 #include <QtCore/qabstractanimation.h>
 #include <QtCore/qeasingcurve.h>
+#include <QtCore/qhash.h>
 #include <QtCore/qobject.h>
 #include <QtCore/qpointer.h>
 #include <QtCore/qvariant.h>
@@ -13,6 +14,8 @@
 
 #include "qqmlengine_p.h"
 #include "qquickstate_p.h"
+
+#include <memory>
 
 class QQuickTransition;
 
@@ -212,6 +215,14 @@ signals:
         emitSignal(&QQuickPropertyAnimation::propertiesChanged, properties);
     }
 
+protected:
+    // Makes the animation of `property` from `from` to `to`, in the type of the property, as a child of `parent`.
+    // The default one interpolates over duration() with easing().
+    virtual QAbstractAnimation *makeWriter(const QQmlProperty &property, const QVariant &from, const QVariant &to,
+                                           QObject *parent);
+    // Whether a change of the property `name` is animated in a transition or a Behavior when no property is named.
+    virtual bool animatesByDefault(const QString &name) const;
+
 private:
     QStringList propertyNames() const;
     QList<QObject *> targetObjects() const;
@@ -241,6 +252,184 @@ class QQuickColorAnimation : public QQuickPropertyAnimation {
 public:
     explicit QQuickColorAnimation(QObject *parent = nullptr);
     ~QQuickColorAnimation() override;
+};
+
+// RotationAnimation: a NumberAnimation of angles that can go around either way, or the shortest way.
+class QQuickRotationAnimation : public QQuickPropertyAnimation {
+    Q_OBJECT
+    Q_PROPERTY(RotationDirection direction READ direction WRITE setDirection NOTIFY directionChanged)
+
+public:
+    enum RotationDirection { Numerical, Clockwise, Counterclockwise, Shortest };
+    Q_ENUM(RotationDirection)
+
+    explicit QQuickRotationAnimation(QObject *parent = nullptr);
+    ~QQuickRotationAnimation() override;
+    RotationDirection direction() const { return m_direction; }
+    void setDirection(RotationDirection direction);
+
+signals:
+    void directionChanged() { emitSignal(&QQuickRotationAnimation::directionChanged); }
+
+protected:
+    QAbstractAnimation *makeWriter(const QQmlProperty &property, const QVariant &from, const QVariant &to,
+                                   QObject *parent) override;
+    bool animatesByDefault(const QString &name) const override;
+
+private:
+    RotationDirection m_direction = Numerical;
+};
+
+namespace QtQuickPrivate {
+// The velocities that the animations of SmoothedAnimation and SpringAnimation leave behind when a Behavior replaces
+// them, by object and property, so that the next one goes on from the same speed.
+using VelocityMemory = std::shared_ptr<QHash<QString, double>>;
+} // namespace QtQuickPrivate
+
+// SmoothedAnimation: moves towards the target at up to `velocity` units a second, easing in and out, and carries its
+// speed over when the target changes.
+class QQuickSmoothedAnimation : public QQuickNumberAnimation {
+    Q_OBJECT
+    Q_PROPERTY(qreal velocity READ velocity WRITE setVelocity NOTIFY velocityChanged)
+    Q_PROPERTY(ReversingMode reversingMode READ reversingMode WRITE setReversingMode NOTIFY reversingModeChanged)
+    Q_PROPERTY(
+        qreal maximumEasingTime READ maximumEasingTime WRITE setMaximumEasingTime NOTIFY maximumEasingTimeChanged)
+
+public:
+    enum ReversingMode { Eased, Immediate, Sync };
+    Q_ENUM(ReversingMode)
+
+    explicit QQuickSmoothedAnimation(QObject *parent = nullptr);
+    ~QQuickSmoothedAnimation() override;
+    qreal velocity() const { return m_velocity; }
+    void setVelocity(qreal velocity);
+    ReversingMode reversingMode() const { return m_reversingMode; }
+    void setReversingMode(ReversingMode mode);
+    qreal maximumEasingTime() const { return m_maximumEasingTime; }
+    void setMaximumEasingTime(qreal time);
+
+signals:
+    void velocityChanged() { emitSignal(&QQuickSmoothedAnimation::velocityChanged); }
+    void reversingModeChanged() { emitSignal(&QQuickSmoothedAnimation::reversingModeChanged); }
+    void maximumEasingTimeChanged() { emitSignal(&QQuickSmoothedAnimation::maximumEasingTimeChanged); }
+
+protected:
+    QAbstractAnimation *makeWriter(const QQmlProperty &property, const QVariant &from, const QVariant &to,
+                                   QObject *parent) override;
+
+private:
+    qreal m_velocity = 200;
+    ReversingMode m_reversingMode = Eased;
+    qreal m_maximumEasingTime = -1;
+    QtQuickPrivate::VelocityMemory m_memory;
+};
+
+// SpringAnimation: follows the target as a damped spring would, or at a fixed speed when spring is 0.
+class QQuickSpringAnimation : public QQuickNumberAnimation {
+    Q_OBJECT
+    Q_PROPERTY(qreal velocity READ velocity WRITE setVelocity NOTIFY velocityChanged)
+    Q_PROPERTY(qreal spring READ spring WRITE setSpring NOTIFY springChanged)
+    Q_PROPERTY(qreal damping READ damping WRITE setDamping NOTIFY dampingChanged)
+    Q_PROPERTY(qreal epsilon READ epsilon WRITE setEpsilon NOTIFY epsilonChanged)
+    Q_PROPERTY(qreal modulus READ modulus WRITE setModulus NOTIFY modulusChanged)
+    Q_PROPERTY(qreal mass READ mass WRITE setMass NOTIFY massChanged)
+
+public:
+    explicit QQuickSpringAnimation(QObject *parent = nullptr);
+    ~QQuickSpringAnimation() override;
+    qreal velocity() const { return m_velocity; }
+    void setVelocity(qreal velocity);
+    qreal spring() const { return m_spring; }
+    void setSpring(qreal spring);
+    qreal damping() const { return m_damping; }
+    void setDamping(qreal damping);
+    qreal epsilon() const { return m_epsilon; }
+    void setEpsilon(qreal epsilon);
+    qreal modulus() const { return m_modulus; }
+    void setModulus(qreal modulus);
+    qreal mass() const { return m_mass; }
+    void setMass(qreal mass);
+
+signals:
+    void velocityChanged() { emitSignal(&QQuickSpringAnimation::velocityChanged); }
+    void springChanged() { emitSignal(&QQuickSpringAnimation::springChanged); }
+    void dampingChanged() { emitSignal(&QQuickSpringAnimation::dampingChanged); }
+    void epsilonChanged() { emitSignal(&QQuickSpringAnimation::epsilonChanged); }
+    void modulusChanged() { emitSignal(&QQuickSpringAnimation::modulusChanged); }
+    void massChanged() { emitSignal(&QQuickSpringAnimation::massChanged); }
+
+protected:
+    QAbstractAnimation *makeWriter(const QQmlProperty &property, const QVariant &from, const QVariant &to,
+                                   QObject *parent) override;
+
+private:
+    qreal m_velocity = 0;
+    qreal m_spring = 0;
+    qreal m_damping = 0;
+    qreal m_epsilon = 0.01;
+    qreal m_modulus = 0;
+    qreal m_mass = 1;
+    QtQuickPrivate::VelocityMemory m_memory;
+};
+
+// FrameAnimation: calls triggered() once for each frame that the animations are moved, with the time between frames.
+class QQuickFrameAnimation : public QObject, public QQmlParserStatus {
+    Q_OBJECT
+    Q_PROPERTY(bool running READ isRunning WRITE setRunning NOTIFY runningChanged)
+    Q_PROPERTY(bool paused READ isPaused WRITE setPaused NOTIFY pausedChanged)
+    Q_PROPERTY(int currentFrame READ currentFrame NOTIFY currentFrameChanged)
+    Q_PROPERTY(qreal frameTime READ frameTime NOTIFY frameTimeChanged)
+    Q_PROPERTY(qreal smoothFrameTime READ smoothFrameTime NOTIFY smoothFrameTimeChanged)
+    Q_PROPERTY(qreal elapsedTime READ elapsedTime NOTIFY elapsedTimeChanged)
+
+public:
+    explicit QQuickFrameAnimation(QObject *parent = nullptr);
+    ~QQuickFrameAnimation() override;
+    bool isRunning() const { return m_running; }
+    void setRunning(bool running);
+    bool isPaused() const { return m_paused; }
+    void setPaused(bool paused);
+    int currentFrame() const { return m_frame; }
+    qreal frameTime() const { return m_frameTime; }
+    qreal smoothFrameTime() const { return m_smoothFrameTime; }
+    qreal elapsedTime() const { return m_elapsed; }
+
+    void classBegin() override;
+    void componentComplete() override;
+
+    // Called by the ticker with the time of the current frame, in milliseconds since it started.
+    void tick(int msecs);
+
+public slots:
+    void start();
+    void stop();
+    void restart();
+    void pause();
+    void resume();
+    void reset();
+
+signals:
+    void triggered() { emitSignal(&QQuickFrameAnimation::triggered); }
+    void runningChanged() { emitSignal(&QQuickFrameAnimation::runningChanged); }
+    void pausedChanged() { emitSignal(&QQuickFrameAnimation::pausedChanged); }
+    void currentFrameChanged() { emitSignal(&QQuickFrameAnimation::currentFrameChanged); }
+    void frameTimeChanged() { emitSignal(&QQuickFrameAnimation::frameTimeChanged); }
+    void smoothFrameTimeChanged() { emitSignal(&QQuickFrameAnimation::smoothFrameTimeChanged); }
+    void elapsedTimeChanged() { emitSignal(&QQuickFrameAnimation::elapsedTimeChanged); }
+
+private:
+    void startTicker();
+    void stopTicker();
+
+    QPointer<QAbstractAnimation> m_ticker;
+    int m_lastTick = 0;
+    int m_frame = 0;
+    qreal m_frameTime = 0;
+    qreal m_smoothFrameTime = 0;
+    qreal m_elapsed = 0;
+    bool m_running = false;
+    bool m_paused = false;
+    bool m_complete = true;
 };
 
 // SequentialAnimation and ParallelAnimation.

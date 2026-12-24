@@ -625,6 +625,15 @@ extern "C" __attribute__((visibility("default"))) void ANativeActivity_onCreate(
                                                                                 size_t) {
     using namespace QtAndroid;
     Glue &glue = Glue::instance();
+    // One application per process: main() cannot run a second time (QCoreApplication allows one instance). The
+    // manifest makes the activity singleTask, so a launcher icon, notification or intent brings the running one
+    // back; should Android still make a second activity while the application runs, it is closed, and its
+    // callbacks stay unset so that its end does not end the process.
+    if (glue.applicationRunning()) {
+        __android_log_print(ANDROID_LOG_WARN, "Nt", "A second activity while the application runs: closing it");
+        ANativeActivity_finish(activity);
+        return;
+    }
     glue.attach(activity);
     activity->callbacks->onDestroy = onDestroy;
     activity->callbacks->onPause = onPause;

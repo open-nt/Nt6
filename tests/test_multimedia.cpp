@@ -953,11 +953,20 @@ void testFfmpegPlayer(const QTemporaryDir &dir) {
     QVideoSink sink;
     player.setVideoSink(&sink);
     CHECK(player.videoSink() == &sink);
+    // The pictures; the empty frame the player sends when it stops or reaches the end (which clears a VideoOutput,
+    // as Qt does) is counted apart.
     QList<qint64> starts;
     QSize frameSize;
+    QVideoFrame lastFrame;
+    int cleared = 0;
     QObject::connect(&sink, &QVideoSink::videoFrameChanged, [&](const QVideoFrame &frame) {
+        if (!frame.isValid()) {
+            ++cleared;
+            return;
+        }
         starts.append(frame.startTime());
         frameSize = frame.size();
+        lastFrame = frame;
     });
     QList<QMediaPlayer::MediaStatus> statuses;
     QObject::connect(&player, &QMediaPlayer::mediaStatusChanged,
@@ -989,12 +998,12 @@ void testFfmpegPlayer(const QTemporaryDir &dir) {
     CHECK(player.position() == player.duration());
     CHECK(starts.size() >= 5);
     CHECK(frameSize == QSize(320, 240));
-    CHECK(sink.videoSize() == QSize(320, 240));
+    CHECK(cleared == 1 && !sink.videoFrame().isValid()); // the end cleared the output
     CHECK(std::is_sorted(starts.begin(), starts.end()));
     CHECK(!starts.isEmpty() && starts.first() < 100000 && starts.last() >= 1800000);
     // 2 s of 48 kHz stereo 16-bit, give or take the encoder's padding.
     CHECK(std::abs(g_world->takePlayed().size() - 2 * 48000 * 4) <= 48000 * 4 / 10);
-    const QImage picture = sink.videoFrame().toImage();
+    const QImage picture = lastFrame.toImage();
     CHECK(picture.size() == QSize(320, 240));
 
     // Two loops: the times go back to the start once.
@@ -1119,6 +1128,8 @@ QString playWithDecoder(const QString &clip, const char *mode, QList<QVideoFrame
     QList<qint64> starts;
     bool sized = true;
     QObject::connect(&sink, &QVideoSink::videoFrameChanged, [&](const QVideoFrame &frame) {
+        if (!frame.isValid())
+            return; // the end clears the output
         starts.append(frame.startTime());
         frameFormats->append(frame.pixelFormat());
         sized = sized && frame.size() == QSize(320, 240);

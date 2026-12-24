@@ -16,8 +16,74 @@
 #include "qpsqldriver_p.h"
 #endif
 
+#ifndef QT_NO_LIBRARY
+#include <QtCore/qcoreapplication.h>
+#include <QtCore/qdir.h>
+#include <QtCore/qjsonarray.h>
+#include <QtCore/qjsonobject.h>
+#include <QtCore/qpluginloader.h>
+#include <QtSql/qsqldriverplugin.h>
+#endif
+
 #include <cstdio>
 #include <mutex>
+
+#ifndef QT_NO_LIBRARY
+namespace {
+
+// The driver names a plugin with the metadata `meta` offers, or none if it is not an SQL driver plugin.
+QStringList driverPluginKeys(const QJsonObject &meta) {
+    QStringList keys;
+    if (meta.value(QStringLiteral("IID")).toString() != QLatin1String(QSqlDriverFactoryInterface_iid))
+        return keys;
+    const QJsonArray array = meta.value(QStringLiteral("MetaData")).toObject().value(QStringLiteral("Keys")).toArray();
+    for (const auto &key : array)
+        keys.append(key.toString());
+    return keys;
+}
+
+// The files that may be driver plugins: those in the sqldrivers directories of the library paths.
+QStringList driverPluginFiles() {
+    QStringList files;
+    for (const QString &path : QCoreApplication::libraryPaths()) {
+        const QDir dir(path + QStringLiteral("/sqldrivers"));
+        for (const QString &name : dir.entryList(QDir::Files))
+            files.append(dir.absoluteFilePath(name));
+    }
+    return files;
+}
+
+// Calls visit(keys, instance) for each SQL driver plugin, static ones first, until it returns true; instance()
+// gives the root object of the plugin, loading it if needed.
+template <typename Visit> void forEachDriverPlugin(Visit visit) {
+    for (const QStaticPlugin &plugin : QPluginLoader::staticPlugins()) {
+        const QStringList keys = driverPluginKeys(plugin.metaData());
+        if (!keys.isEmpty() && visit(keys, [&plugin] { return plugin.instance(); }))
+            return;
+    }
+    for (const QString &file : driverPluginFiles()) {
+        QPluginLoader loader(file);
+        const QStringList keys = driverPluginKeys(loader.metaData());
+        if (!keys.isEmpty() && visit(keys, [&loader] { return loader.instance(); }))
+            return;
+    }
+}
+
+// A driver of the kind `type` made by a plugin, or nullptr.
+QSqlDriver *driverFromPlugin(const QString &type) {
+    QSqlDriver *driver = nullptr;
+    forEachDriverPlugin([&](const QStringList &keys, const auto &instance) {
+        if (!keys.contains(type))
+            return false;
+        if (auto *plugin = qobject_cast<QSqlDriverPlugin *>(instance()))
+            driver = plugin->create(type);
+        return driver != nullptr;
+    });
+    return driver;
+}
+
+} // namespace
+#endif
 
 /*!
     \module NtSql
@@ -78,8 +144,8 @@
     \differences
     The drivers that come with Nt are \c QSQLITE, there if Nt was built with
     SQLite (the system's, or the one that is bundled with Nt), and \c QPSQL,
-    there if Nt was built with libpq; drivers() tells. There are no driver plugins:
-    other drivers are added with registerSqlDriver() or passed to
+    there if Nt was built with libpq; drivers() tells. Other drivers come from
+    a QSqlDriverPlugin, are added with registerSqlDriver() or are passed to
     addDatabase(). There is no \c exec(), which is deprecated in Qt 6: use
     QSqlQuery. \c thread() and \c moveToThread() are missing, and the thread
     that uses a connection is not checked. The \c QSQLITE driver knows the
@@ -146,7 +212,11 @@ public:
         if (type == QStringLiteral("QPSQL"))
             return new QPSQLDriver;
 #endif
+#ifndef QT_NO_LIBRARY
+        return driverFromPlugin(type);
+#else
         return nullptr;
+#endif
     }
     static QSqlDatabase make(QSqlDriver *driver, const QString &type, const QString &connectionName) {
         QSqlDatabase db;
@@ -635,8 +705,8 @@ bool QSqlDatabase::contains(const QString &connectionName) {
 
 /*!
     Returns the names of the kinds of databases that have a driver: the
-    drivers that Nt was built with and those added with
-    registerSqlDriver().
+    drivers that Nt was built with, those added with registerSqlDriver()
+    and those of driver plugins (see QSqlDriverPlugin).
 
     \sa isDriverAvailable()
 */
@@ -654,6 +724,15 @@ QStringList QSqlDatabase::drivers() {
         if (!list.contains(name))
             list.append(name);
     }
+#ifndef QT_NO_LIBRARY
+    forEachDriverPlugin([&list](const QStringList &keys, const auto &) {
+        for (const QString &key : keys) {
+            if (!list.contains(key))
+                list.append(key);
+        }
+        return false;
+    });
+#endif
     return list;
 }
 

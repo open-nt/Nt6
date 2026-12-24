@@ -15,6 +15,7 @@
 #include "qquickitem_p.h"
 #include "qquickitemview_p.h"
 #include "qquickkeys_p.h"
+#include "qquickmetrics_p.h"
 #include "qqmlmodels_p.h"
 
 #include <QtCore/qitemselectionmodel.h>
@@ -31,6 +32,7 @@
 #include "qquicktableview_p.h"
 #include "qquicktreeview_p.h"
 #include "qquicktext_p.h"
+#include "qquicktextedit_p.h"
 #include "qquicktransform_p.h"
 #include "qquickvaluetypes_p.h"
 #include "qquickwindowmodule_p.h"
@@ -41,6 +43,7 @@
 #include <QtGui/qvalidator.h>
 #include <QtQml/qqml.h>
 #include <QtQuick/qquickitem.h>
+#include <QtQuick/qquicktextdocument.h>
 #include <QtQuick/qquickwindow.h>
 
 #include <algorithm>
@@ -63,6 +66,9 @@ void registerQuickTypes() {
     qmlRegisterAnonymousType<QQuickPen>(quickUri, 2);
     qmlRegisterType<QQuickText>(quickUri, 2, 0, "Text");
     qmlRegisterType<QQuickTextInput>(quickUri, 2, 0, "TextInput");
+    qmlRegisterType<QQuickTextEdit>(quickUri, 2, 0, "TextEdit");
+    qmlRegisterUncreatableType<QQuickTextDocument>(quickUri, 2, 0, "TextDocument",
+                                                   QStringLiteral("TextEdit makes its text document"));
     qmlRegisterType<QQuickImage>(quickUri, 2, 0, "Image");
     qmlRegisterType<QQuickAnimatedImage>(quickUri, 2, 0, "AnimatedImage");
     qmlRegisterType<QQuickBorderImage>(quickUri, 2, 0, "BorderImage");
@@ -137,6 +143,14 @@ void registerQuickTypes() {
     qmlRegisterType<QQuickPropertyAnimation>(quickUri, 2, 0, "PropertyAnimation");
     qmlRegisterType<QQuickNumberAnimation>(quickUri, 2, 0, "NumberAnimation");
     qmlRegisterType<QQuickColorAnimation>(quickUri, 2, 0, "ColorAnimation");
+    qmlRegisterType<QQuickRotationAnimation>(quickUri, 2, 0, "RotationAnimation");
+    qmlRegisterType<QQuickSmoothedAnimation>(quickUri, 2, 0, "SmoothedAnimation");
+    qmlRegisterType<QQuickSpringAnimation>(quickUri, 2, 0, "SpringAnimation");
+    qmlRegisterType<QQuickFrameAnimation>(quickUri, 2, 0, "FrameAnimation");
+    qmlRegisterType<QQuickFontMetrics>(quickUri, 2, 4, "FontMetrics");
+    qmlRegisterType<QQuickTextMetrics>(quickUri, 2, 4, "TextMetrics");
+    qmlRegisterType<QQuickFontLoader>(quickUri, 2, 0, "FontLoader");
+    qmlRegisterType<QQuickSystemPalette>(quickUri, 2, 0, "SystemPalette");
     qmlRegisterType<QQuickSequentialAnimation>(quickUri, 2, 0, "SequentialAnimation");
     qmlRegisterType<QQuickParallelAnimation>(quickUri, 2, 0, "ParallelAnimation");
     qmlRegisterType<QQuickScriptAction>(quickUri, 2, 0, "ScriptAction");

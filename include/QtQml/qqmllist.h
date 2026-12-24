@@ -1,10 +1,15 @@
 // MIT License - see LICENSE
 #pragma once
 
+#include <QtCore/qbytearray.h>
 #include <QtCore/qlist.h>
 #include <QtCore/qmetatype.h>
+#include <QtCore/qpointer.h>
+#include <QtCore/qvariant.h>
 
 class QObject;
+class QQmlEngine;
+struct QMetaObject;
 
 /*!
     \class QQmlListProperty
@@ -145,3 +150,56 @@ private:
     static void replaceList(QQmlListProperty *p, qsizetype i, T *v) { (*static_cast<QList<T *> *>(p->data))[i] = v; }
     static void removeLastList(QQmlListProperty *p) { static_cast<QList<T *> *>(p->data)->removeLast(); }
 };
+
+class QQmlListReference {
+public:
+    QQmlListReference();
+    explicit QQmlListReference(const QVariant &variant);
+    QQmlListReference(QObject *object, const char *property);
+    QQmlListReference(QObject *object, const char *property, QQmlEngine *engine);
+
+    bool isValid() const;
+    QObject *object() const;
+    const QMetaObject *listElementType() const;
+
+    bool canAppend() const;
+    bool canAt() const;
+    bool canClear() const;
+    bool canCount() const;
+    bool canReplace() const;
+    bool canRemoveLast() const;
+    bool isManipulable() const;
+    bool isReadable() const;
+
+    bool append(QObject *object) const;
+    QObject *at(qsizetype index) const;
+    bool clear() const;
+    qsizetype count() const;
+    qsizetype size() const { return count(); }
+    bool replace(qsizetype index, QObject *object) const;
+    bool removeLast() const;
+
+    /*!
+        Returns \c true if \a a and \a b are both invalid, or refer to the same list of the same object.
+    */
+    friend bool operator==(const QQmlListReference &a, const QQmlListReference &b) {
+        return a.isValid() == b.isValid() && (!a.isValid() || a.m_list == b.m_list);
+    }
+    /*!
+        Returns \c true if \a a and \a b do not refer to the same list.
+    */
+    friend bool operator!=(const QQmlListReference &a, const QQmlListReference &b) { return !(a == b); }
+
+private:
+    void init(const QQmlListProperty<QObject> &list, const QByteArray &typeName);
+    bool accepts(QObject *object) const;
+    const QMetaObject *elementClassOf(const QObject *object) const;
+
+    QPointer<QObject> m_object;
+    QQmlListProperty<QObject> m_list;
+    QByteArray m_elementName;
+    mutable const QMetaObject *m_elementType = nullptr;
+    bool m_valid = false;
+};
+
+Q_DECLARE_METATYPE(QQmlListReference)

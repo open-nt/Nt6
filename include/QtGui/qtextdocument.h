@@ -18,9 +18,12 @@
 #include <memory>
 
 class QPainter;
+class QRegularExpression;
+class QTextCursor;
 class QTextDocument;
 class QTextDocumentPrivate;
 class QTextFrame;
+class QTextList;
 
 namespace Qt {
 bool mightBeRichText(const QString &text);
@@ -157,6 +160,7 @@ public:
     QTextLayout *layout() const;
     int userState() const;
     void setUserState(int state);
+    QTextList *textList() const;
     QTextBlockUserData *userData() const;
     void setUserData(QTextBlockUserData *data);
     const QTextDocument *document() const { return m_document; }
@@ -180,7 +184,10 @@ public:
 
 private:
     friend class QTextDocument;
+    friend class QTextDocumentPrivate;
     friend class QAbstractTextDocumentLayout;
+    friend class QTextCursor;
+    friend class QTextList;
     QTextBlock(const QTextDocument *document, int index) : m_document(document), m_index(index) {}
     const QTextDocument *m_document = nullptr;
     int m_index = -1;
@@ -188,10 +195,12 @@ private:
 
 class QAbstractTextDocumentLayout {
 public:
+    struct Selection; // defined with QTextCursor, in qtextcursor.h
     struct PaintContext {
         int cursorPosition = -1;
         QPalette palette;
         QRectF clip;
+        QList<Selection> selections;
     };
 
     void draw(QPainter *painter, const PaintContext &context);
@@ -213,6 +222,8 @@ class QTextDocument : public QObject {
     Q_PROPERTY(int blockCount READ blockCount)
     Q_PROPERTY(qreal documentMargin READ documentMargin WRITE setDocumentMargin)
     Q_PROPERTY(QUrl baseUrl READ baseUrl WRITE setBaseUrl)
+    Q_PROPERTY(bool undoRedoEnabled READ isUndoRedoEnabled WRITE setUndoRedoEnabled)
+    Q_PROPERTY(bool modified READ isModified WRITE setModified)
 public:
     /*!
         \enum QTextDocument::MetaInformation
@@ -250,7 +261,7 @@ public:
         \enum QTextDocument::FindFlag
         \since 6.0
 
-        How text is looked for, by QPlainTextEdit::find().
+        How text is looked for, by find() and QPlainTextEdit::find().
 
         \value FindBackward Towards the start of the document.
         \value FindCaseSensitively With the case of the letters as given.
@@ -324,6 +335,24 @@ public:
     void drawContents(QPainter *painter, const QRectF &rect = QRectF());
     QAbstractTextDocumentLayout *documentLayout() const;
     bool isModified() const { return m_modified; }
+
+    QTextDocument *clone(QObject *parent = nullptr) const;
+    QString toRawText() const;
+
+    QTextCursor find(const QString &subString, int from = 0, FindFlags options = FindFlags()) const;
+    QTextCursor find(const QString &subString, const QTextCursor &cursor, FindFlags options = FindFlags()) const;
+    QTextCursor find(const QRegularExpression &expr, int from = 0, FindFlags options = FindFlags()) const;
+    QTextCursor find(const QRegularExpression &expr, const QTextCursor &cursor, FindFlags options = FindFlags()) const;
+
+    void setUndoRedoEnabled(bool enable);
+    bool isUndoRedoEnabled() const;
+    bool isUndoAvailable() const;
+    bool isRedoAvailable() const;
+    int availableUndoSteps() const;
+    int availableRedoSteps() const;
+    void clearUndoRedoStacks();
+    void undo(QTextCursor *cursor);
+    void redo(QTextCursor *cursor);
     // A function that gives the resources of the document, such as its images, by their URL.
     using ResourceProvider = std::function<QVariant(const QUrl &)>;
     ResourceProvider resourceProvider() const { return m_resourceProvider; }
@@ -338,6 +367,8 @@ protected:
 
 public slots:
     void setModified(bool m = true);
+    void undo();
+    void redo();
 
 signals:
     /*!
@@ -360,12 +391,24 @@ signals:
     void contentsChange(int position, int charsRemoved, int charsAdded) {
         emitSignal(&QTextDocument::contentsChange, position, charsRemoved, charsAdded);
     }
+    /*!
+        \since 6.0
+        This signal is emitted when undo() becomes possible, with \a available \c true, or impossible.
+    */
+    void undoAvailable(bool available) { emitSignal(&QTextDocument::undoAvailable, available); }
+    /*!
+        \since 6.0
+        This signal is emitted when redo() becomes possible, with \a available \c true, or impossible.
+    */
+    void redoAvailable(bool available) { emitSignal(&QTextDocument::redoAvailable, available); }
+    /*!
+        \since 6.0
+        This signal is emitted when a change adds a step to the undo history.
+    */
+    void undoCommandAdded() { emitSignal(&QTextDocument::undoCommandAdded); }
 
 private:
     friend class QTextCursor;
-    // Puts `fragment`, HTML or plain text, in the place of the characters from `from` to `to`, for QTextCursor.
-    // Returns the position after it.
-    int replaceRange(int from, int to, const QString &fragment, bool isHtml);
     friend class QTextBlock;
     friend class QTextFragment;
     friend class QAbstractTextDocumentLayout;

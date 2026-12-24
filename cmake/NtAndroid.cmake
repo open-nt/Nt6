@@ -6,13 +6,14 @@
 #   qt_standard_project_setup()
 #   qt_finalize_target(<name>)
 #   nt_android_add_apk(<target> [PACKAGE <id>] [LABEL <text>] [VERSION_CODE <n>] [VERSION_NAME <text>]
-#                      [KEYSTORE <file>] [ACTIVITY <class>] [PERMISSIONS <name>...]
+#                      [KEYSTORE <file> [KEY_ALIAS <alias>]] [ACTIVITY <class>] [PERMISSIONS <name>...]
 #                      [JAVA_SOURCES <file>...] [MANIFEST_APPLICATION <file>] [ICON <png>]
-#                      [RESOURCES <dir>] [EXTRA_LIBS <so>...] [ASSETS <dir>])
+#                      [RESOURCES <dir>] [EXTRA_LIBS <so>...] [ASSETS <dir>]
+#                      [AARS <aar>...] [JARS <jar>...] [MANIFEST_REMOVE <name>...])
 #
 # ACTIVITY names the activity to launch instead of org.nt.NtActivity; it must extend org.nt.NtActivity, so the
-# window, input and keyboard still work. JAVA_SOURCES are compiled with NtActivity (against android.jar only: no
-# AndroidX or other libraries) and go into the APK's classes.dex. PERMISSIONS are added as <uses-permission> (a
+# window, input and keyboard still work. JAVA_SOURCES are compiled with NtActivity, against android.jar and the
+# AARS and JARS, and go into the APK's dex files. PERMISSIONS are added as <uses-permission> (a
 # name without a dot gets "android.permission." in front). MANIFEST_APPLICATION is a file whose XML is put inside
 # <application>, after the activity: services, receivers, providers and meta-data.
 # RESOURCES is an Android res/ directory (mipmap-*/, drawable-*/, values/, ...) compiled into the APK with aapt2. If
@@ -33,14 +34,28 @@
 # looks for. ASSETS is a directory whose files become the
 # APK's assets, stored uncompressed, which the application reads as "assets:/<path>" with QFile; without it the
 # assets/ directory of the target's QT_ANDROID_PACKAGE_SOURCE_DIR is taken, as Qt does.
+#
+# AARS are Android libraries and JARS plain Java libraries the application's Java uses, bundled with it: their
+# classes go into the APK's dex files, an AAR's resources are linked with the application's (each library's R class
+# is made for it), its jni/<abi>/ libraries go in with EXTRA_LIBS and its assets with ASSETS, and its manifest is
+# merged into the application's: permissions, <queries> and the components and meta-data of <application>.
+# Nothing is downloaded: the project fetches a library and the ones it depends on itself (Gradle is not used), so
+# list every one. MANIFEST_REMOVE names (android:name) components, permissions or meta-data that a library declares
+# and the application leaves out, wherever they are in the merged manifest.
+#
+# The target <target>_aab, built only when asked for (cmake --build . --target <target>_aab), makes <target>.aab, the
+# Android App Bundle that Google Play takes, of the same application. KEYSTORE with KEY_ALIAS signs the APK and the
+# bundle with that key of the keystore, the application's upload key for Google Play, instead of the debug key; its
+# passwords are read when packaging from the environment variables NT_ANDROID_KEYSTORE_PASSWORD and, if the key has
+# a password of its own, NT_ANDROID_KEY_PASSWORD, so they are kept out of the build files and the command lines.
 
 include(${CMAKE_CURRENT_LIST_DIR}/NtAndroidApk.cmake OPTIONAL)
 
 set(NT_ANDROID_TARGET_SDK "" CACHE STRING "targetSdkVersion of the applications; the newest platform of the SDK when empty")
 
 function(nt_android_add_apk target)
-    cmake_parse_arguments(ARG "" "PACKAGE;LABEL;VERSION_CODE;VERSION_NAME;KEYSTORE;ACTIVITY;MANIFEST_APPLICATION;ICON;RESOURCES;ASSETS"
-        "PERMISSIONS;JAVA_SOURCES;EXTRA_LIBS" ${ARGN})
+    cmake_parse_arguments(ARG "" "PACKAGE;LABEL;VERSION_CODE;VERSION_NAME;KEYSTORE;KEY_ALIAS;ACTIVITY;MANIFEST_APPLICATION;ICON;RESOURCES;ASSETS"
+        "PERMISSIONS;JAVA_SOURCES;EXTRA_LIBS;AARS;JARS;MANIFEST_REMOVE" ${ARGN})
     if(NOT ANDROID)
         message(FATAL_ERROR "nt_android_add_apk() needs the Android toolchain")
     endif()
@@ -84,8 +99,11 @@ function(nt_android_add_apk target)
     if(NOT _target_sdk)
         set(_target_sdk "${_platform_level}")
     endif()
+    if(ARG_KEY_ALIAS AND NOT ARG_KEYSTORE)
+        message(FATAL_ERROR "nt_android_add_apk(${target}): KEY_ALIAS names a key of KEYSTORE, which is not given")
+    endif()
     if(ARG_KEYSTORE)
-        set(_keystore "${ARG_KEYSTORE}")
+        get_filename_component(_keystore "${ARG_KEYSTORE}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
     else()
         set(_keystore "$ENV{HOME}/.android/debug.keystore")
     endif()
@@ -149,6 +167,18 @@ function(nt_android_add_apk target)
     if(_assets)
         file(GLOB_RECURSE _asset_files "${_assets}/*")
     endif()
+    # Android libraries and plain jars the application's Java uses: bundled, their manifests merged into the
+    # application's.
+    set(_aars)
+    foreach(_aar IN LISTS ARG_AARS)
+        get_filename_component(_aar "${_aar}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        list(APPEND _aars "${_aar}")
+    endforeach()
+    set(_jars)
+    foreach(_jar IN LISTS ARG_JARS)
+        get_filename_component(_jar "${_jar}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        list(APPEND _jars "${_jar}")
+    endforeach()
     set(_app_config "${CMAKE_CURRENT_BINARY_DIR}/${target}_apk.cmake")
     file(GENERATE OUTPUT "${_app_config}" CONTENT
 "set(NT_APP_ACTIVITY [==[${ARG_ACTIVITY}]==])
@@ -158,35 +188,50 @@ set(NT_APP_MANIFEST_APPLICATION [==[${_manifest_application}]==])
 set(NT_APP_RESOURCES [==[${_resources}]==])
 set(NT_APP_EXTRA_LIBS [==[${_extra_libs}]==])
 set(NT_APP_ASSETS [==[${_assets}]==])
+set(NT_APP_AARS [==[${_aars}]==])
+set(NT_APP_JARS [==[${_jars}]==])
+set(NT_APP_MANIFEST_REMOVE [==[${ARG_MANIFEST_REMOVE}]==])
 ")
     set(_icon "")
     if(ARG_ICON)
         get_filename_component(_icon "${ARG_ICON}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
     endif()
+    set(_package_args
+        "-DNT_LIBRARY=$<TARGET_FILE:${target}>"
+        "-DNT_LIBRARY_NAME=${_output}"
+        "-DNT_ABI=${ANDROID_ABI}"
+        "-DNT_PACKAGE=${ARG_PACKAGE}"
+        "-DNT_LABEL=${ARG_LABEL}"
+        "-DNT_VERSION_CODE=${ARG_VERSION_CODE}"
+        "-DNT_VERSION_NAME=${ARG_VERSION_NAME}"
+        "-DNT_MIN_SDK=${ANDROID_PLATFORM_LEVEL}"
+        "-DNT_TARGET_SDK=${_target_sdk}"
+        "-DNT_BUILD_TOOLS=${_tools}"
+        "-DNT_ANDROID_JAR=${_platform}/android.jar"
+        "-DNT_KEYSTORE=${_keystore}"
+        "-DNT_ACTIVITY_SOURCE=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/android/NtActivity.java"
+        "-DNT_MANIFEST_MERGE=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/android/NtManifestMerge.java"
+        "-DNT_APP_CONFIG=${_app_config}"
+        "-DNT_ICON=${_icon}"
+        "-DNT_STRIP=$<$<NOT:$<CONFIG:Debug>>:${CMAKE_STRIP}>"
+        "-DNT_READELF=${CMAKE_READELF}"
+        "-DNT_KEY_ALIAS=${ARG_KEY_ALIAS}"
+        "-DNT_BUNDLE_TOOL=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/android/NtBundle.java")
     add_custom_target(${target}_apk ALL
-        COMMAND ${CMAKE_COMMAND}
-            "-DNT_APK=${_apk}"
-            "-DNT_LIBRARY=$<TARGET_FILE:${target}>"
-            "-DNT_LIBRARY_NAME=${_output}"
-            "-DNT_ABI=${ANDROID_ABI}"
-            "-DNT_PACKAGE=${ARG_PACKAGE}"
-            "-DNT_LABEL=${ARG_LABEL}"
-            "-DNT_VERSION_CODE=${ARG_VERSION_CODE}"
-            "-DNT_VERSION_NAME=${ARG_VERSION_NAME}"
-            "-DNT_MIN_SDK=${ANDROID_PLATFORM_LEVEL}"
-            "-DNT_TARGET_SDK=${_target_sdk}"
-            "-DNT_BUILD_TOOLS=${_tools}"
-            "-DNT_ANDROID_JAR=${_platform}/android.jar"
-            "-DNT_KEYSTORE=${_keystore}"
-            "-DNT_WORK=${CMAKE_CURRENT_BINARY_DIR}/${target}_apk.dir"
-            "-DNT_ACTIVITY_SOURCE=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/android/NtActivity.java"
-            "-DNT_APP_CONFIG=${_app_config}"
-            "-DNT_ICON=${_icon}"
-            "-DNT_STRIP=$<$<NOT:$<CONFIG:Debug>>:${CMAKE_STRIP}>"
-            "-DNT_READELF=${CMAKE_READELF}"
+        COMMAND ${CMAKE_COMMAND} "-DNT_APK=${_apk}" "-DNT_WORK=${CMAKE_CURRENT_BINARY_DIR}/${target}_apk.dir"
+            ${_package_args} -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/NtAndroidApk.cmake"
+        DEPENDS ${target} ${_java_sources} ${_manifest_application} ${_icon} ${_resource_files} ${_extra_libs} ${_asset_files}
+            ${_aars} ${_jars}
+        COMMENT "Packaging ${target}.apk"
+        VERBATIM)
+    # The bundle for Google Play, made on request: the same packaging, in a directory of its own.
+    add_custom_target(${target}_aab
+        COMMAND ${CMAKE_COMMAND} "-DNT_APK=${_apk}" "-DNT_AAB=${CMAKE_CURRENT_BINARY_DIR}/${target}.aab"
+            "-DNT_WORK=${CMAKE_CURRENT_BINARY_DIR}/${target}_aab.dir" ${_package_args}
             -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/NtAndroidApk.cmake"
         DEPENDS ${target} ${_java_sources} ${_manifest_application} ${_icon} ${_resource_files} ${_extra_libs} ${_asset_files}
-        COMMENT "Packaging ${target}.apk"
+            ${_aars} ${_jars}
+        COMMENT "Packaging ${target}.aab"
         VERBATIM)
 endfunction()
 

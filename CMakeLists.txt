@@ -185,6 +185,7 @@ add_library(NtCore
     src/qfloat16.cpp
     src/qfutureinterface.cpp
     src/qfuturewatcher.cpp
+    src/qhashseed.cpp
     src/qidentityproxymodel.cpp
     src/qiodevice.cpp
     src/qitemselectionmodel.cpp
@@ -443,6 +444,8 @@ add_library(NtNetwork
     src/network/qhostaddress.cpp
     src/network/qhostinfo.cpp
     src/network/qhpack.cpp
+    src/network/qhstspolicy.cpp
+    src/network/qhttp1configuration.cpp
     src/network/qhttp2configuration.cpp
     src/network/qhttp2connection.cpp
     src/network/qhttpheaders.cpp
@@ -454,6 +457,7 @@ add_library(NtNetwork
     src/network/qnetworkinformation.cpp
     src/network/qnetworkinterface.cpp
     src/network/qnetworkproxy.cpp
+    src/network/qpassworddigestor.cpp
     src/network/qtcpserver.cpp
     src/network/qudpsocket.cpp
 )
@@ -655,6 +659,7 @@ if(NOT NT_ZEPHYR)
 add_library(NtSql
     src/sql/qsqldatabase.cpp
     src/sql/qsqldriver.cpp
+    src/sql/qsqldriverplugin.cpp
     src/sql/qsqlerror.cpp
     src/sql/qsqlfield.cpp
     src/sql/qsqlquery.cpp
@@ -1470,7 +1475,10 @@ add_library(NtGui
     src/gui/qsurfaceformat.cpp
     src/gui/qsyntaxhighlighter.cpp
     src/gui/qtestsupport_gui.cpp
+    src/gui/qtextcursor.cpp
     src/gui/qtextdocument.cpp
+    src/gui/qtextdocumentediting.cpp
+    src/gui/qtextdocumentfragment.cpp
     src/gui/qtextformat.cpp
     src/gui/qtextmarkdown.cpp
     src/gui/qmermaid.cpp
@@ -1938,7 +1946,6 @@ add_library(NtWidgets
     src/widgets/qtabbar.cpp
     src/widgets/qtableview.cpp
     src/widgets/qtablewidget.cpp
-    src/widgets/qtextcursor.cpp
     src/widgets/qtextedit.cpp
     src/widgets/qtextbrowser.cpp
     src/widgets/qtoolbar.cpp
@@ -2393,6 +2400,7 @@ add_library(NtQml
     src/qml/qjsengine.cpp
     src/qml/qjsinterp.cpp
     src/qml/qjsparser.cpp
+    src/qml/qjsprimitivevalue.cpp
     src/qml/qjsqobject.cpp
     src/qml/qjsruntime.cpp
     src/qml/qjsstring.cpp
@@ -2401,8 +2409,12 @@ add_library(NtQml
     src/qml/qqmlcoretypes.cpp
     src/qml/qqmlcreator.cpp
     src/qml/qqmlengine.cpp
+    src/qml/qqmlexpression.cpp
+    src/qml/qqmllist.cpp
     src/qml/qqmlnetwork.cpp
     src/qml/qqmlproperty.cpp
+    src/qml/qqmlpropertymap.cpp
+    src/qml/qqmlscriptstring.cpp
     src/qml/qqmltypes.cpp
     src/qml/qqmlworkerscript.cpp
     src/qml/qqmlxmllistmodel.cpp
@@ -2476,6 +2488,7 @@ add_library(NtQuick
     src/quick/qquicklayoutsmodule.cpp
     src/quick/qquicklistmodel.cpp
     src/quick/qquickmenu.cpp
+    src/quick/qquickmetrics.cpp
     src/quick/qquickmousearea.cpp
     src/quick/qquickpainteditem.cpp
     src/quick/qquickpath.cpp
@@ -2494,6 +2507,7 @@ add_library(NtQuick
     src/quick/qquicktableview.cpp
     src/quick/qquicktableviewdelegate.cpp
     src/quick/qquicktext.cpp
+    src/quick/qquicktextedit.cpp
     src/quick/qquicktextarea.cpp
     src/quick/qquicktimeline.cpp
     src/quick/qquicktransform.cpp
@@ -4177,6 +4191,18 @@ if(NT_BUILD_TESTS)
     add_test(NAME nt_sql_tests COMMAND nt_sql_tests)
     nt_set_compile_options(nt_sql_tests)
 
+    # Small pieces of the Qt 6 API in Core, Network and SQL, with a static SQL driver plugin (tests/plugins).
+    nt_wrap_cpp(sql_driver_plugin_moc tests/plugins/sqldriverplugin.h)
+    add_library(nt_test_sqldriverplugin STATIC ${sql_driver_plugin_moc})
+    target_link_libraries(nt_test_sqldriverplugin PRIVATE Nt::Sql)
+    target_include_directories(nt_test_sqldriverplugin PRIVATE tests/plugins)
+    target_compile_definitions(nt_test_sqldriverplugin PRIVATE QT_STATICPLUGIN)
+    add_executable(nt_small_gaps_tests tests/test_small_gaps.cpp)
+    target_include_directories(nt_small_gaps_tests PRIVATE tests/plugins)
+    target_link_libraries(nt_small_gaps_tests PRIVATE Nt::Network Nt::Sql nt_test_sqldriverplugin)
+    add_test(NAME nt_small_gaps_tests COMMAND nt_small_gaps_tests)
+    nt_set_compile_options(nt_small_gaps_tests)
+
     # Runs against the server of the environment variable NT_TEST_PSQL (a libpq connection string), else it skips.
     add_executable(nt_sql_psql_tests tests/test_sql_psql.cpp)
     target_link_libraries(nt_sql_psql_tests PRIVATE Nt::Sql)
@@ -4826,6 +4852,13 @@ nt_set_compile_options(nt_glassstyle_tests)
     set_tests_properties(nt_richtext_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_richtext_tests)
 
+    # Editing rich text: QTextCursor on a document, fragments, lists, table cells, undo and redo, find().
+    add_executable(nt_richtext_editing_tests tests/test_richtext_editing.cpp)
+    target_link_libraries(nt_richtext_editing_tests PRIVATE Nt::Gui Nt::Test)
+    add_test(NAME nt_richtext_editing_tests COMMAND nt_richtext_editing_tests)
+    set_tests_properties(nt_richtext_editing_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_richtext_editing_tests)
+
     # Markdown in QTextDocument: code languages, references, and the Mermaid diagrams it draws.
     add_executable(nt_markdown_tests tests/test_markdown.cpp)
     target_include_directories(nt_markdown_tests PRIVATE src/gui)
@@ -5078,6 +5111,14 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_qml_tests COMMAND nt_qml_tests)
     nt_set_compile_options(nt_qml_tests)
 
+    # The QML classes for C++: QQmlPropertyMap, QQmlListReference, QQmlExpression, QQmlScriptString and
+    # QJSPrimitiveValue.
+    add_executable(nt_qml_cpp_tests tests/test_qml_cpp.cpp tests/qml_cpp_classes.h)
+    target_link_libraries(nt_qml_cpp_tests PRIVATE Nt::Qml)
+    nt_enable_automoc(nt_qml_cpp_tests)
+    add_test(NAME nt_qml_cpp_tests COMMAND nt_qml_cpp_tests)
+    nt_set_compile_options(nt_qml_cpp_tests)
+
     # Qml Network: XMLHttpRequest against a server on 127.0.0.1, the network access manager factory and
     # NetworkInformation.
     add_executable(nt_qmlnetwork_tests tests/test_qml_network.cpp)
@@ -5134,6 +5175,14 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_tests COMMAND nt_quick_tests)
     nt_set_compile_options(nt_quick_tests)
+
+    # RotationAnimation, SmoothedAnimation, SpringAnimation, FrameAnimation, FontMetrics, TextMetrics, FontLoader and
+    # SystemPalette.
+    add_executable(nt_quick_small_tests tests/test_quick_small.cpp)
+    target_link_libraries(nt_quick_small_tests PRIVATE Nt::Quick Nt::Test)
+    target_compile_definitions(nt_quick_small_tests PRIVATE NT_TEST_FONT="${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons.ttf")
+    add_test(NAME nt_quick_small_tests COMMAND nt_quick_small_tests)
+    nt_set_compile_options(nt_quick_small_tests)
 
     # Nt Quick on the GPU: QRhi on OpenGL ES or OpenGL, with Mesa in CI; skipped where there is no OpenGL.
     add_executable(nt_quick_rhi_tests tests/test_quick_rhi.cpp)
@@ -5195,6 +5244,13 @@ nt_set_compile_options(nt_glassstyle_tests)
         add_test(NAME nt_quickwidgets_tests COMMAND nt_quickwidgets_tests)
         nt_set_compile_options(nt_quickwidgets_tests)
     endif()
+
+    # TextEdit: rich and plain text to edit, its keys and mouse, and TextDocument.
+    add_executable(nt_quick_textedit_tests tests/test_quick_textedit.cpp)
+    target_link_libraries(nt_quick_textedit_tests PRIVATE Nt::Quick Nt::Test)
+    add_test(NAME nt_quick_textedit_tests COMMAND nt_quick_textedit_tests)
+    set_tests_properties(nt_quick_textedit_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_quick_textedit_tests)
 
     # Qt Quick Controls, driven by mouse and keys on the offscreen platform.
     add_executable(nt_quick_controls_tests tests/test_quick_controls.cpp)

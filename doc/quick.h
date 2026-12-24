@@ -70,6 +70,14 @@
              transitions; rounded rectangles with borders and gradients; plain text with
              wrapping, eliding, styles and \c lineCount; single-line editing with validators, echo modes
              and selection; images from files and resources, with fill modes, mirroring and \c sourceSize
+    \row \li \c TextEdit, \c TextDocument
+         \li text of many lines to edit, plain, rich (HTML) or Markdown, in a QTextDocument: the cursor and the
+             selection with the keys and the mouse, undo and redo, the clipboard, links (\c linkActivated,
+             \c hoveredLink, \c linkAt()), \c wrapMode, the alignments and paddings, \c lineCount and the
+             content size, \c positionAt(), \c positionToRectangle(), \c getText(), \c getFormattedText(),
+             \c insert(), \c remove() and \c append(); \c textDocument gives C++ the QTextDocument, which a
+             QTextCursor edits with formats, lists and tables and a QSyntaxHighlighter colors, and loads and saves
+             a file with \c source and \c save()
     \row \li \c BorderImage, \c AnimatedImage
          \li an image cut into nine parts by \c border (\c left, \c top, \c right, \c bottom), whose corners keep
              their size while the edges and the middle fill the item as \c horizontalTileMode and
@@ -98,6 +106,16 @@
              \c SequentialAnimation, \c ParallelAnimation, \c ScriptAction, \c PropertyAction, \c Behavior,
              \c Easing
          \li animations as values sources (\c{NumberAnimation on x}), in transitions and on their own
+    \row \li \c RotationAnimation, \c SmoothedAnimation, \c SpringAnimation, \c FrameAnimation
+         \li angles that go round \c Clockwise, \c Counterclockwise or the \c Shortest way, animating
+             \c rotation and \c angle in a transition that names no property; movement towards a target at up to
+             \c velocity units a second that eases in and out (\c maximumEasingTime, \c reversingMode), and a
+             damped spring (\c spring, \c damping, \c mass, \c epsilon, \c modulus, \c velocity), both of which
+             keep their speed when a \c Behavior gives them a new target; a callback for each frame with
+             \c currentFrame, \c frameTime, \c smoothFrameTime and \c elapsedTime
+    \row \li \c FontMetrics, \c TextMetrics, \c FontLoader, \c SystemPalette
+         \li the metrics of a font and the size and elided form of a text; fonts loaded from files and
+             resources; the colors of the application palette for a color group
     \row \li \c Flickable
          \li a surface larger than the item, moved by dragging, flicking and the wheel: \c contentWidth,
              \c contentHeight, \c contentX, \c contentY, the margins, \c boundsBehavior (it can be dragged
@@ -181,6 +199,13 @@
     \c Qt.alpha(), \c Qt.tint(), \c Qt.colorEqual() and \c Qt.font(); colors read in scripts have their
     \c r, \c g, \c b and \c a, and fonts their fields. Every engine also has the enumerations of the
     \c Qt namespace, such as \c Qt.AlignHCenter and \c Qt.Key_Return.
+
+    \c SmoothedAnimation and \c SpringAnimation move along Nt's own curves: their speeds and settling follow the
+    properties, but frame by frame the values differ from Qt's. \c FontMetrics has no bearings (they are 0), and
+    its \c tightBoundingRect() and \c TextMetrics.tightBoundingRect are the ordinary bounding rectangles; the
+    line positions and \c lineWidth are worked out from the size of the font. \c FontLoader loads local files
+    and resources, not URLs on the network. \c SystemPalette does not notice a later change of the application
+    palette.
 
     \section1 Lists
 
@@ -1054,7 +1079,7 @@
     \c source models of the calendar controls, which can be read but not replaced; DelegateChooser in an
     \c Instantiator, and views making their items again when a choice changes, delegates of \c Menu and \c Tumbler (a tumbler shows the text of its entries), the \c handle and
     \c saveState() of \c SplitView, \c contentModel of \c Container, animated openings of drawers, swipe views and
-    tool tips, and action shortcuts bound to keys; \c LayoutMirroring; TextEdit and rich text; shader effects (\c ShaderEffect, \c ShaderEffectSource, \c CustomParticle); the WebGL
+    tool tips, and action shortcuts bound to keys; \c LayoutMirroring; the \c textFormat \c StyledText of \c TextEdit, which reads as \c RichText, and its \c renderType; shader effects (\c ShaderEffect, \c ShaderEffectSource, \c CustomParticle); the WebGL
     contexts of \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded
     render loop and Vulkan, Metal or Direct3D; \c Image loading from the network; transitions animating
     the positioners' \c add, \c move and \c populate. The renderer does not batch geometry: it draws

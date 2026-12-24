@@ -10,6 +10,7 @@
 #include "qjsinterp_p.h"
 #include "qqmlengine_p.h"
 #include "qqmlnetwork_p.h"
+#include "qqmltypes_p.h"
 
 #include <QtCore/qcoreapplication.h>
 #include <QtCore/qcryptographichash.h>
@@ -354,6 +355,11 @@ void EngineData::markRoots(std::vector<QtJSPrivate::Cell *> *roots) const {
         for (const Value &v : d->retained)
             mark(v);
     }
+    // The handlers of Connections objects, which the Qt connections to C++ signals hold too.
+    for (auto it = objects.cbegin(); it != objects.cend(); ++it)
+        if (const auto *connections = qobject_cast<const QQmlConnections *>(it.key()))
+            for (const auto &entry : connections->handlers)
+                markHandler(entry.second);
     for (const Binding *b : m_parked) {
         if (b->function)
             roots->push_back(b->function);
@@ -366,8 +372,7 @@ void EngineData::markRoots(std::vector<QtJSPrivate::Cell *> *roots) const {
     for (Function *f : m_callLater)
         roots->push_back(f);
     for (const Creator *c : creators)
-        for (Object *o : c->keep)
-            roots->push_back(o);
+        roots->insert(roots->end(), c->keep.begin(), c->keep.end());
     for (const Binding *b : m_capture)
         if (b->function)
             roots->push_back(b->function);

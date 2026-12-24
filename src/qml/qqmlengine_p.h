@@ -310,8 +310,11 @@ public:
     void complete();
 
     QList<QQmlError> errors;
-    // Values the creator holds until it completes; the engine marks them as roots.
-    std::vector<Object *> keep;
+    // Cells the creator holds until it completes, which the engine marks as roots: the closures of bindings, and
+    // the scope of each object it makes. An object made from a document of its own keeps the scope that document
+    // gave it, so the scope of its declaration (where its handlers look names up) is held only here until the
+    // handlers are installed.
+    std::vector<QtJSPrivate::Cell *> keep;
 
 private:
     struct TypeRef {
@@ -341,6 +344,9 @@ private:
     // True if the property `name` of `object` holds a Component: an object declared for it is then wrapped in
     // one, as the delegate of a Repeater is.
     bool takesComponent(QObject *object, const QString &name) const;
+    // True if `node` makes a component by itself: a Component, or a type derived from QQmlComponent such as
+    // DelegateChooser. Such an object is given to a property that holds a Component as it is, not wrapped.
+    bool makesComponent(const QmlObjectNode *node);
     // Makes `node` the body of a new component made in `context`.
     QQmlComponent *implicitComponent(const QmlObjectNode *node, QQmlContext *context);
     bool applyAttached(QObject *object, const QtJSPrivate::QmlBinding *b, QQmlContext *context, Env *scope,

@@ -12,6 +12,7 @@
 
 #include "qbluetoothbackend_p.h"
 #include "qbluetoothrelay_p.h"
+#include "qbluez_p.h"
 
 // BlueZ over D-Bus on the system bus (org.bluez): adapters are org.bluez.Adapter1, devices org.bluez.Device1
 // under their adapter, and GATT attributes GattService1, GattCharacteristic1 and GattDescriptor1 under their
@@ -100,19 +101,10 @@ QString adapterPath(const Objects &objects, bool *anyOff) {
 }
 
 QBluetoothDeviceInfo toDeviceInfo(const QVariantMap &p) {
-    const QString name = p.contains(QStringLiteral("Name")) ? p.value(QStringLiteral("Name")).toString()
-                                                            : p.value(QStringLiteral("Alias")).toString();
-    QBluetoothDeviceInfo info(QBluetoothAddress(p.value(QStringLiteral("Address")).toString()), name,
-                              p.value(QStringLiteral("Class")).toUInt());
-    info.setCoreConfigurations(QBluetoothDeviceInfo::LowEnergyCoreConfiguration);
-    if (p.contains(QStringLiteral("RSSI")))
-        info.setRssi(qint16(p.value(QStringLiteral("RSSI")).toInt()));
-    QList<QBluetoothUuid> uuids;
-    for (const QString &u : toStrings(p.value(QStringLiteral("UUIDs"))))
-        uuids.append(QBluetoothUuid(u));
-    info.setServiceUuids(uuids);
-    info.setCached(!p.contains(QStringLiteral("RSSI")));
-    return info;
+    QVariantMap properties;
+    for (auto it = p.constBegin(); it != p.constEnd(); ++it)
+        properties.insert(it.key(), NtBluez::normalize(it.value()));
+    return NtBluez::deviceInfo(properties);
 }
 
 QLowEnergyCharacteristic::PropertyTypes toProperties(const QStringList &flags) {
@@ -164,8 +156,9 @@ public:
     }
     ~BluezScan() override { stop(); }
 
-    void start(int timeoutMs) override {
+    void start(int timeoutMs, QBluetoothDeviceDiscoveryAgent::DiscoveryMethods methods) override {
         m_timeout = timeoutMs;
+        m_methods = methods;
         callAsync(&m_context,
                   QDBusMessage::createMethodCall(kBluez, QStringLiteral("/"), kObjectManager,
                                                  QStringLiteral("GetManagedObjects")),
@@ -174,9 +167,11 @@ public:
 
     void stop() override {
         m_timer.stop();
-        if (!m_discovering)
+        // A StartDiscovery still on its way is stopped too: BlueZ takes the calls of a connection in order.
+        if (!m_discovering && !m_starting)
             return;
         m_discovering = false;
+        m_starting = false;
         unwatch();
         bus().send(method(m_adapter, kAdapter, QStringLiteral("StopDiscovery")));
     }
@@ -213,16 +208,22 @@ private:
         watch();
         QDBusMessage filter = method(m_adapter, kAdapter, QStringLiteral("SetDiscoveryFilter"));
         QVariantMap options;
-        options.insert(QStringLiteral("Transport"), QStringLiteral("le"));
+        const bool classic = m_methods & QBluetoothDeviceDiscoveryAgent::ClassicMethod;
+        const bool lowEnergy = m_methods & QBluetoothDeviceDiscoveryAgent::LowEnergyMethod;
+        options.insert(QStringLiteral("Transport"), classic && lowEnergy ? QStringLiteral("auto")
+                                                    : classic            ? QStringLiteral("bredr")
+                                                                         : QStringLiteral("le"));
         filter << options;
         callAsync(&m_context, filter, [this](const QDBusMessage &) {
             // A BlueZ too old for filters scans for everything: carry on either way.
+            m_starting = true;
             callAsync(&m_context, method(m_adapter, kAdapter, QStringLiteral("StartDiscovery")),
                       [this](const QDBusMessage &started) { gotStarted(started); });
         });
     }
 
     void gotStarted(const QDBusMessage &reply) {
+        m_starting = false;
         if (failed(reply) && reply.errorName() != QLatin1StringView("org.bluez.Error.InProgress")) {
             unwatch();
             if (denied(reply))
@@ -292,6 +293,8 @@ private:
     QHash<QString, QVariantMap> m_devices;
     QString m_adapter;
     int m_timeout = 0;
+    QBluetoothDeviceDiscoveryAgent::DiscoveryMethods m_methods;
+    bool m_starting = false; // StartDiscovery is on its way
     bool m_discovering = false;
 };
 
@@ -585,7 +588,7 @@ std::unique_ptr<CentralBackend> createCentralBackend(const QBluetoothDeviceInfo 
 }
 
 QBluetoothDeviceDiscoveryAgent::DiscoveryMethods supportedDiscoveryMethods() {
-    return QBluetoothDeviceDiscoveryAgent::LowEnergyMethod;
+    return QBluetoothDeviceDiscoveryAgent::LowEnergyMethod | QBluetoothDeviceDiscoveryAgent::ClassicMethod;
 }
 
 } // namespace QtBluetoothPrivate

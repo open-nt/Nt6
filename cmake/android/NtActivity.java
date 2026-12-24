@@ -1181,4 +1181,153 @@ public class NtActivity extends NativeActivity {
             });
         }
     }
+
+    // Makes the Bluetooth Classic (RFCOMM) socket helper of Nt Bluetooth with the given id; called from the
+    // application thread.
+    public Object createNtRfcomm(long id) {
+        return new NtRfcomm(this, id);
+    }
+
+    // One RFCOMM socket of Nt Bluetooth's QBluetoothSocket. Connecting and reading run on a thread of their own and
+    // writes on another, in order. The events go to nativeBleEvent(): 30 connected, 31 data (value), 32 closed by the
+    // other side, 33 the connection failed (code: -1 Bluetooth off, -2 unknown device, -3 no permission, -4 no such
+    // service, -5 no answer; a the message), 34 written (code the bytes), 35 a write failed (a the message).
+    static final class NtRfcomm {
+        private final long id;
+        private final Context context;
+        private final java.util.concurrent.ExecutorService writer =
+                java.util.concurrent.Executors.newSingleThreadExecutor();
+        private volatile android.bluetooth.BluetoothSocket socket;
+        private volatile boolean closed;
+
+        NtRfcomm(Context context, long id) {
+            this.context = context;
+            this.id = id;
+        }
+
+        // Connects to the service with the given UUID, or to the channel when uuid is null.
+        public void connect(final String address, final String uuid, final int channel) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    open(address, uuid, channel);
+                }
+            }, "NtRfcomm").start();
+        }
+
+        private void open(String address, String uuid, int channel) {
+            android.bluetooth.BluetoothManager manager =
+                    (android.bluetooth.BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
+            android.bluetooth.BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
+            android.bluetooth.BluetoothSocket s;
+            try {
+                if (adapter == null || !adapter.isEnabled()) {
+                    failed(-1, null);
+                    return;
+                }
+                android.bluetooth.BluetoothDevice device = adapter.getRemoteDevice(address);
+                try {
+                    adapter.cancelDiscovery(); // discovery slows connecting down
+                } catch (SecurityException e) {
+                    // Not allowed to scan: nothing to cancel.
+                }
+                if (uuid != null) {
+                    s = device.createRfcommSocketToServiceRecord(java.util.UUID.fromString(uuid));
+                } else {
+                    // There is no public API for a channel without a service record.
+                    s = (android.bluetooth.BluetoothSocket) device.getClass()
+                            .getMethod("createRfcommSocket", int.class).invoke(device, channel);
+                }
+            } catch (IllegalArgumentException e) {
+                failed(-2, e.getMessage());
+                return;
+            } catch (SecurityException e) {
+                failed(-3, e.getMessage());
+                return;
+            } catch (Exception e) {
+                failed(-5, e.getMessage());
+                return;
+            }
+            socket = s;
+            if (closed) {
+                closeQuietly(s);
+                return;
+            }
+            java.io.InputStream in;
+            try {
+                s.connect();
+                in = s.getInputStream();
+            } catch (SecurityException e) {
+                closeQuietly(s);
+                failed(-3, e.getMessage());
+                return;
+            } catch (java.io.IOException e) {
+                closeQuietly(s);
+                failed(uuid != null ? -4 : -5, e.getMessage());
+                return;
+            }
+            if (closed)
+                return;
+            nativeBleEvent(id, 30, null, null, null, null, channel);
+            byte[] buffer = new byte[1024];
+            try {
+                for (;;) {
+                    int n = in.read(buffer);
+                    if (n < 0)
+                        break;
+                    if (n > 0)
+                        nativeBleEvent(id, 31, null, null, null, java.util.Arrays.copyOf(buffer, n), 0);
+                }
+            } catch (java.io.IOException e) {
+                // Closed: below.
+            }
+            closeQuietly(s);
+            if (!closed)
+                nativeBleEvent(id, 32, null, null, null, null, 0);
+        }
+
+        public void write(final byte[] data) {
+            final android.bluetooth.BluetoothSocket s = socket;
+            if (s == null || closed)
+                return;
+            writer.execute(new Runnable() {
+                @Override
+                public void run() {
+                    if (closed)
+                        return;
+                    try {
+                        java.io.OutputStream out = s.getOutputStream();
+                        out.write(data);
+                        out.flush();
+                        nativeBleEvent(id, 34, null, null, null, null, data.length);
+                    } catch (java.io.IOException e) {
+                        if (!closed)
+                            nativeBleEvent(id, 35, e.getMessage(), null, null, null, 0);
+                    }
+                }
+            });
+        }
+
+        // Closes the socket without telling the native side (it has gone, or closed it itself).
+        public void destroy() {
+            closed = true;
+            writer.shutdownNow();
+            android.bluetooth.BluetoothSocket s = socket;
+            if (s != null)
+                closeQuietly(s);
+        }
+
+        private void failed(int code, String message) {
+            if (!closed)
+                nativeBleEvent(id, 33, message, null, null, null, code);
+        }
+
+        private static void closeQuietly(android.bluetooth.BluetoothSocket s) {
+            try {
+                s.close();
+            } catch (java.io.IOException e) {
+                // Closed anyway.
+            }
+        }
+    }
 }

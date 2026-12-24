@@ -10,8 +10,8 @@
     \brief How to show QML user interfaces with Nt Quick: items, the scene graph, the QtQuick types and input.
 
     Nt Quick draws user interfaces written in QML. Items (QQuickItem) form a visual tree inside a
-    QQuickWindow; each item gives the scene graph the nodes that draw it, and the window renders them with
-    OpenGL ES where the platform has it (eglfs, Wayland and X11) and in software elsewhere, such as on
+    QQuickWindow; each item gives the scene graph the nodes that draw it, and the window renders them on the GPU
+    with QRhi where the platform has OpenGL (Android, eglfs, Wayland and X11) and in software elsewhere, such as on
     linuxfb or when OpenGL cannot start. The \c QtQuick module gives QML its visual types.
 
     \code
@@ -71,6 +71,21 @@
              wrapping, eliding, styles and \c lineCount; single-line editing with validators, echo modes
              and selection; images from files, resources and image providers, with fill modes, mirroring and
              \c sourceSize
+    \row \li \c BorderImage, \c AnimatedImage
+         \li an image cut into nine parts by \c border (\c left, \c top, \c right, \c bottom), whose corners keep
+             their size while the edges and the middle fill the item as \c horizontalTileMode and
+             \c verticalTileMode say (\c Stretch, \c Repeat or \c Round), with \c status, \c progress,
+             \c sourceSize and \c mirror; the frames of an animated GIF or WebP file, each for the time the file
+             gives it, with \c playing, \c paused, \c currentFrame, \c frameCount, \c speed and \c frameChanged
+    \row \li \c Rotation, \c Scale, \c Translate (in \c Item.transform), \c Flipable
+         \li transforms applied in order after the item's own \c scale and \c rotation, a rotation about the x or
+             y axis seen in perspective (\c axis, \c origin, \c angle, \c distanceToPlane); an item with a
+             \c front and a \c back, whose \c side is the one its transform turns towards the viewer, the back
+             mirrored so that it reads the right way round
+    \row \li \c Shortcut, \c StandardKey
+         \li a key sequence (\c{"Ctrl+S"}, a \c StandardKey or a list in \c sequences) that emits
+             \c activated in its window, or in every window with \c Qt.ApplicationShortcut; \c enabled,
+             \c autoRepeat, \c nativeText, \c portableText and \c activatedAmbiguously
     \row \li \c MouseArea, \c Keys, \c KeyNavigation, \c FocusScope
          \li clicks, double clicks, press and hold, hover, wheel and dragging with \c drag; key handling with
              \c Keys.onPressed and the key-specific handlers, \c forwardTo and arrow-key navigation
@@ -101,10 +116,47 @@
              \c positionViewAtBeginning(), \c positionViewAtEnd(), \c indexAt(), \c itemAtIndex(); the
              attached \c ListView.view, \c ListView.isCurrentItem, \c GridView.view and
              \c GridView.isCurrentItem
+    \row \li \c PathView
+         \li a model's delegates along a \c Path, spread evenly or as its \c PathPercent elements say, each reading
+             the values of the path's \c PathAttribute elements at its place as \c{PathView.<name>}; \c offset,
+             \c currentIndex and \c currentItem, \c incrementCurrentIndex() and \c decrementCurrentIndex(),
+             \c movementDirection, \c pathItemCount and \c cacheItemCount, \c highlight and \c highlightItem,
+             \c preferredHighlightBegin, \c highlightRangeMode and \c highlightMoveDuration; dragging along the path
+             (from a delegate, or within \c dragMargin of the path) and flicking, with \c snapMode,
+             \c flickDeceleration, \c maximumFlickVelocity, \c interactive, \c moving, \c flicking, \c dragging
+             and their signals; \c positionViewAtIndex(), \c indexAt(), \c itemAt(), \c itemAtIndex() and the
+             attached \c PathView.view, \c PathView.isCurrentItem and \c PathView.onPath
+    \row \li \c TableView, \c TreeView
+         \li the cells of a model in rows and columns, made only for the cells in view and one row and column
+             around them, and put in a pool to be used again (\c reuseItems, \c TableView.pooled,
+             \c TableView.reused); \c rowSpacing, \c columnSpacing, \c columnWidthProvider and
+             \c rowHeightProvider (a size of 0 hides the column or row), \c setColumnWidth(), \c setRowHeight(),
+             \c explicitColumnWidth(), \c implicitColumnWidth() and the rest, \c forceLayout(); \c syncView and
+             \c syncDirection; \c leftColumn, \c rightColumn, \c topRow and \c bottomRow;
+             \c positionViewAtCell(), \c positionViewAtRow(), \c positionViewAtColumn() and
+             \c positionViewAtIndex(); \c itemAtCell(), \c itemAtIndex(), \c cellAtPosition(),
+             \c cellAtIndex(), \c index(), \c modelIndex(), \c isRowLoaded(); a \c selectionModel with
+             \c selectionBehavior and \c selectionMode, set by clicks (with Shift and Control) and the arrow,
+             Page, Home and End keys, and \c currentRow and \c currentColumn; \c resizableColumns and
+             \c resizableRows; \c editTriggers, \c edit(), \c closeEditor() and the attached
+             \c TableView.editDelegate and \c TableView.commit. Delegates see \c row, \c column, \c index,
+             \c model, the roles and, as required properties, \c current, \c selected and \c editing. The model
+             can be a QAbstractItemModel, or a number, an array, a string list or a \c ListModel as one column.
+             A \c TreeView shows a tree model as the rows that are expanded: \c expand(), \c collapse(),
+             \c toggleExpanded(), \c expandRecursively(), \c collapseRecursively(), \c expandToIndex(),
+             \c isExpanded(), \c depth(), \c hasChildren(), \c hasSiblings(), \c rootIndex, the
+             \c expanded and \c collapsed signals, Left, Right and Space, and a double click that toggles a
+             row; its delegates also get \c treeView, \c isTreeNode, \c expanded, \c hasChildren and
+             \c depth
     \row \li \c ListModel, \c ListElement (also from \c QtQml.Models)
          \li a list model written in QML, or filled from scripts with \c append(), \c insert(), \c set(),
              \c setProperty(), \c remove(), \c move(), \c clear() and \c get(); views update the entries
              that change
+    \row \li \c DelegateChooser, \c DelegateChoice (\c Qt.labs.models, also from \c QtQml.Models)
+         \li the delegate of a \c ListView, \c GridView or \c Repeater chosen for each entry: the first choice whose
+             \c roleValue equals the entry's value of the chooser's \c role, and whose \c index, \c row and
+             \c column match where they are set, makes the entry's item; a choice that sets none of them is the
+             fallback, and an entry with no choice has no item
     \row \li \c ObjectModel, \c DelegateModel, \c Instantiator (also from \c QtQml.Models)
          \li a list of items that a view, a \c Repeater or an \c Instantiator shows as they are, with no
              delegate, each knowing its place in \c ObjectModel.index, and \c append(), \c insert(),
@@ -167,6 +219,59 @@
     the view so that the current item is visible while the highlight follows it. Rows that have not been
     made yet are counted at the average size of those that have, so \c contentHeight is an estimate while
     delegates differ in size.
+
+    \section1 Tables and Trees
+
+    A \c TableView shows the rows and columns of a table model; a \c HorizontalHeaderView with the table as its
+    \c syncView shows the model's header data above it, scrolls with it and resizes its columns. With an
+    \c ItemSelectionModel, clicks and the arrow keys select cells and move the current one:
+
+    \code
+    import QtQuick
+    import QtQuick.Controls
+    import QtQml.Models
+
+    Item {
+        width: 400; height: 240
+        HorizontalHeaderView {
+            id: header
+            syncView: table
+            anchors.left: table.left
+        }
+        TableView {
+            id: table
+            anchors.fill: parent
+            anchors.topMargin: header.height
+            clip: true
+            columnSpacing: 1; rowSpacing: 1
+            model: sensorModel // a QAbstractTableModel from C++
+            selectionModel: ItemSelectionModel {}
+            delegate: TableViewDelegate {}
+        }
+    }
+    \endcode
+
+    A \c TreeView shows a tree model, such as a QStandardItemModel, as the rows that are expanded, and a
+    \c TreeViewDelegate draws each with its indentation and an indicator that expands and collapses it:
+
+    \code
+    TreeView {
+        anchors.fill: parent
+        model: systemsModel
+        selectionModel: ItemSelectionModel {}
+        delegate: TreeViewDelegate {}
+        Component.onCompleted: expandRecursively(-1, 1)
+    }
+    \endcode
+
+    Column widths and row heights come from \c columnWidthProvider and \c rowHeightProvider when they are set,
+    then from \c setColumnWidth() and \c setRowHeight(), then from the largest implicit size of the delegates
+    loaded in the column or row. Rows and columns not loaded yet are counted at the average size of those that
+    are, so \c contentWidth and \c contentHeight are estimates while the sizes differ. A change of the model's
+    rows or columns, or of what a tree has expanded, lays the cells out again; delegates go back to a pool and
+    are used again for the cells that come into view. Writing back through \c{model.display} in a delegate is
+    not supported: call \c setData() on the model, with \c{TableView.view.index(row, column)}, from
+    \c TableView.onCommit of the edit delegate.
 
     \section1 Layouts
 
@@ -282,6 +387,34 @@
              bars of its own
     \row \li \c ItemDelegate, \c CheckDelegate, \c RadioDelegate, \c SwitchDelegate
          \li rows for views, highlighted or not, with their indicator at the right-hand end
+    \row \li \c SwipeDelegate
+         \li a row dragged aside to reveal the items of \c{swipe.left}, \c{swipe.right} or \c{swipe.behind}, made
+             when first revealed; past half way it opens (\c{swipe.complete}, \c completed and \c opened), otherwise
+             it falls back; \c{swipe.position}, \c{swipe.enabled}, \c{swipe.open()} and \c{swipe.close()} (with
+             \c closed), and \c{SwipeDelegate.pressed} and \c{SwipeDelegate.clicked} on the revealed items
+    \row \li \c TextArea
+         \li plain text in several lines: Enter starts a new line, the arrow keys, Home, End, Page Up and Page Down
+             move by character, word and line, Shift selects; \c wrapMode, \c lineCount, \c length, selections by
+             the mouse and the keyboard, \c undo(), \c redo(), \c insert(), \c remove(), \c append(),
+             \c getText(), \c selectWord(), the clipboard, \c placeholderText and \c background; in a
+             \c ScrollView, or a Flickable through \c{TextArea.flickable}, it takes the width of the view, grows
+             with its text and scrolls to keep the cursor in view
+    \row \li \c MonthGrid, \c DayOfWeekRow, \c WeekNumberColumn, \c CalendarModel, \c Calendar
+         \li the six weeks of a month from the first day of the week of \c locale, with \c pressed, \c released,
+             \c clicked and \c pressAndHold giving the date, and \c title; the names of the days; ISO 8601 week
+             numbers; the months between \c from and \c to, with \c monthAt(), \c yearAt() and \c indexOf(), for
+             a ListView of months. Delegates see \c{model.date}, \c day, \c today, \c weekNumber, \c month and
+             \c year, or \c day, \c longName, \c shortName and \c narrowName, or \c weekNumber; months count
+             from 0 (\c{Calendar.January}), and \c{Qt.locale("de_DE")} gives a locale
+    \row \li \c HorizontalHeaderView, \c VerticalHeaderView, \c HorizontalHeaderViewDelegate,
+             \c VerticalHeaderViewDelegate
+         \li headers of a \c TableView that follow its \c syncView in one direction and show the header data of
+             its model, or a model of their own (an array runs along a horizontal header), with \c textRole;
+             dragging the edge of a section resizes the sync view's column or row
+    \row \li \c TableViewDelegate, \c TreeViewDelegate
+         \li cells that show the display role of their model, highlighted when selected and framed when
+             current; tree cells indented by \c depth times \c indentation after \c leftMargin, with an
+             indicator, shown for rows with children, that a click expands and collapses
     \row \li \c RangeSlider, \c Dial, \c Tumbler, \c DelayButton, \c ToolSeparator
          \li a range with two handles that keep their order (\c first and \c second); a knob turned round, or
              dragged in a line, between \c startAngle and \c endAngle; a wheel of the entries of a number or a
@@ -910,10 +1043,29 @@
 
     \section1 Rendering
 
-    The renderer walks the node tree each frame and draws with QPainter, onto an OpenGL paint device when
-    the window has an OpenGL ES context and into the window's backing store otherwise. Set
-    \c QT_QUICK_BACKEND to \c software, or call QQuickWindow::setGraphicsApi(), to draw in software. On
-    Zephyr and on linuxfb, Nt Quick draws in software.
+    Where the platform has OpenGL (Android, eglfs, Wayland and X11), the window draws on the GPU with QRhi and its
+    OpenGLES2 backend, on OpenGL ES 3.0 or OpenGL 3.3, presenting through a QRhiSwapChain (QQuickWindow::rhi() and
+    QQuickWindow::swapChain() give them). The renderer walks the node tree each frame in paint order:
+
+    \list
+    \li Rectangles, images and geometry with the flat, vertex-color and texture materials become triangles in
+        one vertex buffer, drawn with one pipeline; nodes that follow each other with the same texture and clip
+        are one draw call.
+    \li Clips that are rectangles of the window are scissor rectangles.
+    \li What items paint with QPainter, such as \c Text, \c Rectangle with a radius, border or gradient, and
+        \c Image, is rasterized into a texture that is kept while the item does not change and is drawn with the
+        same scale and rotation: fading such an item, or moving or scrolling it by whole pixels, draws the
+        texture again without painting it. A plain \c Rectangle is a solid quad.
+    \li Painted items that do not say where they paint (shapes, canvases, effects, particles), clips that are not
+        rectangles of the window and geometry drawn as lines or points are painted with QPainter into pictures of
+        the window that are drawn between the other nodes, in their order.
+    \endlist
+
+    Elsewhere, and when OpenGL cannot start, the renderer draws with QPainter into the window's backing store. Set
+    \c QT_QUICK_BACKEND to \c software, or call QQuickWindow::setGraphicsApi() with
+    QSGRendererInterface::Software, to draw in software, as on a board with no GPU; set \c QSG_RHI_BACKEND to
+    \c opengl to draw on the GPU on another platform, such as \c offscreen. On Zephyr and on linuxfb, Nt Quick
+    draws in software.
 
     \section1 Examples
 
@@ -924,13 +1076,21 @@
 
     \section1 Not Yet Supported
 
-    PathView; the groups and \c Package delegates of \c DelegateModel and objects made asynchronously by
+    The \c Shear and \c Matrix4x4 transforms; shortcuts of more than one key (\c{"Ctrl+K, Ctrl+C"}), as Nt key
+    sequences have one key; \c .sci files for \c BorderImage, which repeats its tiles from the left and the top;
+    a \c PathView flick slows down by ten times \c flickDeceleration pixels per second each second, and its
+    \c preferredHighlightEnd and \c ApplyRange are read as \c preferredHighlightBegin and
+    \c StrictlyEnforceRange when the current index changes, without keeping the range while dragging; the groups and
+    \c Package delegates of \c DelegateModel and objects made asynchronously by
     \c Instantiator; the \c section, \c snapMode,
-    \c highlightRangeMode and \c add, \c remove and \c displaced transitions of the views, delegate reuse,
+    \c highlightRangeMode and \c add, \c remove and \c displaced transitions of the views, delegate reuse in
+    \c ListView and \c GridView, moving rows and columns of \c TableView (\c moveColumn(), \c movableColumns),
+    \c animate (positioning is immediate), \c delegateModelAccess, the built-in editor of \c TableViewDelegate,
     nested lists in \c ListElement, writing back through \c{model.role} in a delegate and objects from
-    \c ListModel.get() that write back; styles of Qt Quick Controls other than its built-in look, native dialogs of QtQuick.Dialogs, the controls \c TextArea,
-    \c SwipeDelegate, \c HeaderView, \c MonthGrid, \c DayOfWeekRow and \c WeekNumberColumn and the table and tree
-    delegates, delegates of \c Menu and \c Tumbler (a tumbler shows the text of its entries), the \c handle and
+    \c ListModel.get() that write back; styles of Qt Quick Controls other than its built-in look, native dialogs of QtQuick.Dialogs; the \c transition of \c SwipeDelegate (a swipe settles at once);
+    rich text, tab characters, an input method's text being composed and \c tabStopDistance in \c TextArea; the
+    \c source models of the calendar controls, which can be read but not replaced; DelegateChooser in an
+    \c Instantiator, and views making their items again when a choice changes, delegates of \c Menu and \c Tumbler (a tumbler shows the text of its entries), the \c handle and
     \c saveState() of \c SplitView, \c contentModel of \c Container, animated openings of drawers, swipe views and
     tool tips, and action shortcuts bound to keys; \c LayoutMirroring; TextEdit and rich text; shader effects (\c ShaderEffect, \c ShaderEffectSource, \c CustomParticle); the WebGL
     contexts of \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded

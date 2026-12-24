@@ -93,9 +93,14 @@ protected:
     void componentComplete() override;
     void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) override;
+    // Shows `image` in place of the one read, as AnimatedImage does with each frame.
+    void setCurrentImage(const QImage &image);
+    // Reads the image again, when the source or the source size changes.
+    virtual void reload();
+    // The size sourceSize was set to; invalid when it was not.
+    QSize requestedSourceSize() const { return m_sourceSize; }
 
 private:
-    void reload();
     // Loading from the image provider of the engine, for "image://<provider>/<id>" sources.
     void requestFromProvider();
     // Forgets the load in progress: a request on a thread is ignored when it ends, a response is cancelled.

@@ -96,6 +96,15 @@
     \row \li \c MouseArea, \c Keys, \c KeyNavigation, \c FocusScope
          \li clicks, double clicks, press and hold, hover, wheel and dragging with \c drag; key handling with
              \c Keys.onPressed and the key-specific handlers, \c forwardTo and arrow-key navigation
+    \row \li \c TapHandler, \c DragHandler, \c HoverHandler, \c WheelHandler, \c PinchHandler,
+             \c PointHandler, \c PointerDevice, \c EventPoint
+         \li pointer handlers declared inside an item: taps, double taps and long presses with
+             \c gesturePolicy and \c exclusiveSignals; dragging a target past \c dragThreshold, with the
+             \c xAxis and \c yAxis bounds and \c snapMode; hover with \c cursorShape and \c blocking; the
+             wheel turned into \c rotation and a \c property of the target; two-finger scaling, rotation and
+             moving with the axes' bounds; \c acceptedDevices, \c acceptedButtons, \c acceptedModifiers,
+             \c margin and \c grabPermissions. A handler watches the press without taking it, or takes it
+             from an item such as a MouseArea, which is canceled unless it keeps its grab
     \row \li \c Column, \c Row, \c Grid, \c Flow, \c Repeater, \c Loader
          \li positioners with spacing and padding; delegates made from numbers, arrays, string lists,
              QAbstractItemModel and objects; components loaded on demand
@@ -1080,7 +1089,7 @@
     \c Instantiator, and views making their items again when a choice changes, delegates of \c Menu and \c Tumbler (a tumbler shows the text of its entries), the \c handle and
     \c saveState() of \c SplitView, \c contentModel of \c Container, animated openings of drawers, swipe views and
     tool tips, and action shortcuts bound to keys; \c LayoutMirroring; the \c textFormat \c StyledText of \c TextEdit, which reads as \c RichText, and its \c renderType; shader effects (\c ShaderEffect, \c ShaderEffectSource, \c CustomParticle); the WebGL
-    contexts of \c Canvas; multi-point touch handlers (\c TapHandler, \c DragHandler, \c PinchArea); the threaded
+    contexts of \c Canvas; \c PinchArea, \c MultiPointTouchArea and the native gestures of touchpads; the threaded
     render loop and Vulkan, Metal or Direct3D; \c Image loading from the network; transitions animating
     the positioners' \c add, \c move and \c populate. The renderer does not batch geometry: it draws
     node by node.

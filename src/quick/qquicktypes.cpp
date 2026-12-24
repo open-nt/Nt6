@@ -22,6 +22,7 @@
 #include "qquicklistmodel_p.h"
 #include "qquickmousearea_p.h"
 #include "qquickpathview_p.h"
+#include "qquickpointerhandler_p.h"
 #include "qquickpositioners_p.h"
 #include "qquickrectangle_p.h"
 #include "qquickrepeater_p.h"
@@ -96,6 +97,7 @@ void registerQuickTypes() {
     qmlRegisterUncreatableType<QQuickKeyNavigationAttached>(
         quickUri, 2, 0, "KeyNavigation", QStringLiteral("KeyNavigation is only available as an attached object"));
     qmlRegisterType<QQuickFocusScope>(quickUri, 2, 0, "FocusScope");
+    QtQuickPrivate::registerPointerHandlerTypes(quickUri);
     qmlRegisterType<QQuickColumn>(quickUri, 2, 0, "Column");
     qmlRegisterType<QQuickRow>(quickUri, 2, 0, "Row");
     qmlRegisterType<QQuickGrid>(quickUri, 2, 0, "Grid");
@@ -455,6 +457,7 @@ struct Installer {
             }();
             (void)registered;
             installValueHooks(data->rt);
+            QtQuickPrivate::installPointerHandlerValueHooks(data->rt);
             installQtHelpers(data->rt);
             QtQuickPrivate::installVectorValueTypes(data->rt);
             data->setVisualParent = setVisualParent;

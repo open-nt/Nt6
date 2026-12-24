@@ -5,6 +5,7 @@
 #include "qwindow_p.h"
 
 #include "qquickitemlayer_p.h"
+#include "qquickpointerhandler_p.h"
 #include "qquickshapes_p.h"
 #include "qquicktext_p.h"
 #include "qsgpainternode_p.h"
@@ -86,8 +87,14 @@ bool acceptsTouch(QQuickItem *item) { return QQuickItemPrivate::get(item)->accep
 
 Qt::MouseButton pressedButton;
 bool acceptsPressedButton(QQuickItem *item) { return (item->acceptedMouseButtons() & pressedButton) != 0; }
+// A press goes to the items that take its button and to those with pointer handlers.
+bool acceptsPressOrHandlers(QQuickItem *item) {
+    return acceptsPressedButton(item) || QtQuickPrivate::hasPointerHandlers(item);
+}
 
-void collectItemsAt(QQuickItem *item, const QPointF &scenePos, bool (*accepts)(QQuickItem *),
+bool containsPoint(QQuickItem *item, const QPointF &scenePos) { return item->contains(item->mapFromScene(scenePos)); }
+
+void collectItemsAt(QQuickItem *item, const QPointF &scenePos, bool (*accepts)(QQuickItem *), bool handlerMargins,
                     QList<QQuickItem *> *out) {
     QQuickItemPrivate *d = QQuickItemPrivate::get(item);
     if (!d->effectiveVisible)
@@ -98,12 +105,13 @@ void collectItemsAt(QQuickItem *item, const QPointF &scenePos, bool (*accepts)(Q
     const QList<QQuickItem *> children = d->paintOrderChildItems();
     for (auto it = children.crbegin(); it != children.crend(); ++it)
         if (QQuickItemPrivate::get(*it)->z >= 0)
-            collectItemsAt(*it, scenePos, accepts, out);
-    if (d->effectiveEnable && item->contains(local) && accepts(item))
+            collectItemsAt(*it, scenePos, accepts, handlerMargins, out);
+    if (d->effectiveEnable && accepts(item) &&
+        (item->contains(local) || (handlerMargins && QtQuickPrivate::handlerMarginContains(item, local))))
         out->append(item);
     for (auto it = children.crbegin(); it != children.crend(); ++it)
         if (QQuickItemPrivate::get(*it)->z < 0)
-            collectItemsAt(*it, scenePos, accepts, out);
+            collectItemsAt(*it, scenePos, accepts, handlerMargins, out);
 }
 
 } // namespace
@@ -441,6 +449,7 @@ void QQuickWindowPrivate::itemRemoved(QQuickItem *item, bool leaving) {
     }
     if (touchGrabber == item)
         touchGrabber = nullptr;
+    handlersRemoved(item, dying);
     if (hoverItems.removeAll(item) > 0)
         QQuickItemPrivate::get(item)->hovered = false;
     if (!leaving)
@@ -541,10 +550,10 @@ void QQuickWindowPrivate::updateInputPanel() {
 }
 
 QList<QQuickItem *> QQuickWindowPrivate::itemsAt(QQuickItem *item, const QPointF &scenePos,
-                                                 bool (*accepts)(QQuickItem *)) const {
+                                                 bool (*accepts)(QQuickItem *), bool handlerMargins) const {
     QList<QQuickItem *> items;
     if (item)
-        collectItemsAt(item, scenePos, accepts, &items);
+        collectItemsAt(item, scenePos, accepts, handlerMargins, &items);
     return items;
 }
 
@@ -580,30 +589,45 @@ bool QQuickWindowPrivate::deliverMouse(QQuickItem *item, QMouseEvent *event, QEv
     return local.isAccepted();
 }
 
-void QQuickWindowPrivate::deliverPress(QMouseEvent *event) {
+void QQuickWindowPrivate::deliverPress(QMouseEvent *event, bool handlers) {
     pressedButton = event->button();
-    const QList<QQuickItem *> candidates = itemsAt(contentItem, event->position(), acceptsPressedButton);
-    for (QQuickItem *target : candidates) {
-        const QPointer<QQuickItem> guard(target);
+    // From the top: the handlers of each item, then the item. Once an item or a handler has taken the press, the
+    // handlers further down still see it and may grab it passively.
+    QtQuickPrivate::PointerEvent handlerEvent;
+    if (handlers)
+        handlerEvent = mouseHandlerEvent(event, QEventPoint::Pressed);
+    QList<QPointer<QQuickItem>> candidates;
+    for (QQuickItem *item : itemsAt(contentItem, event->position(), acceptsPressOrHandlers, true))
+        candidates.append(item);
+    bool accepted = false;
+    for (const QPointer<QQuickItem> &guard : std::as_const(candidates)) {
+        QQuickItem *target = guard.data();
+        if (!target)
+            continue;
+        if (handlers && QtQuickPrivate::hasPointerHandlers(target) && deliverToItemHandlers(target, &handlerEvent))
+            accepted = true;
+        if (accepted || !guard || !acceptsPressedButton(target) || !containsPoint(target, event->position()))
+            continue;
         if (sendFilteredEvent(target, event)) {
-            event->accept();
-            return;
+            accepted = true;
+            continue;
         }
         if (!guard)
             continue;
         if (deliverMouse(target, event, QEvent::MouseButtonPress)) {
-            if (guard && !mouseGrabber)
+            if (guard && !mouseGrabber && !exclusiveHandler(false, 0))
                 setMouseGrabber(target);
-            event->accept();
-            return;
+            accepted = true;
         }
     }
-    event->ignore();
+    event->setAccepted(accepted || (handlers && hasHandlerGrabs(false)));
 }
 
 void QQuickWindowPrivate::setMouseGrabber(QQuickItem *item) {
     if (mouseGrabber == item)
         return;
+    if (item)
+        cancelExclusiveHandlers(false);
     QQuickItem *old = mouseGrabber;
     mouseGrabber = item;
     if (old) {
@@ -647,15 +671,35 @@ void QQuickWindowPrivate::deliverHover(const QPointF &scenePos, const QPointF &g
         if (!guard)
             return;
     }
-    QQuickItem *withCursor = nullptr;
+    hoverCursorItem = nullptr;
     for (QQuickItem *item : now) {
         if (QQuickItemPrivate::get(item)->hasCursor) {
-            withCursor = item;
+            hoverCursorItem = item;
             break;
         }
     }
-    if (withCursor)
-        q->setCursor(withCursor->cursor());
+    updateCursor();
+}
+
+// The cursor of the window: that of the handler holding the mouse, of the topmost hovered handler that has one, or
+// of the topmost hovered item that has one.
+void QQuickWindowPrivate::updateCursor() {
+    const auto handlerCursor = [](const QQuickPointerHandler *handler) {
+        return handler && handler->isCursorShapeExplicitlySet();
+    };
+    QQuickPointerHandler *grabber = exclusiveHandler(false, 0);
+    if (handlerCursor(grabber) && grabber->active()) {
+        q->setCursor(QCursor(grabber->cursorShape()));
+        return;
+    }
+    for (const QPointer<QQuickPointerHandler> &handler : std::as_const(hoveredHandlers)) {
+        if (handlerCursor(handler)) {
+            q->setCursor(QCursor(handler->cursorShape()));
+            return;
+        }
+    }
+    if (hoverCursorItem)
+        q->setCursor(hoverCursorItem->cursor());
     else
         q->unsetCursor();
 }
@@ -1013,6 +1057,7 @@ bool QQuickWindow::event(QEvent *event) {
         return true;
     case QEvent::Leave:
         d->clearHover();
+        d->deliverHoverHandlers(d->lastMousePos, Qt::NoModifier, false);
         return QWindow::event(event);
     default:
         return QWindow::event(event);
@@ -1082,10 +1127,16 @@ void QQuickWindow::keyReleaseEvent(QKeyEvent *event) { d->deliverKey(event); }
 */
 void QQuickWindow::mousePressEvent(QMouseEvent *event) {
     d->lastMousePos = event->position();
-    if (d->mouseGrabber) {
-        // A second button while the first is held goes to the item holding the grab.
-        if (!d->sendFilteredEvent(d->mouseGrabber, event))
-            d->deliverMouse(d->mouseGrabber, event, QEvent::MouseButtonPress);
+    if (d->mouseGrabber || d->hasHandlerGrabs(false)) {
+        // A second button while the first is held goes to the handlers and the item holding the grab.
+        if (d->hasHandlerGrabs(false)) {
+            QtQuickPrivate::PointerEvent handlerEvent = d->mouseHandlerEvent(event, QEventPoint::Pressed);
+            d->deliverToHandlerGrabbers(&handlerEvent);
+        }
+        if (QQuickItem *grabber = d->mouseGrabber) {
+            if (!d->sendFilteredEvent(grabber, event) && d->mouseGrabber == grabber)
+                d->deliverMouse(grabber, event, QEvent::MouseButtonPress);
+        }
         event->accept();
         return;
     }
@@ -1097,17 +1148,25 @@ void QQuickWindow::mousePressEvent(QMouseEvent *event) {
 */
 void QQuickWindow::mouseReleaseEvent(QMouseEvent *event) {
     d->lastMousePos = event->position();
+    bool accepted = false;
+    if (d->hasHandlerGrabs(false)) {
+        QtQuickPrivate::PointerEvent handlerEvent = d->mouseHandlerEvent(event, QEventPoint::Released);
+        d->deliverToHandlerGrabbers(&handlerEvent);
+        accepted = true;
+    }
     if (QQuickItem *grabber = d->mouseGrabber) {
         const QPointer<QQuickItem> guard(grabber);
         if (!d->sendFilteredEvent(grabber, event) && guard)
             d->deliverMouse(grabber, event, QEvent::MouseButtonRelease);
         if (event->buttons() == Qt::NoButton)
             d->setMouseGrabber(nullptr);
-        event->accept();
-    } else {
-        event->ignore();
+        accepted = true;
     }
+    if (event->buttons() == Qt::NoButton)
+        d->clearHandlerGrabs(false);
+    event->setAccepted(accepted);
     d->deliverHover(event->position(), event->globalPosition(), event->modifiers());
+    d->deliverHoverHandlers(event->position(), event->modifiers());
 }
 
 /*!
@@ -1115,6 +1174,11 @@ void QQuickWindow::mouseReleaseEvent(QMouseEvent *event) {
 */
 void QQuickWindow::mouseDoubleClickEvent(QMouseEvent *event) {
     d->lastMousePos = event->position();
+    // A handler holding the mouse counts taps itself; the items under it see no double click.
+    if (d->exclusiveHandler(false, 0)) {
+        event->accept();
+        return;
+    }
     QQuickItem *target = d->mouseGrabber;
     if (!target) {
         pressedButton = event->button();
@@ -1133,15 +1197,24 @@ void QQuickWindow::mouseDoubleClickEvent(QMouseEvent *event) {
     \reimp
 */
 void QQuickWindow::mouseMoveEvent(QMouseEvent *event) {
-    if (QQuickItem *grabber = d->mouseGrabber) {
-        const QPointer<QQuickItem> guard(grabber);
-        if (!d->sendFilteredEvent(grabber, event) && guard && d->mouseGrabber == grabber)
-            d->deliverMouse(grabber, event, QEvent::MouseMove);
+    const bool handlerGrabs = d->hasHandlerGrabs(false);
+    if (d->mouseGrabber || handlerGrabs) {
+        // The passive grabbers first: a handler that takes the mouse from the item grabbing it does so here.
+        if (handlerGrabs) {
+            QtQuickPrivate::PointerEvent handlerEvent = d->mouseHandlerEvent(event, QEventPoint::Updated);
+            d->deliverToHandlerGrabbers(&handlerEvent);
+        }
+        if (QQuickItem *grabber = d->mouseGrabber) {
+            const QPointer<QQuickItem> guard(grabber);
+            if (!d->sendFilteredEvent(grabber, event) && guard && d->mouseGrabber == grabber)
+                d->deliverMouse(grabber, event, QEvent::MouseMove);
+        }
         event->accept();
     } else {
         d->deliverHover(event->position(), event->globalPosition(), event->modifiers());
         event->ignore();
     }
+    d->deliverHoverHandlers(event->position(), event->modifiers());
     d->lastMousePos = event->position();
 }
 
@@ -1149,8 +1222,31 @@ void QQuickWindow::mouseMoveEvent(QMouseEvent *event) {
     \reimp
 */
 void QQuickWindow::wheelEvent(QWheelEvent *event) {
-    const QList<QQuickItem *> items = d->itemsAt(d->contentItem, event->position(), acceptsAnything);
-    for (QQuickItem *item : items) {
+    // From the top: the wheel handlers of each item, then the item.
+    const QList<QQuickItem *> items = d->itemsAt(d->contentItem, event->position(), acceptsAnything, true);
+    QtQuickPrivate::PointerEvent handlerEvent;
+    handlerEvent.window = this;
+    handlerEvent.type = QEvent::Wheel;
+    handlerEvent.wheel = event;
+    handlerEvent.buttons = event->buttons();
+    handlerEvent.modifiers = event->modifiers();
+    handlerEvent.timestamp = event->timestamp();
+    handlerEvent.points.append(QEventPoint(0, QEventPoint::Stationary, event->position(), event->globalPosition()));
+    handlerEvent.points.first().setPosition(event->position());
+    handlerEvent.points.first().setPressPosition(event->position());
+    QList<QPointer<QQuickItem>> guarded;
+    for (QQuickItem *item : items)
+        guarded.append(item);
+    for (const QPointer<QQuickItem> &guard : std::as_const(guarded)) {
+        QQuickItem *item = guard.data();
+        if (!item)
+            continue;
+        if (QtQuickPrivate::hasPointerHandlers(item) && d->deliverToItemHandlers(item, &handlerEvent)) {
+            event->accept();
+            return;
+        }
+        if (!guard || !containsPoint(item, event->position()))
+            continue;
         QWheelEvent local(item->mapFromScene(event->position()), event->globalPosition(), event->pixelDelta(),
                           event->angleDelta(), event->buttons(), event->modifiers(), event->phase(), event->inverted());
         local.setAccepted(true);
@@ -1167,9 +1263,15 @@ void QQuickWindow::wheelEvent(QWheelEvent *event) {
     \reimp
 */
 void QQuickWindow::touchEvent(QTouchEvent *event) {
+    // The handlers first: those grabbing the points, then those under points that went down.
+    if (event->type() == QEvent::TouchBegin)
+        d->clearHandlerGrabs(true);
+    QtQuickPrivate::PointerEvent handlerEvent = d->touchHandlerEvent(event);
+    const bool ending = event->type() == QEvent::TouchEnd || event->type() == QEvent::TouchCancel;
+    const bool handled = d->deliverTouchToHandlers(&handlerEvent);
     if (event->type() == QEvent::TouchBegin) {
         d->touchGrabber = nullptr;
-        if (event->pointCount() > 0) {
+        if (event->pointCount() > 0 && !d->exclusiveHandler(true, event->points().first().id())) {
             const QEventPoint &first = event->points().first();
             const QList<QQuickItem *> items = d->itemsAt(d->contentItem, first.scenePosition(), acceptsTouch);
             if (!items.isEmpty())
@@ -1178,7 +1280,26 @@ void QQuickWindow::touchEvent(QTouchEvent *event) {
     }
     QQuickItem *target = d->touchGrabber;
     if (!target) {
-        event->ignore();
+        // Handlers took the touch, so no mouse will be made of it: the items get the first point as the mouse.
+        if (event->type() == QEvent::TouchBegin && handled && event->pointCount() > 0 &&
+            !d->exclusiveHandler(true, event->points().first().id())) {
+            d->touchMouseId = event->points().first().id();
+            d->deliverTouchAsMouse(event->points().first(), QEvent::MouseButtonPress, event->modifiers());
+        } else if (d->touchMouseId >= 0) {
+            for (const QEventPoint &point : event->points()) {
+                if (point.id() != d->touchMouseId)
+                    continue;
+                if (event->type() == QEvent::TouchCancel)
+                    d->deliverTouchAsMouse(point, QEvent::None, event->modifiers());
+                else if (point.state() == QEventPoint::Released)
+                    d->deliverTouchAsMouse(point, QEvent::MouseButtonRelease, event->modifiers());
+                else if (point.state() == QEventPoint::Updated)
+                    d->deliverTouchAsMouse(point, QEvent::MouseMove, event->modifiers());
+            }
+        }
+        event->setAccepted(handled);
+        if (ending)
+            d->clearHandlerGrabs(true, -1, event->type() == QEvent::TouchCancel);
         return;
     }
     QList<QEventPoint> points = event->points();
@@ -1188,8 +1309,10 @@ void QQuickWindow::touchEvent(QTouchEvent *event) {
     local.setTimestamp(event->timestamp());
     local.setAccepted(true);
     QCoreApplication::sendEvent(target, &local);
-    event->setAccepted(local.isAccepted());
-    if (!local.isAccepted() || event->type() == QEvent::TouchEnd || event->type() == QEvent::TouchCancel) {
+    event->setAccepted(local.isAccepted() || handled);
+    if (ending)
+        d->clearHandlerGrabs(true, -1, event->type() == QEvent::TouchCancel);
+    if (!local.isAccepted() || ending) {
         if (!local.isAccepted() && d->touchGrabber)
             d->touchGrabber->touchUngrabEvent();
         d->touchGrabber = nullptr;

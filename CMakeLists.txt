@@ -2395,6 +2395,7 @@ add_library(NtQml
     src/qml/qjsengine.cpp
     src/qml/qjsinterp.cpp
     src/qml/qjsparser.cpp
+    src/qml/qjsprimitivevalue.cpp
     src/qml/qjsqobject.cpp
     src/qml/qjsruntime.cpp
     src/qml/qjsstring.cpp
@@ -2403,8 +2404,12 @@ add_library(NtQml
     src/qml/qqmlcoretypes.cpp
     src/qml/qqmlcreator.cpp
     src/qml/qqmlengine.cpp
+    src/qml/qqmlexpression.cpp
+    src/qml/qqmllist.cpp
     src/qml/qqmlnetwork.cpp
     src/qml/qqmlproperty.cpp
+    src/qml/qqmlpropertymap.cpp
+    src/qml/qqmlscriptstring.cpp
     src/qml/qqmltypes.cpp
     src/qml/qqmlworkerscript.cpp
     src/qml/qqmlxmllistmodel.cpp
@@ -5079,6 +5084,14 @@ nt_set_compile_options(nt_glassstyle_tests)
     nt_enable_automoc(nt_qml_tests)
     add_test(NAME nt_qml_tests COMMAND nt_qml_tests)
     nt_set_compile_options(nt_qml_tests)
+
+    # The QML classes for C++: QQmlPropertyMap, QQmlListReference, QQmlExpression, QQmlScriptString and
+    # QJSPrimitiveValue.
+    add_executable(nt_qml_cpp_tests tests/test_qml_cpp.cpp tests/qml_cpp_classes.h)
+    target_link_libraries(nt_qml_cpp_tests PRIVATE Nt::Qml)
+    nt_enable_automoc(nt_qml_cpp_tests)
+    add_test(NAME nt_qml_cpp_tests COMMAND nt_qml_cpp_tests)
+    nt_set_compile_options(nt_qml_cpp_tests)
 
     # Qml Network: XMLHttpRequest against a server on 127.0.0.1, the network access manager factory and
     # NetworkInformation.

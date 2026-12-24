@@ -582,7 +582,7 @@ public:
         \value QImage A QImage (Nt GUI).
         \value QPolygon A QPolygon (Nt GUI).
         \value QRegion A QRegion (Nt GUI).
-        \value QBitmap A QBitmap; Nt has none.
+        \value QBitmap A QBitmap (Nt GUI).
         \value QCursor A QCursor (Nt GUI).
         \value QKeySequence A QKeySequence (Nt GUI).
         \value QPen A QPen (Nt GUI).

@@ -1258,6 +1258,78 @@ enum ClipOperation { NoClip, ReplaceClip, IntersectClip };
 Q_ENUM_NS(ClipOperation)
 
 /*!
+    \enum Qt::BGMode
+
+    This enum tells whether QPainter fills the background of text and of patterned brushes.
+
+    \value TransparentMode The background is left as it is.
+    \value OpaqueMode The background is filled with QPainter::background().
+*/
+enum BGMode { TransparentMode, OpaqueMode };
+Q_ENUM_NS(BGMode)
+
+/*!
+    \enum Qt::MaskMode
+
+    This enum tells which pixels QImage::createMaskFromColor() makes opaque in the mask.
+
+    \value MaskInColor The pixels of the color.
+    \value MaskOutColor The pixels of other colors.
+*/
+enum MaskMode { MaskInColor, MaskOutColor };
+Q_ENUM_NS(MaskMode)
+
+/*!
+    \enum Qt::ImageConversionFlag
+
+    These flags tell how an image is converted to fewer colors. The ImageConversionFlags type is a typedef for
+    \c{QFlags<ImageConversionFlag>}. Nt converts without dithering, whatever the flags.
+
+    \value ColorMode_Mask The bits of the color mode.
+    \value AutoColor Keep color if the image has color.
+    \value ColorOnly Keep color.
+    \value MonoOnly Make the image black and white.
+    \value AlphaDither_Mask The bits of the alpha dithering.
+    \value ThresholdAlphaDither Alpha is cut at the middle.
+    \value OrderedAlphaDither Alpha is dithered with a pattern.
+    \value DiffuseAlphaDither Alpha is dithered by spreading the error.
+    \value NoAlpha The alpha channel is dropped.
+    \value Dither_Mask The bits of the color dithering.
+    \value DiffuseDither Colors are dithered by spreading the error.
+    \value OrderedDither Colors are dithered with a pattern.
+    \value ThresholdDither Colors are cut at the middle.
+    \value DitherMode_Mask The bits of the dither mode.
+    \value AutoDither Dither where it helps.
+    \value PreferDither Dither always.
+    \value AvoidDither Dither only where needed.
+    \value NoOpaqueDetection Keep the alpha channel of an image even if every pixel is opaque.
+    \value NoFormatConversion Do not convert the format when making a pixmap.
+*/
+enum ImageConversionFlag {
+    ColorMode_Mask = 0x00000003,
+    AutoColor = 0x00000000,
+    ColorOnly = 0x00000003,
+    MonoOnly = 0x00000002,
+    AlphaDither_Mask = 0x0000000c,
+    ThresholdAlphaDither = 0x00000000,
+    OrderedAlphaDither = 0x00000004,
+    DiffuseAlphaDither = 0x00000008,
+    NoAlpha = 0x0000000c,
+    Dither_Mask = 0x00000030,
+    DiffuseDither = 0x00000000,
+    OrderedDither = 0x00000010,
+    ThresholdDither = 0x00000020,
+    DitherMode_Mask = 0x000000c0,
+    AutoDither = 0x00000000,
+    PreferDither = 0x00000040,
+    AvoidDither = 0x00000080,
+    NoOpaqueDetection = 0x00000100,
+    NoFormatConversion = 0x00000200
+};
+Q_DECLARE_FLAGS(ImageConversionFlags, ImageConversionFlag)
+Q_DECLARE_OPERATORS_FOR_FLAGS(ImageConversionFlags)
+
+/*!
     \enum Qt::ItemFlag
 
     This enum describes what the user can do with an item of a table.
@@ -1623,6 +1695,30 @@ Q_ENUM_NS(TouchPointState)
 Q_DECLARE_FLAGS(TouchPointStates, TouchPointState)
 Q_FLAG_NS(TouchPointStates)
 Q_DECLARE_OPERATORS_FOR_FLAGS(TouchPointStates)
+
+/*!
+    \enum Qt::NativeGestureType
+
+    This enum gives the kind of a gesture that the platform recognized; see QNativeGestureEvent.
+
+    \value BeginNativeGesture A sequence of gestures begins.
+    \value EndNativeGesture A sequence of gestures ends.
+    \value PanNativeGesture Fingers move together; QNativeGestureEvent::delta() is how far.
+    \value ZoomNativeGesture Fingers pinch; QNativeGestureEvent::value() is the change of scale.
+    \value SmartZoomNativeGesture A double tap asks to zoom to fit or back.
+    \value RotateNativeGesture Fingers turn; QNativeGestureEvent::value() is the change in degrees.
+    \value SwipeNativeGesture Fingers swipe; QNativeGestureEvent::value() is the direction in degrees.
+*/
+enum NativeGestureType {
+    BeginNativeGesture,
+    EndNativeGesture,
+    PanNativeGesture,
+    ZoomNativeGesture,
+    SmartZoomNativeGesture,
+    RotateNativeGesture,
+    SwipeNativeGesture
+};
+Q_ENUM_NS(NativeGestureType)
 
 /*!
     \enum Qt::WindowType

@@ -185,6 +185,7 @@ add_library(NtCore
     src/qfloat16.cpp
     src/qfutureinterface.cpp
     src/qfuturewatcher.cpp
+    src/qhashseed.cpp
     src/qidentityproxymodel.cpp
     src/qiodevice.cpp
     src/qitemselectionmodel.cpp
@@ -443,6 +444,8 @@ add_library(NtNetwork
     src/network/qhostaddress.cpp
     src/network/qhostinfo.cpp
     src/network/qhpack.cpp
+    src/network/qhstspolicy.cpp
+    src/network/qhttp1configuration.cpp
     src/network/qhttp2configuration.cpp
     src/network/qhttp2connection.cpp
     src/network/qhttpheaders.cpp
@@ -454,6 +457,7 @@ add_library(NtNetwork
     src/network/qnetworkinformation.cpp
     src/network/qnetworkinterface.cpp
     src/network/qnetworkproxy.cpp
+    src/network/qpassworddigestor.cpp
     src/network/qtcpserver.cpp
     src/network/qudpsocket.cpp
 )
@@ -655,6 +659,7 @@ if(NOT NT_ZEPHYR)
 add_library(NtSql
     src/sql/qsqldatabase.cpp
     src/sql/qsqldriver.cpp
+    src/sql/qsqldriverplugin.cpp
     src/sql/qsqlerror.cpp
     src/sql/qsqlfield.cpp
     src/sql/qsqlquery.cpp
@@ -4170,6 +4175,18 @@ if(NT_BUILD_TESTS)
     target_link_libraries(nt_sql_tests PRIVATE Nt::Sql)
     add_test(NAME nt_sql_tests COMMAND nt_sql_tests)
     nt_set_compile_options(nt_sql_tests)
+
+    # Small pieces of the Qt 6 API in Core, Network and SQL, with a static SQL driver plugin (tests/plugins).
+    nt_wrap_cpp(sql_driver_plugin_moc tests/plugins/sqldriverplugin.h)
+    add_library(nt_test_sqldriverplugin STATIC ${sql_driver_plugin_moc})
+    target_link_libraries(nt_test_sqldriverplugin PRIVATE Nt::Sql)
+    target_include_directories(nt_test_sqldriverplugin PRIVATE tests/plugins)
+    target_compile_definitions(nt_test_sqldriverplugin PRIVATE QT_STATICPLUGIN)
+    add_executable(nt_small_gaps_tests tests/test_small_gaps.cpp)
+    target_include_directories(nt_small_gaps_tests PRIVATE tests/plugins)
+    target_link_libraries(nt_small_gaps_tests PRIVATE Nt::Network Nt::Sql nt_test_sqldriverplugin)
+    add_test(NAME nt_small_gaps_tests COMMAND nt_small_gaps_tests)
+    nt_set_compile_options(nt_small_gaps_tests)
 
     # Runs against the server of the environment variable NT_TEST_PSQL (a libpq connection string), else it skips.
     add_executable(nt_sql_psql_tests tests/test_sql_psql.cpp)

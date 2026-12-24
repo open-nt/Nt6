@@ -7,4 +7,5 @@
 #endif
 #ifdef QT_WIDGETS_LIB
 #include "qtest_widgets.h"
+#include "qtestevent.h"
 #endif

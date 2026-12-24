@@ -81,6 +81,14 @@ jobs:
           unzip -p build-app/nt_android_app.apk classes.dex | grep -aq 'Lorg/nt/smoke/SmokeService;'
           unzip -p build-app/nt_android_app.apk classes.dex | grep -aq 'Lorg/nt/NtActivity;'
           "$tools/apksigner" verify build-app/nt_android_app.apk
+          # The App Bundle for Google Play (the <target>_aab target): the base module's layout, and signed.
+          cmake --build build-app --target nt_android_app_aab
+          unzip -l build-app/nt_android_app.aab | tee bundle.txt
+          for entry in BundleConfig.pb base/manifest/AndroidManifest.xml base/resources.pb base/dex/classes.dex \
+              "base/lib/${{ matrix.abi }}/libnt_android_app.so" META-INF/; do
+            grep -q " $entry" bundle.txt
+          done
+          jarsigner -verify build-app/nt_android_app.aab
 
       - uses: actions/upload-artifact@v4
         with:

@@ -7,13 +7,18 @@
 #include <QtGui/qtextformat.h>
 #include <QtGui/qtextoption.h>
 #include <QtWidgets/qabstractscrollarea.h>
-#include <QtWidgets/qtextcursor.h>
+#include <QtGui/qtextcursor.h>
 
 #include <vector>
 
 class QMenu;
 class QMimeData;
 class QPagedPaintDevice;
+class QPlainTextEditCursorHost;
+
+namespace QtPrivate {
+class TextCursorEditor;
+}
 
 class QPlainTextEdit : public QAbstractScrollArea {
     Q_OBJECT
@@ -194,7 +199,7 @@ protected:
     bool focusNextPrevChild(bool next) override;
 
 private:
-    friend class QTextCursor;
+    friend class QPlainTextEditCursorHost;
     friend class QTextEdit;
     struct VLine {
         int start;
@@ -249,6 +254,7 @@ private:
     std::vector<Snapshot> m_undo;
     std::vector<Snapshot> m_redo;
     int m_editBlock = 0;
+    QtPrivate::TextCursorEditor *m_cursorHost = nullptr; // a child: the editor of the cursors of this editor
     int m_lastTypingEnd = -1;
     int m_pressClicks = 0;
     bool m_readOnly = false;

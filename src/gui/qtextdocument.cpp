@@ -15,6 +15,7 @@
 #include <QtGui/qpainterpath.h>
 #include <QtGui/qpalette.h>
 #include <QtGui/qscreen.h>
+#include <QtGui/qtextcursor.h>
 #include <QtGui/qtextobject.h>
 #include <QtGui/qtexttable.h>
 
@@ -149,54 +150,19 @@
 
     \differences
     This is not a base class for layouts of an application, and not a
-    QObject: it has no signals, no \c draw(), \c hitTest() or
-    \c formatAt(), and a document cannot be given another layout.
+    QObject: it has no signals, no \c hitTest() or \c formatAt(), and a
+    document cannot be given another layout.
     \enddifferences
 
     \sa QTextDocument
 */
 
+using Block = QtPrivate::TextBlockData;
+using TableInfo = QtPrivate::TextTableData;
+
 namespace {
 
 constexpr qreal kIndentStep = 40;
-
-struct Block {
-    QString text; // a line break inside it is U+2028
-    QList<QTextLayout::FormatRange> formats;
-    QTextBlockFormat format;
-    int listStyle = 0;  // QTextListFormat::Style, or 0 for a block that is not in a list
-    int listNumber = 0; // of an item of a numbered list
-    int listLevel = 0; // the depth of the lists that the block is in
-    bool rule = false; // a horizontal line
-    bool collapsed = false; // while reading HTML: the text ends with a space that stands for white space
-    int table = -1;         // the table that the block is a row of
-    std::unique_ptr<QTextLayout> layout;
-    QList<QTextLayout::FormatRange> extraFormats; // a QSyntaxHighlighter's, drawn over `formats`
-    int userState = -1;
-    std::unique_ptr<QTextBlockUserData> userData;
-    qreal y = 0;
-    qreal left = 0;
-    qreal height = 0;
-};
-
-// A table of the document: its rows are the blocks from `first` to `last`, its cells parted by tabs.
-struct TableInfo {
-    int first = -1;
-    int last = -1;
-    int rows = 0;
-    int columns = 0;
-    int column = 0; // while reading HTML: the cells of the current row so far
-    QTextTableFormat format;
-    bool markdown = false; // a table of setMarkdown(): drawn in the colours of the text, like the palette's
-    // Whether the table is drawn in the colours of the text: one of setMarkdown() whose border has no colour given.
-    bool themed() const { return markdown && !format.hasProperty(QTextFormat::FrameBorderBrush); }
-    // As laid out:
-    qreal x = 0;               // the left edge
-    std::vector<qreal> edges;  // the left edge of each column, from the left edge of the table, and its right edge
-    std::vector<qreal> widths; // the width of the text of each column
-    qreal bottom = 0;
-    std::vector<qreal> rowTops;
-};
 
 QString marker(const Block &block) {
     switch (block.listStyle) {
@@ -218,107 +184,6 @@ QString marker(const Block &block) {
 }
 
 } // namespace
-
-class QTextDocumentPrivate {
-public:
-    explicit QTextDocumentPrivate(QTextDocument *document) : q(document), layoutObject(document) {}
-
-    QTextDocument *q;
-    std::vector<Block> blocks;
-    QFont font;
-    QTextOption option;
-    QString title;
-    QString url;
-    qreal textWidth = -1;
-    qreal margin = 4;
-    QAbstractTextDocumentLayout layoutObject;
-    bool laidOut = false;
-    QSizeF laidOutSize;
-    std::vector<TableInfo> tables;
-    std::vector<TableInfo> parsedTables;    // the tables of the HTML being read, for setBlocks()
-    bool readingMarkdown = false;           // parseHtml() reads the HTML of setMarkdown()
-    QTextFrame *root = nullptr;             // a child of the document
-    std::vector<QTextTable *> tableObjects; // children of the root frame, one for each of the tables
-    QString styleSheet;
-    struct StyleRule {
-        QStringList parts; // a selector: its simple selectors, the element itself last
-        QString declarations;
-    };
-    std::vector<StyleRule> styleRules;
-    QHash<QString, QVariant> resources;       // added with addResource(), by URL
-    QHash<QString, QVariant> cachedResources; // loaded with loadResource(), by URL
-    QUrl baseUrl;
-
-    int characters() const {
-        int count = 0;
-        for (const Block &block : blocks)
-            count += static_cast<int>(block.text.size()) + 1;
-        return count;
-    }
-    void setBlocks(std::vector<Block> &&fresh) {
-        const int removed = characters();
-        blocks = std::move(fresh);
-        if (blocks.empty())
-            blocks.emplace_back(); // a document always has a block
-        tables = std::move(parsedTables);
-        parsedTables.clear();
-        rebuildFrames();
-        laidOut = false;
-        // The whole text is taken as changed.
-        emit q->contentsChange(0, removed, characters());
-        emit q->contentsChanged();
-    }
-    QTextFrame *rootFrame() {
-        if (!root)
-            root = new QTextFrame(q);
-        return root;
-    }
-    void rebuildFrames() {
-        for (QTextTable *table : tableObjects)
-            delete table;
-        tableObjects.clear();
-        for (const TableInfo &info : tables) {
-            auto *table = new QTextTable(q);
-            table->setParent(rootFrame());
-            table->m_rows = info.rows;
-            table->m_columns = info.columns;
-            table->m_firstBlock = info.first;
-            table->m_lastBlock = info.last;
-            table->m_format = info.format;
-            tableObjects.push_back(table);
-        }
-    }
-    void tableFormatChanged(const QTextTable *table) {
-        const auto it = std::find(tableObjects.begin(), tableObjects.end(), table);
-        if (it == tableObjects.end())
-            return;
-        tables[static_cast<std::size_t>(it - tableObjects.begin())].format = table->format();
-        laidOut = false;
-        emit q->contentsChanged();
-    }
-    void ensureLayout();
-    void parseHtml(const QString &html);
-    // The blocks of `html`, with its tables in parsedTables; the title goes to `title`.
-    std::vector<Block> htmlBlocks(const QString &html);
-    // Puts `fragment` in the place of the characters from `from` to `to`; with `isHtml` it is HTML, otherwise
-    // plain text. Returns the position after it.
-    int replace(int from, int to, const QString &fragment, bool isHtml);
-    QString markdown() const;
-    QString blockHtml(const Block &block) const;
-    static QTextDocumentPrivate *get(const QTextDocument *document) { return document->d.get(); }
-
-    // The image of `format`, or a null image if it cannot be loaded.
-    QImage loadImage(const QTextImageFormat &format) const;
-    // The size that an image is shown at, with a text `width` to fit into (0 for none), given the natural size of
-    // the image (empty if it is missing).
-    static QSizeF imageSize(const QTextImageFormat &format, const QSizeF &natural, qreal width);
-    // Draws the images of `block` over its laid-out text.
-    void drawImages(QPainter *painter, const Block &block) const;
-    // The format of the character at `pos` of `block`.
-    static QTextCharFormat formatAt(const Block &block, int pos);
-    // The end of the fragment of `block` that starts at `start`.
-    static int fragmentEnd(const Block &block, int start);
-};
 
 namespace {
 
@@ -1372,128 +1237,44 @@ std::vector<Block> QTextDocumentPrivate::htmlBlocks(const QString &html) {
     return out;
 }
 
-int QTextDocumentPrivate::replace(int from, int to, const QString &fragment, bool isHtml) {
+int QTextDocumentPrivate::replace(int from, int to, const QString &fragment, bool isHtml, const QTextCharFormat &format,
+                                  const QTextCursor *cursor) {
     if (from > to)
         std::swap(from, to);
-    // The fragment as blocks, with its tables numbered after the tables of the document.
-    std::vector<Block> pieces;
-    std::vector<TableInfo> pieceTables;
+    QtPrivate::TextFragmentData pieces;
     if (isHtml) {
         const QString keptTitle = title;
-        pieces = htmlBlocks(fragment);
+        pieces.blocks = htmlBlocks(fragment);
         title = keptTitle;
-        pieceTables = std::move(parsedTables);
+        pieces.tables = std::move(parsedTables);
         parsedTables.clear();
-        for (Block &b : pieces)
-            if (b.table >= 0)
-                b.table += static_cast<int>(tables.size());
     } else {
+        // Plain text goes on in the paragraph where it is put: the new blocks have its format, in its list.
+        std::size_t at = 0;
+        int offset = 0;
+        locate(from, &at, &offset);
+        const Block &here = blocks[at];
         QString text = fragment;
         text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        if (here.table >= 0) {
+            // A cell of a table has one paragraph, and a tab would start a cell: a line break and a space instead.
+            text.replace(QChar('\n'), QChar(0x2028));
+            text.replace(QChar('\t'), QChar(' '));
+        }
         for (const QString &line : text.split(QChar('\n'))) {
             Block b;
             b.text = line;
-            pieces.push_back(std::move(b));
+            b.format = here.format;
+            b.listStyle = here.listStyle;
+            b.listLevel = here.listLevel;
+            b.charFormat = here.charFormat;
+            if (!format.isEmpty() && !line.isEmpty())
+                b.formats.append({0, static_cast<int>(line.size()), format});
+            pieces.blocks.push_back(std::move(b));
         }
     }
-    // Where the range starts and ends: a block and a place in it.
-    const auto locate = [this](int pos, std::size_t *block, int *offset) {
-        int start = 0;
-        for (std::size_t i = 0; i < blocks.size(); ++i) {
-            const int length = static_cast<int>(blocks[i].text.size());
-            if (pos <= start + length || i + 1 == blocks.size()) {
-                *block = i;
-                *offset = std::clamp(pos - start, 0, length);
-                return;
-            }
-            start += length + 1;
-        }
-    };
-    std::size_t first = 0, last = 0;
-    int firstOffset = 0, lastOffset = 0;
-    locate(std::max(0, from), &first, &firstOffset);
-    locate(std::max(0, to), &last, &lastOffset);
-    // The part of a block before or after a place, with its formats.
-    const auto cut = [](const Block &b, int start, int end) {
-        Block part;
-        part.format = b.format;
-        part.listStyle = b.listStyle;
-        part.listNumber = b.listNumber;
-        part.listLevel = b.listLevel;
-        part.table = b.table;
-        part.text = b.text.mid(start, end - start);
-        for (QTextLayout::FormatRange range : b.formats) {
-            const int s0 = std::max(range.start, start), e0 = std::min(range.start + range.length, end);
-            if (e0 <= s0)
-                continue;
-            range.start = s0 - start;
-            range.length = e0 - s0;
-            part.formats.append(range);
-        }
-        return part;
-    };
-    const auto append = [](Block &target, const Block &more) {
-        const int shift = static_cast<int>(target.text.size());
-        target.text += more.text;
-        for (QTextLayout::FormatRange range : more.formats) {
-            range.start += shift;
-            target.formats.append(range);
-        }
-    };
-    Block left = cut(blocks[first], 0, firstOffset);
-    const Block right = cut(blocks[last], lastOffset, static_cast<int>(blocks[last].text.size()));
-    std::vector<Block> middle;
-    if (pieces.empty()) {
-        append(left, right);
-        middle.push_back(std::move(left));
-    } else {
-        // The first piece goes on in the block where the range starts; one that starts an empty block brings its
-        // own paragraph format.
-        const bool startsEmpty = left.text.isEmpty();
-        Block head = startsEmpty ? cut(pieces.front(), 0, 0) : std::move(left);
-        append(head, pieces.front());
-        middle.push_back(std::move(head));
-        for (std::size_t i = 1; i < pieces.size(); ++i)
-            middle.push_back(std::move(pieces[i]));
-        append(middle.back(), right);
-    }
-    int end = 0; // the position after the fragment
-    for (std::size_t i = 0; i < first; ++i)
-        end += static_cast<int>(blocks[i].text.size()) + 1;
-    for (std::size_t i = 0; i + 1 < middle.size(); ++i)
-        end += static_cast<int>(middle[i].text.size()) + 1;
-    end += static_cast<int>(middle.back().text.size() - right.text.size());
-    std::vector<Block> fresh;
-    fresh.reserve(blocks.size() - (last - first + 1) + middle.size());
-    for (std::size_t i = 0; i < first; ++i)
-        fresh.push_back(std::move(blocks[i]));
-    for (Block &b : middle)
-        fresh.push_back(std::move(b));
-    for (std::size_t i = last + 1; i < blocks.size(); ++i)
-        fresh.push_back(std::move(blocks[i]));
-    // The tables that keep rows, numbered again.
-    std::vector<TableInfo> all = tables;
-    all.insert(all.end(), pieceTables.begin(), pieceTables.end());
-    std::vector<int> renumber(all.size(), -1);
-    std::vector<TableInfo> kept;
-    for (std::size_t i = 0; i < fresh.size(); ++i) {
-        const int t = fresh[i].table;
-        if (t < 0 || t >= static_cast<int>(all.size())) {
-            fresh[i].table = -1;
-            continue;
-        }
-        int &n = renumber[static_cast<std::size_t>(t)];
-        if (n < 0) {
-            n = static_cast<int>(kept.size());
-            kept.push_back(all[static_cast<std::size_t>(t)]);
-            kept.back().first = static_cast<int>(i);
-        }
-        kept[static_cast<std::size_t>(n)].last = static_cast<int>(i);
-        fresh[i].table = n;
-    }
-    parsedTables = std::move(kept);
-    setBlocks(std::move(fresh));
-    return end;
+    const bool typing = !isHtml && cursor && from == to && !fragment.contains(QChar('\n'));
+    return replaceWithFragment(from, to, std::move(pieces), cursor, typing);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1891,6 +1672,8 @@ QVariant QTextDocument::loadResource(int type, const QUrl &name) {
     \endcode
 */
 void QTextDocument::setModified(bool m) {
+    // Undo back to the contents as they are now makes the document unmodified again.
+    d->cleanRevision = m ? -1 : d->revision;
     if (m_modified == m)
         return;
     m_modified = m;
@@ -1976,7 +1759,7 @@ QTextBlockFormat QTextBlock::blockFormat() const {
 */
 QTextCharFormat QTextBlock::charFormat() const {
     NT_BLOCK(QTextCharFormat());
-    QTextCharFormat format;
+    QTextCharFormat format = block.charFormat;
     for (const QTextLayout::FormatRange &range : block.formats) {
         if (range.start == 0 && range.length > 0)
             format.merge(range.format);
@@ -2284,14 +2067,43 @@ QString QTextFragment::text() const {
     \class QAbstractTextDocumentLayout::PaintContext
     \brief The PaintContext struct says how a text document is drawn.
 
-    \differences
-    There are no selections. cursorPosition is kept but no cursor is drawn.
-    \enddifferences
+    The text editors draw their selections and their cursor through it:
+
+    \code
+    QAbstractTextDocumentLayout::PaintContext context;
+    context.cursorPosition = cursor.position();
+    QAbstractTextDocumentLayout::Selection selection;
+    selection.cursor = cursor;
+    selection.format.setBackground(palette.highlight());
+    selection.format.setForeground(palette.highlightedText());
+    context.selections.append(selection);
+    document->documentLayout()->draw(&painter, context);
+    \endcode
+*/
+
+/*!
+    \variable QAbstractTextDocumentLayout::PaintContext::selections
+    \brief The selections to draw over the text, each in its format.
+*/
+
+/*!
+    \class QAbstractTextDocumentLayout::Selection
+    \brief The Selection struct is a selection that QAbstractTextDocumentLayout::draw() draws over the text.
+*/
+
+/*!
+    \variable QAbstractTextDocumentLayout::Selection::cursor
+    \brief The cursor whose selection is drawn.
+*/
+
+/*!
+    \variable QAbstractTextDocumentLayout::Selection::format
+    \brief The format that the selected text is drawn in, usually a background and a foreground.
 */
 
 /*!
     \variable QAbstractTextDocumentLayout::PaintContext::cursorPosition
-    \brief The position of the cursor, or -1 for none.
+    \brief The position of the cursor, which is drawn as a line in the color of the text, or -1 for none.
 */
 
 /*!
@@ -2312,7 +2124,10 @@ void QAbstractTextDocumentLayout::draw(QPainter *painter, const PaintContext &co
         return;
     painter->save();
     painter->setPen(context.palette.color(QPalette::Text));
+    QTextDocumentPrivate *d = QTextDocumentPrivate::get(m_document);
+    d->paintContext = &context;
     m_document->drawContents(painter, context.clip);
+    d->paintContext = nullptr;
     painter->restore();
 }
 
@@ -2350,6 +2165,142 @@ QString QAbstractTextDocumentLayout::anchorAt(const QPointF &pos) const {
     }
     return QString();
 }
+
+namespace QtPrivate {
+
+QRectF cursorRect(const QTextDocument *document, int position, qreal width) {
+    if (!document)
+        return QRectF();
+    QTextDocumentPrivate *d = QTextDocumentPrivate::get(document);
+    d->ensureLayout();
+    std::size_t index = 0;
+    int offset = 0;
+    d->locate(position, &index, &offset);
+    const Block &block = d->blocks[index];
+    if (!block.layout || block.layout->lineCount() == 0) {
+        const QFontMetricsF metrics(d->font);
+        return QRectF(block.left, block.y, width, metrics.height());
+    }
+    const QTextLayout &layout = *block.layout;
+    QTextLine line = layout.lineForTextPosition(offset);
+    if (!line.isValid())
+        line = layout.lineAt(layout.lineCount() - 1);
+    const QPointF origin = layout.position();
+    return QRectF(origin.x() + line.cursorToX(offset), origin.y() + line.y(), width, line.height());
+}
+
+int hitTest(const QTextDocument *document, const QPointF &point, bool exact) {
+    if (!document)
+        return -1;
+    QTextDocumentPrivate *d = QTextDocumentPrivate::get(document);
+    d->ensureLayout();
+    int start = 0;
+    int best = -1;
+    qreal bestDistance = 0;
+    for (const Block &block : d->blocks) {
+        const int length = static_cast<int>(block.text.size());
+        if (block.layout) {
+            const QTextLayout &layout = *block.layout;
+            const QPointF origin = layout.position();
+            for (int i = 0; i < layout.lineCount(); ++i) {
+                const QTextLine line = layout.lineAt(i);
+                const QRectF box(origin.x() + line.x(), origin.y() + line.y(), line.width(), line.height());
+                if (box.contains(point) || (!exact && point.y() >= box.top() && point.y() < box.bottom() &&
+                                            (point.x() < box.left() || point.x() >= box.right()))) {
+                    if (exact && !box.contains(point))
+                        continue;
+                    return start + line.xToCursor(point.x() - origin.x());
+                }
+                if (exact)
+                    continue;
+                // The nearest line, by its distance from the point upward or downward.
+                const qreal distance = point.y() < box.top() ? box.top() - point.y() : point.y() - box.bottom();
+                if (best < 0 || distance < bestDistance) {
+                    bestDistance = distance;
+                    best = start + line.xToCursor(point.x() - origin.x());
+                }
+            }
+        }
+        start += length + 1;
+    }
+    return exact ? -1 : std::max(best, 0);
+}
+
+namespace {
+
+struct LaidOutLine {
+    int start;  // the position of the first character
+    int length; // its characters, not counting the end of the block
+    const QTextLayout *layout;
+    int index; // of the line in the layout
+    int blockStart;
+};
+
+std::vector<LaidOutLine> laidOutLines(QTextDocumentPrivate *d) {
+    d->ensureLayout();
+    std::vector<LaidOutLine> lines;
+    int start = 0;
+    for (const Block &block : d->blocks) {
+        if (block.layout) {
+            for (int i = 0; i < block.layout->lineCount(); ++i) {
+                const QTextLine line = block.layout->lineAt(i);
+                lines.push_back({start + line.textStart(), line.textLength(), block.layout.get(), i, start});
+            }
+        }
+        start += static_cast<int>(block.text.size()) + 1;
+    }
+    return lines;
+}
+
+// The line of `lines` that `position` is on.
+std::size_t lineOf(const std::vector<LaidOutLine> &lines, int position) {
+    std::size_t found = 0;
+    for (std::size_t i = 0; i < lines.size(); ++i)
+        if (lines[i].start <= position)
+            found = i;
+    return found;
+}
+
+} // namespace
+
+int verticalMove(const QTextDocument *document, int position, int lines) {
+    if (!document)
+        return position;
+    QTextDocumentPrivate *d = QTextDocumentPrivate::get(document);
+    const std::vector<LaidOutLine> all = laidOutLines(d);
+    if (all.empty())
+        return position;
+    const std::size_t here = lineOf(all, position);
+    const long target = static_cast<long>(here) + lines;
+    if (target < 0)
+        return 0;
+    if (target >= static_cast<long>(all.size()))
+        return d->characters() - 1;
+    const LaidOutLine &from = all[here];
+    const LaidOutLine &to = all[static_cast<std::size_t>(target)];
+    const qreal x = from.layout->position().x() + from.layout->lineAt(from.index).cursorToX(position - from.blockStart);
+    return to.blockStart + to.layout->lineAt(to.index).xToCursor(x - to.layout->position().x());
+}
+
+int lineEdge(const QTextDocument *document, int position, bool end) {
+    if (!document)
+        return position;
+    const std::vector<LaidOutLine> all = laidOutLines(QTextDocumentPrivate::get(document));
+    if (all.empty())
+        return position;
+    const LaidOutLine &line = all[lineOf(all, position)];
+    if (!end)
+        return line.start;
+    // The end of a wrapped line is before the space that it breaks at.
+    int last = line.start + line.length;
+    const QString text = line.layout->text();
+    const int offset = last - line.blockStart;
+    if (offset > 0 && offset < static_cast<int>(text.size()) && text.at(offset - 1).isSpace())
+        --last;
+    return last;
+}
+
+} // namespace QtPrivate
 
 /*!
     Returns the size of the document as it is laid out; the same as
@@ -2564,10 +2515,6 @@ void QTextDocument::setDefaultStyleSheet(const QString &sheet) {
     }
 }
 
-int QTextDocument::replaceRange(int from, int to, const QString &fragment, bool isHtml) {
-    return d->replace(from, to, fragment, isHtml);
-}
-
 /*!
     \since 6.0
 
@@ -2611,6 +2558,37 @@ QString QTextDocument::toHtml() const {
             closeList();
         if (block.rule) {
             html += QStringLiteral("<hr/>\n");
+            continue;
+        }
+        if (block.table >= 0 && block.table < static_cast<int>(d->tables.size())) {
+            // A row of a table: its cells are the parts of its text between the tabs.
+            closeList();
+            const TableInfo &info = d->tables[static_cast<std::size_t>(block.table)];
+            const int index = static_cast<int>(&block - d->blocks.data());
+            if (index == info.first) {
+                html += QStringLiteral("<table");
+                const auto attribute = [&](int property, const char *name) {
+                    if (info.format.hasProperty(property))
+                        html += QStringLiteral(" ") + QString::fromLatin1(name) + QStringLiteral("=\"") +
+                                QString::number(info.format.doubleProperty(property)) + QChar('"');
+                };
+                attribute(QTextFormat::FrameBorder, "border");
+                attribute(QTextFormat::TableCellPadding, "cellpadding");
+                attribute(QTextFormat::TableCellSpacing, "cellspacing");
+                html += QStringLiteral(">\n");
+            }
+            const bool header = index - info.first < info.format.headerRowCount();
+            const QString cellTag = header ? QStringLiteral("th") : QStringLiteral("td");
+            html += QStringLiteral("<tr>");
+            const std::vector<int> starts = QTextDocumentPrivate::cellStarts(block);
+            for (std::size_t c = 0; c + 1 < starts.size(); ++c) {
+                const Block cell = QtPrivate::cutBlock(block, starts[c], starts[c + 1] - 1);
+                html += QChar('<') + cellTag + QChar('>') + d->blockHtml(cell) + QStringLiteral("</") + cellTag +
+                        QChar('>');
+            }
+            html += QStringLiteral("</tr>\n");
+            if (index == info.last)
+                html += QStringLiteral("</table>\n");
             continue;
         }
         QStringList style;
@@ -2931,7 +2909,12 @@ void QTextDocument::drawContents(QPainter *painter, const QRectF &rect) {
         }
         painter->restore();
     }
+    int blockStart = 0; // the position of the block in the document
+    const QAbstractTextDocumentLayout::PaintContext *context = d->paintContext;
     for (const Block &block : d->blocks) {
+        const int start = blockStart;
+        const int length = static_cast<int>(block.text.size());
+        blockStart += length + 1;
         if (clip && (block.y + block.height < rect.y() || block.y > rect.y() + rect.height()))
             continue;
         if (block.rule) {
@@ -2988,8 +2971,22 @@ void QTextDocument::drawContents(QPainter *painter, const QRectF &rect) {
                                      qRound(block.y + first.y() + first.ascent())),
                               mark);
         }
-        block.layout->draw(painter, QPointF(0, 0), QList<QTextLayout::FormatRange>(), rect);
+        // The selections of the paint context, in the block.
+        QList<QTextLayout::FormatRange> selections;
+        if (context) {
+            for (const QAbstractTextDocumentLayout::Selection &selection : context->selections) {
+                const int a = std::max(selection.cursor.selectionStart(), start) - start;
+                const int b = std::min(selection.cursor.selectionEnd(), start + length) - start;
+                if (b > a)
+                    selections.append({a, b - a, selection.format});
+            }
+        }
+        block.layout->draw(painter, QPointF(0, 0), selections, rect);
         d->drawImages(painter, block);
+        if (context && context->cursorPosition >= start && context->cursorPosition <= start + length) {
+            const QRectF caret = QtPrivate::cursorRect(this, context->cursorPosition);
+            painter->fillRect(caret, pen.color());
+        }
     }
     // The borders of the tables: around them, between the rows and between the columns.
     for (const TableInfo &table : d->tables) {
@@ -3274,8 +3271,10 @@ QTextFrame *QTextFrame::parentFrame() const { return qobject_cast<QTextFrame *>(
     \since 6.0
     \brief The QTextTable class is a table of a QTextDocument.
 
-    A table comes from the HTML or Markdown of the document. Its format sets the border, which is drawn around the
-    table and between its cells, and the padding of the cells:
+    A table comes from the HTML or Markdown of the document, or from QTextCursor::insertTable(). Its cells are
+    reached with cellAt(), and rows and columns are inserted and removed with insertRows(), insertColumns(),
+    removeRows() and removeColumns(). Its format sets the border, which is drawn around the table and between its
+    cells, and the padding of the cells:
 
     \code
     QTextTableFormat format = table->format();
@@ -3286,8 +3285,8 @@ QTextFrame *QTextFrame::parentFrame() const { return qobject_cast<QTextFrame *>(
     \endcode
 
     \differences
-    The cells are not objects: there is no \c cellAt(), and rows and columns cannot be inserted, removed, merged
-    or split. A row is one paragraph of the document whose cells are parted by tabs. The columns are sized as in
+    Cells cannot be merged or split: \c mergeCells() and \c splitCell() are missing, and each cell spans one row
+    and one column. A row is one paragraph of the document whose cells are parted by tabs. The columns are sized as in
     Qt: each is at least as wide as its longest word, and when the cells do not fit the text width the rest of the
     width goes to the columns in proportion to their text, which wraps in its cell. The \c width of a table or a
     cell is not read, and a cell is not given a background.

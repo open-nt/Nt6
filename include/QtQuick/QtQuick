@@ -4,6 +4,7 @@
 #include "qquickitem.h"
 #include "qquickitemgrabresult.h"
 #include "qquickpainteditem.h"
+#include "qquicktextdocument.h"
 #include "qquickview.h"
 #include "qquickwindow.h"
 #include "qsgflatcolormaterial.h"

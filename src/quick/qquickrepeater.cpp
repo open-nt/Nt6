@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include "qquickrepeater_p.h"
 
+#include "qqmldelegatechooser_p.h"
 #include "qqmlengine_p.h"
 
 #include <QtCore/qabstractitemmodel.h>
@@ -143,14 +144,21 @@ void QQuickRepeater::regenerate() {
             emit countChanged();
         return;
     }
-    QQmlComponent *delegate = m_delegateModel ? m_delegateModel->delegate() : m_delegate.data();
-    const int n = delegate && parent ? modelCount() : 0;
+    QQmlComponent *chosen = m_delegateModel ? m_delegateModel->delegate() : m_delegate.data();
+    const int n = chosen && parent ? modelCount() : 0;
     for (int i = 0; i < n; ++i) {
+        const QVariantMap props = entry(i);
+        // A DelegateChooser picks the delegate of each entry; an entry it has none for has no item.
+        QQmlComponent *delegate = QtQuickPrivate::resolveDelegate(chosen, props, i, 0);
+        if (!delegate) {
+            m_items.append(nullptr);
+            m_contexts.append(nullptr);
+            continue;
+        }
         QQmlContext *outer = delegate->creationContext() ? delegate->creationContext() : qmlContext(this);
         if (!outer)
             break;
         auto *context = new QQmlContext(outer);
-        const QVariantMap props = entry(i);
         for (auto it = props.cbegin(); it != props.cend(); ++it)
             context->setContextProperty(it.key(), it.value());
         QObject *object = delegate->beginCreate(context);
@@ -185,7 +193,8 @@ void QQuickRepeater::updateRows(int first, int last) {
         for (auto it = props.cbegin(); it != props.cend(); ++it)
             context->setContextProperty(it.key(), it.value());
         QQmlComponent *delegate = m_delegateModel ? m_delegateModel->delegate() : m_delegate.data();
-        QtQuickPrivate::setRequiredProperties(delegate, m_items.value(i), props);
+        QtQuickPrivate::setRequiredProperties(QtQuickPrivate::resolveDelegate(delegate, props, i, 0), m_items.value(i),
+                                              props);
     }
 }
 

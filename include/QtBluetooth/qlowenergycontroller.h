@@ -9,7 +9,12 @@
 #include "qbluetoothaddress.h"
 #include "qbluetoothdeviceinfo.h"
 #include "qbluetoothuuid.h"
+#include "qlowenergyconnectionparameters.h"
 #include "qlowenergyservice.h"
+
+class QLowEnergyAdvertisingData;
+class QLowEnergyAdvertisingParameters;
+class QLowEnergyServiceData;
 
 class QLowEnergyControllerPrivate;
 
@@ -52,10 +57,15 @@ public:
     ~QLowEnergyController() override;
 
     static QLowEnergyController *createCentral(const QBluetoothDeviceInfo &remoteDevice, QObject *parent = nullptr);
+    static QLowEnergyController *createCentral(const QBluetoothDeviceInfo &remoteDevice,
+                                               const QBluetoothAddress &localDevice, QObject *parent = nullptr);
+    static QLowEnergyController *createPeripheral(QObject *parent = nullptr);
+    static QLowEnergyController *createPeripheral(const QBluetoothAddress &localDevice, QObject *parent = nullptr);
 
     QBluetoothAddress localAddress() const;
     QBluetoothAddress remoteAddress() const;
     QString remoteName() const;
+    QBluetoothUuid remoteDeviceUuid() const;
     RemoteAddressType remoteAddressType() const;
     void setRemoteAddressType(RemoteAddressType type);
     Role role() const;
@@ -70,6 +80,16 @@ public:
     QList<QBluetoothUuid> services() const;
     QLowEnergyService *createServiceObject(const QBluetoothUuid &service, QObject *parent = nullptr);
 
+    void startAdvertising(const QLowEnergyAdvertisingParameters &parameters,
+                          const QLowEnergyAdvertisingData &advertisingData,
+                          const QLowEnergyAdvertisingData &scanResponseData);
+    void startAdvertising(const QLowEnergyAdvertisingParameters &parameters,
+                          const QLowEnergyAdvertisingData &advertisingData);
+    void stopAdvertising();
+    QLowEnergyService *addService(const QLowEnergyServiceData &service, QObject *parent = nullptr);
+    void requestConnectionUpdate(const QLowEnergyConnectionParameters &parameters);
+    void readRssi();
+
 signals:
     void connected();
     void disconnected();
@@ -78,9 +98,12 @@ signals:
     void serviceDiscovered(const QBluetoothUuid &newService);
     void discoveryFinished();
     void mtuChanged(int mtu);
+    void rssiRead(qint16 rssi);
+    void connectionUpdated(const QLowEnergyConnectionParameters &parameters);
 
 private:
-    explicit QLowEnergyController(const QBluetoothDeviceInfo &remoteDevice, QObject *parent);
+    QLowEnergyController(Role role, const QBluetoothDeviceInfo &remoteDevice, const QBluetoothAddress &localDevice,
+                         QObject *parent);
     friend class QLowEnergyControllerPrivate;
     std::unique_ptr<QLowEnergyControllerPrivate> d;
 };

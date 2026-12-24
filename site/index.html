@@ -117,7 +117,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
 <section class="stats" aria-label="Nt at a glance">
   <div class="wrap">
     <div class="stat"><b>MIT</b><span>License for the libraries and tools</span></div>
-    <div class="stat"><b>71</b><span>Modules, from Core to Qt Quick and Installer Framework</span></div>
+    <div class="stat"><b>76</b><span>Modules, from Core to Qt Quick and Installer Framework</span></div>
     <div class="stat"><b>~920&nbsp;KB</b><span>Core + Network on an i.MX RT1170</span></div>
     <div class="stat"><b>0</b><span>Runtime dependencies on Qt</span></div>
   </div>
@@ -495,19 +495,25 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <span class="tag">Scene</span>
         <h3>Nt Quick</h3>
         <code>Nt::Quick</code>
-        <p>Items, positioners, states, transitions and animations, Flickable, ListView and GridView, and keyframe timelines. Drawn with OpenGL ES on eglfs, Wayland and X11, and in software on linuxfb and Zephyr.</p>
+        <p>Items, positioners, states, transitions and animations, Flickable, ListView, GridView, PathView, TableView and TreeView, pointer handlers, Shapes, Canvas and keyframe timelines. Drawn on the GPU with OpenGL ES on eglfs, Wayland, X11 and Android, and in software on linuxfb and Zephyr.</p>
       </a>
       <a class="mod" href="@DOCS@nt-quick.html">
         <span class="tag">Controls</span>
         <h3>Controls, Layouts and Dialogs</h3>
         <code>QtQuick.Controls</code>
-        <p>Buttons, sliders, combo boxes, menus, drawers, pages and swipe views; row, column and grid layouts; and the message, color, font, file and folder dialogs, drawn in the window.</p>
+        <p>Buttons, sliders, combo boxes, menus, drawers, pages and swipe views, text areas and the calendar types; row, column and grid layouts; and the message, color, font, file and folder dialogs, drawn in the window.</p>
       </a>
       <a class="mod" href="@DOCS@nt-quick.html">
         <span class="tag">Widgets</span>
         <h3>Nt Quick Widgets</h3>
         <code>Nt::QuickWidgets</code>
         <p><code>QQuickWidget</code> puts a QML scene in a Widgets application: in a layout, a splitter or a dock, with the widget's size, focus, mouse and keys.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-quick3d.html">
+        <span class="tag">3D</span>
+        <h3>Nt Quick 3D</h3>
+        <code>Nt::Quick3D</code>
+        <p><code>View3D</code>, models, cameras, lights and PBR materials declared in QML, with picking for touch screens and <code>RuntimeLoader</code> for glTF 2.0 files. Drawn by a software renderer of its own, so it works with or without OpenGL.</p>
       </a>
       <a class="mod" href="@DOCS@nt-quicktest.html">
         <span class="tag">Testing</span>
@@ -561,17 +567,25 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <h2>One framework, from the event loop to the window</h2>
       <p class="lede">Link only what you use. Modules in teal are Nt Only.</p>
     </div>
+    <div class="mods" style="margin-bottom:32px">
+      <a class="mod" href="@DOCS@nt-bluetooth.html">
+        <span class="tag">Wireless</span>
+        <h3>Nt Bluetooth</h3>
+        <code>Nt::Bluetooth</code>
+        <p>The Qt Bluetooth API. Finds Bluetooth Low Energy devices, connects, and reads, writes and watches their GATT characteristics, with BlueZ on Linux and <code>android.bluetooth</code> on Android. On Linux it also finds Bluetooth Classic devices and their services, talks over RFCOMM and L2CAP sockets, and offers GATT services of its own in the peripheral role.</p>
+      </a>
+    </div>
     <div class="chips">
       <span class="chip">Nt Core</span><span class="chip">Nt Network</span><span class="chip">Nt Concurrent</span><span class="chip">Nt Test</span>
       <span class="chip">Nt Gui</span><span class="chip">Nt Widgets</span><span class="chip">Nt OpenGL</span><span class="chip">Nt Svg</span>
       <span class="chip">Nt Svg Widgets</span><span class="chip">Nt Charts</span><span class="chip">Nt Qml</span><span class="chip">Nt Multimedia</span>
       <span class="chip">Nt Multimedia Widgets</span><span class="chip">Nt Sql</span><span class="chip">Nt Xml</span><span class="chip">Nt DBus</span>
-      <span class="chip">Nt Serial Port</span><span class="chip">Nt WebSockets</span><span class="chip">Nt Http Server</span><span class="chip">Nt Wayland Compositor</span>
+      <span class="chip">Nt Serial Port</span><span class="chip">Nt Bluetooth</span><span class="chip">Nt WebSockets</span><span class="chip">Nt Http Server</span><span class="chip">Nt Wayland Compositor</span>
       <span class="chip">Nt OpenGL Widgets</span><span class="chip">Nt Mqtt</span><span class="chip">Nt Positioning</span><span class="chip">Nt Protobuf</span>
       <span class="chip">Nt Sensors</span><span class="chip">Nt Serial Bus</span><span class="chip">Nt Text To Speech</span><span class="chip">Nt Print Support</span>
-      <span class="chip">Nt Location</span><span class="chip">Nt Protobuf Well-Known Types</span><span class="chip">Nt UI Tools</span>
+      <span class="chip">Nt Location</span><span class="chip">Nt Protobuf Well-Known Types</span><span class="chip">Nt UI Tools</span><span class="chip">Nt UI Plugin</span>
       <span class="chip">Nt Installer</span><span class="chip">Nt Installer GUI</span><span class="chip">Nt Designer</span>
-      <span class="chip">Nt Quick</span><span class="chip">Nt Quick Widgets</span><span class="chip">Nt Quick Test</span><span class="chip">Nt Quick Ultralite</span>
+      <span class="chip">Nt Quick</span><span class="chip">Nt Quick 3D</span><span class="chip">Nt Quick Widgets</span><span class="chip">Nt Quick Test</span><span class="chip">Nt Quick Ultralite</span>
       <span class="chip">Nt PDF</span><span class="chip">Nt PDF Widgets</span><span class="chip">Nt Virtual Keyboard</span><span class="chip">Nt gRPC</span>
       <span class="chip">Nt Remote Objects</span><span class="chip">Nt State Machine</span><span class="chip">Nt SCXML</span>
       <span class="chip">Nt Graphs</span><span class="chip">Nt CoAP</span><span class="chip">Nt Network Auth</span><span class="chip">Nt WebChannel</span><span class="chip">Nt WebChannel Quick</span>

@@ -434,20 +434,29 @@ struct SenderScope {
     Q_DISABLE_COPY(SenderScope)
 };
 
-void eraseConn(std::vector<ConnPtr> &v, const ConnPtr &c) {
-    v.erase(std::remove(v.begin(), v.end(), c), v.end());
-}
-
 // The caller holds the signal-slot lock. `dead` keeps the connection, and with it the functor,
 // alive so that it is destroyed after the lock is released.
 void unlinkConn(const ConnPtr &c, std::vector<ConnPtr> &dead) {
     if (!c->alive.exchange(false))
         return;
     if (c->sender)
-        eraseConn(Access::d(c->sender).outgoing, c);
+        Access::d(c->sender).outgoing.remove(c.get(), &ConnectionData::senderIndex);
     if (c->receiver)
-        eraseConn(Access::d(c->receiver).incoming, c);
+        Access::d(c->receiver).incoming.remove(c.get(), &ConnectionData::receiverIndex);
     dead.push_back(c);
+}
+
+// Removes `child` from its parent's children, where it is once. Children usually go last to first (a QObject
+// parent being destroyed) or first to last (a QQuickItem parent), so look at the last one before searching from the
+// front; destroying a parent with many children then stays linear.
+void removeChild(QObjectList &siblings, QObject *child) {
+    if (!siblings.isEmpty() && siblings.at(siblings.size() - 1) == child) {
+        siblings.removeAt(siblings.size() - 1);
+        return;
+    }
+    const qsizetype index = siblings.indexOf(child);
+    if (index >= 0)
+        siblings.removeAt(index);
 }
 
 // Tells the senders of connections removed by a disconnect call; runs after the lock is released.
@@ -483,8 +492,10 @@ bool disconnectConnections(const QObject *sender, const SignalId *id, const QObj
     std::vector<ConnPtr> dead;
     {
         std::lock_guard<std::mutex> lk(signalSlotLock());
-        const auto out = Access::d(sender).outgoing;
+        const auto out = Access::d(sender).outgoing.entries;
         for (const ConnPtr &c : out) {
+            if (!c)
+                continue;
             if (id && !(c->signal == *id))
                 continue;
             if (receiver && c->receiver != receiver)
@@ -506,8 +517,8 @@ bool disconnectConnections(const QObject *sender, const SignalId *id, const QObj
 int Access::connectionCount(const QObject *sender, const SignalId *id) {
     std::lock_guard<std::mutex> lk(signalSlotLock());
     int n = 0;
-    for (const ConnPtr &c : d(sender).outgoing)
-        if (c->alive && (!id || c->signal == *id))
+    for (const ConnPtr &c : d(sender).outgoing.entries)
+        if (c && c->alive && (!id || c->signal == *id))
             ++n;
     return n;
 }
@@ -636,11 +647,14 @@ QObject::~QObject() {
         std::lock_guard<std::mutex> lk(signalSlotLock());
         if (d.guard)
             d.guard->obj = nullptr;
-        const auto out = d.outgoing;
+        const auto out = d.outgoing.entries;
         for (const ConnPtr &c : out)
-            unlinkConn(c, dead);
-        const auto in = d.incoming;
+            if (c)
+                unlinkConn(c, dead);
+        const auto in = d.incoming.entries;
         for (const ConnPtr &c : in) {
+            if (!c)
+                continue;
             const bool removed = c->alive;
             unlinkConn(c, dead);
             // A sender that outlives this object is told that its signal lost a receiver. Its guard is taken
@@ -673,8 +687,7 @@ QObject::~QObject() {
         delete d.children.back();
 
     if (d.parent) {
-        auto &siblings = Access::d(d.parent).children;
-        siblings.erase(std::remove(siblings.begin(), siblings.end(), this), siblings.end());
+        removeChild(Access::d(d.parent).children, this);
         if (!Access::d(d.parent).deleting) {
             QChildEvent e(QEvent::ChildRemoved, this);
             QCoreApplication::sendEvent(d.parent, &e);
@@ -739,8 +752,7 @@ void QObject::setParent(QObject *parent) {
         return;
     }
     if (QObject *old = d.parent) {
-        auto &siblings = Access::d(old).children;
-        siblings.erase(std::remove(siblings.begin(), siblings.end(), this), siblings.end());
+        removeChild(Access::d(old).children, this);
         d.parent = nullptr;
         if (!Access::d(old).deleting) {
             QChildEvent e(QEvent::ChildRemoved, this);
@@ -1047,15 +1059,15 @@ void QObject::dumpObjectInfo() const {
     std::vector<ConnPtr> in;
     {
         std::lock_guard<std::mutex> lk(signalSlotLock());
-        out = d_ptr->outgoing;
-        in = d_ptr->incoming;
+        out = d_ptr->outgoing.entries;
+        in = d_ptr->incoming.entries;
     }
     qDebug("OBJECT %s", describe(this).constData());
     qDebug("  SIGNALS OUT");
     if (out.empty())
         qDebug("        <None>");
     for (const ConnPtr &c : out) {
-        if (!c->alive)
+        if (!c || !c->alive)
             continue;
         const QByteArray target = c->receiver ? describe(c->receiver) : QByteArray("<functor>");
         qDebug("        signal: %s", signalName(this, c->signal).constData());
@@ -1065,7 +1077,7 @@ void QObject::dumpObjectInfo() const {
     if (in.empty())
         qDebug("        <None>");
     for (const ConnPtr &c : in) {
-        if (!c->alive || !c->sender)
+        if (!c || !c->alive || !c->sender)
             continue;
         qDebug("          <-- %s %s", describe(c->sender).constData(), signalName(c->sender, c->signal).constData());
     }
@@ -1094,16 +1106,16 @@ QMetaObject::Connection QObject::connectImpl(const QObject *sender, const QtPriv
     {
         std::lock_guard<std::mutex> lk(signalSlotLock());
         if ((flags & Qt::UniqueConnection) && (slot || method)) {
-            for (const ConnPtr &other : Access::d(s).outgoing) {
-                if (!other->alive || !(other->signal == id) || other->receiver != receiver)
+            for (const ConnPtr &other : Access::d(s).outgoing.entries) {
+                if (!other || !other->alive || !(other->signal == id) || other->receiver != receiver)
                     continue;
                 if ((slot && other->hasSlot && other->slot == *slot) || (method && other->method == *method))
                     return {};
             }
         }
-        Access::d(s).outgoing.push_back(c);
+        Access::d(s).outgoing.add(c, &ConnectionData::senderIndex);
         if (receiver)
-            Access::d(receiver).incoming.push_back(c);
+            Access::d(receiver).incoming.add(c, &ConnectionData::receiverIndex);
     }
     Access::connectNotify(s, id);
     QMetaObject::Connection handle;
@@ -1149,8 +1161,8 @@ void QObject::activateImpl(QObject *sender, const QtPrivate::SignalId &id, void 
     std::vector<ConnPtr> snapshot;
     {
         std::lock_guard<std::mutex> lk(signalSlotLock());
-        for (const ConnPtr &c : d.outgoing) {
-            if (c->signal == id)
+        for (const ConnPtr &c : d.outgoing.entries) {
+            if (c && c->signal == id)
                 snapshot.push_back(c);
         }
     }

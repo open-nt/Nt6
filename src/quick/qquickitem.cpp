@@ -83,7 +83,15 @@ void QQuickItemPrivate::addChild(QQuickItem *child) {
 }
 
 void QQuickItemPrivate::removeChild(QQuickItem *child) {
-    childItems.removeAll(child);
+    // An item is in the list once. Children usually go first to last or last to first (a parent being destroyed),
+    // so look at the last one before searching from the front; destroying many children then stays linear.
+    if (!childItems.isEmpty() && childItems.at(childItems.size() - 1) == child) {
+        childItems.removeAt(childItems.size() - 1);
+    } else {
+        const qsizetype index = childItems.indexOf(child);
+        if (index >= 0)
+            childItems.removeAt(index);
+    }
     notifyItemChange(QQuickItem::ItemChildRemovedChange, QQuickItem::ItemChangeData(child));
     notify(QQuickItemChangeListener::Children, [&](QQuickItemChangeListener *l) { l->itemChildRemoved(q, child); });
     if (!inDestructor) {

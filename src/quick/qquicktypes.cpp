@@ -14,6 +14,7 @@
 #include "qquickitem_p.h"
 #include "qquickitemview_p.h"
 #include "qquickkeys_p.h"
+#include "qquickmetrics_p.h"
 #include "qqmlmodels_p.h"
 
 #include <QtCore/qitemselectionmodel.h>
@@ -134,6 +135,14 @@ void registerQuickTypes() {
     qmlRegisterType<QQuickPropertyAnimation>(quickUri, 2, 0, "PropertyAnimation");
     qmlRegisterType<QQuickNumberAnimation>(quickUri, 2, 0, "NumberAnimation");
     qmlRegisterType<QQuickColorAnimation>(quickUri, 2, 0, "ColorAnimation");
+    qmlRegisterType<QQuickRotationAnimation>(quickUri, 2, 0, "RotationAnimation");
+    qmlRegisterType<QQuickSmoothedAnimation>(quickUri, 2, 0, "SmoothedAnimation");
+    qmlRegisterType<QQuickSpringAnimation>(quickUri, 2, 0, "SpringAnimation");
+    qmlRegisterType<QQuickFrameAnimation>(quickUri, 2, 0, "FrameAnimation");
+    qmlRegisterType<QQuickFontMetrics>(quickUri, 2, 4, "FontMetrics");
+    qmlRegisterType<QQuickTextMetrics>(quickUri, 2, 4, "TextMetrics");
+    qmlRegisterType<QQuickFontLoader>(quickUri, 2, 0, "FontLoader");
+    qmlRegisterType<QQuickSystemPalette>(quickUri, 2, 0, "SystemPalette");
     qmlRegisterType<QQuickSequentialAnimation>(quickUri, 2, 0, "SequentialAnimation");
     qmlRegisterType<QQuickParallelAnimation>(quickUri, 2, 0, "ParallelAnimation");
     qmlRegisterType<QQuickScriptAction>(quickUri, 2, 0, "ScriptAction");

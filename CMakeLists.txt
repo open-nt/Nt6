@@ -2475,6 +2475,7 @@ add_library(NtQuick
     src/quick/qquicklayoutsmodule.cpp
     src/quick/qquicklistmodel.cpp
     src/quick/qquickmenu.cpp
+    src/quick/qquickmetrics.cpp
     src/quick/qquickmousearea.cpp
     src/quick/qquickpainteditem.cpp
     src/quick/qquickpath.cpp
@@ -5118,6 +5119,14 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_tests COMMAND nt_quick_tests)
     nt_set_compile_options(nt_quick_tests)
+
+    # RotationAnimation, SmoothedAnimation, SpringAnimation, FrameAnimation, FontMetrics, TextMetrics, FontLoader and
+    # SystemPalette.
+    add_executable(nt_quick_small_tests tests/test_quick_small.cpp)
+    target_link_libraries(nt_quick_small_tests PRIVATE Nt::Quick Nt::Test)
+    target_compile_definitions(nt_quick_small_tests PRIVATE NT_TEST_FONT="${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/NtIcons.ttf")
+    add_test(NAME nt_quick_small_tests COMMAND nt_quick_small_tests)
+    nt_set_compile_options(nt_quick_small_tests)
 
     # Nt Quick on the GPU: QRhi on OpenGL ES or OpenGL, with Mesa in CI; skipped where there is no OpenGL.
     add_executable(nt_quick_rhi_tests tests/test_quick_rhi.cpp)

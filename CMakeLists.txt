@@ -1392,6 +1392,8 @@ if(NOT NT_ZEPHYR OR CONFIG_NT_GUI)
 
 add_library(NtGui
     src/gui/platforms/offscreen/qoffscreenintegration.cpp
+    src/gui/qaccessible.cpp
+    src/gui/qaccessibleobject.cpp
     src/gui/qaction.cpp
     src/gui/qactiongroup.cpp
     src/gui/qbackingstore.cpp
@@ -1570,8 +1572,9 @@ target_include_directories(NtGui
 )
 target_link_libraries(NtGui PUBLIC NtCore)
 if(NOT WIN32 AND NOT NT_WASM AND NOT NT_MACOS AND NOT NT_ZEPHYR)
-    # The XDG desktop portal, which is reached over D-Bus.
-    target_sources(NtGui PRIVATE src/gui/qdesktopportal.cpp)
+    # The XDG desktop portal, and the AT-SPI2 bridge of accessibility, which are reached over D-Bus.
+    target_sources(NtGui PRIVATE src/gui/qdesktopportal.cpp src/gui/qaccessiblebridge_atspi.cpp)
+    target_compile_definitions(NtGui PRIVATE NT_HAVE_ATSPI)
     target_link_libraries(NtGui PRIVATE NtDBus)
 endif()
 # As Qt does, so that <QtTest> brings in the GUI test functions for a target that links Nt GUI.
@@ -1834,6 +1837,8 @@ endif() # NOT NT_ZEPHYR OR CONFIG_NT_GUI
 if(NOT NT_ZEPHYR OR CONFIG_NT_WIDGETS)
 
 add_library(NtWidgets
+    src/widgets/qaccessiblewidget.cpp
+    src/widgets/qaccessiblewidgets.cpp
     src/widgets/qabstractbutton.cpp
     src/widgets/qabstractitemdelegate.cpp
     src/widgets/qabstractitemview.cpp
@@ -2456,6 +2461,7 @@ endif()
 add_library(NtQuick
     src/quick/qqmldelegatechooser.cpp
     src/quick/qqmlmodels.cpp
+    src/quick/qquickaccessible.cpp
     src/quick/qquickanchors.cpp
     src/quick/qquickanimatedimage.cpp
     src/quick/qquickanimation.cpp
@@ -4586,6 +4592,26 @@ if(NT_BUILD_TESTS)
     set_tests_properties(nt_syntaxhighlighter_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_syntaxhighlighter_tests)
 
+    # Accessibility of the widgets, with an update handler in place of a platform bridge.
+    add_executable(nt_accessibility_tests tests/test_accessibility.cpp)
+    target_link_libraries(nt_accessibility_tests PRIVATE Nt::Widgets)
+    add_test(NAME nt_accessibility_tests COMMAND nt_accessibility_tests)
+    set_tests_properties(nt_accessibility_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_accessibility_tests)
+    if(TARGET NtDBus AND NOT WIN32 AND NOT NT_MACOS AND NOT NT_ANDROID AND NOT NT_WASM)
+        # The AT-SPI2 bridge, on a private bus with stand-ins for the launcher and the registry of the desktop.
+        add_executable(nt_accessibility_atspi_tests tests/test_accessibility_atspi.cpp)
+        target_link_libraries(nt_accessibility_atspi_tests PRIVATE Nt::Widgets Nt::DBus Nt::Test)
+        nt_enable_automoc(nt_accessibility_atspi_tests)
+        if(NT_DBUS_DAEMON_EXECUTABLE)
+            target_compile_definitions(nt_accessibility_atspi_tests
+                                       PRIVATE NT_DBUS_DAEMON="${NT_DBUS_DAEMON_EXECUTABLE}")
+        endif()
+        add_test(NAME nt_accessibility_atspi_tests COMMAND nt_accessibility_atspi_tests)
+        set_tests_properties(nt_accessibility_atspi_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        nt_set_compile_options(nt_accessibility_atspi_tests)
+    endif()
+
     add_executable(nt_widgets_tests tests/test_widgets.cpp)
     target_include_directories(nt_widgets_tests PRIVATE src/gui src/widgets)
     target_link_libraries(nt_widgets_tests PRIVATE Nt::Widgets)
@@ -5140,6 +5166,13 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_fm_tests COMMAND nt_fm_tests)
 
     # Nt Quick: items, the QtQuick types, input and drawing, on the offscreen platform.
+    # Accessibility of Quick items and controls, with an update handler in place of a platform bridge.
+    add_executable(nt_accessibility_quick_tests tests/test_accessibility_quick.cpp)
+    target_link_libraries(nt_accessibility_quick_tests PRIVATE Nt::Quick)
+    add_test(NAME nt_accessibility_quick_tests COMMAND nt_accessibility_quick_tests)
+    set_tests_properties(nt_accessibility_quick_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_accessibility_quick_tests)
+
     add_executable(nt_quick_tests tests/test_quick.cpp)
     target_link_libraries(nt_quick_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_tests COMMAND nt_quick_tests)

@@ -10,6 +10,8 @@
 #include <QtGui/qtextdocument.h>
 #include <QtWidgets/qstyle.h>
 
+#include "gui/qaccessible_p.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -117,6 +119,7 @@ void QLabel::setText(const QString &text) {
     updateBuddyShortcut();
     updateGeometry();
     update();
+    QtPrivate::notifyAccessible(this, QAccessible::NameChanged);
 }
 
 /*!

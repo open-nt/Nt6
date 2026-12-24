@@ -223,7 +223,20 @@ check_tidy() {
     runner=$(command -v run-clang-tidy || compgen -c run-clang-tidy- | sort -V | tail -n 1)
     if [ -z "$runner" ]; then need run-clang-tidy; return $?; fi
     # The libraries are held to clang-tidy; the tools are covered by -Werror and cppcheck.
-    "$runner" -p "$build_root/release" -quiet -j "$jobs" "$root/src/.*\\.cpp\$"
+    local out status
+    out=$(mktemp)
+    "$runner" -p "$build_root/release" -quiet -j "$jobs" "$root/src/.*\\.cpp\$" > "$out" 2>&1
+    status=$?
+    cat "$out"
+    # The findings come in the middle of hundreds of files' progress lines, and a failed step shows only the end of
+    # its log: repeat them, and any file that clang-tidy could not process, at the end.
+    if [ "$status" -ne 0 ]; then
+        echo
+        echo "clang-tidy findings:"
+        grep -E '(error|warning): .*\[[a-z0-9.,-]+\]$|error: |^Error while processing' "$out" | sort -u | tail -n 30
+    fi
+    rm -f "$out"
+    return "$status"
 }
 
 check_cppcheck() {

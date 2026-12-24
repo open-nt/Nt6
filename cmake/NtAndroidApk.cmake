@@ -5,6 +5,10 @@
 # NativeActivity without a JDK), and any Java sources, permissions and <application> entries the application adds
 # (NT_APP_CONFIG, written by nt_android_add_apk()), with its launcher icon if it has one (NT_ICON, or the resources of
 # NT_APP_RESOURCES), its prebuilt libraries, its assets, and the Android libraries (AARs) and jars its Java uses. Run by the <target>_apk target of nt_android_add_apk().
+# With NT_AAB it makes the Android App Bundle of the same application at that path instead (the <target>_aab target),
+# signed with jarsigner rather than apksigner. NT_KEY_ALIAS names the key in NT_KEYSTORE to sign with, whose passwords
+# are read from the environment (NT_ANDROID_KEYSTORE_PASSWORD, and NT_ANDROID_KEY_PASSWORD if the key has its own),
+# never from the command line; without it the package is signed with the SDK's debug key.
 #
 # Included normally (by NtAndroid.cmake) it does nothing.
 
@@ -323,8 +327,59 @@ if(_nt_has_code)
         message(FATAL_ERROR "aapt add ${_nt_dex} failed:\n${_out}")
     endif()
 endif()
-file(REMOVE "${NT_WORK}/aligned.apk")
-_nt_run("${NT_BUILD_TOOLS}/zipalign" -f -p 4 "${NT_WORK}/base.apk" "${NT_WORK}/aligned.apk")
+# The bundle: the manifest, the resource table and the resources linked again in protocol buffer form, then put with
+# the dex files and the native libraries into the layout of a bundle's base module by NtBundle.java.
+if(NT_AAB)
+    file(REMOVE "${NT_WORK}/proto.zip")
+    _nt_run("${_aapt2}" link --proto-format -o "${NT_WORK}/proto.zip" -I "${NT_ANDROID_JAR}"
+        --manifest "${NT_WORK}/AndroidManifest.xml" --min-sdk-version ${NT_MIN_SDK} --target-sdk-version ${NT_TARGET_SDK}
+        ${_nt_asset_options} ${_nt_resources} ${_nt_link_options})
+    if(NT_JAVAC)
+        get_filename_component(_nt_jdk_bin "${NT_JAVAC}" DIRECTORY)
+        set(_nt_java "${_nt_jdk_bin}/java")
+    else()
+        find_program(_nt_java java)
+    endif()
+    if(NOT _nt_java OR NOT EXISTS "${NT_BUNDLE_TOOL}")
+        message(FATAL_ERROR "${NT_AAB}: a bundle needs java (a JDK) and NtBundle.java (NT_BUNDLE_TOOL)")
+    endif()
+    _nt_run("${_nt_java}" "${NT_BUNDLE_TOOL}" "${NT_WORK}/unsigned.aab" "${NT_WORK}/proto.zip" "${NT_WORK}/dex"
+        "${NT_WORK}/lib")
+else()
+    file(REMOVE "${NT_WORK}/aligned.apk")
+    _nt_run("${NT_BUILD_TOOLS}/zipalign" -f -p 4 "${NT_WORK}/base.apk" "${NT_WORK}/aligned.apk")
+endif()
+
+# The application's own key (NT_KEY_ALIAS). Its passwords come from the environment, so that they are in no command
+# line, cache or log.
+if(NT_KEY_ALIAS)
+    if(NOT EXISTS "${NT_KEYSTORE}")
+        message(FATAL_ERROR "The keystore ${NT_KEYSTORE} does not exist")
+    endif()
+    if("$ENV{NT_ANDROID_KEYSTORE_PASSWORD}" STREQUAL "")
+        message(FATAL_ERROR "Signing with ${NT_KEY_ALIAS} of ${NT_KEYSTORE}: set NT_ANDROID_KEYSTORE_PASSWORD (and "
+            "NT_ANDROID_KEY_PASSWORD if the key has a password of its own) in the environment of the build")
+    endif()
+    set(_nt_key_env NT_ANDROID_KEYSTORE_PASSWORD)
+    if(NOT "$ENV{NT_ANDROID_KEY_PASSWORD}" STREQUAL "")
+        set(_nt_key_env NT_ANDROID_KEY_PASSWORD)
+    endif()
+    if(NT_AAB)
+        find_program(NT_JARSIGNER jarsigner REQUIRED)
+        file(REMOVE "${NT_AAB}")
+        _nt_run("${NT_JARSIGNER}" -keystore "${NT_KEYSTORE}" -storepass:env NT_ANDROID_KEYSTORE_PASSWORD
+            -keypass:env ${_nt_key_env} -sigalg SHA256withRSA -digestalg SHA-256 -signedjar "${NT_AAB}"
+            "${NT_WORK}/unsigned.aab" "${NT_KEY_ALIAS}")
+        message(STATUS "Made ${NT_AAB}")
+    else()
+        file(REMOVE "${NT_APK}")
+        _nt_run("${NT_BUILD_TOOLS}/apksigner" sign --ks "${NT_KEYSTORE}" --ks-pass env:NT_ANDROID_KEYSTORE_PASSWORD
+            --key-pass env:${_nt_key_env} --ks-key-alias "${NT_KEY_ALIAS}" --out "${NT_APK}" "${NT_WORK}/aligned.apk")
+        message(STATUS "Made ${NT_APK}")
+    endif()
+    return()
+endif()
+
 
 # The debug key of the SDK, made on first use. Packages built at once take turns: keytool writes the keystore in place,
 # so one that only waited for the file to exist could sign with half of it. It is made under a temporary name and
@@ -351,7 +406,17 @@ if(NOT EXISTS "${NT_KEYSTORE}")
     file(RENAME "${_new_key}" "${NT_KEYSTORE}")
 endif()
 file(LOCK "${NT_KEYSTORE}.lock" RELEASE)
-file(REMOVE "${NT_APK}")
-_nt_run("${NT_BUILD_TOOLS}/apksigner" sign --ks "${NT_KEYSTORE}" --ks-pass pass:android --key-pass pass:android
-    --ks-key-alias androiddebugkey --out "${NT_APK}" "${NT_WORK}/aligned.apk")
-message(STATUS "Made ${NT_APK}")
+if(NT_AAB)
+    # Google Play refuses a bundle signed with a debug key: this one is for bundletool and testing.
+    find_program(NT_JARSIGNER jarsigner REQUIRED)
+    file(REMOVE "${NT_AAB}")
+    _nt_run("${NT_JARSIGNER}" -keystore "${NT_KEYSTORE}" -storepass android -keypass android -sigalg SHA256withRSA
+        -digestalg SHA-256 -signedjar "${NT_AAB}" "${NT_WORK}/unsigned.aab" androiddebugkey)
+    message(STATUS "Made ${NT_AAB}, signed with the debug key; Google Play takes only a bundle signed with the "
+        "application's upload key (KEYSTORE and KEY_ALIAS of nt_android_add_apk())")
+else()
+    file(REMOVE "${NT_APK}")
+    _nt_run("${NT_BUILD_TOOLS}/apksigner" sign --ks "${NT_KEYSTORE}" --ks-pass pass:android --key-pass pass:android
+        --ks-key-alias androiddebugkey --out "${NT_APK}" "${NT_WORK}/aligned.apk")
+    message(STATUS "Made ${NT_APK}")
+endif()

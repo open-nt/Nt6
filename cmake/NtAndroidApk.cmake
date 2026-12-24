@@ -4,7 +4,7 @@
 # Makes the signed APK of an application: its native library, loaded by org.nt.NtActivity (or a plain
 # NativeActivity without a JDK), and any Java sources, permissions and <application> entries the application adds
 # (NT_APP_CONFIG, written by nt_android_add_apk()), with its launcher icon if it has one (NT_ICON, or the resources of
-# NT_APP_RESOURCES), its prebuilt libraries and its assets. Run by the <target>_apk target of nt_android_add_apk().
+# NT_APP_RESOURCES), its prebuilt libraries, its assets, and the Android libraries (AARs) and jars its Java uses. Run by the <target>_apk target of nt_android_add_apk().
 #
 # Included normally (by NtAndroid.cmake) it does nothing.
 
@@ -25,6 +25,9 @@ set(NT_APP_JAVA_SOURCES "")
 set(NT_APP_MANIFEST_APPLICATION "")
 set(NT_APP_EXTRA_LIBS "")
 set(NT_APP_ASSETS "")
+set(NT_APP_AARS "")
+set(NT_APP_JARS "")
+set(NT_APP_MANIFEST_REMOVE "")
 if(DEFINED NT_APP_CONFIG AND EXISTS "${NT_APP_CONFIG}")
     include("${NT_APP_CONFIG}")
 endif()
@@ -53,35 +56,79 @@ else()
     message(STATUS "No javac (or no source of NtActivity): ${NT_APK} has no on-screen keyboard")
 endif()
 # The application's own Java needs the compiler: without it the APK would start an activity it does not contain.
-if(NOT _nt_java_ok AND (NT_APP_JAVA_SOURCES OR NT_APP_ACTIVITY))
-    message(FATAL_ERROR "${NT_APK}: the application has Java sources or its own activity, which need javac and the d8 of "
-        "the SDK build tools")
+if(NOT _nt_java_ok AND (NT_APP_JAVA_SOURCES OR NT_APP_ACTIVITY OR NT_APP_AARS OR NT_APP_JARS))
+    message(FATAL_ERROR "${NT_APK}: the application has Java sources, its own activity or Java libraries, which need "
+        "javac and the d8 of the SDK build tools")
+endif()
+set(_nt_java_needed FALSE)
+if(NT_APP_JAVA_SOURCES OR NT_APP_ACTIVITY OR NT_APP_AARS OR NT_APP_JARS)
+    set(_nt_java_needed TRUE)
 endif()
 
 file(REMOVE_RECURSE "${NT_WORK}")
 file(MAKE_DIRECTORY "${NT_WORK}/lib/${NT_ABI}")
-if(_nt_java_ok)
-    file(MAKE_DIRECTORY "${NT_WORK}/classes" "${NT_WORK}/dex")
-    execute_process(COMMAND "${NT_JAVAC}" -source 8 -target 8 -Xlint:-options -classpath "${NT_ANDROID_JAR}"
-            -d "${NT_WORK}/classes" "${NT_ACTIVITY_SOURCE}" ${NT_APP_JAVA_SOURCES}
-        RESULT_VARIABLE _result OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
-    if(_result EQUAL 0)
-        file(GLOB_RECURSE _nt_classes "${NT_WORK}/classes/*.class")
-        execute_process(COMMAND "${NT_BUILD_TOOLS}/d8" --min-api ${NT_MIN_SDK} --lib "${NT_ANDROID_JAR}"
-                --output "${NT_WORK}/dex" ${_nt_classes}
-            RESULT_VARIABLE _result OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
+
+# The Android libraries: each unpacked, for its classes (classes.jar and libs/*.jar), its resources (compiled here,
+# linked below as overlays of the application's), its package (whose R class is made for it), its manifest, its
+# native libraries and its assets.
+set(_nt_jars ${NT_APP_JARS})
+set(_nt_lib_manifests)
+set(_nt_lib_resources)
+set(_nt_lib_packages)
+set(_nt_lib_assets)
+set(_nt_index 0)
+foreach(_aar IN LISTS NT_APP_AARS)
+    if(NOT EXISTS "${_aar}")
+        message(FATAL_ERROR "${NT_APK}: the library ${_aar} does not exist")
     endif()
-    if(_result EQUAL 0 AND EXISTS "${NT_WORK}/dex/classes.dex")
-        set(_nt_activity "org.nt.NtActivity")
-        if(NT_APP_ACTIVITY)
-            set(_nt_activity "${NT_APP_ACTIVITY}")
+    math(EXPR _nt_index "${_nt_index} + 1")
+    set(_dir "${NT_WORK}/aar/${_nt_index}")
+    file(ARCHIVE_EXTRACT INPUT "${_aar}" DESTINATION "${_dir}")
+    if(EXISTS "${_dir}/classes.jar")
+        list(APPEND _nt_jars "${_dir}/classes.jar")
+    endif()
+    file(GLOB _nt_lib_jars "${_dir}/libs/*.jar")
+    list(APPEND _nt_jars ${_nt_lib_jars})
+    if(EXISTS "${_dir}/AndroidManifest.xml")
+        list(APPEND _nt_lib_manifests "${_dir}/AndroidManifest.xml")
+        file(READ "${_dir}/AndroidManifest.xml" _nt_lib_manifest)
+        if(_nt_lib_manifest MATCHES "package=\"([^\"]+)\"")
+            list(APPEND _nt_lib_packages "${CMAKE_MATCH_1}")
         endif()
-        set(_nt_has_code "true")
-    elseif(NT_APP_JAVA_SOURCES OR NT_APP_ACTIVITY)
-        message(FATAL_ERROR "The Java sources of ${NT_APK} could not be compiled:\n${_out}")
-    else()
-        message(WARNING "NtActivity could not be compiled; ${NT_APK} has no on-screen keyboard:\n${_out}")
     endif()
+    file(GLOB_RECURSE _nt_lib_res "${_dir}/res/*")
+    if(_nt_lib_res)
+        _nt_run("${NT_BUILD_TOOLS}/aapt2" compile --dir "${_dir}/res" -o "${NT_WORK}/aar/${_nt_index}.zip")
+        list(APPEND _nt_lib_resources "${NT_WORK}/aar/${_nt_index}.zip")
+    endif()
+    file(GLOB _nt_lib_so "${_dir}/jni/${NT_ABI}/*.so")
+    list(APPEND NT_APP_EXTRA_LIBS ${_nt_lib_so})
+    if(IS_DIRECTORY "${_dir}/assets")
+        list(APPEND _nt_lib_assets "${_dir}/assets")
+    endif()
+endforeach()
+list(REMOVE_DUPLICATES _nt_lib_packages)
+foreach(_jar IN LISTS NT_APP_JARS)
+    if(NOT EXISTS "${_jar}")
+        message(FATAL_ERROR "${NT_APK}: the jar ${_jar} does not exist")
+    endif()
+endforeach()
+# A library's assets join the application's in one directory.
+if(_nt_lib_assets)
+    file(MAKE_DIRECTORY "${NT_WORK}/assets")
+    foreach(_assets IN LISTS NT_APP_ASSETS _nt_lib_assets)
+        file(COPY "${_assets}/" DESTINATION "${NT_WORK}/assets")
+    endforeach()
+    set(NT_APP_ASSETS "${NT_WORK}/assets")
+endif()
+
+# The activity, if the Java compiles (below): the application's, or NtActivity.
+if(_nt_java_ok)
+    set(_nt_activity "org.nt.NtActivity")
+    if(NT_APP_ACTIVITY)
+        set(_nt_activity "${NT_APP_ACTIVITY}")
+    endif()
+    set(_nt_has_code "true")
 endif()
 
 # Permissions: the network ones every Nt application has, then the application's, each once.
@@ -131,7 +178,9 @@ endif()
 
 # The <queries> entries let Nt TextToSpeech see the text-to-speech engines and the speech recognizers (QSpeechToText),
 # which Android 11 and later hide otherwise.
-file(WRITE "${NT_WORK}/AndroidManifest.xml" "<?xml version=\"1.0\" encoding=\"utf-8\"?>
+# The manifest, written again if the Java does not compile after all; the libraries' manifests are merged into it.
+macro(_nt_write_manifest)
+file(WRITE "${NT_WORK}/AndroidManifest.base.xml" "<?xml version=\"1.0\" encoding=\"utf-8\"?>
 <manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"
     package=\"${NT_PACKAGE}\"
     android:versionCode=\"${NT_VERSION_CODE}\"
@@ -149,6 +198,7 @@ ${_nt_permission_xml}    <queries>
         <activity android:name=\"${_nt_activity}\"
             android:label=\"${_label}\"
             android:exported=\"true\"
+            android:launchMode=\"singleTask\"
             android:configChanges=\"orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode|navigation\">
             <meta-data android:name=\"android.app.lib_name\" android:value=\"${NT_LIBRARY_NAME}\"/>
             <intent-filter>
@@ -159,6 +209,19 @@ ${_nt_permission_xml}    <queries>
 ${_nt_application_xml}    </application>
 </manifest>
 ")
+    if(_nt_lib_manifests OR NT_APP_MANIFEST_REMOVE)
+        get_filename_component(_nt_jdk_bin "${NT_JAVAC}" DIRECTORY)
+        set(_nt_remove_args)
+        foreach(_name IN LISTS NT_APP_MANIFEST_REMOVE)
+            list(APPEND _nt_remove_args --remove "${_name}")
+        endforeach()
+        _nt_run("${_nt_jdk_bin}/java" "${NT_MANIFEST_MERGE}" "${NT_WORK}/AndroidManifest.xml"
+            "${NT_WORK}/AndroidManifest.base.xml" "${NT_PACKAGE}" ${_nt_remove_args} ${_nt_lib_manifests})
+    else()
+        file(RENAME "${NT_WORK}/AndroidManifest.base.xml" "${NT_WORK}/AndroidManifest.xml")
+    endif()
+endmacro()
+_nt_write_manifest()
 file(COPY "${NT_LIBRARY}" DESTINATION "${NT_WORK}/lib/${NT_ABI}")
 # Outside a Debug build the library goes in without its debugging information, which can be most of its size.
 if(NT_STRIP)
@@ -173,8 +236,62 @@ set(_nt_asset_options)
 if(NT_APP_ASSETS)
     set(_nt_asset_options -A "${NT_APP_ASSETS}" --no-compress)
 endif()
-_nt_run("${_aapt2}" link -o "${NT_WORK}/base.apk" -I "${NT_ANDROID_JAR}" --manifest "${NT_WORK}/AndroidManifest.xml"
-    --min-sdk-version ${NT_MIN_SDK} --target-sdk-version ${NT_TARGET_SDK} ${_nt_asset_options} ${_nt_resources})
+# The libraries' resources are overlays, so the application's own win; with libraries, the R class of the
+# application and of each library is made for the Java.
+set(_nt_link_options)
+foreach(_res IN LISTS _nt_lib_resources)
+    list(APPEND _nt_link_options -R "${_res}")
+endforeach()
+if(_nt_lib_resources)
+    list(APPEND _nt_link_options --auto-add-overlay)
+endif()
+if(NT_APP_AARS)
+    file(MAKE_DIRECTORY "${NT_WORK}/gen")
+    list(APPEND _nt_link_options --java "${NT_WORK}/gen")
+    if(_nt_lib_packages)
+        list(JOIN _nt_lib_packages ":" _nt_extra_packages)
+        list(APPEND _nt_link_options --extra-packages "${_nt_extra_packages}")
+    endif()
+endif()
+macro(_nt_link)
+    file(REMOVE "${NT_WORK}/base.apk")
+    _nt_run("${_aapt2}" link -o "${NT_WORK}/base.apk" -I "${NT_ANDROID_JAR}" --manifest "${NT_WORK}/AndroidManifest.xml"
+        --min-sdk-version ${NT_MIN_SDK} --target-sdk-version ${NT_TARGET_SDK} ${_nt_asset_options} ${_nt_resources}
+        ${_nt_link_options})
+endmacro()
+_nt_link()
+
+# The Java: NtActivity, the application's sources and the R classes, compiled against android.jar and the libraries,
+# then dexed with the libraries (into classes.dex, classes2.dex, ... as the methods need).
+if(_nt_java_ok)
+    file(MAKE_DIRECTORY "${NT_WORK}/classes" "${NT_WORK}/dex")
+    file(GLOB_RECURSE _nt_generated "${NT_WORK}/gen/*.java")
+    set(_nt_classpath "${NT_ANDROID_JAR}" ${_nt_jars})
+    if(CMAKE_HOST_WIN32)
+        list(JOIN _nt_classpath ";" _nt_classpath)
+    else()
+        list(JOIN _nt_classpath ":" _nt_classpath)
+    endif()
+    execute_process(COMMAND "${NT_JAVAC}" -source 8 -target 8 -Xlint:-options -classpath "${_nt_classpath}"
+            -d "${NT_WORK}/classes" "${NT_ACTIVITY_SOURCE}" ${NT_APP_JAVA_SOURCES} ${_nt_generated}
+        RESULT_VARIABLE _result OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
+    if(_result EQUAL 0)
+        file(GLOB_RECURSE _nt_classes "${NT_WORK}/classes/*.class")
+        execute_process(COMMAND "${NT_BUILD_TOOLS}/d8" --min-api ${NT_MIN_SDK} --lib "${NT_ANDROID_JAR}"
+                --output "${NT_WORK}/dex" ${_nt_classes} ${_nt_jars}
+            RESULT_VARIABLE _result OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
+    endif()
+    if(NOT _result EQUAL 0 OR NOT EXISTS "${NT_WORK}/dex/classes.dex")
+        if(_nt_java_needed)
+            message(FATAL_ERROR "The Java of ${NT_APK} could not be compiled:\n${_out}")
+        endif()
+        message(WARNING "NtActivity could not be compiled; ${NT_APK} has no on-screen keyboard:\n${_out}")
+        set(_nt_activity "android.app.NativeActivity")
+        set(_nt_has_code "false")
+        _nt_write_manifest()
+        _nt_link()
+    endif()
+endif()
 get_filename_component(_library_file "${NT_LIBRARY}" NAME)
 set(_nt_library_entries "lib/${NT_ABI}/${_library_file}")
 foreach(_extra IN LISTS NT_APP_EXTRA_LIBS)
@@ -199,10 +316,11 @@ if(NOT _result EQUAL 0)
     message(FATAL_ERROR "aapt add failed:\n${_out}")
 endif()
 if(_nt_has_code)
-    execute_process(COMMAND "${_aapt}" add "${NT_WORK}/base.apk" classes.dex
+    file(GLOB _nt_dex RELATIVE "${NT_WORK}/dex" "${NT_WORK}/dex/classes*.dex")
+    execute_process(COMMAND "${_aapt}" add "${NT_WORK}/base.apk" ${_nt_dex}
         WORKING_DIRECTORY "${NT_WORK}/dex" RESULT_VARIABLE _result OUTPUT_VARIABLE _out ERROR_VARIABLE _out)
     if(NOT _result EQUAL 0)
-        message(FATAL_ERROR "aapt add classes.dex failed:\n${_out}")
+        message(FATAL_ERROR "aapt add ${_nt_dex} failed:\n${_out}")
     endif()
 endif()
 file(REMOVE "${NT_WORK}/aligned.apk")

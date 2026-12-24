@@ -272,8 +272,24 @@
     QString link = document.documentLayout()->anchorAt(mousePosition);
     \endcode
 
+    A QTextCursor edits a document: it inserts text in a format, HTML, Markdown, images, lists and tables, changes
+    the character and paragraph formats of what it selects, and copies its selection as a QTextDocumentFragment.
+    Its changes can be undone with QTextDocument::undo(), and QTextDocument::find() looks for text:
+
+    \code
+    QTextCursor cursor(&document);
+    cursor.movePosition(QTextCursor::End);
+    QTextCharFormat bold;
+    bold.setFontWeight(QFont::Bold);
+    cursor.insertText("Done: ", bold);
+    cursor.insertText("3 of 4");
+    QTextList *steps = cursor.insertList(QTextListFormat::ListDecimal);
+    cursor.insertText("Ship it");
+    \endcode
+
     QTextLayout does the same for one paragraph, line by line, for code that places its lines itself.
-    QLabel and QTextEdit of Nt Widgets show rich text through a QTextDocument.
+    QLabel and QTextEdit of Nt Widgets show rich text through a QTextDocument, and so does the \c TextEdit of
+    Nt Quick.
 
     \section1 Screens, Scale and Color Scheme
 

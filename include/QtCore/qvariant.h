@@ -588,6 +588,41 @@ template <typename T> bool QVariant::canConvert() const {
     }
 }
 
+/*!
+    \class QVariantConstPointer
+    \since 6.0
+    \brief The QVariantConstPointer class emulates a pointer to a QVariant based on a QVariant.
+
+    It holds a QVariant by value and gives access to it through \c * and
+    \c ->, so that an iterator whose dereference produces a QVariant on the
+    fly can still offer \c operator->().
+
+    \differences
+    The iterators of QSequentialIterable and QAssociativeIterable have their
+    own reference and pointer types and do not return QVariantConstPointer.
+    \enddifferences
+
+    \sa QVariant
+*/
+class QVariantConstPointer {
+public:
+    /*!
+        Constructs a QVariantConstPointer from \a variant.
+    */
+    explicit QVariantConstPointer(QVariant variant) : m_variant(std::move(variant)) {}
+    /*!
+        Returns the QVariant held.
+    */
+    QVariant operator*() const { return m_variant; }
+    /*!
+        Returns a pointer to the QVariant held.
+    */
+    const QVariant *operator->() const { return &m_variant; }
+
+private:
+    QVariant m_variant;
+};
+
 // Returns the value of `value` converted to T, as QVariant::value() does.
 template <typename T> inline T qvariant_cast(const QVariant &value) { return value.template value<T>(); }
 

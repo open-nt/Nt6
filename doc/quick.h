@@ -107,6 +107,16 @@
              \c SequentialAnimation, \c ParallelAnimation, \c ScriptAction, \c PropertyAction, \c Behavior,
              \c Easing
          \li animations as values sources (\c{NumberAnimation on x}), in transitions and on their own
+    \row \li \c RotationAnimation, \c SmoothedAnimation, \c SpringAnimation, \c FrameAnimation
+         \li angles that go round \c Clockwise, \c Counterclockwise or the \c Shortest way, animating
+             \c rotation and \c angle in a transition that names no property; movement towards a target at up to
+             \c velocity units a second that eases in and out (\c maximumEasingTime, \c reversingMode), and a
+             damped spring (\c spring, \c damping, \c mass, \c epsilon, \c modulus, \c velocity), both of which
+             keep their speed when a \c Behavior gives them a new target; a callback for each frame with
+             \c currentFrame, \c frameTime, \c smoothFrameTime and \c elapsedTime
+    \row \li \c FontMetrics, \c TextMetrics, \c FontLoader, \c SystemPalette
+         \li the metrics of a font and the size and elided form of a text; fonts loaded from files and
+             resources; the colors of the application palette for a color group
     \row \li \c Flickable
          \li a surface larger than the item, moved by dragging, flicking and the wheel: \c contentWidth,
              \c contentHeight, \c contentX, \c contentY, the margins, \c boundsBehavior (it can be dragged
@@ -190,6 +200,13 @@
     \c Qt.alpha(), \c Qt.tint(), \c Qt.colorEqual() and \c Qt.font(); colors read in scripts have their
     \c r, \c g, \c b and \c a, and fonts their fields. Every engine also has the enumerations of the
     \c Qt namespace, such as \c Qt.AlignHCenter and \c Qt.Key_Return.
+
+    \c SmoothedAnimation and \c SpringAnimation move along Nt's own curves: their speeds and settling follow the
+    properties, but frame by frame the values differ from Qt's. \c FontMetrics has no bearings (they are 0), and
+    its \c tightBoundingRect() and \c TextMetrics.tightBoundingRect are the ordinary bounding rectangles; the
+    line positions and \c lineWidth are worked out from the size of the font. \c FontLoader loads local files
+    and resources, not URLs on the network. \c SystemPalette does not notice a later change of the application
+    palette.
 
     \section1 Lists
 

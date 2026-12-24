@@ -393,7 +393,7 @@ public:
         : QNetworkReply(manager), m_verb(verb), m_upload(body) {
         m_manager = manager;
         m_request = request;
-        m_url = request.url();
+        m_url = manager ? manager->upgradedForHsts(request.url()) : request.url();
         m_timeoutMs = request.transferTimeout() > 0 ? request.transferTimeout() : defaultTimeout;
         const QVariant policy = request.attribute(QNetworkRequest::RedirectPolicyAttribute);
         if (policy.isValid())
@@ -1087,7 +1087,9 @@ private:
             finish(TooManyRedirectsError, QString("Too many redirects"));
             return false;
         }
-        const QUrl target = m_url.resolved(QUrl(QString::fromUtf8(rawHeader("Location"))));
+        QUrl target = m_url.resolved(QUrl(QString::fromUtf8(rawHeader("Location"))));
+        if (m_manager)
+            target = m_manager->upgradedForHsts(target);
         if (!target.isValid()) {
             protocolError(QString("Invalid redirect location"));
             return false;
@@ -1380,6 +1382,7 @@ private:
 
     // Stores the cookies that the response sets in the cookie jar, unless CookieSaveControlAttribute is Manual.
     void storeCookies() {
+        storeHsts();
         if (!m_manager ||
             m_request.attribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Automatic).toInt() ==
                 QNetworkRequest::Manual)
@@ -1391,6 +1394,23 @@ private:
         }
         if (!cookies.isEmpty())
             m_manager->cookieJar()->setCookiesFromUrl(cookies, m_url);
+    }
+
+    // Passes the first Strict-Transport-Security header of an https response to the manager, unless certificate
+    // errors were ignored on the way (RFC 6797, section 8.1).
+    void storeHsts() {
+        if (!m_manager || !m_manager->m_hstsEnabled || m_url.scheme() != QString("https"))
+            return;
+#ifndef QT_NO_SSL
+        if (m_ignoreAll || !m_ignoreList.isEmpty())
+            return;
+#endif
+        for (const auto &h : std::as_const(m_headers)) {
+            if (sameName(h.first, "Strict-Transport-Security")) {
+                m_manager->storeHstsHeader(m_url, h.second);
+                return;
+            }
+        }
     }
 
     // ---- Cache
@@ -2383,6 +2403,26 @@ void QNetworkRequest::setSslConfiguration(const QSslConfiguration &configuration
 /*!
     \since 6.5
 
+    Returns the HTTP/1 parameters of the request.
+
+    \sa setHttp1Configuration(), QHttp1Configuration
+*/
+QHttp1Configuration QNetworkRequest::http1Configuration() const { return m_http1Configuration; }
+
+/*!
+    \since 6.5
+
+    Sets the HTTP/1 parameters of the request to \a configuration.
+
+    \sa http1Configuration()
+*/
+void QNetworkRequest::setHttp1Configuration(const QHttp1Configuration &configuration) {
+    m_http1Configuration = configuration;
+}
+
+/*!
+    \since 6.5
+
     Returns the HTTP/2 parameters used if the request is sent with HTTP/2.
 
     \sa setHttp2Configuration(), QHttp2Configuration
@@ -2742,8 +2782,9 @@ qint64 QNetworkReply::writeData(const char *data, qint64 maxSize) {
     OpenSSL, or with Mbed TLS on Zephyr); \c ftp: and \c file: URLs fail with ProtocolUnknownError. Each
     request uses its own
     connection, with no keep-alive pooling, so clearConnectionCache() has nothing to clear. There is no
-    compressed-transfer support, no strict transport security (HSTS) and no NTLM or Negotiate
-    authentication; Digest is MD5 only, and proxies get Basic authentication only. A SOCKS 5 proxy is always given
+    compressed-transfer support and no NTLM or Negotiate
+    authentication; strict transport security (HSTS) policies are kept in memory only, as there is no
+    enableStrictTransportSecurityStore(). Digest is MD5 only, and proxies get Basic authentication only. A SOCKS 5 proxy is always given
     the host name, as if it had QNetworkProxy::HostNameLookupCapability. Credentials in the URL are sent as
     HTTP Basic with the first request. A QIODevice or QHttpMultiPart body is read in
     full before the request starts, so uploads are not streamed.
@@ -3061,6 +3102,123 @@ bool QNetworkAccessManager::autoDeleteReplies() const { return m_autoDelete; }
     Sets whether replies call deleteLater() on themselves after emitting finished() to \a autoDelete.
 */
 void QNetworkAccessManager::setAutoDeleteReplies(bool autoDelete) { m_autoDelete = autoDelete; }
+
+/*!
+    \since 5.9
+    Sets whether the manager follows HTTP Strict Transport Security (RFC 6797) to \a enabled. When enabled, it
+    stores the policies that \c https responses announce in their \c Strict-Transport-Security header, and
+    sends requests to hosts with a policy (and to their subdomains, if the policy includes them) over \c https,
+    port 80 becoming 443. This also applies to redirects. A header is ignored on a response whose certificate
+    errors were ignored, and on hosts given as IP addresses. The default is \c false.
+
+    \sa isStrictTransportSecurityEnabled(), addStrictTransportSecurityHosts()
+*/
+void QNetworkAccessManager::setStrictTransportSecurityEnabled(bool enabled) { m_hstsEnabled = enabled; }
+
+/*!
+    \since 5.9
+    Returns \c true if HTTP Strict Transport Security is enabled. The default is \c false.
+
+    \sa setStrictTransportSecurityEnabled()
+*/
+bool QNetworkAccessManager::isStrictTransportSecurityEnabled() const { return m_hstsEnabled; }
+
+/*!
+    \since 5.9
+    Adds the policies in \a knownHosts, for instance ones saved from strictTransportSecurityHosts() earlier. A
+    policy replaces the one stored for the same host; an expired policy removes it. Policies are only used while
+    strict transport security is enabled.
+
+    \sa strictTransportSecurityHosts(), setStrictTransportSecurityEnabled()
+*/
+void QNetworkAccessManager::addStrictTransportSecurityHosts(const QList<QHstsPolicy> &knownHosts) {
+    for (const QHstsPolicy &policy : knownHosts) {
+        const QString host = policy.host().toLower();
+        if (host.isEmpty())
+            continue;
+        m_hsts.removeIf([&host](const QHstsPolicy &p) { return p.host().toLower() == host; });
+        if (!policy.isExpired())
+            m_hsts.append(policy);
+    }
+}
+
+/*!
+    \since 5.9
+    Returns the policies the manager knows that have not expired.
+
+    \sa addStrictTransportSecurityHosts()
+*/
+QList<QHstsPolicy> QNetworkAccessManager::strictTransportSecurityHosts() const {
+    QList<QHstsPolicy> list;
+    for (const QHstsPolicy &policy : m_hsts) {
+        if (!policy.isExpired())
+            list.append(policy);
+    }
+    return list;
+}
+
+// Returns url with the https scheme if strict transport security is on and a policy covers its host.
+QUrl QNetworkAccessManager::upgradedForHsts(const QUrl &url) const {
+    if (!m_hstsEnabled || url.scheme().compare(QString("http"), Qt::CaseInsensitive) != 0)
+        return url;
+    const QString host = url.host().toLower();
+    if (host.isEmpty() || !QHostAddress(host).isNull())
+        return url;
+    for (const QHstsPolicy &policy : m_hsts) {
+        if (policy.isExpired())
+            continue;
+        const QString known = policy.host().toLower();
+        const bool covers = host == known || (policy.includesSubDomains() && host.endsWith(QChar('.') + known));
+        if (covers) {
+            QUrl upgraded = url;
+            upgraded.setScheme(QString("https"));
+            if (upgraded.port() == 80)
+                upgraded.setPort(443);
+            return upgraded;
+        }
+    }
+    return url;
+}
+
+// Stores the policy of a Strict-Transport-Security header received from url (RFC 6797, section 6.1): directives
+// separated by ';', names compared without case, values possibly quoted; max-age is required, and a header with
+// a directive given twice or a bad max-age is ignored. max-age=0 removes the policy.
+void QNetworkAccessManager::storeHstsHeader(const QUrl &url, const QByteArray &value) {
+    const QString host = url.host().toLower();
+    if (host.isEmpty() || !QHostAddress(host).isNull())
+        return;
+    qint64 maxAge = -1;
+    bool subDomains = false;
+    QList<QByteArray> seen;
+    for (const QByteArray &part : value.split(';')) {
+        const QByteArray directive = part.trimmed();
+        if (directive.isEmpty())
+            continue;
+        const qsizetype eq = directive.indexOf('=');
+        const QByteArray name = (eq < 0 ? directive : directive.left(eq)).trimmed().toLower();
+        QByteArray arg = eq < 0 ? QByteArray() : directive.mid(eq + 1).trimmed();
+        if (arg.size() >= 2 && arg.startsWith('"') && arg.endsWith('"'))
+            arg = arg.mid(1, arg.size() - 2);
+        if (seen.contains(name))
+            return;
+        seen.append(name);
+        if (name == "max-age") {
+            bool ok = false;
+            maxAge = arg.toLongLong(&ok);
+            if (!ok || maxAge < 0 || arg.isEmpty())
+                return;
+        } else if (name == "includesubdomains") {
+            subDomains = true;
+        }
+    }
+    if (maxAge < 0)
+        return;
+    QHstsPolicy policy(QDateTime::currentDateTimeUtc().addSecs(maxAge),
+                       subDomains ? QHstsPolicy::IncludeSubDomains : QHstsPolicy::PolicyFlags(), host);
+    if (maxAge == 0)
+        policy.setExpiry(QDateTime());
+    addStrictTransportSecurityHosts({policy});
+}
 
 /*!
     Returns the default inactivity timeout in milliseconds; \c 0 means none.

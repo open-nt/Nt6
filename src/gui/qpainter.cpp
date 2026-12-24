@@ -4,7 +4,11 @@
 #include <QtGui/qpaintdevice.h>
 #include <QtGui/qpaintengine.h>
 
+#include <QtGui/qfontinfo.h>
+#include <QtGui/qstatictext.h>
+
 #include "qfontengine_p.h"
+#include "qstatictext_p.h"
 #include "qpdfengine_p.h"
 #include "qtextlayout_p.h"
 #include "qtextshaping_p.h"
@@ -35,6 +39,11 @@ struct QPainter::Data {
         QRect window;   // what the view transformation maps onto the viewport
         QRect viewport; // in the device's coordinates
         bool viewEnabled = false;
+        QBrush background{Qt::white};
+        bool backgroundSet = false; // eraseRect() fills with the background once one is set
+        Qt::BGMode backgroundMode = Qt::TransparentMode;
+        QPointF brushOrigin;
+        Qt::LayoutDirection layoutDirection = Qt::LayoutDirectionAuto;
     };
 
     QPaintDevice *device = nullptr;
@@ -261,7 +270,11 @@ struct QPainter::Data {
     upright at the size of its font. Images are rotated, sheared and mirrored with the transformation. Text is kerned
     but not shaped, and drawn in the color of the pen. The composition modes are the Porter-Duff ones and Plus;
     there are no blend modes such as Multiply, and no raster operations. A mode changes only the pixels that the
-    shape, image or text drawn covers. Pens draw with the color of their brush.
+    shape, image or text drawn covers. Pens draw with the color of their brush. The background mode and the brush
+    origin are kept but not used in drawing; the background is used by eraseRect() once it is set. The render hints
+    VerticalSubpixelPositioning, LosslessImageRendering and NonCosmeticBrushPatterns change nothing.
+    beginNativePainting() and endNativePainting() do nothing. clipPath() returns a clip path as its bounding
+    rectangle.
     \enddifferences
 
     \sa QPaintDevice, QPaintEngine, QPen, QBrush, QImage
@@ -275,6 +288,9 @@ struct QPainter::Data {
 
     \value Antialiasing Smooth the edges of paths and of shapes with real coordinates or a transformation.
     \value TextAntialiasing Smooth the edges of text; glyphs are always smooth in Nt.
+    \value VerticalSubpixelPositioning Accepted; text is placed on whole pixels vertically.
+    \value LosslessImageRendering Accepted; images are always drawn without loss.
+    \value NonCosmeticBrushPatterns Accepted; brush patterns are not scaled.
     \value SmoothPixmapTransform Use bilinear filtering when scaling images; Nt picks the nearest pixel.
 */
 
@@ -764,19 +780,24 @@ void QPainter::setWorldMatrixEnabled(bool enabled) {
 bool QPainter::worldMatrixEnabled() const { return d->state.worldEnabled; }
 
 /*!
-    Sets the clip to \a rect, given in the current coordinate system, and turns
-    clipping on.
+    Sets the clip to \a rect, given in the current coordinate system, combined with the current clip as
+    \a operation says, and turns clipping on.
 
     \sa setClipRegion(), setClipping()
 */
-void QPainter::setClipRect(const QRect &rect) { setClipRegion(QRegion(rect)); }
+void QPainter::setClipRect(const QRect &rect, Qt::ClipOperation operation) {
+    if (operation == Qt::ReplaceClip)
+        setClipRegion(QRegion(rect));
+    else
+        setClipRect(QRectF(rect), operation);
+}
 
 /*!
-    \fn void QPainter::setClipRect(int x, int y, int width, int height)
+    \fn void QPainter::setClipRect(int x, int y, int width, int height, Qt::ClipOperation operation)
     \overload
 
     Sets the clip to the rectangle at (\a x, \a y) that is \a width by
-    \a height pixels.
+    \a height pixels, combined with the current clip as \a operation says.
 */
 
 /*!
@@ -849,12 +870,36 @@ void QPainter::setClipPath(const QPainterPath &path, Qt::ClipOperation operation
 }
 
 /*!
-    Sets the clip to \a region, given in the current coordinate system, and
-    turns clipping on. An empty region clips everything. A clip path set before is replaced.
+    Sets the clip to \a region, given in the current coordinate system, combined with the current clip as
+    \a operation says, and turns clipping on. An empty region clips everything. With Qt::ReplaceClip, a clip path
+    set before is replaced.
 
     \sa setClipRect(), clipRegion()
 */
-void QPainter::setClipRegion(const QRegion &region) {
+void QPainter::setClipRegion(const QRegion &region, Qt::ClipOperation operation) {
+    if (operation == Qt::NoClip) {
+        setClipping(false);
+        return;
+    }
+    if (operation == Qt::IntersectClip && hasClipping()) {
+        if (!d->simple()) {
+            QPainterPath path;
+            path.setFillRule(Qt::WindingFill);
+            for (const QRect &r : region.rects())
+                path.addRect(QRectF(r));
+            setClipPath(path, Qt::IntersectClip);
+            return;
+        }
+        // The clip paths stay, and cut the smaller region.
+        const QList<QPaintEngineState::ClipPath> paths = d->state.clipPaths;
+        const quint64 id = d->state.clipPathsId;
+        setClipRegion(clipRegion().intersected(region));
+        d->state.clipPaths = paths;
+        d->state.clipPathsId = id;
+        if (d->active)
+            d->sync();
+        return;
+    }
     if (!d->simple()) {
         // Under a transformation that scales, rotates or moves by part of a pixel, the region is a clip path.
         QPainterPath path;
@@ -891,6 +936,32 @@ QRegion QPainter::clipRegion() const {
     return d->state.clipping ? d->state.clip.translated(-d->state.translation.x(), -d->state.translation.y())
                              : QRegion();
 }
+
+/*!
+    Returns the clip as a path in the current coordinate system, or an empty path if clipping is off. A clip that
+    setClipPath() set comes back as its bounding rectangle.
+
+    \sa clipRegion(), clipBoundingRect()
+*/
+QPainterPath QPainter::clipPath() const {
+    QPainterPath path;
+    if (!d->state.clipping)
+        return path;
+    path.setFillRule(Qt::WindingFill);
+    for (const QRect &r : clipRegion().rects())
+        path.addRect(QRectF(r));
+    return path;
+}
+
+/*!
+    \since 4.8
+
+    Returns the bounding rectangle of the clip in the current coordinate system, or an empty rectangle if clipping is
+    off.
+
+    \sa clipRegion()
+*/
+QRectF QPainter::clipBoundingRect() const { return QRectF(clipRegion().boundingRect()); }
 
 /*!
     Turns clipping on or off according to \a enable.
@@ -975,12 +1046,16 @@ void QPainter::fillRect(const QRect &rect, Qt::BrushStyle style) { fillRect(rect
 */
 
 /*!
-    Erases \a rect: it becomes transparent, or black on an image without
-    alpha.
+    Erases \a rect: it is filled with background() once setBackground() was called, and otherwise becomes
+    transparent, or black on an image without alpha.
 */
 void QPainter::eraseRect(const QRect &rect) {
     if (!d->active)
         return;
+    if (d->state.backgroundSet) {
+        fillRect(rect, d->state.background);
+        return;
+    }
     if (!d->simple()) {
         eraseRect(QRectF(rect));
         return;
@@ -1411,6 +1486,227 @@ QRect QPainter::boundingRect(const QRect &rectangle, int flags, const QString &t
 
     Returns the rectangle that drawText() covers for \a text in the rectangle at (\a x, \a y) of
     \a w by \a h.
+*/
+
+/*!
+    Sets the background brush to \a brush: what eraseRect() fills with, and what fills behind text and patterned
+    brushes in Qt::OpaqueMode.
+
+    \sa background(), setBackgroundMode()
+*/
+void QPainter::setBackground(const QBrush &brush) {
+    d->state.background = brush;
+    d->state.backgroundSet = true;
+}
+
+/*!
+    Returns the background brush: white unless setBackground() changed it.
+
+    \sa setBackground()
+*/
+const QBrush &QPainter::background() const { return d->state.background; }
+
+/*!
+    Sets whether the background is filled behind text and patterned brushes to \a mode.
+
+    \sa backgroundMode(), setBackground()
+*/
+void QPainter::setBackgroundMode(Qt::BGMode mode) { d->state.backgroundMode = mode; }
+
+/*!
+    Returns whether the background is filled behind text and patterned brushes: Qt::TransparentMode unless
+    setBackgroundMode() changed it.
+*/
+Qt::BGMode QPainter::backgroundMode() const { return d->state.backgroundMode; }
+
+/*!
+    Sets the origin of patterned and textured brushes to \a position.
+
+    \sa brushOrigin()
+*/
+void QPainter::setBrushOrigin(const QPointF &position) { d->state.brushOrigin = position; }
+
+/*!
+    Returns the origin of patterned and textured brushes, (0, 0) unless setBrushOrigin() changed it.
+*/
+QPoint QPainter::brushOrigin() const { return d->state.brushOrigin.toPoint(); }
+
+/*!
+    Sets the layout direction of text to \a direction.
+
+    \sa layoutDirection()
+*/
+void QPainter::setLayoutDirection(Qt::LayoutDirection direction) { d->state.layoutDirection = direction; }
+
+/*!
+    Returns the layout direction of text: Qt::LayoutDirectionAuto unless setLayoutDirection() changed it.
+*/
+Qt::LayoutDirection QPainter::layoutDirection() const { return d->state.layoutDirection; }
+
+/*!
+    Marks the start of drawing with native graphics calls, such as OpenGL, between QPainter calls.
+
+    \sa endNativePainting()
+*/
+void QPainter::beginNativePainting() {}
+
+/*!
+    Marks the end of drawing with native graphics calls.
+
+    \sa beginNativePainting()
+*/
+void QPainter::endNativePainting() {}
+
+/*!
+    Returns the information about the painter's current font.
+
+    \sa fontMetrics(), font()
+*/
+QFontInfo QPainter::fontInfo() const { return QFontInfo(font()); }
+
+/*!
+    \overload
+
+    Draws the part \a source of \a image, or all of it if \a source is null, with its top left at \a point.
+*/
+void QPainter::drawImage(const QPointF &point, const QImage &image, const QRectF &source) {
+    if (image.isNull())
+        return;
+    const QRectF src = source.isNull() ? QRectF(image.rect()) : source;
+    const qreal ratio = image.devicePixelRatio() > 0 ? image.devicePixelRatio() : 1.0;
+    drawImage(QRectF(point, QSizeF(src.width() / ratio, src.height() / ratio)), image, src);
+}
+
+/*!
+    \overload
+
+    Draws the part of \a image at (\a sx, \a sy) of \a sw by \a sh pixels with its top left at (\a x, \a y). A
+    negative \a sw or \a sh reaches to the right or bottom edge of the image.
+*/
+void QPainter::drawImage(int x, int y, const QImage &image, int sx, int sy, int sw, int sh) {
+    if (image.isNull())
+        return;
+    const QRect source(sx, sy, sw < 0 ? image.width() - sx : sw, sh < 0 ? image.height() - sy : sh);
+    drawImage(QPoint(x, y), image, source);
+}
+
+/*!
+    Fills \a rectangle with copies of \a pixmap side by side, starting from the point \a position of the pixmap at
+    the top left corner of \a rectangle.
+*/
+void QPainter::drawTiledPixmap(const QRectF &rectangle, const QPixmap &pixmap, const QPointF &position) {
+    if (!d->active || pixmap.isNull() || rectangle.isEmpty())
+        return;
+    const QSizeF tile = pixmap.deviceIndependentSize();
+    if (tile.width() <= 0 || tile.height() <= 0)
+        return;
+    qreal startX = rectangle.left() - std::fmod(position.x(), tile.width());
+    qreal startY = rectangle.top() - std::fmod(position.y(), tile.height());
+    if (startX > rectangle.left())
+        startX -= tile.width();
+    if (startY > rectangle.top())
+        startY -= tile.height();
+    const int columns = static_cast<int>(std::ceil((rectangle.right() - startX) / tile.width()));
+    const int rows = static_cast<int>(std::ceil((rectangle.bottom() - startY) / tile.height()));
+    save();
+    setClipRect(rectangle, Qt::IntersectClip);
+    for (int row = 0; row < rows; ++row)
+        for (int column = 0; column < columns; ++column)
+            drawPixmap(QPointF(startX + column * tile.width(), startY + row * tile.height()), pixmap);
+    restore();
+}
+
+/*!
+    \since 4.7
+
+    Draws \a staticText with its top left at \a topLeftPosition, laid out with the painter's font.
+
+    \sa QStaticText
+*/
+void QPainter::drawStaticText(const QPointF &topLeftPosition, const QStaticText &staticText) {
+    if (!d->active || staticText.text().isEmpty())
+        return;
+    QtPrivate::drawStaticText(this, topLeftPosition, staticText);
+}
+
+/*!
+    \overload
+
+    Returns the rectangle that drawText() covers for \a text in \a rectangle with the given \a flags, using the
+    current font. The rectangle is rounded out to whole pixels first.
+*/
+QRectF QPainter::boundingRect(const QRectF &rectangle, int flags, const QString &text) {
+    return QRectF(boundingRect(rectangle.toAlignedRect(), flags, text));
+}
+
+/*!
+    \overload
+
+    Returns the rectangle that drawText() covers for \a text in \a rectangle laid out as \a option says.
+*/
+QRectF QPainter::boundingRect(const QRectF &rectangle, const QString &text, const QTextOption &option) {
+    int flags = static_cast<int>(option.alignment());
+    if (option.wrapMode() != QTextOption::NoWrap)
+        flags |= Qt::TextWordWrap;
+    return boundingRect(rectangle, flags, text);
+}
+
+/*!
+    \fn void QPainter::drawPixmap(const QPointF &point, const QPixmap &pixmap, const QRectF &source)
+    \overload
+
+    Draws the part \a source of \a pixmap with its top left at \a point.
+*/
+
+/*!
+    \fn void QPainter::drawPixmap(const QPoint &point, const QPixmap &pixmap, const QRect &source)
+    \overload
+
+    Draws the part \a source of \a pixmap with its top left at \a point.
+*/
+
+/*!
+    \fn void QPainter::drawPixmap(int x, int y, const QPixmap &pixmap, int sx, int sy, int sw, int sh)
+    \overload
+
+    Draws the part of \a pixmap at (\a sx, \a sy) of \a sw by \a sh pixels with its top left at (\a x, \a y).
+*/
+
+/*!
+    \fn void QPainter::drawPixmap(int x, int y, int w, int h, const QPixmap &pixmap, int sx, int sy, int sw, int sh)
+    \overload
+
+    Draws the part of \a pixmap at (\a sx, \a sy) of \a sw by \a sh pixels scaled to fill the rectangle at
+    (\a x, \a y) of \a w by \a h.
+*/
+
+/*!
+    \fn void QPainter::drawTiledPixmap(const QRect &rectangle, const QPixmap &pixmap, const QPoint &position)
+    \overload
+
+    Fills \a rectangle with copies of \a pixmap, starting from its point \a position.
+*/
+
+/*!
+    \fn void QPainter::drawTiledPixmap(int x, int y, int width, int height, const QPixmap &pixmap, int sx, int sy)
+    \overload
+
+    Fills the rectangle at (\a x, \a y) of \a width by \a height with copies of \a pixmap, starting from its
+    point (\a sx, \a sy).
+*/
+
+/*!
+    \fn void QPainter::drawStaticText(const QPoint &topLeftPosition, const QStaticText &staticText)
+    \overload
+
+    Draws \a staticText with its top left at \a topLeftPosition.
+*/
+
+/*!
+    \fn void QPainter::drawStaticText(int left, int top, const QStaticText &staticText)
+    \overload
+
+    Draws \a staticText with its top left at (\a left, \a top).
 */
 
 // ---- Floating-point coordinates, paths and transformations ----
@@ -2012,3 +2308,28 @@ void QPainter::drawText(const QRectF &rectangle, const QString &text, const QTex
         flags |= Qt::TextWordWrap;
     drawText(rectangle, flags, text);
 }
+
+/*!
+    \class QPainterStateGuard
+    \inmodule NtGui
+    \since 6.9
+    \brief The QPainterStateGuard is a RAII convenience class for balanced QPainter::save() and QPainter::restore()
+    calls.
+
+    A guard saves the state of a painter when it is made and restores it when it goes out of scope, however the
+    function returns:
+
+    \code
+    void Dial::paintNeedle(QPainter *painter) {
+        QPainterStateGuard guard(painter);
+        painter->rotate(m_angle);
+        painter->drawLine(0, 0, 0, -m_length);
+    }
+    \endcode
+
+    \differences
+    None.
+    \enddifferences
+
+    \sa QPainter::save()
+*/

@@ -237,13 +237,14 @@ bool lookup(const QString &name, QRgb *out) {
     A default-constructed QColor is invalid; isValid() returns \c false.
 
     \differences
-    A color is always stored as RGB: there is no CMYK or extended RGB, HSV and
-    HSL values are worked out from the RGB ones, so that they may come back off by
-    one, spec() reports \c Rgb and toHsl() returns the color as it is. Each
-    component has 8 bits, so the floating-point accessors are
-    quantized to 1/255. Color names are the \c #rgb, \c #rrggbb and
-    \c #aarrggbb forms and a short list of the CSS basic colors, not the full
-    SVG list. There are no QVariant or QDataStream conversions.
+    A color is always stored as RGB: HSV, HSL and CMYK values are worked out from
+    the RGB ones, so that they may come back off by one, spec() reports \c Rgb,
+    and toHsv(), toHsl(), toCmyk(), toExtendedRgb() and convertTo() return the
+    color as it is. Each component has 8 bits, so the floating-point accessors and
+    rgba64() are quantized to 1/255, and extended RGB values outside 0 to 1 are
+    clamped. Color names are the \c #rgb, \c #rrggbb and \c #aarrggbb forms and
+    the SVG color names. There are no QDataStream conversions and no constructor
+    from a Spec and raw components.
     \enddifferences
 
     \sa QBrush, QPen, QImage
@@ -257,6 +258,47 @@ bool lookup(const QString &name, QRgb *out) {
     \value Invalid The color is not valid.
     \value Rgb The color is specified by red, green and blue.
     \value Hsv Accepted for compatibility; colors are always reported as Rgb.
+    \value Cmyk Accepted for compatibility; colors are always reported as Rgb.
+    \value Hsl Accepted for compatibility; colors are always reported as Rgb.
+    \value ExtendedRgb Accepted for compatibility; colors are always reported as Rgb.
+*/
+
+/*!
+    \namespace QColorConstants
+    \inmodule NtGui
+    \since 5.14
+    \brief The QColorConstants namespace contains QColor constants: the colors of Qt::GlobalColor and, in
+    QColorConstants::Svg, the colors of the SVG specification.
+
+    \code
+    painter.setPen(QColorConstants::Svg::steelblue);
+    painter.fillRect(rect, QColorConstants::DarkGray);
+    \endcode
+*/
+
+/*!
+    \namespace QColorConstants::Svg
+    \inmodule NtGui
+    \since 5.14
+    \brief The QColorConstants::Svg namespace contains the colors of the SVG specification as QColor constants.
+*/
+
+/*!
+    \class QRgba64
+    \inmodule NtGui
+    \since 5.6
+    \brief The QRgba64 struct contains a 64-bit RGB color: red, green, blue and alpha, 16 bits each.
+
+    \code
+    QRgba64 c = qRgba64(0xffff, 0x8000, 0, 0xffff);
+    uint argb = c.toArgb32(); // 0xffff8000
+    \endcode
+
+    \differences
+    None.
+    \enddifferences
+
+    \sa QColor::rgba64(), QColor::fromRgba64()
 */
 
 /*!
@@ -596,7 +638,7 @@ struct HsvValue {
     int v;
 };
 
-HsvValue toHsv(int r, int g, int b) {
+HsvValue hsvValue(int r, int g, int b) {
     const int mx = std::max({r, g, b});
     const int mn = std::min({r, g, b});
     const int delta = mx - mn;
@@ -624,21 +666,21 @@ HsvValue toHsv(int r, int g, int b) {
 
     \sa saturation(), value()
 */
-int QColor::hue() const noexcept { return toHsv(m_r, m_g, m_b).h; }
+int QColor::hue() const noexcept { return hsvValue(m_r, m_g, m_b).h; }
 
 /*!
     Returns the HSV saturation, from 0 to 255.
 
     \sa hue(), value()
 */
-int QColor::saturation() const noexcept { return toHsv(m_r, m_g, m_b).s; }
+int QColor::saturation() const noexcept { return hsvValue(m_r, m_g, m_b).s; }
 
 /*!
     Returns the HSV value, from 0 to 255.
 
     \sa hue(), saturation()
 */
-int QColor::value() const noexcept { return toHsv(m_r, m_g, m_b).v; }
+int QColor::value() const noexcept { return hsvValue(m_r, m_g, m_b).v; }
 
 /*!
     Returns the lightness of the color in the HSL model, from 0 (black) to 255 (white): the mean of its largest and
@@ -845,7 +887,7 @@ QColor QColor::lighter(int factor) const {
         return *this;
     if (factor < 100)
         return darker(10000 / factor);
-    HsvValue c = toHsv(m_r, m_g, m_b);
+    HsvValue c = hsvValue(m_r, m_g, m_b);
     c.v = c.v * factor / 100;
     if (c.v > 255) {
         c.s -= c.v - 255;
@@ -871,10 +913,336 @@ QColor QColor::darker(int factor) const {
         return *this;
     if (factor < 100)
         return lighter(10000 / factor);
-    const HsvValue c = toHsv(m_r, m_g, m_b);
+    const HsvValue c = hsvValue(m_r, m_g, m_b);
     QColor out = fromHsv(c.h, c.s, c.v * 100 / factor, m_a);
     out.m_valid = m_valid;
     return out;
+}
+
+/*!
+    \since 6.0
+    Returns the names of the colors that setNamedColor() knows: the colors of the SVG specification and
+    \c transparent.
+*/
+QStringList QColor::colorNames() {
+    QStringList names;
+    names.reserve(static_cast<qsizetype>(sizeof(kNamedColors) / sizeof(kNamedColors[0])));
+    for (const NamedColor &c : kNamedColors)
+        names.append(QString::fromLatin1(c.name));
+    return names;
+}
+
+/*!
+    \fn bool QColor::isValidColorName(const QString &name)
+    \since 6.4
+
+    Returns \c true if \a name is a color name that setNamedColor() accepts; the same as isValidColor().
+*/
+
+/*!
+    Stores the components, each from 0.0 to 1.0, in \a r, \a g, \a b and, if not null, \a a.
+
+    \sa setRgbF(), getRgb()
+*/
+void QColor::getRgbF(float *r, float *g, float *b, float *a) const {
+    *r = static_cast<float>(m_r) / 255.0F;
+    *g = static_cast<float>(m_g) / 255.0F;
+    *b = static_cast<float>(m_b) / 255.0F;
+    if (a)
+        *a = static_cast<float>(m_a) / 255.0F;
+}
+
+/*!
+    Sets the color to the components \a r, \a g, \a b and \a a, each from 0.0 to 1.0.
+
+    \sa getRgbF(), fromRgbF()
+*/
+void QColor::setRgbF(float r, float g, float b, float a) {
+    *this = fromRgbF(static_cast<qreal>(r), static_cast<qreal>(g), static_cast<qreal>(b), static_cast<qreal>(a));
+}
+
+namespace {
+
+quint16 wide(int value) { return static_cast<quint16>(value * 257); }
+int narrowTo8(quint16 value) { return (value * 255 + 0x7fff) / 0xffff; }
+
+} // namespace
+
+/*!
+    \since 5.6
+    Returns the color as a QRgba64, each component widened to 16 bits.
+
+    \sa fromRgba64()
+*/
+QRgba64 QColor::rgba64() const noexcept { return QRgba64::fromRgba64(wide(m_r), wide(m_g), wide(m_b), wide(m_a)); }
+
+/*!
+    \since 5.6
+    Sets the color to \a rgba, rounded to 8 bits a component.
+
+    \sa rgba64()
+*/
+void QColor::setRgba64(QRgba64 rgba) { *this = fromRgba64(rgba); }
+
+/*!
+    \since 5.6
+    Returns the color with the 16-bit components \a r, \a g, \a b and \a a, rounded to 8 bits each.
+*/
+QColor QColor::fromRgba64(ushort r, ushort g, ushort b, ushort a) noexcept {
+    return QColor(narrowTo8(r), narrowTo8(g), narrowTo8(b), narrowTo8(a));
+}
+
+/*!
+    \since 5.6
+    \overload
+    Returns the color for \a rgba, rounded to 8 bits a component.
+*/
+QColor QColor::fromRgba64(QRgba64 rgba) noexcept {
+    return fromRgba64(rgba.red(), rgba.green(), rgba.blue(), rgba.alpha());
+}
+
+namespace {
+
+struct HsvF {
+    double h; // degrees from 0 to under 360; -1 for grays
+    double s; // 0 to 1
+    double v; // 0 to 1
+};
+
+HsvF hsvOf(int r, int g, int b) {
+    const int mx = std::max({r, g, b});
+    const int mn = std::min({r, g, b});
+    const int delta = mx - mn;
+    HsvF out{-1.0, mx == 0 ? 0.0 : static_cast<double>(delta) / mx, mx / 255.0};
+    if (delta == 0)
+        return out;
+    double h = mx == r   ? static_cast<double>(g - b) / delta
+               : mx == g ? 2.0 + static_cast<double>(b - r) / delta
+                         : 4.0 + static_cast<double>(r - g) / delta;
+    h *= 60.0;
+    out.h = h < 0.0 ? h + 360.0 : h;
+    return out;
+}
+
+int clampFloat255(float value) { return qRound(static_cast<double>(qBound(0.0F, value, 1.0F) * 255.0F)); }
+
+} // namespace
+
+/*!
+    Returns the color with the hue \a h, from 0.0 to 1.0 (a turn; negative for a gray), the saturation \a s, the
+    value \a v and the alpha \a a, each from 0.0 to 1.0.
+
+    \sa fromHsv(), getHsvF()
+*/
+QColor QColor::fromHsvF(float h, float s, float v, float a) {
+    const float sat = qBound(0.0F, s, 1.0F);
+    const float val = qBound(0.0F, v, 1.0F);
+    if (h < 0.0F || sat == 0.0F)
+        return QColor(clampFloat255(val), clampFloat255(val), clampFloat255(val), clampFloat255(a));
+    const double hh = std::fmod(static_cast<double>(h) * 360.0, 360.0) / 60.0;
+    const int sector = static_cast<int>(hh) % 6;
+    const double f = hh - std::floor(hh);
+    const double p = static_cast<double>(val) * (1.0 - static_cast<double>(sat));
+    const double q = static_cast<double>(val) * (1.0 - static_cast<double>(sat) * f);
+    const double t = static_cast<double>(val) * (1.0 - static_cast<double>(sat) * (1.0 - f));
+    const double vv = static_cast<double>(val);
+    const double table[6][3] = {{vv, t, p}, {q, vv, p}, {p, vv, t}, {p, q, vv}, {t, p, vv}, {vv, p, q}};
+    const double *rgb = table[sector];
+    return QColor(qRound(rgb[0] * 255.0), qRound(rgb[1] * 255.0), qRound(rgb[2] * 255.0), clampFloat255(a));
+}
+
+/*!
+    Returns the HSV hue as a part of a turn, from 0.0 to under 1.0, or -1.0 for a gray.
+
+    \sa hue(), saturationF(), valueF()
+*/
+float QColor::hueF() const noexcept {
+    const double h = hsvOf(m_r, m_g, m_b).h;
+    return h < 0.0 ? -1.0F : static_cast<float>(h / 360.0);
+}
+
+/*!
+    Returns the HSV saturation, from 0.0 to 1.0.
+
+    \sa saturation()
+*/
+float QColor::saturationF() const noexcept { return static_cast<float>(hsvOf(m_r, m_g, m_b).s); }
+
+/*!
+    Returns the HSV value, from 0.0 to 1.0.
+
+    \sa value()
+*/
+float QColor::valueF() const noexcept { return static_cast<float>(hsvOf(m_r, m_g, m_b).v); }
+
+/*!
+    Stores the hue in \a h, the saturation in \a s, the value in \a v and, if it is not null, the alpha in \a a.
+
+    \sa setHsv(), getHsvF()
+*/
+void QColor::getHsv(int *h, int *s, int *v, int *a) const {
+    *h = hue();
+    *s = saturation();
+    *v = value();
+    if (a)
+        *a = m_a;
+}
+
+/*!
+    Stores the hue in \a h, the saturation in \a s, the value in \a v and, if it is not null, the alpha in \a a,
+    each from 0.0 to 1.0 (the hue -1.0 for a gray).
+
+    \sa setHsvF(), getHsv()
+*/
+void QColor::getHsvF(float *h, float *s, float *v, float *a) const {
+    *h = hueF();
+    *s = saturationF();
+    *v = valueF();
+    if (a)
+        *a = static_cast<float>(m_a) / 255.0F;
+}
+
+/*!
+    Sets the color to the hue \a h (0 to 359, negative for a gray), saturation \a s, value \a v and alpha \a a
+    (each 0 to 255).
+
+    \sa getHsv(), fromHsv()
+*/
+void QColor::setHsv(int h, int s, int v, int a) { *this = fromHsv(h, s, v, a); }
+
+/*!
+    Sets the color to the hue \a h, saturation \a s, value \a v and alpha \a a, each from 0.0 to 1.0.
+
+    \sa getHsvF(), fromHsvF()
+*/
+void QColor::setHsvF(float h, float s, float v, float a) { *this = fromHsvF(h, s, v, a); }
+
+namespace {
+
+struct CmykF {
+    double c, m, y, k;
+};
+
+CmykF cmykOf(int r, int g, int b) {
+    const double rr = r / 255.0, gg = g / 255.0, bb = b / 255.0;
+    const double k = 1.0 - std::max({rr, gg, bb});
+    if (k >= 1.0)
+        return {0.0, 0.0, 0.0, 1.0};
+    return {(1.0 - rr - k) / (1.0 - k), (1.0 - gg - k) / (1.0 - k), (1.0 - bb - k) / (1.0 - k), k};
+}
+
+} // namespace
+
+/*!
+    Returns the cyan component of the color, from 0 to 255.
+
+    \sa getCmyk()
+*/
+int QColor::cyan() const noexcept { return qRound(cmykOf(m_r, m_g, m_b).c * 255.0); }
+
+/*!
+    Returns the magenta component of the color, from 0 to 255.
+
+    \sa getCmyk()
+*/
+int QColor::magenta() const noexcept { return qRound(cmykOf(m_r, m_g, m_b).m * 255.0); }
+
+/*!
+    Returns the yellow component of the color, from 0 to 255.
+
+    \sa getCmyk()
+*/
+int QColor::yellow() const noexcept { return qRound(cmykOf(m_r, m_g, m_b).y * 255.0); }
+
+/*!
+    Returns the black component of the color, from 0 to 255.
+
+    \sa getCmyk()
+*/
+int QColor::black() const noexcept { return qRound(cmykOf(m_r, m_g, m_b).k * 255.0); }
+
+/*!
+    Returns the cyan component of the color, from 0.0 to 1.0.
+*/
+float QColor::cyanF() const noexcept { return static_cast<float>(cmykOf(m_r, m_g, m_b).c); }
+
+/*!
+    Returns the magenta component of the color, from 0.0 to 1.0.
+*/
+float QColor::magentaF() const noexcept { return static_cast<float>(cmykOf(m_r, m_g, m_b).m); }
+
+/*!
+    Returns the yellow component of the color, from 0.0 to 1.0.
+*/
+float QColor::yellowF() const noexcept { return static_cast<float>(cmykOf(m_r, m_g, m_b).y); }
+
+/*!
+    Returns the black component of the color, from 0.0 to 1.0.
+*/
+float QColor::blackF() const noexcept { return static_cast<float>(cmykOf(m_r, m_g, m_b).k); }
+
+/*!
+    Stores the cyan in \a c, the magenta in \a m, the yellow in \a y, the black in \a k and, if it is not null, the
+    alpha in \a a, each from 0 to 255.
+
+    \sa setCmyk(), getCmykF()
+*/
+void QColor::getCmyk(int *c, int *m, int *y, int *k, int *a) const {
+    *c = cyan();
+    *m = magenta();
+    *y = yellow();
+    *k = black();
+    if (a)
+        *a = m_a;
+}
+
+/*!
+    Stores the cyan in \a c, the magenta in \a m, the yellow in \a y, the black in \a k and, if it is not null, the
+    alpha in \a a, each from 0.0 to 1.0.
+
+    \sa setCmykF(), getCmyk()
+*/
+void QColor::getCmykF(float *c, float *m, float *y, float *k, float *a) const {
+    *c = cyanF();
+    *m = magentaF();
+    *y = yellowF();
+    *k = blackF();
+    if (a)
+        *a = static_cast<float>(m_a) / 255.0F;
+}
+
+/*!
+    Sets the color to the cyan \a c, magenta \a m, yellow \a y, black \a k and alpha \a a, each from 0 to 255.
+
+    \sa getCmyk(), fromCmyk()
+*/
+void QColor::setCmyk(int c, int m, int y, int k, int a) { *this = fromCmyk(c, m, y, k, a); }
+
+/*!
+    Sets the color to the cyan \a c, magenta \a m, yellow \a y, black \a k and alpha \a a, each from 0.0 to 1.0.
+
+    \sa getCmykF(), fromCmykF()
+*/
+void QColor::setCmykF(float c, float m, float y, float k, float a) { *this = fromCmykF(c, m, y, k, a); }
+
+/*!
+    Returns the color with the cyan \a c, magenta \a m, yellow \a y, black \a k and alpha \a a, each from 0 to 255.
+*/
+QColor QColor::fromCmyk(int c, int m, int y, int k, int a) {
+    return fromCmykF(static_cast<float>(clamp255(c)) / 255.0F, static_cast<float>(clamp255(m)) / 255.0F,
+                     static_cast<float>(clamp255(y)) / 255.0F, static_cast<float>(clamp255(k)) / 255.0F,
+                     static_cast<float>(clamp255(a)) / 255.0F);
+}
+
+/*!
+    Returns the color with the cyan \a c, magenta \a m, yellow \a y, black \a k and alpha \a a, each from 0.0 to 1.0.
+*/
+QColor QColor::fromCmykF(float c, float m, float y, float k, float a) {
+    const double kk = static_cast<double>(qBound(0.0F, k, 1.0F));
+    auto channel = [kk](float v) {
+        return qRound((1.0 - static_cast<double>(qBound(0.0F, v, 1.0F))) * (1.0 - kk) * 255.0);
+    };
+    return QColor(channel(c), channel(m), channel(y), clampFloat255(a));
 }
 
 /*!

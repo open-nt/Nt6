@@ -14,6 +14,8 @@ class QSGTexture;
 class QSGRectangleNode;
 class QSGImageNode;
 class QQmlIncubationController;
+class QRhi;
+class QRhiSwapChain;
 
 class QQuickWindow : public QWindow {
     Q_OBJECT
@@ -74,6 +76,8 @@ public:
     static void setTextRenderType(TextRenderType renderType);
 
     qreal effectiveDevicePixelRatio() const;
+    QRhi *rhi() const;
+    QRhiSwapChain *swapChain() const;
 
 public slots:
     void update();

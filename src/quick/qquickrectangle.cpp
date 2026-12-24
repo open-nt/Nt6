@@ -235,6 +235,10 @@ QSGNode *QQuickRectangle::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData 
         }
         p->fillPath(frame, bc);
     });
+    // The rectangle paints inside itself, so the GPU backend can keep its picture; a plain one is drawn without one.
+    node->setPaintBounds(rect);
+    if (!rounded && bw <= 0 && brush.style() == Qt::SolidPattern)
+        node->setSolidFill(rect, filled ? m_color : QColor(Qt::transparent));
     return node;
 }
 

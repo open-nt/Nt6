@@ -9,6 +9,7 @@
 #include <QtGui/qimage.h>
 #include <QtGui/qpaintdevice.h>
 
+class QBitmap;
 class QIODevice;
 class QImageReader;
 class QRegion;
@@ -54,6 +55,10 @@ public:
         return fromImage(m_image.scaledToHeight(height, mode));
     }
     QImage toImage() const { return m_image; }
+    QBitmap mask() const;
+    void setMask(const QBitmap &mask);
+    QBitmap createMaskFromColor(const QColor &maskColor, Qt::MaskMode mode = Qt::MaskInColor) const;
+    QBitmap createHeuristicMask(bool clipTight = true) const;
     qint64 cacheKey() const { return m_image.cacheKey(); }
     void detach() { m_image.detach(); }
     bool isDetached() const { return m_image.isDetached(); }
@@ -66,13 +71,15 @@ public:
     qreal devicePixelRatio() const { return m_image.devicePixelRatio(); }
     void setDevicePixelRatio(qreal scaleFactor) { m_image.setDevicePixelRatio(scaleFactor); }
     QSizeF deviceIndependentSize() const;
-    static QPixmap fromImage(const QImage &image);
-    static QPixmap fromImage(QImage &&image);
-    static QPixmap fromImageReader(QImageReader *imageReader);
-    bool convertFromImage(const QImage &image);
-    bool load(const QString &fileName, const char *format = nullptr);
-    bool loadFromData(const uchar *data, uint len, const char *format = nullptr);
-    bool loadFromData(QByteArrayView data, const char *format = nullptr);
+    static QPixmap fromImage(const QImage &image, Qt::ImageConversionFlags flags = Qt::AutoColor);
+    static QPixmap fromImage(QImage &&image, Qt::ImageConversionFlags flags = Qt::AutoColor);
+    static QPixmap fromImageReader(QImageReader *imageReader, Qt::ImageConversionFlags flags = Qt::AutoColor);
+    bool convertFromImage(const QImage &image, Qt::ImageConversionFlags flags = Qt::AutoColor);
+    bool load(const QString &fileName, const char *format = nullptr, Qt::ImageConversionFlags flags = Qt::AutoColor);
+    bool loadFromData(const uchar *data, uint len, const char *format = nullptr,
+                      Qt::ImageConversionFlags flags = Qt::AutoColor);
+    bool loadFromData(QByteArrayView data, const char *format = nullptr,
+                      Qt::ImageConversionFlags flags = Qt::AutoColor);
     bool save(const QString &fileName, const char *format = nullptr, int quality = -1) const;
     bool save(QIODevice *device, const char *format = nullptr, int quality = -1) const;
 

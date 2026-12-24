@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include "qquickitemview_p.h"
 
+#include "qqmldelegatechooser_p.h"
 #include "qqmlengine_p.h"
 
 #include <QtCore/qabstractitemmodel.h>
@@ -368,7 +369,8 @@ void QQuickItemView::setEntry(FxItem *fx) {
     const QVariantMap props = entry(fx->index);
     for (auto it = props.cbegin(); it != props.cend(); ++it)
         fx->context->setContextProperty(it.key(), it.value());
-    QtQuickPrivate::setRequiredProperties(effectiveDelegate(), fx->item, props);
+    QtQuickPrivate::setRequiredProperties(QtQuickPrivate::resolveDelegate(effectiveDelegate(), props, fx->index, 0),
+                                          fx->item, props);
 }
 
 void QQuickItemView::refreshCount() {
@@ -407,14 +409,15 @@ QQuickItemView::FxItem *QQuickItemView::itemFor(int index, bool create) {
         watchSize(item);
         return fx;
     }
-    QQmlComponent *delegate = effectiveDelegate();
+    const QVariantMap props = entry(index);
+    // A DelegateChooser picks the delegate of each entry.
+    QQmlComponent *delegate = QtQuickPrivate::resolveDelegate(effectiveDelegate(), props, index, 0);
     if (!delegate)
         return nullptr;
     QQmlContext *outer = delegate->creationContext() ? delegate->creationContext() : qmlContext(this);
     if (!outer)
         return nullptr;
     auto *context = new QQmlContext(outer);
-    const QVariantMap props = entry(index);
     for (auto it = props.cbegin(); it != props.cend(); ++it)
         context->setContextProperty(it.key(), it.value());
     QObject *object = delegate->beginCreate(context);

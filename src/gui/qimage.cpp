@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 #include <QtGui/qimage.h>
 
+#include <QtCore/qmap.h>
 #include <QtCore/qvariant.h>
 
 #include "qimageformat_p.h"
@@ -32,6 +33,16 @@ qsizetype alignedLine(int width, QImage::Format format) {
 using QtImageFormat::fromArgb;
 using QtImageFormat::toArgb;
 
+bool isMono(QImage::Format format) { return format == QImage::Format_Mono || format == QImage::Format_MonoLSB; }
+
+// The format in which an image of `format` is stored: Format_RGB888 and the one-bit formats are stored in 32 bits.
+QImage::Format storedFormat(QImage::Format format) {
+    return format == QImage::Format_RGB888 || isMono(format) ? QImage::Format_RGB32 : format;
+}
+
+// The one-bit value of a pixel: 1 (black) where it is dark and at least half opaque.
+bool monoBit(QRgb argb) { return qAlpha(argb) >= 128 && qGray(argb) < 128; }
+
 } // namespace
 
 struct QImage::Data {
@@ -43,6 +54,11 @@ struct QImage::Data {
     uchar *ptr = nullptr;
     bool readOnly = false; // wraps const external memory
     qreal devicePixelRatio = 1.0;
+    // What setText(), setDotsPerMeterX(), setDotsPerMeterY() and setOffset() set; copies of the image keep them.
+    QMap<QString, QString> text;
+    int dotsPerMeterX = 3780; // 96 dots per inch
+    int dotsPerMeterY = 3780;
+    QPoint offset;
     // cacheKey(): the serial number tells the pixels apart from those of other images, and the write count goes up
     // each time someone may write to them.
     quint32 serial = nextSerial();
@@ -54,6 +70,15 @@ struct QImage::Data {
     }
 
     uchar *row(int y) const { return ptr + static_cast<qsizetype>(y) * bytesPerLine; }
+
+    // Copies the device pixel ratio, the texts, the resolution and the offset of `from`.
+    void copyMetadata(const Data &from) {
+        devicePixelRatio = from.devicePixelRatio;
+        text = from.text;
+        dotsPerMeterX = from.dotsPerMeterX;
+        dotsPerMeterY = from.dotsPerMeterY;
+        offset = from.offset;
+    }
 };
 
 /*!
@@ -107,6 +132,10 @@ struct QImage::Data {
     \c GL_RGBA with \c GL_UNSIGNED_BYTE.
 
     \value Format_Invalid The image is invalid.
+    \value Format_Mono One bit per pixel, the most significant bit first. Nt accepts it only as input: data in this
+           format is converted to a Format_RGB32 image of white (0) and black (1) pixels, and so is an image made or
+           converted to it, black where the pixel is dark and opaque.
+    \value Format_MonoLSB One bit per pixel, the least significant bit first; otherwise as Format_Mono.
     \value Format_RGB32 The alpha byte is ignored and reads as 0xff.
     \value Format_ARGB32 The pixels have a straight, non-premultiplied alpha.
     \value Format_ARGB32_Premultiplied The color components are multiplied by the alpha; painting is fastest in this format.
@@ -142,8 +171,8 @@ QImage::QImage(const QSize &size, Format format) : QImage(size.width(), size.hei
 QImage::QImage(int width, int height, Format format) {
     if (width <= 0 || height <= 0 || format == Format_Invalid)
         return;
-    if (format == Format_RGB888)
-        format = Format_RGB32; // stored in 32 bits
+    const bool mono = isMono(format);
+    format = storedFormat(format); // Format_RGB888 and the one-bit formats are stored in 32 bits
     const qsizetype bpl = alignedLine(width, format);
     if (static_cast<std::size_t>(bpl) > std::numeric_limits<std::size_t>::max() / static_cast<std::size_t>(height))
         return;
@@ -155,6 +184,8 @@ QImage::QImage(int width, int height, Format format) {
     data->storage.assign(static_cast<std::size_t>(bpl) * static_cast<std::size_t>(height), 0);
     data->ptr = data->storage.data();
     d = std::move(data);
+    if (mono)
+        fill(0xffffffffu); // every bit 0: white
 }
 
 /*!
@@ -167,7 +198,9 @@ QImage::QImage(int width, int height, Format format) {
 */
 QImage::QImage(uchar *data, int width, int height, Format format)
     : QImage(data, width, height,
-             format == Format_RGB888 ? (static_cast<qsizetype>(width) * 3 + 3) / 4 * 4 : alignedLine(width, format),
+             format == Format_RGB888 ? (static_cast<qsizetype>(width) * 3 + 3) / 4 * 4
+             : isMono(format)        ? (static_cast<qsizetype>(width) + 31) / 32 * 4
+                                     : alignedLine(width, format),
              format) {}
 
 /*!
@@ -181,6 +214,24 @@ QImage::QImage(uchar *data, int width, int height, Format format)
     of being used in place.
 */
 QImage::QImage(uchar *data, int width, int height, qsizetype bytesPerLine, Format format) {
+    if (isMono(format)) {
+        if (!data || width <= 0 || height <= 0 || bytesPerLine < (static_cast<qsizetype>(width) + 7) / 8)
+            return;
+        QImage copy(width, height, Format_RGB32);
+        if (copy.isNull())
+            return;
+        const bool lsbFirst = format == Format_MonoLSB;
+        for (int y = 0; y < height; ++y) {
+            const uchar *src = data + static_cast<qsizetype>(y) * bytesPerLine;
+            uint *dst = asPixels(copy.d->row(y));
+            for (int x = 0; x < width; ++x) {
+                const int bit = lsbFirst ? (src[x >> 3] >> (x & 7)) & 1 : (src[x >> 3] >> (7 - (x & 7))) & 1;
+                dst[x] = bit ? 0xff000000u : 0xffffffffu;
+            }
+        }
+        d = std::move(copy.d);
+        return;
+    }
     if (format == Format_RGB888) {
         if (!data || width <= 0 || height <= 0 || bytesPerLine < static_cast<qsizetype>(width) * 3)
             return;
@@ -216,7 +267,7 @@ QImage::QImage(uchar *data, int width, int height, qsizetype bytesPerLine, Forma
 */
 QImage::QImage(const uchar *data, int width, int height, Format format)
     : QImage(const_cast<uchar *>(data), width, height, format) {
-    if (d && format != Format_RGB888)
+    if (d && storedFormat(format) == format)
         d->readOnly = true;
 }
 
@@ -228,7 +279,7 @@ QImage::QImage(const uchar *data, int width, int height, Format format)
 */
 QImage::QImage(const uchar *data, int width, int height, qsizetype bytesPerLine, Format format)
     : QImage(const_cast<uchar *>(data), width, height, bytesPerLine, format) {
-    if (d && format != Format_RGB888)
+    if (d && storedFormat(format) == format)
         d->readOnly = true;
 }
 
@@ -544,7 +595,7 @@ QImage QImage::copy(const QRect &rect) const {
     QImage out(r.width(), r.height(), d->format);
     if (out.isNull())
         return out;
-    out.d->devicePixelRatio = d->devicePixelRatio;
+    out.d->copyMetadata(*d);
     out.fill(isGray(d->format) ? 0u : QtImageFormat::clearValue(d->format));
     const QRect common = r.intersected(this->rect());
     const int bpp = bytesPerPixel(d->format);
@@ -572,12 +623,21 @@ QImage QImage::copy(const QRect &rect) const {
 QImage QImage::convertToFormat(Format format) const {
     if (!d || format == Format_Invalid)
         return QImage();
-    if (format == Format_RGB888)
-        format = Format_RGB32;
+    if (isMono(format)) {
+        QImage out(d->width, d->height, Format_RGB32);
+        out.d->copyMetadata(*d);
+        for (int y = 0; y < d->height; ++y) {
+            uint *dst = asPixels(out.d->row(y));
+            for (int x = 0; x < d->width; ++x)
+                dst[x] = monoBit(pixel(x, y)) ? 0xff000000u : 0xffffffffu;
+        }
+        return out;
+    }
+    format = storedFormat(format);
     if (format == d->format)
         return *this;
     QImage out(d->width, d->height, format);
-    out.d->devicePixelRatio = d->devicePixelRatio;
+    out.d->copyMetadata(*d);
     for (int y = 0; y < d->height; ++y) {
         if (isGray(d->format)) {
             const uchar *src = d->row(y);
@@ -633,7 +693,7 @@ QImage QImage::scaled(const QSize &size, Qt::AspectRatioMode aspectMode, Qt::Tra
     painter.drawImage(QRectF(0, 0, target.width(), target.height()), *this, QRectF(0, 0, d->width, d->height));
     painter.end();
     // The ratio is carried over only now: set before painting, it scaled the painter and cropped the result.
-    out.d->devicePixelRatio = d->devicePixelRatio;
+    out.d->copyMetadata(*d);
     return out.format() == d->format ? out : out.convertToFormat(d->format);
 }
 
@@ -674,7 +734,7 @@ void QImage::detach() {
     copy->width = d->width;
     copy->height = d->height;
     copy->format = d->format;
-    copy->devicePixelRatio = d->devicePixelRatio;
+    copy->copyMetadata(*d);
     copy->bytesPerLine = alignedLine(d->width, d->format);
     copy->storage.resize(static_cast<std::size_t>(copy->bytesPerLine) * static_cast<std::size_t>(d->height));
     copy->ptr = copy->storage.data();
@@ -789,6 +849,447 @@ int QImage::metric(PaintDeviceMetric metric) const {
     default:
         return QPaintDevice::metric(metric);
     }
+}
+
+/*!
+    \overload
+    \since 6.0
+
+    Returns a copy of the image in the given \a format. Nt converts without dithering, so \a flags change nothing.
+*/
+QImage QImage::convertToFormat(Format format, Qt::ImageConversionFlags flags) const {
+    Q_UNUSED(flags);
+    return convertToFormat(format);
+}
+
+/*!
+    \since 6.0
+
+    Returns a copy of the image in the given \a format; the same as convertToFormat(). \a flags change nothing.
+*/
+QImage QImage::convertedTo(Format format, Qt::ImageConversionFlags flags) const {
+    return convertToFormat(format, flags);
+}
+
+/*!
+    \since 5.13
+
+    Converts the image to \a format in place. \a flags change nothing.
+
+    \sa convertToFormat()
+*/
+void QImage::convertTo(Format format, Qt::ImageConversionFlags flags) {
+    if (!d || format == Format_Invalid || format == d->format)
+        return;
+    *this = convertToFormat(format, flags);
+}
+
+/*!
+    \since 5.9
+
+    Changes the format of the image to \a format without changing its pixel data, which is then read in the new
+    format. Returns \c false, and changes nothing, if \a format stores a pixel in a different number of bytes.
+
+    \sa convertToFormat()
+*/
+bool QImage::reinterpretAsFormat(Format format) {
+    if (!d || format == Format_Invalid || storedFormat(format) != format)
+        return false;
+    if (format == d->format)
+        return true;
+    if (bytesPerPixel(format) != bytesPerPixel(d->format))
+        return false;
+    detach();
+    d->format = format;
+    return true;
+}
+
+/*!
+    \since 5.4
+
+    Returns the number of bits of a pixel that carry color and alpha: 24 for the formats without alpha, 32 for those
+    with alpha, 8 for Format_Grayscale8 and 0 for a null image.
+*/
+int QImage::bitPlaneCount() const noexcept {
+    if (!d)
+        return 0;
+    if (isGray(d->format))
+        return 8;
+    return QtImageFormat::isOpaque(d->format) ? 24 : 32;
+}
+
+/*!
+    Returns a copy of the image turned over: from left to right if \a horizontally is \c true, and from top to
+    bottom if \a vertically is \c true.
+
+    \sa mirror(), flipped()
+*/
+QImage QImage::mirrored(bool horizontally, bool vertically) const {
+    QImage out = *this;
+    out.mirror(horizontally, vertically);
+    return out;
+}
+
+/*!
+    \since 6.0
+
+    Turns the image over in place: from left to right if \a horizontally is \c true, and from top to bottom if
+    \a vertically is \c true.
+
+    \sa mirrored()
+*/
+void QImage::mirror(bool horizontally, bool vertically) {
+    if (!d || (!horizontally && !vertically))
+        return;
+    detach();
+    const int bpp = bytesPerPixel(d->format);
+    const auto bytes = static_cast<std::size_t>(bpp);
+    if (vertically) {
+        std::vector<uchar> line(static_cast<std::size_t>(d->width) * bytes);
+        for (int top = 0, bottom = d->height - 1; top < bottom; ++top, --bottom) {
+            std::memcpy(line.data(), d->row(top), line.size());
+            std::memcpy(d->row(top), d->row(bottom), line.size());
+            std::memcpy(d->row(bottom), line.data(), line.size());
+        }
+    }
+    if (horizontally) {
+        for (int y = 0; y < d->height; ++y) {
+            uchar *row = d->row(y);
+            for (int left = 0, right = d->width - 1; left < right; ++left, --right)
+                std::swap_ranges(row + static_cast<qsizetype>(left) * bpp, row + static_cast<qsizetype>(left + 1) * bpp,
+                                 row + static_cast<qsizetype>(right) * bpp);
+        }
+    }
+}
+
+/*!
+    \since 6.9
+
+    Returns a copy of the image flipped in the directions of \a orient: Qt::Horizontal turns it over from left to
+    right and Qt::Vertical from top to bottom.
+
+    \sa flip(), mirrored()
+*/
+QImage QImage::flipped(Qt::Orientations orient) const {
+    return mirrored(orient.testFlag(Qt::Horizontal), orient.testFlag(Qt::Vertical));
+}
+
+/*!
+    \since 6.9
+
+    Flips the image in place in the directions of \a orient.
+
+    \sa flipped()
+*/
+void QImage::flip(Qt::Orientations orient) { mirror(orient.testFlag(Qt::Horizontal), orient.testFlag(Qt::Vertical)); }
+
+/*!
+    Returns a copy of the image with its red and blue components swapped, which turns RGB data into BGR data. A
+    Format_Grayscale8 image comes back as it is.
+
+    \sa rgbSwap()
+*/
+QImage QImage::rgbSwapped() const {
+    QImage out = *this;
+    out.rgbSwap();
+    return out;
+}
+
+/*!
+    \since 6.0
+
+    Swaps the red and blue components of each pixel in place.
+
+    \sa rgbSwapped()
+*/
+void QImage::rgbSwap() {
+    if (!d || isGray(d->format))
+        return;
+    detach();
+    for (int y = 0; y < d->height; ++y) {
+        uint *row = asPixels(d->row(y));
+        for (int x = 0; x < d->width; ++x) {
+            const QRgb argb = toArgb(row[x], d->format);
+            row[x] = fromArgb(qRgba(qBlue(argb), qGreen(argb), qRed(argb), qAlpha(argb)), d->format);
+        }
+    }
+}
+
+/*!
+    Inverts each pixel: its red, green and blue, and also its alpha if \a mode is InvertRgba. The colors of a
+    premultiplied image are inverted with the alpha taken out, so they stay valid.
+*/
+void QImage::invertPixels(InvertMode mode) {
+    if (!d)
+        return;
+    detach();
+    for (int y = 0; y < d->height; ++y) {
+        if (isGray(d->format)) {
+            uchar *row = d->row(y);
+            for (int x = 0; x < d->width; ++x)
+                row[x] = static_cast<uchar>(255 - row[x]);
+            continue;
+        }
+        uint *row = asPixels(d->row(y));
+        for (int x = 0; x < d->width; ++x) {
+            const QRgb argb = toArgb(row[x], d->format);
+            const int alpha = mode == InvertRgba ? 255 - qAlpha(argb) : qAlpha(argb);
+            row[x] = fromArgb(qRgba(255 - qRed(argb), 255 - qGreen(argb), 255 - qBlue(argb), alpha), d->format);
+        }
+    }
+}
+
+/*!
+    Returns the matrix that transformed() uses for an image of \a width by \a height pixels and \a matrix: \a matrix
+    followed by the translation that puts the top left corner of the transformed rectangle's bounds at (0, 0).
+
+    \sa transformed()
+*/
+QTransform QImage::trueMatrix(const QTransform &matrix, int width, int height) {
+    const QRect bounds = matrix.mapRect(QRect(0, 0, width, height));
+    return matrix * QTransform::fromTranslate(-bounds.x(), -bounds.y());
+}
+
+/*!
+    Returns a copy of the image transformed by \a matrix, resampled as \a mode says, and moved so that it starts at
+    (0, 0): trueMatrix() gives the matrix used. An image that keeps its rectangle shape (scaled, moved, or turned by
+    a multiple of 90 degrees) keeps its format; any other comes back as Format_ARGB32_Premultiplied, with transparent
+    corners.
+*/
+QImage QImage::transformed(const QTransform &matrix, Qt::TransformationMode mode) const {
+    if (!d)
+        return QImage();
+    const QRect bounds = matrix.mapRect(rect());
+    if (bounds.width() <= 0 || bounds.height() <= 0)
+        return QImage();
+    // Turns by a multiple of 90 degrees leave the matrix with no shear or rotation part, or only one.
+    const bool rectangular = (qFuzzyIsNull(matrix.m12()) && qFuzzyIsNull(matrix.m21())) ||
+                             (qFuzzyIsNull(matrix.m11()) && qFuzzyIsNull(matrix.m22()));
+    const bool keepsShape = rectangular && matrix.type() <= QTransform::TxRotate;
+    QImage source = *this;
+    if (source.d->devicePixelRatio != 1.0)
+        source.setDevicePixelRatio(1.0); // pixel for pixel
+    if (isGray(d->format))
+        source = source.convertToFormat(Format_RGB32);
+    QImage out(bounds.size(), Format_ARGB32_Premultiplied);
+    if (out.isNull())
+        return out;
+    out.fill(0u);
+    {
+        QPainter painter(&out);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, mode == Qt::SmoothTransformation);
+        painter.setTransform(trueMatrix(matrix, d->width, d->height));
+        painter.drawImage(QPointF(0, 0), source);
+    }
+    out.d->copyMetadata(*d);
+    return keepsShape && out.format() != d->format ? out.convertToFormat(d->format) : out;
+}
+
+namespace {
+
+// A mask image as Qt shows one: opaque black where `on` (a 1 bit), opaque white elsewhere.
+constexpr QRgb kMaskOn = 0xff000000u;
+constexpr QRgb kMaskOff = 0xffffffffu;
+
+} // namespace
+
+/*!
+    Returns a mask of the alpha channel: a Format_RGB32 image that is black (Qt::color1) where the image is at
+    least half opaque and white (Qt::color0) elsewhere. Returns a null image if the image has no alpha channel.
+    \a flags change nothing: the alpha is cut at the middle.
+
+    \sa createMaskFromColor(), QBitmap
+*/
+QImage QImage::createAlphaMask(Qt::ImageConversionFlags flags) const {
+    Q_UNUSED(flags);
+    if (!d || !hasAlphaChannel())
+        return QImage();
+    QImage mask(d->width, d->height, Format_RGB32);
+    for (int y = 0; y < d->height; ++y) {
+        const uint *src = asPixels(d->row(y));
+        uint *dst = asPixels(mask.d->row(y));
+        for (int x = 0; x < d->width; ++x)
+            dst[x] = qAlpha(toArgb(src[x], d->format)) >= 128 ? kMaskOn : kMaskOff;
+    }
+    return mask;
+}
+
+/*!
+    Returns a mask that guesses the background: the color of the top left corner, where it also reaches from the
+    edges of the image, becomes white (Qt::color0) and everything else black (Qt::color1). If \a clipTight is
+    \c false, the edge pixels of the background color are kept in the mask.
+
+    \sa createAlphaMask(), createMaskFromColor()
+*/
+QImage QImage::createHeuristicMask(bool clipTight) const {
+    if (!d)
+        return QImage();
+    const int w = d->width;
+    const int h = d->height;
+    const QRgb background = pixel(0, 0);
+    QImage mask(w, h, Format_RGB32);
+    mask.fill(kMaskOn);
+    // Floods from every edge pixel of the background color.
+    std::vector<std::pair<int, int>> pending;
+    std::vector<uchar> seen(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+    auto push = [&](int x, int y) {
+        const std::size_t at = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+        if (seen[at] || pixel(x, y) != background)
+            return;
+        seen[at] = 1;
+        pending.emplace_back(x, y);
+    };
+    for (int x = 0; x < w; ++x) {
+        push(x, 0);
+        push(x, h - 1);
+    }
+    for (int y = 0; y < h; ++y) {
+        push(0, y);
+        push(w - 1, y);
+    }
+    while (!pending.empty()) {
+        const auto [x, y] = pending.back();
+        pending.pop_back();
+        const bool edge = x == 0 || y == 0 || x == w - 1 || y == h - 1;
+        if (clipTight || !edge)
+            asPixels(mask.d->row(y))[x] = kMaskOff;
+        if (x > 0)
+            push(x - 1, y);
+        if (x < w - 1)
+            push(x + 1, y);
+        if (y > 0)
+            push(x, y - 1);
+        if (y < h - 1)
+            push(x, y + 1);
+    }
+    return mask;
+}
+
+/*!
+    Returns a mask of the pixels of the color \a color: a Format_RGB32 image that is black (Qt::color1) where the
+    image has that color and white (Qt::color0) elsewhere if \a mode is Qt::MaskInColor, and the other way round if
+    it is Qt::MaskOutColor. \a color is compared as the straight 0xAARRGGBB value of each pixel.
+
+    \sa createAlphaMask(), QPixmap::createMaskFromColor()
+*/
+QImage QImage::createMaskFromColor(QRgb color, Qt::MaskMode mode) const {
+    if (!d)
+        return QImage();
+    const QRgb on = mode == Qt::MaskInColor ? kMaskOn : kMaskOff;
+    const QRgb off = mode == Qt::MaskInColor ? kMaskOff : kMaskOn;
+    QImage mask(d->width, d->height, Format_RGB32);
+    for (int y = 0; y < d->height; ++y) {
+        uint *dst = asPixels(mask.d->row(y));
+        for (int x = 0; x < d->width; ++x)
+            dst[x] = pixel(x, y) == color ? on : off;
+    }
+    return mask;
+}
+
+/*!
+    Returns the text stored under \a key, or, if \a key is empty, all the texts as lines of \c{key: text}, separated
+    by blank lines.
+
+    \sa setText(), textKeys()
+*/
+QString QImage::text(const QString &key) const {
+    if (!d)
+        return QString();
+    if (!key.isEmpty())
+        return d->text.value(key);
+    QString all;
+    for (auto it = d->text.cbegin(); it != d->text.cend(); ++it)
+        all += it.key() + QStringLiteral(": ") + it.value().simplified() + QStringLiteral("\n\n");
+    return all;
+}
+
+/*!
+    Stores the text \a value under \a key, such as \c Author or \c Description.
+
+    \sa text(), textKeys()
+*/
+void QImage::setText(const QString &key, const QString &value) {
+    if (!d)
+        return;
+    detach();
+    d->text.insert(key, value);
+}
+
+/*!
+    Returns the keys of the stored texts, in order.
+
+    \sa text(), setText()
+*/
+QStringList QImage::textKeys() const { return d ? QStringList(d->text.keys()) : QStringList(); }
+
+/*!
+    Returns the number of pixels in a meter of the image along the x axis: 3780 (96 dots per inch) unless it was
+    set.
+
+    \sa setDotsPerMeterX()
+*/
+int QImage::dotsPerMeterX() const { return d ? d->dotsPerMeterX : 0; }
+
+/*!
+    Returns the number of pixels in a meter of the image along the y axis: 3780 (96 dots per inch) unless it was
+    set.
+
+    \sa setDotsPerMeterY()
+*/
+int QImage::dotsPerMeterY() const { return d ? d->dotsPerMeterY : 0; }
+
+/*!
+    Sets the number of pixels in a meter along the x axis to \a x.
+
+    \sa dotsPerMeterX()
+*/
+void QImage::setDotsPerMeterX(int x) {
+    if (!d || x <= 0)
+        return;
+    detach();
+    d->dotsPerMeterX = x;
+}
+
+/*!
+    Sets the number of pixels in a meter along the y axis to \a y.
+
+    \sa dotsPerMeterY()
+*/
+void QImage::setDotsPerMeterY(int y) {
+    if (!d || y <= 0)
+        return;
+    detach();
+    d->dotsPerMeterY = y;
+}
+
+/*!
+    Returns where the image should be placed relative to other images, in pixels.
+
+    \sa setOffset()
+*/
+QPoint QImage::offset() const { return d ? d->offset : QPoint(); }
+
+/*!
+    Sets where the image should be placed relative to other images to \a offset.
+
+    \sa offset()
+*/
+void QImage::setOffset(const QPoint &offset) {
+    if (!d)
+        return;
+    detach();
+    d->offset = offset;
+}
+
+/*!
+    \since 6.2
+
+    Returns the size of the image in device-independent pixels: its size divided by devicePixelRatio().
+*/
+QSizeF QImage::deviceIndependentSize() const {
+    if (!d)
+        return QSizeF();
+    return QSizeF(d->width / d->devicePixelRatio, d->height / d->devicePixelRatio);
 }
 
 /*!

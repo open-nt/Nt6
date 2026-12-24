@@ -177,6 +177,16 @@ void QQuickImage::reload() {
     update();
 }
 
+void QQuickImage::setCurrentImage(const QImage &image) {
+    const QSize oldSize = m_image.size();
+    m_image = image;
+    if (image.size() != oldSize) {
+        setImplicitSize(image.width(), image.height());
+        updatePaintedGeometry();
+    }
+    update();
+}
+
 void QQuickImage::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
     updatePaintedGeometry();
@@ -302,6 +312,8 @@ QSGNode *QQuickImage::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {
         }
         p->drawImage(target, image, source);
     });
+    // Every fill mode draws inside the item: Pad and the tiles clip to it.
+    node->setPaintBounds(bounds);
     return node;
 }
 

@@ -430,7 +430,7 @@ void QtPrivate::GuiAccess::setApplicationState(Qt::ApplicationState state) {
     g_applicationState = state;
     if (QGuiApplication *app = QGuiApplication::instance()) {
         emit app->applicationStateChanged(state);
-        QEvent change(QEvent::ApplicationStateChange);
+        QApplicationStateChangeEvent change(state);
         QCoreApplication::sendEvent(app, &change);
     }
 }

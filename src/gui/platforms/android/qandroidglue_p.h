@@ -5,6 +5,7 @@
 #include <android/native_activity.h>
 #include <android/native_window.h>
 #include <android/rect.h>
+#include <jni.h>
 
 #include "qandroidmotion_p.h"
 
@@ -81,14 +82,17 @@ public:
     bool hasNtActivity() const { return m_ntActivity; }
     void registerNtActivity();
     void setContentRect(const ARect &rect);
-    ANativeActivity *activity() const { return m_activity; }
+    // The activity, or null while the application runs without one (see detach()).
+    ANativeActivity *activity();
     void finish();
 
-    // Called by the callbacks of the activity.
+    // Called by the callbacks of the activity, on the UI thread. attach() takes an activity: the first, or a new one
+    // that takes over the running application; detach() lets the activity go while the application goes on.
     void attach(ANativeActivity *activity);
+    void detach(JNIEnv *env);
     void post(const Event &event);
     void setWindow(ANativeWindow *window);
-    void windowGoingAway();
+    void windowGoingAway(ANativeWindow *window);
     void setInputQueue(AInputQueue *queue);
     void configurationChanged();
     bool applicationRunning() const { return m_running; }
@@ -96,8 +100,14 @@ public:
 
 private:
     Glue() = default;
+    // A local reference to the activity's Java object for the calling thread, or null if there is no activity.
+    jobject activityObject(JNIEnv *env);
 
+    // The application thread reads the activity while the UI thread may let it go: m_activityMutex guards it.
+    std::mutex m_activityMutex;
     ANativeActivity *m_activity = nullptr;
+    jobject m_object = nullptr; // global reference to the activity's Java object
+    JavaVM *m_vm = nullptr;
     AConfiguration *m_config = nullptr;
     // Night mode (1 dark, 0 light) and density (dots per inch) as the activity's resources said at the last
     // configuration change; -1 before one (then m_config says). The configuration read from the activity's first
@@ -110,8 +120,8 @@ private:
     std::deque<Event> m_events;
     ANativeWindow *m_window = nullptr;
     bool m_windowGone = true; // the application has let go of the previous window
-    bool m_running = false;
-    bool m_ntActivity = false;
+    std::atomic<bool> m_running{false};
+    std::atomic<bool> m_ntActivity{false};
     ARect m_content = {0, 0, 0, 0};
     AInputQueue *m_queue = nullptr;
 };

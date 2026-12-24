@@ -266,8 +266,9 @@ QRhiGraphicsPipeline *RhiRenderer::Private::newPipeline(QRhiRenderPassDescriptor
     blend.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
     blend.srcAlpha = QRhiGraphicsPipeline::One;
     blend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-    const QRhiGraphicsPipeline::TargetBlend blends[1] = {blend};
-    p->setTargetBlends(blends, blends + 1);
+    // From a vector rather than an array of one: GCC 15 takes the copy from an array, under ASan, for one past its end.
+    const std::vector<QRhiGraphicsPipeline::TargetBlend> blends(1, blend);
+    p->setTargetBlends(blends.begin(), blends.end());
     p->setShaderStages(
         {QRhiShaderStage(QRhiShaderStage::Vertex, glslShader(vertexShaderSource, QShader::VertexStage)),
          QRhiShaderStage(QRhiShaderStage::Fragment, glslShader(fragmentShaderSource, QShader::FragmentStage))});

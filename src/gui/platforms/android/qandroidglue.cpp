@@ -34,13 +34,49 @@ Glue &Glue::instance() {
 }
 
 void Glue::attach(ANativeActivity *activity) {
-    m_activity = activity;
-    if (::pipe(m_pipe) == 0) {
+    if (m_pipe[0] < 0 && ::pipe(m_pipe) == 0) {
         for (int fd : m_pipe)
             ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
     }
-    m_config = AConfiguration_new();
+    if (!m_config)
+        m_config = AConfiguration_new();
     AConfiguration_fromAssetManager(m_config, activity->assetManager);
+    jobject object = activity->env->NewGlobalRef(activity->clazz);
+    jobject previous = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(m_activityMutex);
+        m_vm = activity->vm;
+        m_activity = activity;
+        previous = std::exchange(m_object, object);
+    }
+    // Other threads use local references of their own, made under the lock.
+    if (previous)
+        activity->env->DeleteGlobalRef(previous);
+}
+
+// The activity is about to be destroyed; the application keeps running without it (and without a window, which
+// went before) until a new activity attaches. Nothing touches the old one after this returns.
+void Glue::detach(JNIEnv *env) {
+    jobject object = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(m_activityMutex);
+        m_activity = nullptr;
+        object = m_object;
+        m_object = nullptr;
+        m_ntActivity = false;
+    }
+    if (object)
+        env->DeleteGlobalRef(object);
+}
+
+ANativeActivity *Glue::activity() {
+    std::lock_guard<std::mutex> lock(m_activityMutex);
+    return m_activity;
+}
+
+jobject Glue::activityObject(JNIEnv *env) {
+    std::lock_guard<std::mutex> lock(m_activityMutex);
+    return m_object ? env->NewLocalRef(m_object) : nullptr;
 }
 
 void Glue::post(const Event &event) {
@@ -81,6 +117,9 @@ ANativeWindow *Glue::window() {
 }
 
 void Glue::setWindow(ANativeWindow *window) {
+    // A new activity's window can come before the old activity's goes: the application lets go of the old one first.
+    if (ANativeWindow *previous = this->window(); previous && previous != window)
+        windowGoingAway(previous);
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_window = window;
@@ -93,11 +132,14 @@ void Glue::setWindow(ANativeWindow *window) {
 }
 
 // The UI thread must not return from onNativeWindowDestroyed() while the application still draws into the window.
-void Glue::windowGoingAway() {
+// A window the application no longer uses (an old activity's, already let go) needs nothing.
+void Glue::windowGoingAway(ANativeWindow *window) {
     Event e;
     e.kind = Event::WindowDestroyed;
     {
         std::unique_lock<std::mutex> lock(m_mutex);
+        if (window != m_window)
+            return;
         m_window = nullptr;
         m_windowGone = false;
     }
@@ -122,21 +164,55 @@ int Glue::density() const {
     return dpi > 0 && dpi < 0xfffe ? dpi : 160;
 }
 
+namespace {
+
+// The JNI environment of the calling thread, attached for as long as the object lives.
+class JniScope {
+public:
+    explicit JniScope(JavaVM *vm) : m_vm(vm) {
+        if (!m_vm)
+            return;
+        if (m_vm->GetEnv(reinterpret_cast<void **>(&m_env), JNI_VERSION_1_6) != JNI_OK) {
+            if (m_vm->AttachCurrentThread(&m_env, nullptr) == JNI_OK)
+                m_attached = true;
+            else
+                m_env = nullptr;
+        }
+    }
+    ~JniScope() {
+        if (m_attached)
+            m_vm->DetachCurrentThread();
+    }
+    JniScope(const JniScope &) = delete;
+    JniScope &operator=(const JniScope &) = delete;
+    JNIEnv *env() const { return m_env; }
+    // A Java exception is dropped: the caller sees a null result.
+    bool failed() const {
+        if (!m_env->ExceptionCheck())
+            return false;
+        m_env->ExceptionClear();
+        return true;
+    }
+
+private:
+    JavaVM *m_vm;
+    JNIEnv *m_env = nullptr;
+    bool m_attached = false;
+};
+
+} // namespace
+
 // The system bars and cut-outs, as the insets of the decor view of the activity; NativeActivity reports no more than
 // the whole window. Asked on the application thread, through JNI.
 ARect Glue::systemInsets(int *bottomWithoutKeyboard) {
     ARect insets = {0, 0, 0, 0};
     if (bottomWithoutKeyboard)
         *bottomWithoutKeyboard = 0;
-    if (!m_activity || !m_activity->vm || !m_activity->clazz)
+    JniScope jni(m_vm);
+    JNIEnv *env = jni.env();
+    jobject activity = env ? activityObject(env) : nullptr;
+    if (!activity)
         return insets;
-    JNIEnv *env = nullptr;
-    bool attached = false;
-    if (m_activity->vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
-        if (m_activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK)
-            return insets;
-        attached = true;
-    }
     const auto call = [env](jobject object, const char *name, const char *signature) -> jobject {
         if (!object)
             return nullptr;
@@ -151,7 +227,7 @@ ARect Glue::systemInsets(int *bottomWithoutKeyboard) {
             env->DeleteLocalRef(cls);
         return result;
     };
-    jobject window = call(m_activity->clazz, "getWindow", "()Landroid/view/Window;");
+    jobject window = call(activity, "getWindow", "()Landroid/view/Window;");
     jobject decor = call(window, "getDecorView", "()Landroid/view/View;");
     jobject windowInsets = call(decor, "getRootWindowInsets", "()Landroid/view/WindowInsets;");
     if (windowInsets) {
@@ -204,63 +280,24 @@ ARect Glue::systemInsets(int *bottomWithoutKeyboard) {
         if (bottomWithoutKeyboard)
             *bottomWithoutKeyboard = barsBottom >= 0 ? barsBottom : insets.bottom;
     }
-    for (jobject local : {windowInsets, decor, window})
+    for (jobject local : {windowInsets, decor, window, activity})
         if (local)
             env->DeleteLocalRef(local);
-    if (attached)
-        m_activity->vm->DetachCurrentThread();
     return insets;
 }
 
-namespace {
-
-// The JNI environment of the calling thread, attached for as long as the object lives.
-class JniScope {
-public:
-    explicit JniScope(ANativeActivity *activity) : m_vm(activity ? activity->vm : nullptr) {
-        if (!m_vm)
-            return;
-        if (m_vm->GetEnv(reinterpret_cast<void **>(&m_env), JNI_VERSION_1_6) != JNI_OK) {
-            if (m_vm->AttachCurrentThread(&m_env, nullptr) == JNI_OK)
-                m_attached = true;
-            else
-                m_env = nullptr;
-        }
-    }
-    ~JniScope() {
-        if (m_attached)
-            m_vm->DetachCurrentThread();
-    }
-    JniScope(const JniScope &) = delete;
-    JniScope &operator=(const JniScope &) = delete;
-    JNIEnv *env() const { return m_env; }
-    // A Java exception is dropped: the caller sees a null result.
-    bool failed() const {
-        if (!m_env->ExceptionCheck())
-            return false;
-        m_env->ExceptionClear();
-        return true;
-    }
-
-private:
-    JavaVM *m_vm;
-    JNIEnv *m_env = nullptr;
-    bool m_attached = false;
-};
-
-} // namespace
-
 std::string Glue::clipboardText() {
-    JniScope jni(m_activity);
+    JniScope jni(m_vm);
     JNIEnv *env = jni.env();
-    if (!env || !m_activity->clazz)
+    jobject activity = env ? activityObject(env) : nullptr;
+    if (!activity)
         return std::string();
     std::string text;
-    jclass activityClass = env->GetObjectClass(m_activity->clazz);
+    jclass activityClass = env->GetObjectClass(activity);
     jmethodID getService =
         env->GetMethodID(activityClass, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;");
     jstring name = env->NewStringUTF("clipboard");
-    jobject manager = getService ? env->CallObjectMethod(m_activity->clazz, getService, name) : nullptr;
+    jobject manager = getService ? env->CallObjectMethod(activity, getService, name) : nullptr;
     if (!jni.failed() && manager) {
         jclass managerClass = env->GetObjectClass(manager);
         jmethodID getClip = env->GetMethodID(managerClass, "getPrimaryClip", "()Landroid/content/ClipData;");
@@ -275,7 +312,7 @@ std::string Glue::clipboardText() {
                     jclass itemClass = env->GetObjectClass(item);
                     jmethodID coerce = env->GetMethodID(itemClass, "coerceToText",
                                                         "(Landroid/content/Context;)Ljava/lang/CharSequence;");
-                    jobject sequence = coerce ? env->CallObjectMethod(item, coerce, m_activity->clazz) : nullptr;
+                    jobject sequence = coerce ? env->CallObjectMethod(item, coerce, activity) : nullptr;
                     if (!jni.failed() && sequence) {
                         jclass objectClass = env->GetObjectClass(sequence);
                         jmethodID toString = env->GetMethodID(objectClass, "toString", "()Ljava/lang/String;");
@@ -304,19 +341,21 @@ std::string Glue::clipboardText() {
     }
     env->DeleteLocalRef(name);
     env->DeleteLocalRef(activityClass);
+    env->DeleteLocalRef(activity);
     return text;
 }
 
 void Glue::setClipboardText(const std::string &text) {
-    JniScope jni(m_activity);
+    JniScope jni(m_vm);
     JNIEnv *env = jni.env();
-    if (!env || !m_activity->clazz)
+    jobject activity = env ? activityObject(env) : nullptr;
+    if (!activity)
         return;
-    jclass activityClass = env->GetObjectClass(m_activity->clazz);
+    jclass activityClass = env->GetObjectClass(activity);
     jmethodID getService =
         env->GetMethodID(activityClass, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;");
     jstring name = env->NewStringUTF("clipboard");
-    jobject manager = getService ? env->CallObjectMethod(m_activity->clazz, getService, name) : nullptr;
+    jobject manager = getService ? env->CallObjectMethod(activity, getService, name) : nullptr;
     jclass clipClass = env->FindClass("android/content/ClipData");
     if (!jni.failed() && manager && clipClass) {
         jmethodID newPlainText = env->GetStaticMethodID(
@@ -343,6 +382,7 @@ void Glue::setClipboardText(const std::string &text) {
         env->DeleteLocalRef(manager);
     env->DeleteLocalRef(name);
     env->DeleteLocalRef(activityClass);
+    env->DeleteLocalRef(activity);
 }
 
 namespace {
@@ -354,7 +394,7 @@ void nativeInsetsChanged(JNIEnv *, jclass);
 // The activity of the package is org.nt.NtActivity when the APK was made with a JDK; its native methods are bound here,
 // not by name, so that the application library need not export them.
 void Glue::registerNtActivity() {
-    JniScope jni(m_activity);
+    JniScope jni(m_vm);
     JNIEnv *env = jni.env();
     if (!env || !m_activity->clazz)
         return;
@@ -368,36 +408,42 @@ void Glue::registerNtActivity() {
 }
 
 void Glue::setSoftInputHints(int hints) {
-    if (!m_activity || !m_ntActivity)
+    if (!m_ntActivity)
         return; // the plain NativeActivity has no say in what its keyboard shows
-    JniScope jni(m_activity);
+    JniScope jni(m_vm);
     JNIEnv *env = jni.env();
-    if (!env)
+    jobject activity = env ? activityObject(env) : nullptr;
+    if (!activity)
         return;
-    jclass cls = env->GetObjectClass(m_activity->clazz);
+    jclass cls = env->GetObjectClass(activity);
     jmethodID set = env->GetMethodID(cls, "setNtInputHints", "(I)V");
     if (set)
-        env->CallVoidMethod(m_activity->clazz, set, static_cast<jint>(hints));
+        env->CallVoidMethod(activity, set, static_cast<jint>(hints));
     jni.failed();
     env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
 }
 
 void Glue::setSoftInputVisible(bool visible) {
-    if (!m_activity)
-        return;
     if (m_ntActivity) {
-        JniScope jni(m_activity);
+        JniScope jni(m_vm);
         JNIEnv *env = jni.env();
-        if (!env)
+        jobject activity = env ? activityObject(env) : nullptr;
+        if (!activity)
             return;
-        jclass cls = env->GetObjectClass(m_activity->clazz);
+        jclass cls = env->GetObjectClass(activity);
         jmethodID show = env->GetMethodID(cls, "showNtInput", "(Z)V");
         if (show)
-            env->CallVoidMethod(m_activity->clazz, show, static_cast<jboolean>(visible));
+            env->CallVoidMethod(activity, show, static_cast<jboolean>(visible));
         jni.failed();
         env->DeleteLocalRef(cls);
+        env->DeleteLocalRef(activity);
         return;
     }
+    // Both only post to the UI thread, so the lock is held for no time.
+    std::lock_guard<std::mutex> lock(m_activityMutex);
+    if (!m_activity)
+        return;
     if (visible)
         ANativeActivity_showSoftInput(m_activity, ANATIVEACTIVITY_SHOW_SOFT_INPUT_FORCED);
     else
@@ -485,6 +531,7 @@ void Glue::configurationChanged() {
 }
 
 void Glue::finish() {
+    std::lock_guard<std::mutex> lock(m_activityMutex);
     if (m_activity)
         ANativeActivity_finish(m_activity);
 }
@@ -575,40 +622,126 @@ void *applicationThread(void *) {
     const int result = ntAndroidApplicationMain(1, argv);
     __android_log_print(ANDROID_LOG_INFO, "Nt", "main() returned %d", result);
     glue.setApplicationRunning(false);
+    if (!glue.activity())
+        std::_Exit(0); // no activity to finish, whose end would end the process
     glue.finish();
     return nullptr;
 }
 
+// Whether a foreground service of the package runs in this process: Android keeps the process for it, and the
+// application (a trip recorder, a player) goes on with its work when the activity is destroyed. Android 8 and
+// later still list the caller's own services.
+bool foregroundServiceRunning(ANativeActivity *activity) {
+    JNIEnv *env = activity->env;
+    bool running = false;
+    jclass activityClass = env->GetObjectClass(activity->clazz);
+    jmethodID getService =
+        env->GetMethodID(activityClass, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;");
+    jstring name = env->NewStringUTF("activity");
+    jobject manager = getService ? env->CallObjectMethod(activity->clazz, getService, name) : nullptr;
+    if (env->ExceptionCheck())
+        env->ExceptionClear();
+    jclass managerClass = manager ? env->GetObjectClass(manager) : nullptr;
+    jmethodID getServices =
+        managerClass ? env->GetMethodID(managerClass, "getRunningServices", "(I)Ljava/util/List;") : nullptr;
+    jobject list = getServices ? env->CallObjectMethod(manager, getServices, static_cast<jint>(1000)) : nullptr;
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        list = nullptr;
+    }
+    jclass listClass = env->FindClass("java/util/List");
+    jclass infoClass = env->FindClass("android/app/ActivityManager$RunningServiceInfo");
+    if (env->ExceptionCheck())
+        env->ExceptionClear();
+    if (list && listClass && infoClass) {
+        jmethodID size = env->GetMethodID(listClass, "size", "()I");
+        jmethodID get = env->GetMethodID(listClass, "get", "(I)Ljava/lang/Object;");
+        jfieldID foreground = env->GetFieldID(infoClass, "foreground", "Z");
+        jfieldID pid = env->GetFieldID(infoClass, "pid", "I");
+        const jint count = size && get && foreground && pid ? env->CallIntMethod(list, size) : 0;
+        for (jint i = 0; i < count && !running; ++i) {
+            jobject info = env->CallObjectMethod(list, get, i);
+            if (!info)
+                continue;
+            running = env->GetBooleanField(info, foreground) && env->GetIntField(info, pid) == ::getpid();
+            env->DeleteLocalRef(info);
+        }
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            running = false;
+        }
+    }
+    for (jobject local :
+         {static_cast<jobject>(infoClass), static_cast<jobject>(listClass), list, static_cast<jobject>(managerClass),
+          manager, static_cast<jobject>(name), static_cast<jobject>(activityClass)})
+        if (local)
+            env->DeleteLocalRef(local);
+    return running;
+}
+
 void onDestroy(ANativeActivity *activity) {
+    Glue &glue = Glue::instance();
+    if (activity != glue.activity())
+        return; // an activity that a newer one took over from
+    // A foreground service keeps the process: the application goes on without a window, and the next activity
+    // (the launcher icon, the service's notification) takes it over.
+    if (glue.applicationRunning() && foregroundServiceRunning(activity)) {
+        __android_log_print(ANDROID_LOG_INFO, "Nt",
+                            "The activity is destroyed; a foreground service keeps the "
+                            "application running");
+        QtAndroidPrivate::setActivity(activity->env, nullptr);
+        glue.detach(activity->env);
+        return;
+    }
     Event e;
     e.kind = Event::Close;
-    Glue::instance().post(e);
+    glue.post(e);
     // The process is not reused: static objects of the application are not meant to see a second main().
-    (void)activity;
-    for (int i = 0; i < 100 && Glue::instance().applicationRunning(); ++i)
+    for (int i = 0; i < 100 && glue.applicationRunning(); ++i)
         ::usleep(20000);
     std::_Exit(0);
 }
 
-void onWindowCreated(ANativeActivity *, ANativeWindow *window) { Glue::instance().setWindow(window); }
-void onWindowDestroyed(ANativeActivity *, ANativeWindow *) { Glue::instance().windowGoingAway(); }
-void onWindowResized(ANativeActivity *, ANativeWindow *) {
+// Whether the callback is from the activity the application runs in, not one that a newer activity took over from.
+bool current(ANativeActivity *activity) { return activity == Glue::instance().activity(); }
+
+void onWindowCreated(ANativeActivity *activity, ANativeWindow *window) {
+    if (current(activity))
+        Glue::instance().setWindow(window);
+}
+// Also for an old activity: the application may still be drawing into its window.
+void onWindowDestroyed(ANativeActivity *, ANativeWindow *window) { Glue::instance().windowGoingAway(window); }
+void onWindowResized(ANativeActivity *activity, ANativeWindow *) {
+    if (!current(activity))
+        return;
     Event e;
     e.kind = Event::WindowResized;
     Glue::instance().post(e);
 }
-void onContentRectChanged(ANativeActivity *, const ARect *rect) { Glue::instance().setContentRect(*rect); }
-void onInputQueueCreated(ANativeActivity *, AInputQueue *queue) {
-    AInputQueue_attachLooper(queue, ALooper_forThread(), ALOOPER_POLL_CALLBACK, inputCallback, queue);
+void onContentRectChanged(ANativeActivity *activity, const ARect *rect) {
+    if (current(activity))
+        Glue::instance().setContentRect(*rect);
 }
+void onInputQueueCreated(ANativeActivity *activity, AInputQueue *queue) {
+    if (current(activity))
+        AInputQueue_attachLooper(queue, ALooper_forThread(), ALOOPER_POLL_CALLBACK, inputCallback, queue);
+}
+// Detaching a queue that was never attached does nothing.
 void onInputQueueDestroyed(ANativeActivity *, AInputQueue *queue) { AInputQueue_detachLooper(queue); }
-void onConfigurationChanged(ANativeActivity *) { Glue::instance().configurationChanged(); }
-void onPause(ANativeActivity *) {
+void onConfigurationChanged(ANativeActivity *activity) {
+    if (current(activity))
+        Glue::instance().configurationChanged();
+}
+void onPause(ANativeActivity *activity) {
+    if (!current(activity))
+        return;
     Event e;
     e.kind = Event::Pause;
     Glue::instance().post(e);
 }
-void onResume(ANativeActivity *) {
+void onResume(ANativeActivity *activity) {
+    if (!current(activity))
+        return;
     Event e;
     e.kind = Event::Resume;
     Glue::instance().post(e);
@@ -618,23 +751,7 @@ void *onSaveInstanceState(ANativeActivity *, size_t *size) {
     return nullptr;
 }
 
-} // namespace
-} // namespace QtAndroid
-
-extern "C" __attribute__((visibility("default"))) void ANativeActivity_onCreate(ANativeActivity *activity, void *,
-                                                                                size_t) {
-    using namespace QtAndroid;
-    Glue &glue = Glue::instance();
-    // One application per process: main() cannot run a second time (QCoreApplication allows one instance). The
-    // manifest makes the activity singleTask, so a launcher icon, notification or intent brings the running one
-    // back; should Android still make a second activity while the application runs, it is closed, and its
-    // callbacks stay unset so that its end does not end the process.
-    if (glue.applicationRunning()) {
-        __android_log_print(ANDROID_LOG_WARN, "Nt", "A second activity while the application runs: closing it");
-        ANativeActivity_finish(activity);
-        return;
-    }
-    glue.attach(activity);
+void setCallbacks(ANativeActivity *activity) {
     activity->callbacks->onDestroy = onDestroy;
     activity->callbacks->onPause = onPause;
     activity->callbacks->onResume = onResume;
@@ -646,6 +763,34 @@ extern "C" __attribute__((visibility("default"))) void ANativeActivity_onCreate(
     activity->callbacks->onInputQueueCreated = onInputQueueCreated;
     activity->callbacks->onInputQueueDestroyed = onInputQueueDestroyed;
     activity->callbacks->onConfigurationChanged = onConfigurationChanged;
+}
+
+} // namespace
+} // namespace QtAndroid
+
+extern "C" __attribute__((visibility("default"))) void ANativeActivity_onCreate(ANativeActivity *activity, void *,
+                                                                                size_t) {
+    using namespace QtAndroid;
+    Glue &glue = Glue::instance();
+    // One application per process: main() cannot run a second time (QCoreApplication allows one instance). The
+    // manifest makes the activity singleTask, so a launcher icon, notification or intent brings the running one
+    // back. Should Android still make a new activity while the application runs (it can make the new one before it
+    // destroys the old, as when a task is cleared), or after the application went on without one (see onDestroy()),
+    // the new activity takes the application over: the old one is finished and its callbacks are ignored from then
+    // on, and the new window comes as after the application was in the background.
+    if (glue.applicationRunning()) {
+        __android_log_print(ANDROID_LOG_INFO, "Nt", "A new activity takes over the running application");
+        if (ANativeActivity *old = glue.activity())
+            ANativeActivity_finish(old);
+        glue.attach(activity);
+        setCallbacks(activity);
+        QtAndroidPrivate::setActivity(activity->env, activity->clazz);
+        glue.registerNtActivity();
+        glue.configurationChanged();
+        return;
+    }
+    glue.attach(activity);
+    setCallbacks(activity);
     // The application's files live in the private directory of the package.
     if (activity->internalDataPath) {
         ::setenv("HOME", activity->internalDataPath, 1);

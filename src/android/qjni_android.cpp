@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <deque>
 #include <fcntl.h>
 #include <map>
@@ -23,7 +24,11 @@ namespace {
 
 struct JniState {
     JavaVM *vm = nullptr;
-    jobject activity = nullptr;    // global reference
+    // The activity, or the application context while there is none; a global reference. context() hands it out
+    // without a lock, so the reference it replaces is deleted only at the next change (retired).
+    std::atomic<jobject> activity{nullptr};
+    std::atomic<bool> isActivity{false};
+    jobject retired = nullptr;
     jobject classLoader = nullptr; // global reference to the loader of the activity's class
     jmethodID loadClass = nullptr;
     int sdkVersion = 0;
@@ -147,6 +152,7 @@ void QtAndroidPrivate::initJni(JavaVM *vm, JNIEnv *env, jobject activity, int sd
     s.sdkVersion = sdkVersion;
     pthread_key_create(&s.attachedKey, detachThread);
     s.activity = env->NewGlobalRef(activity);
+    s.isActivity = true;
     jclass activityClass = env->GetObjectClass(activity);
     jclass classClass = env->FindClass("java/lang/Class");
     jmethodID getLoader = env->GetMethodID(classClass, "getClassLoader", "()Ljava/lang/ClassLoader;");
@@ -168,6 +174,29 @@ void QtAndroidPrivate::initJni(JavaVM *vm, JNIEnv *env, jobject activity, int sd
         ALooper_acquire(s.uiLooper);
         ALooper_addFd(s.uiLooper, s.uiPipe[0], ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, runUiQueue, nullptr);
     }
+}
+
+void QtAndroidPrivate::setActivity(JNIEnv *env, jobject activity) {
+    JniState &s = state();
+    jobject context = nullptr;
+    if (activity) {
+        context = env->NewGlobalRef(activity);
+    } else if (jobject current = s.activity.load()) {
+        jclass cls = env->GetObjectClass(current);
+        jmethodID get = env->GetMethodID(cls, "getApplicationContext", "()Landroid/content/Context;");
+        jobject application = get ? env->CallObjectMethod(current, get) : nullptr;
+        if (!clearException(env, true) && application) {
+            context = env->NewGlobalRef(application);
+            env->DeleteLocalRef(application);
+        }
+        env->DeleteLocalRef(cls);
+    }
+    if (!context)
+        return; // keep the context there is: a destroyed activity still works as a context
+    if (s.retired)
+        env->DeleteGlobalRef(s.retired);
+    s.retired = s.activity.exchange(context);
+    s.isActivity = activity != nullptr;
 }
 
 /*!
@@ -847,16 +876,20 @@ QJniObject QJniObject::getStaticObjectField(const char *className, const char *f
 /*!
     \fn jobject QNativeInterface::QAndroidApplication::context()
 
-    Returns the activity, a global reference that is valid for the life of the process.
+    Returns the activity, a global reference.
+
+    An application whose activity Android destroys while one of its foreground services runs goes on without a
+    window; until a new activity takes it over, context() is the application context. The reference returned stays
+    valid until the activity changes twice: take your own reference (QJniObject does) to keep it longer.
 */
-jobject QNativeInterface::QAndroidApplication::context() { return state().activity; }
+jobject QNativeInterface::QAndroidApplication::context() { return state().activity.load(); }
 
 /*!
     \fn bool QNativeInterface::QAndroidApplication::isActivityContext()
 
     Returns \c true if context() is an activity.
 */
-bool QNativeInterface::QAndroidApplication::isActivityContext() { return state().activity != nullptr; }
+bool QNativeInterface::QAndroidApplication::isActivityContext() { return state().isActivity; }
 
 /*!
     \fn int QNativeInterface::QAndroidApplication::sdkVersion()

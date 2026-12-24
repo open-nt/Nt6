@@ -1692,8 +1692,12 @@ static void testTextAndCoreTail() {
     CHECK(cursor.selectedText() == "more");
     cursor.insertHtml("done");
     CHECK(edit.toPlainText() == "Hello\nOopsdone");
+    // As in Qt, a line break from <br> stays inside its paragraph, so the end of the block is after it.
     cursor.movePosition(QTextCursor::Start);
     cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+    CHECK(cursor.selectedText() == "Hello" + QString(QChar(0x2028)) + "Oopsdone");
+    cursor.movePosition(QTextCursor::Start);
+    cursor.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, 5);
     cursor.removeSelectedText();
     CHECK(edit.toPlainText() == "\nOopsdone" && cursor.blockNumber() == 0);
     // A fragment of several paragraphs makes new paragraphs.

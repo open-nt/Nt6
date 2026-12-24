@@ -32,6 +32,7 @@
 #include "qquicktableview_p.h"
 #include "qquicktreeview_p.h"
 #include "qquicktext_p.h"
+#include "qquicktextedit_p.h"
 #include "qquicktransform_p.h"
 #include "qquickvaluetypes_p.h"
 #include "qquickwindowmodule_p.h"
@@ -42,6 +43,7 @@
 #include <QtGui/qvalidator.h>
 #include <QtQml/qqml.h>
 #include <QtQuick/qquickitem.h>
+#include <QtQuick/qquicktextdocument.h>
 #include <QtQuick/qquickwindow.h>
 
 #include <algorithm>
@@ -64,6 +66,9 @@ void registerQuickTypes() {
     qmlRegisterAnonymousType<QQuickPen>(quickUri, 2);
     qmlRegisterType<QQuickText>(quickUri, 2, 0, "Text");
     qmlRegisterType<QQuickTextInput>(quickUri, 2, 0, "TextInput");
+    qmlRegisterType<QQuickTextEdit>(quickUri, 2, 0, "TextEdit");
+    qmlRegisterUncreatableType<QQuickTextDocument>(quickUri, 2, 0, "TextDocument",
+                                                   QStringLiteral("TextEdit makes its text document"));
     qmlRegisterType<QQuickImage>(quickUri, 2, 0, "Image");
     qmlRegisterType<QQuickAnimatedImage>(quickUri, 2, 0, "AnimatedImage");
     qmlRegisterType<QQuickBorderImage>(quickUri, 2, 0, "BorderImage");

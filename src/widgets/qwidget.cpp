@@ -3,6 +3,8 @@
 
 #include "gui/qpa/qplatformintegration_p.h"
 #include "gui/qwindow_p.h"
+#include "gui/qaccessible_p.h"
+#include "qaccessiblewidgets_p.h"
 #include "qlayoutmemo_p.h"
 #include "qwidget_p.h"
 #include "qwidgetutil_p.h"
@@ -344,6 +346,8 @@ static void notifyFocusChange() {
     if (auto *app = QApplication::instance())
         emit app->focusChanged(old, now);
     QtPrivate::GuiAccess::focusObjectChanged();
+    if (now)
+        QtPrivate::notifyAccessibleFocus(now);
     // A platform with an on-screen keyboard shows it for the widgets that take text.
     if (QPlatformIntegration *integration = QtPrivate::GuiAccess::integration();
         integration && integration->hasInputPanel()) {
@@ -558,6 +562,7 @@ QWidget::QWidget(QWidget *parent, Qt::WindowFlags f) : QObject(parent), m_d(std:
 */
 QWidget::~QWidget() {
     m_d->destroying = true;
+    QtPrivate::notifyAccessible(this, QAccessible::ObjectDestroyed);
     // Deleting a child may delete other children, such as the popup of a combo box, so look at the list afresh each time.
     for (bool found = true; found;) {
         found = false;
@@ -711,9 +716,14 @@ QString QWidget::accessibleName() const { return m_d->accessibleName; }
 /*!
     \since 6.0
 
-    Sets the name of the widget for accessibility tools to \a name. Nt has no accessibility support and keeps it.
+    Sets the name of the widget for accessibility tools to \a name, and tells them that it changed.
 */
-void QWidget::setAccessibleName(const QString &name) { m_d->accessibleName = name; }
+void QWidget::setAccessibleName(const QString &name) {
+    if (m_d->accessibleName == name)
+        return;
+    m_d->accessibleName = name;
+    QtPrivate::notifyAccessible(this, QAccessible::NameChanged);
+}
 
 /*!
     \since 6.0
@@ -725,9 +735,14 @@ QString QWidget::accessibleDescription() const { return m_d->accessibleDescripti
 /*!
     \since 6.0
 
-    Sets the description of the widget for accessibility tools to \a description.
+    Sets the description of the widget for accessibility tools to \a description, and tells them that it changed.
 */
-void QWidget::setAccessibleDescription(const QString &description) { m_d->accessibleDescription = description; }
+void QWidget::setAccessibleDescription(const QString &description) {
+    if (m_d->accessibleDescription == description)
+        return;
+    m_d->accessibleDescription = description;
+    QtPrivate::notifyAccessible(this, QAccessible::DescriptionChanged);
+}
 
 namespace {
 QPointer<QWidget> g_mouseGrabber;
@@ -1840,6 +1855,8 @@ void QWidget::setWindowTitle(const QString &title) {
     QEvent change(QEvent::WindowTitleChange);
     QCoreApplication::sendEvent(this, &change);
     emit windowTitleChanged(title);
+    if (isWindow())
+        QtPrivate::notifyAccessible(this, QAccessible::NameChanged);
 }
 
 /*!
@@ -2149,6 +2166,12 @@ void QWidget::setEnabled(bool enabled) {
     for (QWidget *w : all) {
         QEvent change(QEvent::EnabledChange);
         QCoreApplication::sendEvent(w, &change);
+    }
+    if (QAccessible::isActive()) {
+        QAccessible::State changed;
+        changed.disabled = true;
+        QAccessibleStateChangeEvent event(this, changed);
+        QAccessible::updateAccessibility(&event);
     }
 }
 
@@ -2750,9 +2773,11 @@ bool QWidget::event(QEvent *e) {
         return true;
     case QEvent::Show:
         showEvent(static_cast<QShowEvent *>(e));
+        QtPrivate::notifyAccessible(this, QAccessible::ObjectShow);
         return true;
     case QEvent::Hide:
         hideEvent(static_cast<QHideEvent *>(e));
+        QtPrivate::notifyAccessible(this, QAccessible::ObjectHide);
         return true;
     case QEvent::DragEnter:
         dragEnterEvent(static_cast<QDragEnterEvent *>(e));

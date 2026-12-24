@@ -4,6 +4,7 @@
 #include "qqmlengine_p.h"
 #include "qquickanchors_p.h"
 #include "qquickitemlayer_p.h"
+#include "qquickpointerhandler_p.h"
 #include "qquickstate_p.h"
 #include "qquickwindow_p.h"
 
@@ -380,6 +381,8 @@ void QQuickItemPrivate::data_append(QQmlListProperty<QObject> *prop, QObject *ob
         child->setParentItem(item);
         return;
     }
+    if (auto *handler = qobject_cast<QQuickPointerHandler *>(object))
+        QtQuickPrivate::attachPointerHandler(handler, item);
     QQmlListProperty<QObject> resources = item->resources();
     resources_append(&resources, object);
 }

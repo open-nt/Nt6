@@ -1,4 +1,6 @@
 #include <QtCore/QtCore>
+#include "qaccessible.h"
+#include "qaccessibleobject.h"
 #include "qaction.h"
 #include "qactiongroup.h"
 #include "qbackingstore.h"

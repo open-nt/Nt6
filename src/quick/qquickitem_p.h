@@ -9,6 +9,7 @@ class QSGOpacityNode;
 class QSGClipNode;
 class QQuickStateGroup;
 class QQuickItemLayer;
+class QQuickPointerHandler;
 
 namespace QtQuickPrivate {
 // Held by the destructors of items, popups and windows: ends the QML objects in the tree of `root` before any of them
@@ -202,6 +203,8 @@ public:
     mutable QQuickAnchors *anchors = nullptr;
     QQuickStateGroup *states = nullptr;
     QQuickItemKeyFilter *keyHandler = nullptr;
+    // The pointer handlers declared in the item, in the order they were declared.
+    QList<QQuickPointerHandler *> pointerHandlers;
     // Item.transform, applied in order after the item's own scale and rotation, and before its position.
     QList<QQuickTransform *> transforms;
     // A transformation applied before everything else, which Flipable gives its back so that it reads the right way

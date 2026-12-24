@@ -12,11 +12,13 @@
 class QBackingStore;
 class QOffscreenSurface;
 class QPainter;
+class QQuickPointerHandler;
 class QRhi;
 class QRhiRenderPassDescriptor;
 class QRhiSwapChain;
 
 namespace QtQuickPrivate {
+struct PointerEvent;
 class RhiRenderer;
 }
 
@@ -51,14 +53,52 @@ public:
     void updateInputPanel();
 
     // Input.
-    QList<QQuickItem *> itemsAt(QQuickItem *item, const QPointF &scenePos, bool (*accepts)(QQuickItem *)) const;
+    // handlerMargins: an item whose handlers reach the point through their margin counts too.
+    QList<QQuickItem *> itemsAt(QQuickItem *item, const QPointF &scenePos, bool (*accepts)(QQuickItem *),
+                                bool handlerMargins = false) const;
     bool sendFilteredEvent(QQuickItem *target, QEvent *event);
     bool deliverMouse(QQuickItem *item, QMouseEvent *event, QEvent::Type type);
-    void deliverPress(QMouseEvent *event);
+    // handlers false: the press goes to the items alone, as for the touch point that the window makes a mouse.
+    void deliverPress(QMouseEvent *event, bool handlers = true);
     void deliverHover(const QPointF &scenePos, const QPointF &globalPos, Qt::KeyboardModifiers modifiers);
     void clearHover();
     void setMouseGrabber(QQuickItem *item);
     void deliverKey(QKeyEvent *event);
+    void updateCursor();
+
+    // Pointer handlers (qquickpointerhandler.cpp). The mouse is the point with id 0 of the non-touch events.
+    struct HandlerGrab {
+        bool touch = false;
+        int pointId = 0;
+        QPointF scenePressPosition;
+        QPointF scenePosition;
+        QPointer<QQuickPointerHandler> exclusive;
+        QList<QPointer<QQuickPointerHandler>> passive;
+    };
+    HandlerGrab *handlerGrab(bool touch, int pointId);
+    QQuickPointerHandler *exclusiveHandler(bool touch, int pointId);
+    bool hasHandlerGrabs(bool touch) const;
+    bool grabHandlerExclusive(QQuickPointerHandler *handler, bool touch, const QEventPoint &point);
+    void grabHandlerPassive(QQuickPointerHandler *handler, bool touch, const QEventPoint &point);
+    void ungrabHandler(QQuickPointerHandler *handler, bool touch, const QEventPoint &point, bool exclusive);
+    bool isGrabbing(const QQuickPointerHandler *handler, bool touch, int pointId, bool exclusiveOnly) const;
+    // Ends the grabs of the points of a sequence: all of them, or one touch point.
+    void clearHandlerGrabs(bool touch, int pointId = -1, bool cancel = false);
+    // An item takes the mouse, or the touch points: the handler holding them exclusively loses them.
+    void cancelExclusiveHandlers(bool touch);
+    // Offers an event to the handlers of an item; true if one of them took an exclusive grab or a wheel event.
+    bool deliverToItemHandlers(QQuickItem *item, QtQuickPrivate::PointerEvent *event);
+    // Gives an event to the handlers grabbing its points: the passive grabbers first, then the exclusive ones.
+    void deliverToHandlerGrabbers(QtQuickPrivate::PointerEvent *event,
+                                  QList<QQuickPointerHandler *> *delivered = nullptr);
+    // Touch: the grabbers, then the handlers under newly pressed points; true if any handler grabs a point.
+    bool deliverTouchToHandlers(QtQuickPrivate::PointerEvent *event);
+    QtQuickPrivate::PointerEvent mouseHandlerEvent(const QMouseEvent *event, QEventPoint::State state);
+    QtQuickPrivate::PointerEvent touchHandlerEvent(const QTouchEvent *event);
+    void deliverHoverHandlers(const QPointF &scenePos, Qt::KeyboardModifiers modifiers, bool inside = true);
+    void handlersRemoved(QQuickItem *item, bool dying);
+    // While handlers hold the touch points, the first point is also given to the items as the mouse.
+    void deliverTouchAsMouse(const QEventPoint &point, QEvent::Type type, Qt::KeyboardModifiers modifiers);
 
     QSGRendererInterface::GraphicsApi activeApi() const { return rhiFailed ? QSGRendererInterface::Software : api; }
 
@@ -68,6 +108,10 @@ public:
     QQuickItem *mouseGrabber = nullptr;
     QQuickItem *touchGrabber = nullptr;
     QList<QQuickItem *> hoverItems;
+    QPointer<QQuickItem> hoverCursorItem;
+    QList<HandlerGrab> handlerGrabs;
+    QList<QPointer<QQuickPointerHandler>> hoveredHandlers;
+    int touchMouseId = -1;
     QList<QQuickItem *> activeFocusChain;
     QList<QPointer<QQuickItem>> itemsToPolish;
     QPointF lastMousePos;

@@ -1,6 +1,7 @@
 // MIT License - see LICENSE
 // Registers the QtQuick and QtQuick.Window modules with every QML engine, and teaches the engine Nt Quick's
 // value types: colors, fonts and easing curves.
+#include "qquickaccessible_p.h"
 #include "qjsbuiltins_p.h"
 #include "qjsruntime_p.h"
 #include "qqmlengine_p.h"
@@ -22,6 +23,7 @@
 #include "qquicklistmodel_p.h"
 #include "qquickmousearea_p.h"
 #include "qquickpathview_p.h"
+#include "qquickpointerhandler_p.h"
 #include "qquickpositioners_p.h"
 #include "qquickrectangle_p.h"
 #include "qquickrepeater_p.h"
@@ -91,11 +93,14 @@ void registerQuickTypes() {
     qmlRegisterUncreatableType<QQuickWheelEvent>(quickUri, 2, 0, "WheelEvent",
                                                  QStringLiteral("MouseArea makes wheel events"));
     qmlRegisterUncreatableType<QQuickKeyEvent>(quickUri, 2, 0, "KeyEvent", QStringLiteral("Keys makes key events"));
+    qmlRegisterUncreatableType<QQuickAccessibleAttached>(
+        quickUri, 2, 0, "Accessible", QStringLiteral("Accessible is only available as an attached object"));
     qmlRegisterUncreatableType<QQuickKeysAttached>(quickUri, 2, 0, "Keys",
                                                    QStringLiteral("Keys is only available as an attached object"));
     qmlRegisterUncreatableType<QQuickKeyNavigationAttached>(
         quickUri, 2, 0, "KeyNavigation", QStringLiteral("KeyNavigation is only available as an attached object"));
     qmlRegisterType<QQuickFocusScope>(quickUri, 2, 0, "FocusScope");
+    QtQuickPrivate::registerPointerHandlerTypes(quickUri);
     qmlRegisterType<QQuickColumn>(quickUri, 2, 0, "Column");
     qmlRegisterType<QQuickRow>(quickUri, 2, 0, "Row");
     qmlRegisterType<QQuickGrid>(quickUri, 2, 0, "Grid");
@@ -455,6 +460,7 @@ struct Installer {
             }();
             (void)registered;
             installValueHooks(data->rt);
+            QtQuickPrivate::installPointerHandlerValueHooks(data->rt);
             installQtHelpers(data->rt);
             QtQuickPrivate::installVectorValueTypes(data->rt);
             data->setVisualParent = setVisualParent;

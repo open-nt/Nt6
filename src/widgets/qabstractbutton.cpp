@@ -8,6 +8,8 @@
 #include <QtGui/qevent.h>
 #include <QtWidgets/qbuttongroup.h>
 
+#include "gui/qaccessible_p.h"
+
 /*!
     \class QAbstractButton
     \brief The QAbstractButton class is the abstract base class of button widgets.
@@ -72,6 +74,7 @@ void QAbstractButton::setText(const QString &text) {
         updateShortcut(QKeySequence::mnemonic(text));
     updateGeometry();
     update();
+    QtPrivate::notifyAccessible(this, QAccessible::NameChanged);
 }
 
 /*!

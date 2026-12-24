@@ -6,6 +6,8 @@
 #include "gui/qshortcut_p.h"
 #include <QtWidgets/qapplication.h>
 
+#include "gui/qaccessible_p.h"
+#include "qaccessiblewidgets_p.h"
 #include "qwidget_p.h"
 
 #include <QtCore/qcoreapplication.h>
@@ -292,6 +294,7 @@ bool widgetShortcutMatcher(QObject *parent, Qt::ShortcutContext context, QWindow
 */
 QApplication::QApplication(int &argc, char **argv) : QGuiApplication(argc, argv) {
     g_app = this;
+    QtPrivate::registerWidgetAccessibility();
     QtPrivate::setShortcutContextMatcher(widgetShortcutMatcher);
     QtPrivate::setDesktopSettingsHandler(desktopSettingsChanged);
     QtPrivate::setApplicationPaletteHandlers(

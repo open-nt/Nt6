@@ -342,6 +342,69 @@ static void testDocumentsAndModules() {
     CHECK(app.rootObjects().size() == 1 && created == app.rootObjects().first());
 }
 
+// A collection while a component is being made must not free what the creator still holds: the scope of an
+// object's declaration, which its handlers look names up in until they are installed, and the handlers of
+// Connections objects. Here the collection follows a handler that a component in a file of its own installed
+// when it was completed, called when the value set where it is declared reaches it.
+static void testCollectionDuringCreation() {
+    QTemporaryDir dir;
+    CHECK(dir.isValid());
+    const auto write = [&](const QString &name, const char *text) {
+        QFile f(dir.filePath(name));
+        CHECK(f.open(QIODevice::WriteOnly));
+        f.write(text);
+    };
+    // Enough garbage for the engine to collect when the handler returns.
+    write("Button.qml", R"QML(
+        import QtQml
+        QtObject {
+            property int level: 0
+            property int made: 0
+            onLevelChanged: { var a = []; for (var i = 0; i < 30000; i++) a.push({ n: i }); made = a.length }
+        }
+    )QML");
+    write("main.qml", R"QML(
+        import QtQml
+        QtObject {
+            id: root
+            property int handled: 0
+            property int connected: 0
+            property QtObject sibling: QtObject { id: sibling; property int value: 41 }
+            property Button button: Button { level: 1; onObjectNameChanged: root.handled = sibling.value + 1 }
+            property QtObject source: QtObject { id: source }
+            property Connections connections: Connections {
+                target: source
+                function onObjectNameChanged() { root.connected = sibling.value + 2 }
+            }
+        }
+    )QML");
+    QQmlEngine engine;
+    QQmlComponent component(&engine, QUrl::fromLocalFile(dir.filePath("main.qml")));
+    CHECK(component.isReady());
+    std::unique_ptr<QObject> root(component.create());
+    if (!root)
+        std::printf("  %s\n", component.errorString().toUtf8().constData());
+    CHECK(root);
+    if (!root)
+        return;
+    QObject *button = prop(root.get(), "button").value<QObject *>();
+    QObject *source = prop(root.get(), "source").value<QObject *>();
+    CHECK(button && prop(button, "made").toInt() == 30000);
+    CHECK(source);
+    if (!button || !source)
+        return;
+    // Collect again, with new cells made in between where freed ones were.
+    for (int i = 0; i < 3; ++i) {
+        engine.evaluate(QStringLiteral("(function () { var a = []; for (var i = 0; i < 20000; i++) a.push({ n: i }); "
+                                       "return a.length })()"));
+        engine.collectGarbage();
+    }
+    button->setObjectName(QStringLiteral("pressed"));
+    CHECK(prop(root.get(), "handled").toInt() == 42);
+    source->setObjectName(QStringLiteral("changed"));
+    CHECK(prop(root.get(), "connected").toInt() == 43);
+}
+
 static void testComponentsTimersConnections() {
     qmlRegisterType<Gauge>("Test.Gauges", 1, 0, "Gauge");
     QQmlEngine engine;
@@ -803,6 +866,7 @@ int main(int argc, char *argv[]) {
     testCppTypes();
     testDocumentsAndModules();
     testComponentsTimersConnections();
+    testCollectionDuringCreation();
     testSingletonEnums();
     testReturnedObjectOwnership();
     testContextsAndErrors();

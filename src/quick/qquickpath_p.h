@@ -559,6 +559,10 @@ public:
 
     Q_INVOKABLE QPointF pointAtPercent(qreal t) const;
 
+    // For each element, how far along the path it ends, from 0 to 1 of the path's length; an element that does not
+    // draw, such as PathAttribute, is where the elements before it end. PathView places its attributes this way.
+    QList<qreal> elementPercents() const;
+
 signals:
     void changed() { emitSignal(&QQuickPath::changed); }
     void startXChanged() { emitSignal(&QQuickPath::startXChanged); }
@@ -574,6 +578,8 @@ protected:
 private:
     void elementChanged();
     void invalidate();
+    // Builds the path; if `lengths` is given, fills it with the length of the path after each element.
+    QPainterPath buildPath(QList<qreal> *lengths) const;
 
     QList<QQuickPathElement *> m_elements;
     qreal m_startX = std::numeric_limits<qreal>::quiet_NaN();

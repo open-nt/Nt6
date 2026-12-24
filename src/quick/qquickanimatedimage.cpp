@@ -1,0 +1,167 @@
+// MIT License - see LICENSE
+#include "qquickanimatedimage_p.h"
+
+#include <QtCore/qfile.h>
+#include <QtGui/qmovie.h>
+
+#include <algorithm>
+#include <cmath>
+
+/*
+    AnimatedImage reads its source as Image does, for the first frame, the status and the size, and then plays the
+    frames of the file with QMovie: GIF and WebP animations, each frame for the time the file gives it, divided by
+    speed, as many times as the file asks.
+*/
+
+namespace {
+
+// The bytes of the file that `url` names, as QQuickImage::load() finds it: a file, a resource or a data URL.
+QByteArray readSource(const QUrl &url) {
+    const QString scheme = url.scheme();
+    if (scheme == QLatin1String("data")) {
+        const QByteArray encoded = url.toEncoded();
+        const qsizetype comma = encoded.indexOf(',');
+        if (comma < 0)
+            return QByteArray();
+        const QByteArray header = encoded.mid(5, comma - 5);
+        const QByteArray payload = encoded.mid(comma + 1);
+        return header.endsWith(";base64") ? QByteArray::fromBase64(payload) : QByteArray::fromPercentEncoding(payload);
+    }
+    QString path;
+    if (scheme.isEmpty())
+        path = url.path();
+    else if (scheme == QLatin1String("file"))
+        path = url.toLocalFile();
+    else if (scheme == QLatin1String("qrc"))
+        path = QLatin1Char(':') + url.path();
+    if (path.isEmpty())
+        return QByteArray();
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return QByteArray();
+    return file.readAll();
+}
+
+} // namespace
+
+QQuickAnimatedImage::QQuickAnimatedImage(QQuickItem *parent) : QQuickImage(parent) {}
+
+QQuickAnimatedImage::~QQuickAnimatedImage() {
+    delete m_movie;
+    m_movie = nullptr;
+}
+
+void QQuickAnimatedImage::reload() {
+    QQuickImage::reload();
+    const int oldCount = m_frameCount;
+    const int oldFrame = currentFrame();
+    delete m_movie;
+    m_movie = nullptr;
+    m_buffer.close();
+    m_frameCount = 0;
+    if (status() == Ready) {
+        const QByteArray bytes = readSource(source());
+        if (!bytes.isEmpty()) {
+            m_buffer.setData(bytes);
+            m_buffer.open(QIODevice::ReadOnly);
+            m_movie = new QMovie(&m_buffer, QByteArray());
+            if (requestedSourceSize().isValid())
+                m_movie->setScaledSize(image().size());
+            m_movie->setSpeed(std::max(1, static_cast<int>(std::lround(m_speed * 100))));
+            m_frameCount = m_movie->frameCount();
+            if (m_frameCount <= 0) {
+                delete m_movie;
+                m_movie = nullptr;
+                m_frameCount = 1;
+            } else {
+                connect(m_movie, &QMovie::frameChanged, this, [this] { showMovieFrame(); });
+            }
+        } else {
+            m_frameCount = 1;
+        }
+    }
+    if (m_frameCount != oldCount)
+        emit frameCountChanged();
+    if (m_movie) {
+        updatePlayState();
+        if (m_pendingFrame >= 0) {
+            m_movie->jumpToFrame(std::min(m_pendingFrame, m_frameCount - 1));
+            m_pendingFrame = -1;
+        }
+    }
+    if (currentFrame() != oldFrame) {
+        emit frameChanged();
+        emit currentFrameChanged();
+    }
+}
+
+void QQuickAnimatedImage::showMovieFrame() {
+    if (!m_movie)
+        return;
+    setCurrentImage(m_movie->currentImage());
+    emit frameChanged();
+    emit currentFrameChanged();
+}
+
+void QQuickAnimatedImage::updatePlayState() {
+    if (!m_movie)
+        return;
+    if (!m_playing) {
+        m_movie->stop();
+        return;
+    }
+    if (m_movie->state() == QMovie::NotRunning) {
+        const int frame = currentFrame();
+        m_movie->start();
+        if (frame > 0)
+            m_movie->jumpToFrame(frame);
+    }
+    m_movie->setPaused(m_paused);
+}
+
+void QQuickAnimatedImage::setPlaying(bool playing) {
+    if (m_playing == playing)
+        return;
+    m_playing = playing;
+    updatePlayState();
+    emit playingChanged();
+}
+
+void QQuickAnimatedImage::setPaused(bool paused) {
+    if (m_paused == paused)
+        return;
+    m_paused = paused;
+    updatePlayState();
+    emit pausedChanged();
+}
+
+int QQuickAnimatedImage::currentFrame() const {
+    if (!m_movie)
+        return m_pendingFrame >= 0 ? m_pendingFrame : 0;
+    return std::max(0, m_movie->currentFrameNumber());
+}
+
+void QQuickAnimatedImage::setCurrentFrame(int frame) {
+    if (!m_movie) {
+        if (frame == m_pendingFrame)
+            return;
+        m_pendingFrame = frame;
+        emit frameChanged();
+        emit currentFrameChanged();
+        return;
+    }
+    if (frame == currentFrame() || frame < 0 || frame >= m_frameCount)
+        return;
+    m_movie->jumpToFrame(frame);
+}
+
+void QQuickAnimatedImage::setSpeed(qreal speed) {
+    if (qFuzzyCompare(m_speed, speed) || speed <= 0)
+        return;
+    m_speed = speed;
+    if (m_movie)
+        m_movie->setSpeed(std::max(1, static_cast<int>(std::lround(speed * 100))));
+    emit speedChanged();
+}
+
+#include "moc_qquickanimatedimage_p.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

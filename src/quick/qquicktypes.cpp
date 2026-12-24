@@ -6,8 +6,11 @@
 #include "qjsruntime_p.h"
 #include "qqmlengine_p.h"
 #include "qquickanchors_p.h"
+#include "qquickanimatedimage_p.h"
 #include "qquickanimation_p.h"
+#include "qquickborderimage_p.h"
 #include "qquickflickable_p.h"
+#include "qquickflipable_p.h"
 #include "qquickimage_p.h"
 #include "qquickitem_p.h"
 #include "qquickitemview_p.h"
@@ -18,12 +21,17 @@
 #include "qqmlworkerscript_p.h"
 #include "qquicklistmodel_p.h"
 #include "qquickmousearea_p.h"
+#include "qquickpathview_p.h"
 #include "qquickpositioners_p.h"
 #include "qquickrectangle_p.h"
 #include "qquickrepeater_p.h"
+#include "qquickshortcut_p.h"
 #include "qquicksprite_p.h"
 #include "qquickstate_p.h"
+#include "qquicktableview_p.h"
+#include "qquicktreeview_p.h"
 #include "qquicktext_p.h"
+#include "qquicktransform_p.h"
 #include "qquickvaluetypes_p.h"
 #include "qquickwindowmodule_p.h"
 
@@ -56,6 +64,18 @@ void registerQuickTypes() {
     qmlRegisterType<QQuickText>(quickUri, 2, 0, "Text");
     qmlRegisterType<QQuickTextInput>(quickUri, 2, 0, "TextInput");
     qmlRegisterType<QQuickImage>(quickUri, 2, 0, "Image");
+    qmlRegisterType<QQuickAnimatedImage>(quickUri, 2, 0, "AnimatedImage");
+    qmlRegisterType<QQuickBorderImage>(quickUri, 2, 0, "BorderImage");
+    qmlRegisterAnonymousType<QQuickScaleGrid>(quickUri, 2);
+    qmlRegisterUncreatableType<QQuickTransform>(
+        quickUri, 2, 0, "Transform", QStringLiteral("Transform is the base of Rotation, Scale and Translate"));
+    qmlRegisterType<QQuickRotation>(quickUri, 2, 0, "Rotation");
+    qmlRegisterType<QQuickScale>(quickUri, 2, 0, "Scale");
+    qmlRegisterType<QQuickTranslate>(quickUri, 2, 0, "Translate");
+    qmlRegisterType<QQuickFlipable>(quickUri, 2, 0, "Flipable");
+    qmlRegisterType<QQuickShortcut>(quickUri, 2, 0, "Shortcut");
+    qmlRegisterUncreatableType<QQuickStandardKey>(quickUri, 2, 0, "StandardKey",
+                                                  QStringLiteral("StandardKey holds the standard key sequences"));
     qmlRegisterType<QQuickSprite>(quickUri, 2, 0, "Sprite");
     qmlRegisterType<QQuickAnimatedSprite>(quickUri, 2, 0, "AnimatedSprite");
     qmlRegisterType<QQuickSpriteSequence>(quickUri, 2, 0, "SpriteSequence");
@@ -87,6 +107,10 @@ void registerQuickTypes() {
     qmlRegisterAnonymousType<QQuickItemViewAttached>(quickUri, 2);
     qmlRegisterType<QQuickListView>(quickUri, 2, 0, "ListView");
     qmlRegisterType<QQuickGridView>(quickUri, 2, 0, "GridView");
+    qmlRegisterType<QQuickPathView>(quickUri, 2, 0, "PathView");
+    qmlRegisterType<QQuickTableView>(quickUri, 2, 12, "TableView");
+    qmlRegisterAnonymousType<QQuickTableViewAttached>(quickUri, 2);
+    qmlRegisterType<QQuickTreeView>(quickUri, 6, 3, "TreeView");
     // ListModel and ListElement belong to QtQml.Models, which QtQuick brings along.
     for (const char *uri : {quickUri, "QtQml.Models"}) {
         qmlRegisterType<QQuickListModel>(uri, 2, 0, "ListModel");

@@ -1,18 +1,23 @@
 // MIT License - see LICENSE
 #include <QtGui/qevent.h>
 
+#include <QtCore/qfile.h>
+
+#include <algorithm>
+
 /*!
     \class QInputEvent
     \brief The QInputEvent class is the base class for events that describe user input.
 
-    It carries the keyboard modifiers that were down when the input happened and, when its sender gives one, the
-    time at which it happened.
+    It carries the device that produced the input, the keyboard modifiers that were down when the input happened
+    and, when its sender gives one, the time at which it happened.
 
     \differences
-    There is no source device.
+    An event constructed without a device reports QInputDevice::primaryKeyboard() for keyboard events and
+    QPointingDevice::primaryPointingDevice() for the others.
     \enddifferences
 
-    \sa QMouseEvent, QKeyEvent, QWheelEvent
+    \sa QMouseEvent, QKeyEvent, QWheelEvent, QInputDevice
 */
 
 /*!
@@ -20,6 +25,37 @@
 
     Constructs an input event of the given \a type with the keyboard \a modifiers.
 */
+
+/*!
+    \fn QInputEvent::QInputEvent(Type type, const QInputDevice *device, Qt::KeyboardModifiers modifiers)
+    \since 6.0
+
+    Constructs an input event of the given \a type from \a device with the keyboard \a modifiers.
+*/
+
+/*!
+    \since 6.0
+
+    Returns the device that produced the event. An event constructed without one reports
+    QInputDevice::primaryKeyboard() for keys, shortcuts and input methods, and
+    QPointingDevice::primaryPointingDevice() otherwise.
+
+    \sa deviceType()
+*/
+const QInputDevice *QInputEvent::device() const {
+    if (m_device)
+        return m_device;
+    switch (type()) {
+    case KeyPress:
+    case KeyRelease:
+    case ShortcutOverride:
+    case Shortcut:
+    case InputMethod:
+        return QInputDevice::primaryKeyboard();
+    default:
+        return QPointingDevice::primaryPointingDevice();
+    }
+}
 
 /*!
     \fn Qt::KeyboardModifiers QInputEvent::modifiers() const
@@ -61,6 +97,337 @@
 QInputEvent::~QInputEvent() = default;
 
 /*!
+    \class QEventPoint
+    \since 6.0
+    \brief The QEventPoint class is one point of a pointer event: a finger, the tip of a pen, or the mouse.
+
+    A QTouchEvent has a point for each finger on the screen; a QMouseEvent, QHoverEvent, QWheelEvent or QTabletEvent
+    has one point. The point gives its position in the receiver, in the scene or window, and on the screen, where it
+    went down and where it was in the previous event.
+
+    \differences
+    The grab positions are the press positions. Nt's platforms report positions, states and pressure; the velocity,
+    area, rotation and normalized position are those that the sender of the event set. The setters marked internal
+    are Nt's, for senders of events.
+    \enddifferences
+
+    \sa QPointerEvent
+*/
+
+/*!
+    \enum QEventPoint::State
+
+    What a point did. The States type is a typedef for \c{QFlags<State>}.
+
+    \value Unknown Nothing is known.
+    \value Stationary It stayed where it was.
+    \value Pressed It went down.
+    \value Updated It moved.
+    \value Released It came up.
+*/
+
+/*!
+    Constructs a point with the identifier \a pointId reported by \a device, in the Unknown state at the origin.
+*/
+QEventPoint::QEventPoint(int pointId, const QPointingDevice *device) : m_id(pointId), m_device(device) {}
+
+/*!
+    Constructs a point with the identifier \a pointId in \a state at \a scenePosition (also its position and press
+    position) and \a globalPosition.
+*/
+QEventPoint::QEventPoint(int pointId, State state, const QPointF &scenePosition, const QPointF &globalPosition)
+    : m_id(pointId), m_state(state), m_position(scenePosition), m_pressPosition(scenePosition),
+      m_lastPosition(scenePosition), m_scenePosition(scenePosition), m_scenePressPosition(scenePosition),
+      m_sceneLastPosition(scenePosition), m_globalPosition(globalPosition), m_globalPressPosition(globalPosition),
+      m_globalLastPosition(globalPosition) {}
+
+void QEventPoint::setTimestamp(ulong timestamp) {
+    m_lastTimestamp = m_timestamp;
+    m_timestamp = timestamp;
+    if (m_state == Pressed || m_pressTimestamp == 0)
+        m_pressTimestamp = timestamp;
+}
+
+/*!
+    Returns \c true if this point and \a other have the same identifier, state, positions, pressure and device.
+*/
+bool QEventPoint::operator==(const QEventPoint &other) const noexcept {
+    return m_id == other.m_id && m_state == other.m_state && m_device == other.m_device &&
+           m_position == other.m_position && m_scenePosition == other.m_scenePosition &&
+           m_globalPosition == other.m_globalPosition && m_pressure == other.m_pressure &&
+           m_uniqueId == other.m_uniqueId;
+}
+
+/*!
+    \class QPointerEvent
+    \since 6.0
+    \brief The QPointerEvent class is the base class of the events that have points: mouse, touch, tablet, hover and
+    wheel events.
+
+    A pointer event has a list of points() from one pointingDevice(). isBeginEvent(), isUpdateEvent() and
+    isEndEvent() tell where the event is in a sequence, for any kind of pointer, so one handler can serve the mouse
+    and a finger:
+
+    \code
+    bool Knob::event(QEvent *e) {
+        if (auto *pointer = dynamic_cast<QPointerEvent *>(e)) {
+            if (pointer->isBeginEvent())
+                startTurning(pointer->points().first().position());
+        }
+        return QWidget::event(e);
+    }
+    \endcode
+
+    \differences
+    QEvent::setAccepted() is not virtual in Nt, so accepting through a QEvent pointer does not accept the points;
+    setAccepted() through the QPointerEvent does. Grabbers belong to the event, not to the device, so they do not
+    carry over to the next event of the sequence.
+    \enddifferences
+
+    \sa QSinglePointEvent, QTouchEvent, QEventPoint
+*/
+
+/*!
+    Constructs a pointer event of \a type from \a device with the keyboard \a modifiers and \a points. A null
+    \a device stands for QPointingDevice::primaryPointingDevice().
+*/
+QPointerEvent::QPointerEvent(Type type, const QPointingDevice *device, Qt::KeyboardModifiers modifiers,
+                             const QList<QEventPoint> &points)
+    : QInputEvent(type, device, modifiers), m_points(points) {
+    for (QEventPoint &point : m_points)
+        if (!point.device())
+            point.setDevice(device);
+}
+
+/*!
+    Destroys the event.
+*/
+QPointerEvent::~QPointerEvent() = default;
+
+/*!
+    Returns the device that produced the event.
+*/
+const QPointingDevice *QPointerEvent::pointingDevice() const { return static_cast<const QPointingDevice *>(device()); }
+
+/*!
+    \reimp
+
+    Also sets the time of each point to \a timestamp.
+*/
+void QPointerEvent::setTimestamp(quint64 timestamp) {
+    QInputEvent::setTimestamp(timestamp);
+    for (QEventPoint &point : m_points)
+        point.setTimestamp(static_cast<ulong>(timestamp));
+}
+
+/*!
+    Returns the point with the identifier \a id, or \c nullptr if the event has none.
+*/
+QEventPoint *QPointerEvent::pointById(int id) {
+    const auto it = std::find_if(m_points.begin(), m_points.end(), [id](const QEventPoint &p) { return p.id() == id; });
+    return it == m_points.end() ? nullptr : &*it;
+}
+
+/*!
+    Returns \c true if every point has an exclusive grabber.
+
+    \sa setExclusiveGrabber()
+*/
+bool QPointerEvent::allPointsGrabbed() const {
+    return std::all_of(m_points.cbegin(), m_points.cend(),
+                       [this](const QEventPoint &p) { return exclusiveGrabber(p) != nullptr; });
+}
+
+/*!
+    Returns \c true if every point is accepted.
+
+    \sa setAccepted(), QEventPoint::setAccepted()
+*/
+bool QPointerEvent::allPointsAccepted() const {
+    return std::all_of(m_points.cbegin(), m_points.cend(), [](const QEventPoint &p) { return p.isAccepted(); });
+}
+
+/*!
+    Accepts the event and all its points if \a accept is \c true; otherwise ignores them.
+*/
+void QPointerEvent::setAccepted(bool accept) {
+    QInputEvent::setAccepted(accept);
+    for (QEventPoint &point : m_points)
+        point.setAccepted(accept);
+}
+
+QPointerEvent::Grab *QPointerEvent::grabFor(int id, bool create) {
+    for (Grab &grab : m_grabs)
+        if (grab.id == id)
+            return &grab;
+    if (!create)
+        return nullptr;
+    m_grabs.append(Grab{id, nullptr, {}});
+    return &m_grabs.last();
+}
+
+const QPointerEvent::Grab *QPointerEvent::grabFor(int id) const {
+    for (const Grab &grab : m_grabs)
+        if (grab.id == id)
+            return &grab;
+    return nullptr;
+}
+
+/*!
+    Returns the object that took \a point for itself, or \c nullptr.
+
+    \sa setExclusiveGrabber()
+*/
+QObject *QPointerEvent::exclusiveGrabber(const QEventPoint &point) const {
+    const Grab *grab = grabFor(point.id());
+    return grab ? grab->exclusive.data() : nullptr;
+}
+
+/*!
+    Makes \a exclusiveGrabber take \a point for itself, or lets go of it if \a exclusiveGrabber is \c nullptr.
+    The device emits QPointingDevice::grabChanged().
+*/
+void QPointerEvent::setExclusiveGrabber(const QEventPoint &point, QObject *exclusiveGrabber) {
+    Grab *grab = grabFor(point.id(), true);
+    QObject *old = grab->exclusive.data();
+    if (old == exclusiveGrabber)
+        return;
+    grab->exclusive = exclusiveGrabber;
+    auto *device = const_cast<QPointingDevice *>(pointingDevice());
+    if (old)
+        emit device->grabChanged(old, QPointingDevice::UngrabExclusive, this, point);
+    if (exclusiveGrabber)
+        emit device->grabChanged(exclusiveGrabber, QPointingDevice::GrabExclusive, this, point);
+}
+
+/*!
+    Returns the objects that watch \a point.
+
+    \sa addPassiveGrabber()
+*/
+QList<QPointer<QObject>> QPointerEvent::passiveGrabbers(const QEventPoint &point) const {
+    const Grab *grab = grabFor(point.id());
+    return grab ? grab->passive : QList<QPointer<QObject>>();
+}
+
+/*!
+    Removes all the objects that watch \a point.
+*/
+void QPointerEvent::clearPassiveGrabbers(const QEventPoint &point) {
+    if (Grab *grab = grabFor(point.id(), false))
+        grab->passive.clear();
+}
+
+/*!
+    Makes \a grabber watch \a point. Returns \c false if it already did.
+*/
+bool QPointerEvent::addPassiveGrabber(const QEventPoint &point, QObject *grabber) {
+    Grab *grab = grabFor(point.id(), true);
+    for (const QPointer<QObject> &existing : std::as_const(grab->passive))
+        if (existing.data() == grabber)
+            return false;
+    grab->passive.append(QPointer<QObject>(grabber));
+    emit const_cast<QPointingDevice *>(pointingDevice())
+        ->grabChanged(grabber, QPointingDevice::GrabPassive, this, point);
+    return true;
+}
+
+/*!
+    Stops \a grabber from watching \a point. Returns \c false if it did not.
+*/
+bool QPointerEvent::removePassiveGrabber(const QEventPoint &point, QObject *grabber) {
+    Grab *grab = grabFor(point.id(), false);
+    if (!grab)
+        return false;
+    const qsizetype before = grab->passive.size();
+    grab->passive.removeIf([grabber](const QPointer<QObject> &p) { return p.data() == grabber; });
+    if (grab->passive.size() == before)
+        return false;
+    emit const_cast<QPointingDevice *>(pointingDevice())
+        ->grabChanged(grabber, QPointingDevice::UngrabPassive, this, point);
+    return true;
+}
+
+/*!
+    \class QSinglePointEvent
+    \since 6.0
+    \brief The QSinglePointEvent class is the base class of the pointer events that have one point: mouse, hover,
+    wheel, tablet, enter and native gesture events.
+
+    \differences
+    None beyond those of QPointerEvent.
+    \enddifferences
+
+    \sa QMouseEvent, QPointerEvent
+*/
+
+/*!
+    Constructs an event of \a type from \a device with the one \a point, the \a button that caused it, the
+    \a buttons that are down, the keyboard \a modifiers and the \a source of the event.
+*/
+QSinglePointEvent::QSinglePointEvent(Type type, const QPointingDevice *device, const QEventPoint &point,
+                                     Qt::MouseButton button, Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers,
+                                     Qt::MouseEventSource source)
+    : QPointerEvent(type, device, modifiers, {point}), m_button(button), m_buttons(buttons), m_source(source) {}
+
+/*!
+    Constructs an event of \a type from \a device with one point at \a localPos in the receiver, \a scenePos in the
+    window and \a globalPos on the screen, the \a button that caused it, the \a buttons that are down, the keyboard
+    \a modifiers and the \a source of the event. The state of the point follows from the buttons: pressed when
+    \a button went down, released when it came up, moved otherwise.
+*/
+QSinglePointEvent::QSinglePointEvent(Type type, const QPointingDevice *device, const QPointF &localPos,
+                                     const QPointF &scenePos, const QPointF &globalPos, Qt::MouseButton button,
+                                     Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers,
+                                     Qt::MouseEventSource source)
+    : QPointerEvent(type, device, modifiers), m_button(button), m_buttons(buttons), m_source(source) {
+    QEventPoint::State state = QEventPoint::Updated;
+    if (button != Qt::NoButton)
+        state = buttons.testFlag(button) ? QEventPoint::Pressed : QEventPoint::Released;
+    else if (type == MouseButtonPress || type == TabletPress)
+        state = QEventPoint::Pressed;
+    else if (type == MouseButtonRelease || type == TabletRelease)
+        state = QEventPoint::Released;
+    QEventPoint point(0, state, scenePos, globalPos);
+    point.setPosition(localPos);
+    point.setPressPosition(localPos);
+    point.setDevice(device ? device : QPointingDevice::primaryPointingDevice());
+    mutablePoints().append(point);
+}
+
+/*!
+    Destroys the event.
+*/
+QSinglePointEvent::~QSinglePointEvent() = default;
+
+/*!
+    Returns \c true if the event presses a button: button() is down in buttons().
+*/
+bool QSinglePointEvent::isBeginEvent() const { return m_button != Qt::NoButton && m_buttons.testFlag(m_button); }
+
+/*!
+    Returns \c true if the event moves the point while a button is down.
+*/
+bool QSinglePointEvent::isUpdateEvent() const { return m_button == Qt::NoButton && m_buttons != Qt::NoButton; }
+
+/*!
+    Returns \c true if the event releases a button: button() is no longer down in buttons().
+*/
+bool QSinglePointEvent::isEndEvent() const { return m_button != Qt::NoButton && !m_buttons.testFlag(m_button); }
+
+/*!
+    Returns the object that took the point for itself, or \c nullptr.
+*/
+QObject *QSinglePointEvent::exclusivePointGrabber() const { return exclusiveGrabber(points().first()); }
+
+/*!
+    Makes \a exclusiveGrabber take the point for itself.
+*/
+void QSinglePointEvent::setExclusivePointGrabber(QObject *exclusiveGrabber) {
+    setExclusiveGrabber(points().first(), exclusiveGrabber);
+}
+
+/*!
     \class QMouseEvent
     \brief The QMouseEvent class contains parameters that describe a mouse event.
 
@@ -70,23 +437,53 @@ QInputEvent::~QInputEvent() = default;
     QWindow::mousePressEvent() and the related functions.
 
     \differences
-    Positions are in the coordinates of the window and its screen only; there is no
-    scene position, source device or synthesized flag.
+    Nt's platforms report every mouse event from QPointingDevice::primaryPointingDevice(), with the scene position
+    equal to the position in the window that received it.
     \enddifferences
 
-    \sa QWindow, QWheelEvent
+    \sa QWindow, QWheelEvent, QSinglePointEvent
 */
 
 /*!
-    Constructs a mouse event of the given \a type. \a localPos is the position in the
-    receiving window and \a globalPos the position on the screen. \a button is the
-    button that caused the event, \a buttons the buttons that are down, and
-    \a modifiers the modifier keys.
+    \since 6.0
+    Constructs a mouse event of the given \a type at \a localPos, which is also its scene and global position.
+    \a button is the button that caused the event, \a buttons the buttons that are down, \a modifiers the modifier
+    keys and \a device the mouse.
 */
+QMouseEvent::QMouseEvent(Type type, const QPointF &localPos, Qt::MouseButton button, Qt::MouseButtons buttons,
+                         Qt::KeyboardModifiers modifiers, const QPointingDevice *device)
+    : QSinglePointEvent(type, device, localPos, localPos, localPos, button, buttons, modifiers) {}
 
+/*!
+    Constructs a mouse event of the given \a type. \a localPos is the position in the
+    receiving window, also its scene position, and \a globalPos the position on the screen. \a button is the
+    button that caused the event, \a buttons the buttons that are down, \a modifiers the modifier keys and
+    \a device the mouse.
+*/
 QMouseEvent::QMouseEvent(Type type, const QPointF &localPos, const QPointF &globalPos, Qt::MouseButton button,
-                         Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers)
-    : QInputEvent(type, modifiers), m_local(localPos), m_global(globalPos), m_button(button), m_buttons(buttons) {}
+                         Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers, const QPointingDevice *device)
+    : QSinglePointEvent(type, device, localPos, localPos, globalPos, button, buttons, modifiers) {}
+
+/*!
+    \since 6.0
+    Constructs a mouse event of the given \a type at \a localPos in the receiver, \a scenePos in the window and
+    \a globalPos on the screen. \a button is the button that caused the event, \a buttons the buttons that are
+    down, \a modifiers the modifier keys and \a device the mouse.
+*/
+QMouseEvent::QMouseEvent(Type type, const QPointF &localPos, const QPointF &scenePos, const QPointF &globalPos,
+                         Qt::MouseButton button, Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers,
+                         const QPointingDevice *device)
+    : QSinglePointEvent(type, device, localPos, scenePos, globalPos, button, buttons, modifiers) {}
+
+/*!
+    \since 6.0
+    Constructs a mouse event like the constructor above, synthesized from \a source.
+    \a type, \a localPos, \a scenePos, \a globalPos, \a button, \a buttons, \a modifiers and \a device are as there.
+*/
+QMouseEvent::QMouseEvent(Type type, const QPointF &localPos, const QPointF &scenePos, const QPointF &globalPos,
+                         Qt::MouseButton button, Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers,
+                         Qt::MouseEventSource source, const QPointingDevice *device)
+    : QSinglePointEvent(type, device, localPos, scenePos, globalPos, button, buttons, modifiers, source) {}
 
 QMouseEvent::~QMouseEvent() = default;
 
@@ -101,81 +498,31 @@ QMouseEvent::~QMouseEvent() = default;
     QEvent::HoverEnter, QEvent::HoverLeave or QEvent::HoverMove.
 
     \differences
-    Nt has no QPointingDevice, so the event does not report the device that produced it.
+    The position given to the constructors is both the position in the receiver and the scene position.
     \enddifferences
 */
 
 /*!
     Constructs a hover event of the given \a type. \a pos and \a globalPos are the
     current positions in the receiver and on the screen, \a oldPos the previous
-    position in the receiver, and \a modifiers the modifier keys.
+    position in the receiver, \a modifiers the modifier keys and \a device the mouse.
 */
-
 QHoverEvent::QHoverEvent(Type type, const QPointF &pos, const QPointF &globalPos, const QPointF &oldPos,
-                         Qt::KeyboardModifiers modifiers)
-    : QInputEvent(type, modifiers), m_pos(pos), m_global(globalPos), m_oldPos(oldPos) {}
+                         Qt::KeyboardModifiers modifiers, const QPointingDevice *device)
+    : QSinglePointEvent(type, device, pos, pos, globalPos, Qt::NoButton, Qt::NoButton, modifiers), m_oldPos(oldPos) {}
 
 /*!
     Constructs a hover event of the given \a type at \a pos with the previous position
-    \a oldPos and the modifier keys \a modifiers. The global position is \a pos.
+    \a oldPos, the modifier keys \a modifiers and the mouse \a device. The global position is \a pos.
 */
-
-QHoverEvent::QHoverEvent(Type type, const QPointF &pos, const QPointF &oldPos, Qt::KeyboardModifiers modifiers)
-    : QHoverEvent(type, pos, pos, oldPos, modifiers) {}
+QHoverEvent::QHoverEvent(Type type, const QPointF &pos, const QPointF &oldPos, Qt::KeyboardModifiers modifiers,
+                         const QPointingDevice *device)
+    : QHoverEvent(type, pos, pos, oldPos, modifiers, device) {}
 
 /*!
     Destroys the event.
 */
-
 QHoverEvent::~QHoverEvent() = default;
-
-/*!
-    \fn Qt::MouseButton QMouseEvent::button() const
-
-    Returns the button that caused the event, or Qt::NoButton for a move.
-*/
-
-/*!
-    \fn Qt::MouseButtons QMouseEvent::buttons() const
-
-    Returns the buttons that were down when the event happened.
-*/
-
-/*!
-    \fn QPointF QMouseEvent::position() const
-
-    Returns the position of the mouse in the receiving window.
-*/
-
-/*!
-    \fn QPointF QMouseEvent::globalPosition() const
-
-    Returns the position of the mouse on the screen.
-*/
-
-/*!
-    \fn QPoint QMouseEvent::pos() const
-
-    Returns position() as an integer point.
-*/
-
-/*!
-    \fn QPoint QMouseEvent::globalPos() const
-
-    Returns globalPosition() as an integer point.
-*/
-
-/*!
-    \fn int QMouseEvent::x() const
-
-    Returns the x coordinate of pos().
-*/
-
-/*!
-    \fn int QMouseEvent::y() const
-
-    Returns the y coordinate of pos().
-*/
 
 /*!
     \class QWheelEvent
@@ -184,8 +531,8 @@ QHoverEvent::~QHoverEvent() = default;
     The angle delta is in eighths of a degree; a notch of a typical wheel is 120.
 
     \differences
-    There is no pointing device (QPointingDevice) for the event. The platforms deliver wheel events with no
-    phase, not inverted, from a wheel; the phase, inverted flag and source are those given to the constructor.
+    The platforms deliver wheel events with no phase, not inverted, from a wheel of
+    QPointingDevice::primaryPointingDevice(); the phase, inverted flag and source are those given to the constructor.
     \enddifferences
 
     \sa QMouseEvent
@@ -196,23 +543,25 @@ QHoverEvent::~QHoverEvent() = default;
     screen, with the scroll amounts \a pixelDelta and \a angleDelta, the pressed
     \a buttons and the \a modifiers.
 */
-
 QWheelEvent::QWheelEvent(const QPointF &pos, const QPointF &globalPos, const QPoint &pixelDelta,
                          const QPoint &angleDelta, Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers)
-    : QInputEvent(Wheel, modifiers), m_local(pos), m_global(globalPos), m_pixelDelta(pixelDelta),
-      m_angleDelta(angleDelta), m_buttons(buttons) {}
+    : QWheelEvent(pos, globalPos, pixelDelta, angleDelta, buttons, modifiers, Qt::NoScrollPhase, false) {}
 
 /*!
     \since 6.0
     Constructs a wheel event for a mouse at \a pos in the window and \a globalPos on the screen, with the scroll
     amounts \a pixelDelta and \a angleDelta, the pressed \a buttons and the \a modifiers, in the scrolling
-    \a phase, \a inverted if the deltas are reversed from the device's direction, coming from \a source.
+    \a phase, \a inverted if the deltas are reversed from the device's direction, coming from \a source on
+    \a device.
 */
 QWheelEvent::QWheelEvent(const QPointF &pos, const QPointF &globalPos, const QPoint &pixelDelta,
                          const QPoint &angleDelta, Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers,
-                         Qt::ScrollPhase phase, bool inverted, Qt::MouseEventSource source)
-    : QInputEvent(Wheel, modifiers), m_local(pos), m_global(globalPos), m_pixelDelta(pixelDelta),
-      m_angleDelta(angleDelta), m_buttons(buttons), m_phase(phase), m_inverted(inverted), m_source(source) {}
+                         Qt::ScrollPhase phase, bool inverted, Qt::MouseEventSource source,
+                         const QPointingDevice *device)
+    : QSinglePointEvent(Wheel, device, pos, pos, globalPos, Qt::NoButton, buttons, modifiers, source),
+      m_pixelDelta(pixelDelta), m_angleDelta(angleDelta), m_phase(phase), m_inverted(inverted) {
+    point(0).setState(QEventPoint::Updated);
+}
 
 QWheelEvent::~QWheelEvent() = default;
 
@@ -229,22 +578,71 @@ QWheelEvent::~QWheelEvent() = default;
 */
 
 /*!
-    \fn Qt::MouseButtons QWheelEvent::buttons() const
+    \class QTabletEvent
+    \since 6.0
+    \brief The QTabletEvent class contains parameters that describe a tablet event: a stylus on a tablet or screen.
 
-    Returns the buttons that were down.
+    Tablet events carry what a mouse event does and the pressure, tilt and rotation of the stylus. A widget that does
+    not accept them gets the same input as mouse events.
+
+    \differences
+    Nt's platforms do not report tablets yet, so tablet events come only from the application itself.
+    \enddifferences
+
+    \sa QPointingDevice, QMouseEvent
 */
 
 /*!
-    \fn QPointF QWheelEvent::position() const
+    Constructs a tablet event of \a type from \a device at \a pos in the receiver and \a globalPos on the screen,
+    with the \a pressure, the tilts \a xTilt and \a yTilt, the \a tangentialPressure of an airbrush, the
+    \a rotation of the stylus, its height \a z, the modifiers \a keyState, the \a button that caused the event and
+    the \a buttons that are down.
+*/
+QTabletEvent::QTabletEvent(Type type, const QPointingDevice *device, const QPointF &pos, const QPointF &globalPos,
+                           qreal pressure, float xTilt, float yTilt, float tangentialPressure, qreal rotation, float z,
+                           Qt::KeyboardModifiers keyState, Qt::MouseButton button, Qt::MouseButtons buttons)
+    : QSinglePointEvent(type, device, pos, pos, globalPos, button, buttons, keyState),
+      m_tangentialPressure(tangentialPressure), m_xTilt(xTilt), m_yTilt(yTilt), m_z(z) {
+    point(0).setPressure(pressure);
+    point(0).setRotation(rotation);
+}
 
-    Returns the position of the mouse in the receiving window.
+/*!
+    Destroys the event.
+*/
+QTabletEvent::~QTabletEvent() = default;
+
+/*!
+    \class QNativeGestureEvent
+    \since 5.2
+    \brief The QNativeGestureEvent class contains parameters that describe a gesture that the platform recognized,
+    such as a pinch or a rotation on a touch pad.
+
+    \differences
+    Nt's platforms do not recognize gestures yet, so these events come only from the application itself.
+    \enddifferences
+
+    \sa QPointingDevice
 */
 
 /*!
-    \fn QPointF QWheelEvent::globalPosition() const
-
-    Returns the position of the mouse on the screen.
+    Constructs a native gesture event of the kind \a type from \a device, made with \a fingerCount fingers, at
+    \a localPos in the receiver, \a scenePos in the window and \a globalPos on the screen, with the amount \a value
+    and the movement \a delta, as part of the sequence \a sequenceId.
 */
+QNativeGestureEvent::QNativeGestureEvent(Qt::NativeGestureType type, const QPointingDevice *device, int fingerCount,
+                                         const QPointF &localPos, const QPointF &scenePos, const QPointF &globalPos,
+                                         qreal value, const QPointF &delta, quint64 sequenceId)
+    : QSinglePointEvent(NativeGesture, device, localPos, scenePos, globalPos, Qt::NoButton, Qt::NoButton,
+                        Qt::NoModifier),
+      m_delta(delta), m_value(value), m_fingerCount(fingerCount), m_gestureType(type) {
+    Q_UNUSED(sequenceId);
+}
+
+/*!
+    Destroys the event.
+*/
+QNativeGestureEvent::~QNativeGestureEvent() = default;
 
 /*!
     \class QKeyEvent
@@ -595,7 +993,7 @@ QHelpEvent::~QHelpEvent() = default;
     A window receives it when the mouse enters it.
 
     \differences
-    There is no scene position or device.
+    The constructor without a scene position uses the position in the receiver as the scene position.
     \enddifferences
 
     \sa QMouseEvent
@@ -607,31 +1005,16 @@ QHelpEvent::~QHelpEvent() = default;
     Constructs an enter event for a mouse at \a localPos in the window and \a globalPos on the screen.
 */
 
+/*!
+    \since 6.0
+    Constructs an enter event for \a device at \a localPos in the receiver, \a scenePos in the window and
+    \a globalPos on the screen.
+*/
+QEnterEvent::QEnterEvent(const QPointF &localPos, const QPointF &scenePos, const QPointF &globalPos,
+                         const QPointingDevice *device)
+    : QSinglePointEvent(Enter, device, localPos, scenePos, globalPos, Qt::NoButton, Qt::NoButton, Qt::NoModifier) {}
+
 QEnterEvent::~QEnterEvent() = default;
-
-/*!
-    \fn QPointF QEnterEvent::position() const
-
-    Returns the position of the mouse in the window.
-*/
-
-/*!
-    \fn QPointF QEnterEvent::globalPosition() const
-
-    Returns the position of the mouse on the screen.
-*/
-
-/*!
-    \fn QPoint QEnterEvent::pos() const
-
-    Returns position() as an integer point.
-*/
-
-/*!
-    \fn QPoint QEnterEvent::globalPos() const
-
-    Returns globalPosition() as an integer point.
-*/
 
 /*!
     \class QPaintEvent
@@ -828,35 +1211,6 @@ QHideEvent::~QHideEvent() = default;
 QCloseEvent::~QCloseEvent() = default;
 
 /*!
-    \class QEventPoint
-    \brief The QEventPoint class is one finger of a touch event.
-
-    \differences
-    There is no device, velocity, ellipse diameters, rotation or time stamp.
-    \enddifferences
-*/
-
-/*!
-    \enum QEventPoint::State
-
-    What a touch point did.
-
-    \value Unknown Nothing is known.
-    \value Stationary It stayed where it was.
-    \value Pressed It went down.
-    \value Updated It moved.
-    \value Released It came up.
-*/
-
-/*!
-    Constructs a point with the identifier \a pointId in \a state at \a scenePosition (also its position and press
-    position) and \a globalPosition.
-*/
-QEventPoint::QEventPoint(int pointId, State state, const QPointF &scenePosition, const QPointF &globalPosition)
-    : m_id(pointId), m_state(state), m_position(scenePosition), m_scenePosition(scenePosition),
-      m_globalPosition(globalPosition), m_pressPosition(scenePosition) {}
-
-/*!
     \class QTouchEvent
     \brief The QTouchEvent class describes the fingers on a touch screen.
 
@@ -864,7 +1218,8 @@ QEventPoint::QEventPoint(int pointId, State state, const QPointF &scenePosition,
     The android platform delivers touch input: every finger, to the window on top. A widget gets the events if it
     sets Qt::WA_AcceptTouchEvents and accepts the TouchBegin event in event(); other widgets get the first finger as
     the mouse. The other platforms have no touch screens, so there the events come only from the application itself.
-    There is no device(), target() or QPointerEvent base, and no gesture recognition (QGesture, QPinchGesture).
+    target() is always \c nullptr, and there is no gesture recognition (QGesture, QPinchGesture). The constructor
+    that takes modifiers without a device is Nt's.
     \enddifferences
 */
 
@@ -875,10 +1230,30 @@ QEventPoint::QEventPoint(int pointId, State state, const QPointF &scenePosition,
 */
 
 /*!
-    Constructs a touch event of \a eventType with \a modifiers and \a touchPoints.
+    \since 6.0
+    Constructs a touch event of \a eventType from \a device with \a modifiers and \a touchPoints. A null \a device
+    stands for QPointingDevice::primaryPointingDevice().
+*/
+QTouchEvent::QTouchEvent(Type eventType, const QPointingDevice *device, Qt::KeyboardModifiers modifiers,
+                         const QList<QEventPoint> &touchPoints)
+    : QPointerEvent(eventType, device, modifiers, touchPoints) {}
+
+/*!
+    Constructs a touch event of \a eventType from \a device with \a modifiers and \a touchPoints. Qt 6 keeps it for
+    code written for Qt 5: \a touchPointStates is ignored, since the points carry their states.
+*/
+QTouchEvent::QTouchEvent(Type eventType, const QPointingDevice *device, Qt::KeyboardModifiers modifiers,
+                         QEventPoint::States touchPointStates, const QList<QEventPoint> &touchPoints)
+    : QPointerEvent(eventType, device, modifiers, touchPoints) {
+    Q_UNUSED(touchPointStates);
+}
+
+/*!
+    Constructs a touch event of \a eventType with \a modifiers and \a touchPoints, from
+    QPointingDevice::primaryPointingDevice().
 */
 QTouchEvent::QTouchEvent(Type eventType, Qt::KeyboardModifiers modifiers, const QList<QEventPoint> &touchPoints)
-    : QInputEvent(eventType, modifiers), m_points(touchPoints) {}
+    : QPointerEvent(eventType, nullptr, modifiers, touchPoints) {}
 
 /*!
     Destroys the event.
@@ -890,10 +1265,11 @@ QTouchEvent::~QTouchEvent() = default;
 */
 Qt::TouchPointStates QTouchEvent::touchPointStates() const {
     Qt::TouchPointStates states;
-    for (const QEventPoint &p : m_points)
+    for (const QEventPoint &p : points())
         states |= static_cast<Qt::TouchPointState>(p.state());
     return states;
 }
+
 /*!
     \class QShortcutEvent
     \inmodule NtGui
@@ -1103,3 +1479,262 @@ QVariant QInputMethodQueryEvent::value(Qt::InputMethodQuery query) const {
     }
     return QVariant();
 }
+
+/*!
+    \class QWindowStateChangeEvent
+    \brief The QWindowStateChangeEvent class carries the state that a window had before it was minimized, maximized,
+    made full screen or restored.
+
+    A widget gets it in QWidget::changeEvent() with the type QEvent::WindowStateChange; QWidget::windowState() is the
+    new state.
+
+    \differences
+    None.
+    \enddifferences
+*/
+
+/*!
+    \fn QWindowStateChangeEvent::QWindowStateChangeEvent(Qt::WindowStates oldState, bool isOverride)
+
+    Constructs an event for a change from \a oldState. \a isOverride tells that the change replaced a state that
+    the application had asked for.
+*/
+
+/*!
+    Destroys the event.
+*/
+QWindowStateChangeEvent::~QWindowStateChangeEvent() = default;
+
+/*!
+    \class QStatusTipEvent
+    \brief The QStatusTipEvent class carries the text to show in a status bar.
+
+    A widget whose status tip is set sends it up its parents when the mouse enters and leaves it; QMainWindow shows
+    the text in its status bar.
+
+    \differences
+    None.
+    \enddifferences
+
+    \sa QStatusBar
+*/
+
+/*!
+    \fn QStatusTipEvent::QStatusTipEvent(const QString &tip)
+
+    Constructs an event with the text \a tip.
+*/
+
+/*!
+    Destroys the event.
+*/
+QStatusTipEvent::~QStatusTipEvent() = default;
+
+/*!
+    \class QWhatsThisClickedEvent
+    \brief The QWhatsThisClickedEvent class carries the target of a link clicked in a "What's This?" text.
+
+    \differences
+    Nt shows no "What's This?" texts yet, so only the application sends the event.
+    \enddifferences
+*/
+
+/*!
+    \fn QWhatsThisClickedEvent::QWhatsThisClickedEvent(const QString &href)
+
+    Constructs an event for a link to \a href.
+*/
+
+/*!
+    Destroys the event.
+*/
+QWhatsThisClickedEvent::~QWhatsThisClickedEvent() = default;
+
+/*!
+    \class QFileOpenEvent
+    \brief The QFileOpenEvent class carries a file or URL that the system asks the application to open.
+
+    \differences
+    Nt's platforms do not send it yet: on macOS the files of the Finder reach the application through its arguments.
+    \enddifferences
+*/
+
+/*!
+    Constructs an event asking to open the local \a file.
+*/
+QFileOpenEvent::QFileOpenEvent(const QString &file)
+    : QEvent(FileOpen), m_file(file), m_url(QUrl::fromLocalFile(file)) {}
+
+/*!
+    Constructs an event asking to open \a url.
+*/
+QFileOpenEvent::QFileOpenEvent(const QUrl &url) : QEvent(FileOpen), m_file(url.toLocalFile()), m_url(url) {}
+
+/*!
+    Destroys the event.
+*/
+QFileOpenEvent::~QFileOpenEvent() = default;
+
+/*!
+    Opens file() in \a file with the mode \a flags. Returns \c true if it opened.
+*/
+bool QFileOpenEvent::openFile(QFile &file, QIODevice::OpenMode flags) const {
+    file.setFileName(m_file);
+    return file.open(flags);
+}
+
+/*!
+    \class QIconDragEvent
+    \brief The QIconDragEvent class tells that the icon of a window started to be dragged.
+
+    The event starts ignored; a widget accepts it when it starts a drag of its own.
+
+    \differences
+    Nt's platforms do not send it.
+    \enddifferences
+*/
+
+/*!
+    \fn QIconDragEvent::QIconDragEvent()
+
+    Constructs the event, ignored.
+*/
+
+/*!
+    Destroys the event.
+*/
+QIconDragEvent::~QIconDragEvent() = default;
+
+/*!
+    \class QToolBarChangeEvent
+    \brief The QToolBarChangeEvent class tells that the tool bar button of a window was toggled.
+
+    \differences
+    Nt's platforms do not send it: windows have no tool bar button.
+    \enddifferences
+*/
+
+/*!
+    \fn QToolBarChangeEvent::QToolBarChangeEvent(bool shown)
+
+    Constructs the event; \a shown tells whether the tool bar should be shown.
+*/
+
+/*!
+    Destroys the event.
+*/
+QToolBarChangeEvent::~QToolBarChangeEvent() = default;
+
+/*!
+    \class QPlatformSurfaceEvent
+    \since 5.5
+    \brief The QPlatformSurfaceEvent class tells that the native surface of a window was created or is about to be
+    destroyed.
+
+    \differences
+    Nt's windows do not send it yet.
+    \enddifferences
+*/
+
+/*!
+    \fn QPlatformSurfaceEvent::QPlatformSurfaceEvent(SurfaceEventType surfaceEventType)
+
+    Constructs an event for \a surfaceEventType.
+*/
+
+/*!
+    Destroys the event.
+*/
+QPlatformSurfaceEvent::~QPlatformSurfaceEvent() = default;
+
+/*!
+    \class QScrollPrepareEvent
+    \since 4.8
+    \brief The QScrollPrepareEvent class asks the target of a scroller for the area to scroll.
+
+    The event starts ignored; the target fills in its viewport size, content range and position, and accepts it.
+
+    \differences
+    Nt has no QScroller yet, so only the application sends the event.
+    \enddifferences
+
+    \sa QScrollEvent
+*/
+
+/*!
+    \fn QScrollPrepareEvent::QScrollPrepareEvent(const QPointF &startPos)
+
+    Constructs the event for a scroll that starts at \a startPos, ignored.
+*/
+
+/*!
+    Destroys the event.
+*/
+QScrollPrepareEvent::~QScrollPrepareEvent() = default;
+
+/*!
+    \class QScrollEvent
+    \since 4.8
+    \brief The QScrollEvent class asks the target of a scroller to move its content.
+
+    \differences
+    Nt has no QScroller yet, so only the application sends the event.
+    \enddifferences
+
+    \sa QScrollPrepareEvent
+*/
+
+/*!
+    \fn QScrollEvent::QScrollEvent(const QPointF &contentPos, const QPointF &overshoot, ScrollState scrollState)
+
+    Constructs the event moving the content to \a contentPos, past its end by \a overshoot, at \a scrollState.
+*/
+
+/*!
+    Destroys the event.
+*/
+QScrollEvent::~QScrollEvent() = default;
+
+/*!
+    \class QApplicationStateChangeEvent
+    \since 5.2
+    \brief The QApplicationStateChangeEvent class carries the new state of the application.
+
+    QGuiApplication sends it to itself when QGuiApplication::applicationState() changes.
+
+    \differences
+    None.
+    \enddifferences
+*/
+
+/*!
+    \fn QApplicationStateChangeEvent::QApplicationStateChangeEvent(Qt::ApplicationState state)
+
+    Constructs the event for the new \a state.
+*/
+
+/*!
+    Destroys the event.
+*/
+QApplicationStateChangeEvent::~QApplicationStateChangeEvent() = default;
+
+/*!
+    \class QChildWindowEvent
+    \since 6.7
+    \brief The QChildWindowEvent class carries a child window that was added to or removed from a window.
+
+    \differences
+    Nt's windows do not send it yet.
+    \enddifferences
+*/
+
+/*!
+    \fn QChildWindowEvent::QChildWindowEvent(Type type, QWindow *childWindow)
+
+    Constructs an event of \a type, QEvent::ChildWindowAdded or QEvent::ChildWindowRemoved, for \a childWindow.
+*/
+
+/*!
+    Destroys the event.
+*/
+QChildWindowEvent::~QChildWindowEvent() = default;

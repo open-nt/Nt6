@@ -21,12 +21,21 @@
 
 #include <memory>
 
+class QFontInfo;
 class QPaintDevice;
 class QPaintEngine;
+class QStaticText;
 
 class QPainter {
 public:
-    enum RenderHint { Antialiasing = 0x01, TextAntialiasing = 0x02, SmoothPixmapTransform = 0x04 };
+    enum RenderHint {
+        Antialiasing = 0x01,
+        TextAntialiasing = 0x02,
+        SmoothPixmapTransform = 0x04,
+        VerticalSubpixelPositioning = 0x08,
+        LosslessImageRendering = 0x40,
+        NonCosmeticBrushPatterns = 0x80
+    };
     Q_DECLARE_FLAGS(RenderHints, RenderHint)
 
     enum CompositionMode {
@@ -70,9 +79,26 @@ public:
     void setRenderHint(RenderHint hint, bool on = true);
     void setRenderHints(RenderHints hints, bool on = true);
     RenderHints renderHints() const;
+    /*! Returns \c true if \a hint is set. */
+    bool testRenderHint(RenderHint hint) const { return renderHints().testFlag(hint); }
+    void setBackground(const QBrush &brush);
+    const QBrush &background() const;
+    void setBackgroundMode(Qt::BGMode mode);
+    Qt::BGMode backgroundMode() const;
+    void setBrushOrigin(const QPointF &position);
+    /*! \overload Sets the brush origin to \a position. */
+    void setBrushOrigin(const QPoint &position) { setBrushOrigin(QPointF(position)); }
+    /*! \overload Sets the brush origin to (\a x, \a y). */
+    void setBrushOrigin(int x, int y) { setBrushOrigin(QPointF(x, y)); }
+    QPoint brushOrigin() const;
+    void setLayoutDirection(Qt::LayoutDirection direction);
+    Qt::LayoutDirection layoutDirection() const;
+    void beginNativePainting();
+    void endNativePainting();
 
     void setFont(const QFont &font);
     QFontMetrics fontMetrics() const;
+    QFontInfo fontInfo() const;
     const QFont &font() const;
 
     void save();
@@ -102,12 +128,16 @@ public:
     void setWorldMatrixEnabled(bool enabled);
     bool worldMatrixEnabled() const;
 
-    void setClipRect(const QRect &rect);
+    void setClipRect(const QRect &rect, Qt::ClipOperation operation = Qt::ReplaceClip);
     void setClipRect(const QRectF &rect, Qt::ClipOperation operation = Qt::ReplaceClip);
     void setClipPath(const QPainterPath &path, Qt::ClipOperation operation = Qt::ReplaceClip);
-    void setClipRect(int x, int y, int width, int height) { setClipRect(QRect(x, y, width, height)); }
-    void setClipRegion(const QRegion &region);
+    void setClipRect(int x, int y, int width, int height, Qt::ClipOperation operation = Qt::ReplaceClip) {
+        setClipRect(QRect(x, y, width, height), operation);
+    }
+    void setClipRegion(const QRegion &region, Qt::ClipOperation operation = Qt::ReplaceClip);
     QRegion clipRegion() const;
+    QPainterPath clipPath() const;
+    QRectF clipBoundingRect() const;
     void setClipping(bool enable);
     bool hasClipping() const;
 
@@ -241,6 +271,35 @@ public:
         drawImage(QRect(x, y, width, height), pixmap.toImage());
     }
 
+    void drawPixmap(const QPointF &point, const QPixmap &pixmap, const QRectF &source) {
+        drawImage(point, pixmap.toImage(), source);
+    }
+    void drawPixmap(const QPoint &point, const QPixmap &pixmap, const QRect &source) {
+        drawImage(point, pixmap.toImage(), source);
+    }
+    void drawPixmap(int x, int y, const QPixmap &pixmap, int sx, int sy, int sw, int sh) {
+        drawImage(QPoint(x, y), pixmap.toImage(), QRect(sx, sy, sw, sh));
+    }
+    void drawPixmap(int x, int y, int w, int h, const QPixmap &pixmap, int sx, int sy, int sw, int sh) {
+        drawImage(QRect(x, y, w, h), pixmap.toImage(), QRect(sx, sy, sw, sh));
+    }
+    void drawImage(const QPointF &point, const QImage &image, const QRectF &source);
+    void drawImage(int x, int y, const QImage &image, int sx, int sy, int sw = -1, int sh = -1);
+    void drawTiledPixmap(const QRectF &rectangle, const QPixmap &pixmap, const QPointF &position = QPointF());
+    void drawTiledPixmap(const QRect &rectangle, const QPixmap &pixmap, const QPoint &position = QPoint()) {
+        drawTiledPixmap(QRectF(rectangle), pixmap, QPointF(position));
+    }
+    void drawTiledPixmap(int x, int y, int width, int height, const QPixmap &pixmap, int sx = 0, int sy = 0) {
+        drawTiledPixmap(QRectF(x, y, width, height), pixmap, QPointF(sx, sy));
+    }
+    void drawStaticText(const QPointF &topLeftPosition, const QStaticText &staticText);
+    void drawStaticText(const QPoint &topLeftPosition, const QStaticText &staticText) {
+        drawStaticText(QPointF(topLeftPosition), staticText);
+    }
+    void drawStaticText(int left, int top, const QStaticText &staticText) {
+        drawStaticText(QPointF(left, top), staticText);
+    }
+
     void drawText(const QPoint &position, const QString &text);
     void drawText(int x, int y, const QString &text) { drawText(QPoint(x, y), text); }
     void drawText(const QRect &rectangle, int flags, const QString &text, QRect *boundingRect = nullptr);
@@ -251,6 +310,8 @@ public:
     QRect boundingRect(int x, int y, int w, int h, int flags, const QString &text) {
         return boundingRect(QRect(x, y, w, h), flags, text);
     }
+    QRectF boundingRect(const QRectF &rectangle, int flags, const QString &text);
+    QRectF boundingRect(const QRectF &rectangle, const QString &text, const QTextOption &option = QTextOption());
 
 private:
     struct Data;

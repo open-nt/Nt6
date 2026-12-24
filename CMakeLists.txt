@@ -1390,6 +1390,7 @@ add_library(NtGui
     src/gui/qaction.cpp
     src/gui/qactiongroup.cpp
     src/gui/qbackingstore.cpp
+    src/gui/qbitmap.cpp
     src/gui/qbrush.cpp
     src/gui/qcolor.cpp
     src/gui/qcursor.cpp
@@ -1404,6 +1405,7 @@ add_library(NtGui
     src/gui/qguiapplication.cpp
     src/gui/qclipboard.cpp
     src/gui/qabstractfileiconprovider.cpp
+    src/gui/qinputdevice.cpp
     src/gui/qinputmethod.cpp
     src/gui/qstandarditemmodel.cpp
     src/gui/qdesktopservices.cpp
@@ -1449,8 +1451,10 @@ add_library(NtGui
     src/gui/qpalette.cpp
     src/gui/qpen.cpp
     src/gui/qpixmap.cpp
+    src/gui/qpixmapcache.cpp
     src/gui/qquaternion.cpp
     src/gui/qplatform.cpp
+    src/gui/qpointingdevice.cpp
     src/gui/qplatforminputcontext.cpp
     src/gui/qrasterizer.cpp
     src/gui/qrasterpaintengine.cpp
@@ -1458,6 +1462,7 @@ add_library(NtGui
     src/gui/qregion.cpp
     src/gui/qscreen.cpp
     src/gui/qshortcut.cpp
+    src/gui/qstatictext.cpp
     src/gui/qstylehints.cpp
     src/gui/qsurface.cpp
     src/gui/qsurfaceformat.cpp
@@ -4754,6 +4759,14 @@ nt_set_compile_options(nt_glassstyle_tests)
     add_test(NAME nt_gui_additions_tests COMMAND nt_gui_additions_tests)
     set_tests_properties(nt_gui_additions_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_set_compile_options(nt_gui_additions_tests)
+
+    add_executable(nt_gui_depth_tests tests/test_gui_depth.cpp)
+    target_include_directories(nt_gui_depth_tests PRIVATE src/gui)
+    target_link_libraries(nt_gui_depth_tests PRIVATE Nt::Test Nt::Gui)
+    nt_enable_automoc(nt_gui_depth_tests)
+    add_test(NAME nt_gui_depth_tests COMMAND nt_gui_depth_tests)
+    set_tests_properties(nt_gui_depth_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_set_compile_options(nt_gui_depth_tests)
 
     add_executable(nt_textshaping_tests tests/test_textshaping.cpp)
     target_include_directories(nt_textshaping_tests PRIVATE src/gui)

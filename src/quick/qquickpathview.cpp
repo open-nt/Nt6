@@ -374,11 +374,10 @@ QQuickPathView::Delegate *QQuickPathView::delegateFor(int index, bool create) {
 }
 
 void QQuickPathView::releaseItem(int index) {
-    const auto it = m_items.find(index);
-    if (it == m_items.end())
+    if (!m_items.contains(index))
         return;
-    const Delegate entry = it.value();
-    m_items.erase(it);
+    // Taken out, not referred to: the entry is used after it leaves the map.
+    const Delegate entry = m_items.take(index);
     QQuickItem *item = entry.item;
     if (!item)
         return;

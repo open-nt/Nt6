@@ -109,6 +109,22 @@
     The \c QML_ELEMENT macros compile but do nothing, as Nt has no build step that reads them: register
     the types with these functions instead.
 
+    \section1 QML from C++
+
+    A QQmlPropertyMap gives a document properties that C++ adds at run time, with bindings that follow them:
+
+    \code
+    QQmlPropertyMap settings;
+    settings.insert("title", QStringLiteral("Report"));
+    engine.rootContext()->setContextProperty("settings", &settings);
+    \endcode
+
+    QQmlExpression evaluates JavaScript in a context and the scope of an object, and can watch what it read
+    (\l{QQmlExpression::setNotifyOnValueChanged()}{setNotifyOnValueChanged()}). A C++ property of type
+    QQmlScriptString takes the binding written for it without evaluating it, for the object to evaluate later
+    with a QQmlExpression. QQmlListReference reads and changes a list property from C++, and QJSPrimitiveValue
+    computes with JavaScript primitives without an engine.
+
     \section1 Types Written in QML
 
     A file \c{Badge.qml} in the directory of a document is the type \c Badge there. \c{import "dir"}

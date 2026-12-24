@@ -129,3 +129,45 @@ template <typename... Args> std::size_t qHashMulti(std::size_t seed, const Args 
 template <typename T1, typename T2> std::size_t qHash(const std::pair<T1, T2> &key, std::size_t seed) {
     return qHashMulti(seed, key.first, key.second);
 }
+
+/*!
+    \class QHashSeed
+    \since 6.2
+    \brief The QHashSeed class represents a seed value for the hashing functions.
+
+    A QHashSeed converts to and from \c{std::size_t}, so it can be passed
+    wherever qHash() and the other hashing functions take a seed.
+    globalSeed() is the seed of the process: random by default, or zero after
+    setDeterministicGlobalSeed() or when the \c QT_HASH_SEED environment
+    variable is set to \c 0 before the first call.
+
+    \code
+    const std::size_t h = qHash(QStringLiteral("key"), QHashSeed::globalSeed());
+    \endcode
+
+    \differences
+    Nt's QHash, QMultiHash and QSet do not mix the global seed into their
+    hashes, so their iteration order does not change between runs whatever
+    globalSeed() returns. Only code that passes globalSeed() itself uses it.
+    \enddifferences
+
+    \sa QHash
+*/
+class QHashSeed {
+public:
+    /*!
+        Constructs a seed with the value \a d.
+    */
+    constexpr QHashSeed(std::size_t d = 0) noexcept : data(d) {}
+    /*!
+        Returns the value of the seed.
+    */
+    constexpr operator std::size_t() const noexcept { return data; }
+
+    static QHashSeed globalSeed() noexcept;
+    static void setDeterministicGlobalSeed();
+    static void resetRandomGlobalSeed();
+
+private:
+    std::size_t data;
+};

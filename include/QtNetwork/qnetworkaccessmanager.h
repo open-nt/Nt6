@@ -7,6 +7,7 @@
 #include <QtCore/qpointer.h>
 #include <QtCore/qstringlist.h>
 #include <QtNetwork/qauthenticator.h>
+#include <QtNetwork/qhstspolicy.h>
 #include <QtNetwork/qnetworkproxy.h>
 #include <QtNetwork/qnetworkreply.h>
 #include <QtNetwork/qnetworkrequest.h>
@@ -67,6 +68,11 @@ public:
     void setRedirectPolicy(QNetworkRequest::RedirectPolicy policy);
     bool autoDeleteReplies() const;
     void setAutoDeleteReplies(bool autoDelete);
+
+    void setStrictTransportSecurityEnabled(bool enabled);
+    bool isStrictTransportSecurityEnabled() const;
+    void addStrictTransportSecurityHosts(const QList<QHstsPolicy> &knownHosts);
+    QList<QHstsPolicy> strictTransportSecurityHosts() const;
 
     int transferTimeout() const;
     void setTransferTimeout(int timeout);
@@ -131,6 +137,8 @@ private:
     QNetworkReply *start(const QNetworkRequest &request, const QByteArray &verb, const QByteArray &body);
     QNetworkReply *startMultiPart(const QNetworkRequest &request, const QByteArray &verb, QHttpMultiPart *multiPart);
     QList<QNetworkProxy> proxiesFor(const QUrl &url) const;
+    QUrl upgradedForHsts(const QUrl &url) const;
+    void storeHstsHeader(const QUrl &url, const QByteArray &value);
 
     int m_timeout = 0;
     QList<Credentials> m_credentials;      // that worked, by server and realm
@@ -141,4 +149,6 @@ private:
     mutable QPointer<QNetworkCookieJar> m_cookieJar;
     QNetworkRequest::RedirectPolicy m_redirectPolicy = QNetworkRequest::NoLessSafeRedirectPolicy;
     bool m_autoDelete = false;
+    bool m_hstsEnabled = false;
+    QList<QHstsPolicy> m_hsts; // one policy per host, possibly expired
 };

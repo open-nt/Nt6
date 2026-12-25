@@ -423,8 +423,8 @@ Rectangle {
     CHECK(renderer->lastStats().segments == 0 && renderer->lastStats().rasterized == 0 &&
           renderer->lastStats().cached == 1);
 
-    // A shape that moves by fractions of a pixel (a flicked page) keeps its texture while it moves, and is painted
-    // again once it is at rest.
+    // A shape that moves by fractions of a pixel (a flicked page) keeps its texture, moving or at rest: it is drawn
+    // to the nearest whole pixel.
     auto *arc = root->findChild<QQuickItem *>(QStringLiteral("arc"));
     CHECK(arc != nullptr);
     if (!arc)
@@ -437,9 +437,11 @@ Rectangle {
     // The arc's stroke went down with it: its bottom-left cap, once at y 71, is now near y 75.
     CHECK(near(moving.pixelColor(29, 76), QColor(0, 0, 128)));
     view.grabWindow();
-    CHECK(renderer->lastStats().rasterized == 1);
-    view.grabWindow();
     CHECK(renderer->lastStats().rasterized == 0 && renderer->lastStats().cached == 1);
+    // A change of what it draws paints it again.
+    arc->setScale(1.5);
+    view.grabWindow();
+    CHECK(renderer->lastStats().rasterized == 1);
 }
 
 static void wait(int ms) {

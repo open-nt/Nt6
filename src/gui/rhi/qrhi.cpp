@@ -888,6 +888,21 @@ void QRhiResourceUpdateBatch::uploadTexture(QRhiTexture *tex, const QRhiTextureU
 /*!
     \overload
 
+    Records the upload of \a desc to \a tex, taking its data without a copy.
+*/
+void QRhiResourceUpdateBatch::uploadTexture(QRhiTexture *tex, QRhiTextureUploadDescription &&desc) {
+    if (!tex || desc.entries().empty())
+        return;
+    QRhiResourceUpdateBatchPrivate::TextureOp op;
+    op.type = QRhiResourceUpdateBatchPrivate::TextureOp::Upload;
+    op.dst = tex;
+    op.upload = std::move(desc);
+    d->textureOps.push_back(std::move(op));
+}
+
+/*!
+    \overload
+
     Records that the \a image goes to the first level of the first layer of \a tex.
 */
 void QRhiResourceUpdateBatch::uploadTexture(QRhiTexture *tex, const QImage &image) {

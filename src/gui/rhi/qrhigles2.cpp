@@ -1327,9 +1327,15 @@ void GlesRhi::executeUpdates(QRhiCommandBuffer *, QRhiResourceUpdateBatch *batch
                 }
                 const QSize levelSize = QRhiImplementation::levelSize(tex->pixelSize(), entry.level());
                 const int bpp = QRhiImplementation::bytesPerPixel(tex->format());
-                QSize size;
-                QByteArray pixels = pixelsForUpload(entry.description(), tex->format(), &size);
-                const QPoint at = entry.description().destinationTopLeft();
+                const QRhiTextureSubresourceUploadDescription &desc = entry.description();
+                // Raw data that needs no change is read where it is; an image, or BGRA bytes to reorder, is copied.
+                const bool convert = !desc.image().isNull() || tex->format() == QRhiTexture::BGRA8;
+                QSize size = desc.sourceSize();
+                QByteArray converted;
+                if (convert)
+                    converted = pixelsForUpload(desc, tex->format(), &size);
+                const QByteArray &pixels = convert ? converted : desc.data();
+                const QPoint at = desc.destinationTopLeft();
                 if (!size.isValid() || pixels.size() < static_cast<qsizetype>(size.width()) * size.height() * bpp ||
                     at.x() < 0 || at.y() < 0 || at.x() + size.width() > levelSize.width() ||
                     at.y() + size.height() > levelSize.height()) {
@@ -1337,8 +1343,8 @@ void GlesRhi::executeUpdates(QRhiCommandBuffer *, QRhiResourceUpdateBatch *batch
                     continue;
                 }
                 if (tex->format() == QRhiTexture::BGRA8) {
-                    for (qsizetype p = 0; p + 4 <= pixels.size(); p += 4)
-                        std::swap(pixels[p], pixels[p + 2]);
+                    for (qsizetype p = 0; p + 4 <= converted.size(); p += 4)
+                        std::swap(converted[p], converted[p + 2]);
                 }
                 if (tex->isLayered())
                     gl.TexSubImage3D(tex->target, entry.level(), at.x(), at.y(), entry.layer(), size.width(),

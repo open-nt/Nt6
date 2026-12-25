@@ -15,6 +15,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 class QRhi;
@@ -1496,9 +1497,11 @@ public:
     /*! Sets the image to \a v. */
     void setImage(const QImage &v) { m_image = v; }
     /*! Returns the raw data, or an empty array. */
-    QByteArray data() const { return m_data; }
+    const QByteArray &data() const { return m_data; }
     /*! Sets the raw data to \a v. */
     void setData(const QByteArray &v) { m_data = v; }
+    /*! Sets the raw data to \a v, taking its bytes without a copy. */
+    void setData(QByteArray &&v) { m_data = std::move(v); }
     /*! Returns the distance in bytes between two rows of the raw data; 0 means tightly packed. */
     quint32 dataStride() const { return m_dataStride; }
     /*! Sets the distance in bytes between two rows of the raw data to \a v. */
@@ -1532,13 +1535,16 @@ public:
     /*! Constructs an entry that uploads \a desc to the \a layer and the \a level. */
     QRhiTextureUploadEntry(int layer, int level, const QRhiTextureSubresourceUploadDescription &desc)
         : m_layer(layer), m_level(level), m_desc(desc) {}
+    /*! Constructs an entry that uploads \a desc to the \a layer and the \a level, taking its data without a copy. */
+    QRhiTextureUploadEntry(int layer, int level, QRhiTextureSubresourceUploadDescription &&desc)
+        : m_layer(layer), m_level(level), m_desc(std::move(desc)) {}
 
     /*! Returns the layer. */
     int layer() const { return m_layer; }
     /*! Returns the mip level. */
     int level() const { return m_level; }
     /*! Returns the description of the data. */
-    QRhiTextureSubresourceUploadDescription description() const { return m_desc; }
+    const QRhiTextureSubresourceUploadDescription &description() const { return m_desc; }
 
 private:
     int m_layer = 0;
@@ -1552,6 +1558,8 @@ public:
     QRhiTextureUploadDescription() = default;
     /*! Constructs a description with one \a entry. */
     QRhiTextureUploadDescription(const QRhiTextureUploadEntry &entry) { m_entries.push_back(entry); }
+    /*! Constructs a description with one \a entry, taking its data without a copy. */
+    QRhiTextureUploadDescription(QRhiTextureUploadEntry &&entry) { m_entries.push_back(std::move(entry)); }
     /*! Constructs a description with the entries from \a first to \a last. */
     template <typename InputIterator> QRhiTextureUploadDescription(InputIterator first, InputIterator last) {
         m_entries.assign(first, last);
@@ -1662,6 +1670,7 @@ public:
     void uploadStaticBuffer(QRhiBuffer *buf, quint32 offset, quint32 size, const void *data);
     void uploadStaticBuffer(QRhiBuffer *buf, const void *data);
     void uploadTexture(QRhiTexture *tex, const QRhiTextureUploadDescription &desc);
+    void uploadTexture(QRhiTexture *tex, QRhiTextureUploadDescription &&desc);
     void uploadTexture(QRhiTexture *tex, const QImage &image);
     void copyTexture(QRhiTexture *dst, QRhiTexture *src,
                      const QRhiTextureCopyDescription &desc = QRhiTextureCopyDescription());

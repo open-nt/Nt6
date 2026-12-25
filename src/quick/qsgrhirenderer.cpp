@@ -157,13 +157,11 @@ struct RhiRenderer::Private {
 
     struct Raster {
         quint64 version = 0;
-        qreal m11 = 0, m12 = 0, m21 = 0, m22 = 0, fx = 0, fy = 0;
+        qreal m11 = 0, m12 = 0, m21 = 0, m22 = 0;
         // Where the texture was painted: the translation then and the device rectangle it covered.
         qreal dx = 0, dy = 0;
         QPoint origin;
         bool clipped = false;
-        // The translation in the last frame that drew the node, to tell a node that moves from one at rest.
-        qreal lastDx = 0, lastDy = 0;
         QSize size;
         QRhiTexture *texture = nullptr;
         quint64 frame = 0;
@@ -341,10 +339,11 @@ void RhiRenderer::Private::deleteTexture(QRhiTexture *texture) {
 }
 
 void RhiRenderer::Private::upload(QRhiTexture *texture, const QImage &image, const QRect &part) {
+    // The pixels are moved, not copied, into the batch: a QByteArray holds its own bytes, with no sharing.
     QRhiTextureSubresourceUploadDescription desc;
     desc.setData(rgbaPixels(image, part));
     desc.setSourceSize(part.size());
-    updates->uploadTexture(texture, QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, desc)));
+    updates->uploadTexture(texture, QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, std::move(desc))));
 }
 
 QRhiTexture *RhiRenderer::Private::imageTexture(const QImage &source) {
@@ -600,20 +599,15 @@ void RhiRenderer::Private::painterNode(PainterNode *node, const State &state) {
     if (tooLarge)
         device = visible;
     const QTransform &t = state.transform;
-    const qreal fx = t.dx() - std::floor(t.dx());
-    const qreal fy = t.dy() - std::floor(t.dy());
     Raster &r = rasters[node];
     const bool sameContent = !tooLarge && !r.clipped && r.texture && r.version == node->contentVersion() &&
                              r.m11 == t.m11() && r.m12 == t.m12() && r.m21 == t.m21() && r.m22 == t.m22();
-    const bool samePlace = sameContent && r.fx == fx && r.fy == fy && r.size == device.size();
-    // A node that moves (a flicked page) lands on a new fraction of a pixel in each frame: painting it again each
-    // time would rasterize and upload the whole page in every frame of the flick. While it moves its texture is
-    // drawn where it now is; once it is at rest it is painted again at the fraction where it stopped.
-    const bool moving = t.dx() != r.lastDx || t.dy() != r.lastDy;
-    r.lastDx = t.dx();
-    r.lastDy = t.dy();
+    // A node that only moves (a flicked page) lands on a new fraction of a pixel in each frame: painting it again
+    // each time would rasterize and upload the whole page in every frame of the flick, and painting it again when it
+    // pauses would do so in each frame that a touch brings no movement. Its texture is drawn where the node now is,
+    // to the nearest whole pixel: at most half a pixel from where a new painting would put it.
     r.frame = frame;
-    if (samePlace || (sameContent && moving)) {
+    if (sameContent) {
         ++stats.cached;
     } else {
         ++stats.rasterized;
@@ -643,15 +637,14 @@ void RhiRenderer::Private::painterNode(PainterNode *node, const State &state) {
         r.m12 = t.m12();
         r.m21 = t.m21();
         r.m22 = t.m22();
-        r.fx = fx;
-        r.fy = fy;
         r.dx = t.dx();
         r.dy = t.dy();
         r.origin = device.topLeft();
         r.clipped = tooLarge;
         r.size = device.size();
     }
-    const QRectF placed = QRectF(QPointF(r.origin), QSizeF(r.size)).translated(t.dx() - r.dx, t.dy() - r.dy);
+    const QRectF placed(QPointF(r.origin) + QPointF(std::round(t.dx() - r.dx), std::round(t.dy() - r.dy)),
+                        QSizeF(r.size));
     quad(QTransform(), placed, QRectF(0, 0, 1, 1), white(state.opacity), r.texture,
          sampler(false, QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge), state.scissor);
 }

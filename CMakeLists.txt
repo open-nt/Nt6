@@ -2410,6 +2410,7 @@ add_library(NtQml
     src/qml/qqmlcreator.cpp
     src/qml/qqmlengine.cpp
     src/qml/qqmlexpression.cpp
+    src/qml/qqmlimageproviderbase.cpp
     src/qml/qqmllist.cpp
     src/qml/qqmlnetwork.cpp
     src/qml/qqmlproperty.cpp
@@ -2481,7 +2482,9 @@ add_library(NtQuick
     src/quick/qquickgraphs.cpp
     src/quick/qquickgraphsview.cpp
     src/quick/qquickimage.cpp
+    src/quick/qquickimageprovider.cpp
     src/quick/qquickitem.cpp
+    src/quick/qquickitemgrabresult.cpp
     src/quick/qquickitemview.cpp
     src/quick/qquickkeys.cpp
     src/quick/qquicklayouts.cpp
@@ -2505,6 +2508,7 @@ add_library(NtQuick
     src/quick/qquickshapesmodule.cpp
     src/quick/qquickshortcut.cpp
     src/quick/qquickstate.cpp
+    src/quick/qquickstyle.cpp
     src/quick/qquickswipedelegate.cpp
     src/quick/qquicktableview.cpp
     src/quick/qquicktableviewdelegate.cpp
@@ -2544,6 +2548,9 @@ target_include_directories(NtQuick
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuick>
         $<INSTALL_INTERFACE:include/nt6/QtQuick>
+        # QQuickStyle, of the Qt Quick Controls 2 module, whose types are part of Nt Quick.
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtQuickControls2>
+        $<INSTALL_INTERFACE:include/nt6/QtQuickControls2>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/quick
         ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
@@ -5223,6 +5230,13 @@ nt_set_compile_options(nt_glassstyle_tests)
     target_link_libraries(nt_quick_tableview_tests PRIVATE Nt::Quick)
     add_test(NAME nt_quick_tableview_tests COMMAND nt_quick_tableview_tests)
     nt_set_compile_options(nt_quick_tableview_tests)
+
+    # Image providers, item grabbing and QQuickStyle.
+    add_executable(nt_quick_images_tests tests/test_quick_images.cpp)
+    target_link_libraries(nt_quick_images_tests PRIVATE Nt::Quick)
+    target_include_directories(nt_quick_images_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/quick)
+    add_test(NAME nt_quick_images_tests COMMAND nt_quick_images_tests)
+    nt_set_compile_options(nt_quick_images_tests)
 
     # Qt Quick 3D: the renderer, the QtQuick3D types, picking and RuntimeLoader.
     if(TARGET NtQuick3D)

@@ -4,11 +4,14 @@
 #include <QtCore/qobject.h>
 #include <QtCore/qpoint.h>
 #include <QtCore/qrect.h>
+#include <QtCore/qsharedpointer.h>
 #include <QtCore/qsize.h>
 #include <QtGui/qcursor.h>
 #include <QtGui/qevent.h>
+#include <QtQml/qjsvalue.h>
 #include <QtQml/qqmllist.h>
 #include <QtQml/qqmlparserstatus.h>
+#include <QtQuick/qquickitemgrabresult.h>
 
 #include <memory>
 
@@ -247,6 +250,9 @@ public:
     Q_INVOKABLE void forceActiveFocus();
     Q_INVOKABLE QQuickItem *nextItemInFocusChain(bool forward = true);
     Q_INVOKABLE QQuickItem *childAt(qreal x, qreal y) const;
+
+    QSharedPointer<QQuickItemGrabResult> grabToImage(const QSize &targetSize = QSize());
+    Q_INVOKABLE bool grabToImage(const QJSValue &callback, const QSize &targetSize = QSize());
 
     void forceActiveFocus(Qt::FocusReason reason);
     void polish();

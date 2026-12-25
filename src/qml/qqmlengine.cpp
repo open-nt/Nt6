@@ -1517,7 +1517,7 @@ using QtQmlPrivate::EngineData;
 
     \differences
     Documents are interpreted, not compiled. Documents at \c http and \c https URLs are fetched synchronously,
-    with networkAccessManager(). There are no image providers, URL interceptors, plugins or offline storage. QML types are registered with qmlRegisterType() and the other functions
+    with networkAccessManager(). There are no URL interceptors, plugins or offline storage. QML types are registered with qmlRegisterType() and the other functions
     of \c{<qqml.h>}; the \c QML_ELEMENT macros compile but do nothing.
     \enddifferences
 

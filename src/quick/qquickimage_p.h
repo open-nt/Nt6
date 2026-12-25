@@ -1,8 +1,10 @@
 // MIT License - see LICENSE
 #pragma once
 
+#include <QtCore/qpointer.h>
 #include <QtCore/qurl.h>
 #include <QtGui/qimage.h>
+#include <QtQuick/qquickimageprovider.h>
 #include <QtQuick/qquickitem.h>
 
 // Image: a picture read from a file or a resource, fitted to the item as its fill mode says.
@@ -64,8 +66,9 @@ public:
     // The image as read, for tests and for items that build on Image.
     QImage image() const { return m_image; }
 
-    // Reads the image that `url` names: a local file, a "qrc:" resource or a path relative to the current
-    // directory. Returns a null image and sets `error` when it cannot.
+    // Reads the image that `url` names: a local file, a "qrc:" resource, a "data:" URL, the "itemgrabber:" URL of a
+    // live QQuickItemGrabResult or a path relative to the current directory. Returns a null image and sets `error`
+    // when it cannot. "image://" URLs need the engine of an item, so only an Image reads them.
     static QImage load(const QUrl &url, const QSize &requestedSize, QString *error);
 
 signals:
@@ -98,6 +101,12 @@ protected:
     QSize requestedSourceSize() const { return m_sourceSize; }
 
 private:
+    // Loading from the image provider of the engine, for "image://<provider>/<id>" sources.
+    void requestFromProvider();
+    // Forgets the load in progress: a request on a thread is ignored when it ends, a response is cancelled.
+    void cancelPending();
+    // Shows `image`, or the Error status with `error` when it is null (the Null status without a source).
+    void finishLoad(const QImage &image, const QString &error, const QSize &reportedSize = QSize());
     void updatePaintedGeometry();
     void setStatus(Status status);
 
@@ -113,4 +122,7 @@ private:
     bool m_cache = true;
     bool m_mirror = false;
     bool m_mipmap = false;
+    QSize m_reportedSize;                     // the size of the original image, as an image provider reported it
+    quint64 m_loadSerial = 0;                 // counts the loads, so that the end of a forgotten one is ignored
+    QPointer<QQuickImageResponse> m_response; // the response of an asynchronous image provider, while it works
 };

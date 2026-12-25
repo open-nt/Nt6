@@ -147,6 +147,8 @@ private:
 QPlainTextEdit::QPlainTextEdit(QWidget *parent) : QAbstractScrollArea(parent) {
     setFocusPolicy(Qt::StrongFocus);
     m_cursorHost = new QPlainTextEditCursorHost(this);
+    if (viewport())
+        viewport()->setCursor(Qt::IBeamCursor);
     m_blockStarts.push_back(0);
     m_lines.push_back(VLine{0, 0, 0});
     layoutText();

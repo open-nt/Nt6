@@ -95,6 +95,9 @@ public:
     // Where the mouse cursor is on the desktop. The default is where the last mouse event or the last
     // setCursorPosition() put it.
     virtual QPoint cursorPosition() const;
+    // Whether the windows of the platform follow QPlatformWindow::setSizeLimits(): the least size of a window is that of
+    // its layout, which is not worth working out where nothing reads it.
+    virtual bool usesSizeLimits() const { return false; }
     // Moves the mouse cursor. The default only remembers the position.
     virtual void setCursorPosition(const QPoint &pos);
     // How OpenGL contexts reach the window system. The default has no OpenGL.

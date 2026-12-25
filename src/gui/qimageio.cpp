@@ -32,7 +32,7 @@ bool canWritePng() {
 #endif
 }
 bool canWriteJpeg() {
-#ifdef NT_HAVE_JPEG
+#if defined(NT_HAVE_JPEG) || defined(NT_HAVE_WIC_JPEG)
     return true;
 #else
     return false;

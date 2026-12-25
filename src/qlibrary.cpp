@@ -7,7 +7,9 @@
 #include <map>
 #include <mutex>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include "windows/qwindowspaths_p.h"
+#else
 #  include <dlfcn.h>
 #endif
 
@@ -41,7 +43,8 @@
     of them has called unload(), or the program ends. Destroying a QLibrary does not unload.
 
     \differences
-    Libraries are loaded with \c dlopen(), so the class works on Linux, Android and macOS; on
+    Libraries are loaded with \c dlopen(), so the class works on Linux, Android and macOS, and with
+    \c LoadLibrary() on Windows, where \c .dll is added to a name and the load hints are ignored; on
     macOS the suffixes \c .dylib and \c .bundle are not added to a name. \c LoadArchiveMemberHint
     is ignored: it is for AIX.
 
@@ -65,7 +68,6 @@
 
 namespace {
 
-#ifndef _WIN32
 struct Loaded {
     void *handle = nullptr;
     int references = 0;
@@ -80,10 +82,69 @@ std::map<QString, Loaded> &registry() {
     static std::map<QString, Loaded> libraries;
     return libraries;
 }
+
+// The loader of the platform: dlopen() and its companions, or LoadLibrary() and its companions on Windows.
+#ifdef _WIN32
+void *openLibrary(const QString &name, QLibrary::LoadHints, QString *reason) {
+    QString error;
+    void *handle = QtPrivate::loadLibrary(name, &error);
+    if (!handle && reason->isEmpty())
+        *reason = error;
+    return handle;
+}
+void *symbolOf(void *handle, const char *symbol, QString *reason) {
+    void *address = QtPrivate::librarySymbol(handle, symbol);
+    if (!address)
+        *reason = QString("the symbol is not defined");
+    return address;
+}
+bool closeLibrary(void *handle, QString *reason) {
+    if (QtPrivate::freeLibrary(handle))
+        return true;
+    *reason = QString("FreeLibrary() failed");
+    return false;
+}
+const char *const kSuffix = ".dll";
+#else
+void *openLibrary(const QString &name, QLibrary::LoadHints hints, QString *reason) {
+    int flags = hints.testFlag(QLibrary::ResolveAllSymbolsHint) ? RTLD_NOW : RTLD_LAZY;
+    flags |= hints.testFlag(QLibrary::ExportExternalSymbolsHint) ? RTLD_GLOBAL : RTLD_LOCAL;
+    if (hints.testFlag(QLibrary::PreventUnloadHint))
+        flags |= RTLD_NODELETE;
+#ifdef RTLD_DEEPBIND
+    if (hints.testFlag(QLibrary::DeepBindHint))
+        flags |= RTLD_DEEPBIND;
+#endif
+    void *handle = dlopen(name.toLocal8Bit().constData(), flags);
+    if (!handle && reason->isEmpty()) {
+        const char *text = dlerror();
+        *reason = text ? QString::fromLocal8Bit(text) : QString();
+    }
+    return handle;
+}
+void *symbolOf(void *handle, const char *symbol, QString *reason) {
+    dlerror();
+    void *address = dlsym(handle, symbol);
+    if (!address) {
+        const char *text = dlerror();
+        *reason = text ? QString::fromLocal8Bit(text) : QString("the symbol is not defined");
+    }
+    return address;
+}
+bool closeLibrary(void *handle, QString *reason) {
+    if (dlclose(handle) == 0)
+        return true;
+    const char *text = dlerror();
+    *reason = text ? QString::fromLocal8Bit(text) : QString();
+    return false;
+}
 #endif
 
-// "so" at the end, or before a version that is numbers and dots: libz.so, libz.so.1, libz.so.1.3.1.
+// "so" at the end, or before a version that is numbers and dots: libz.so, libz.so.1, libz.so.1.3.1. On Windows, "dll".
 bool hasLibrarySuffix(const QString &fileName) {
+#ifdef _WIN32
+    return fileName.endsWith(QString::fromLatin1(kSuffix), Qt::CaseInsensitive);
+#else
     const QStringList parts = fileName.mid(fileName.lastIndexOf(QChar(u'/')) + 1).split(QChar(u'.'));
     for (qsizetype i = parts.size() - 1; i >= 1; --i) {
         if (parts.at(i) == QString("so"))
@@ -94,14 +155,21 @@ bool hasLibrarySuffix(const QString &fileName) {
             return false;
     }
     return false;
+#endif
 }
 
-#ifndef _WIN32
 // The file names to try: as given, then with what the platform puts before and after the name of a library.
 QStringList candidates(const QString &fileName, const QString &version) {
     const qsizetype slash = fileName.lastIndexOf(QChar(u'/'));
     const QString directory = fileName.left(slash + 1), name = fileName.mid(slash + 1);
     QStringList suffixes;
+#ifdef _WIN32
+    // Windows has no "lib" before the name and no version after it; MinGW names some libraries libname.dll.
+    Q_UNUSED(version)
+    if (!hasLibrarySuffix(name))
+        suffixes.append(QString::fromLatin1(kSuffix));
+    suffixes.append(QString());
+#else
     if (hasLibrarySuffix(name)) {
         suffixes.append(QString());
     } else {
@@ -110,6 +178,7 @@ QStringList candidates(const QString &fileName, const QString &version) {
         suffixes.append(QString(".so"));
         suffixes.append(QString());
     }
+#endif
     QStringList out;
     for (const QString &suffix : suffixes) {
         out.append(directory + name + suffix);
@@ -118,7 +187,6 @@ QStringList candidates(const QString &fileName, const QString &version) {
     }
     return out;
 }
-#endif
 
 } // namespace
 
@@ -165,10 +233,6 @@ QLibrary::~QLibrary() = default;
 QFunctionPointer QLibrary::resolve(const char *symbol) {
     if (!load())
         return nullptr;
-#ifdef _WIN32
-    Q_UNUSED(symbol)
-    return nullptr;
-#else
     void *handle = nullptr;
     {
         const std::lock_guard<std::mutex> lock(registryMutex());
@@ -176,18 +240,16 @@ QFunctionPointer QLibrary::resolve(const char *symbol) {
         if (it != registry().end())
             handle = it->second.handle;
     }
-    dlerror();
-    void *address = handle ? dlsym(handle, symbol) : nullptr;
+    QString reason = QString("the symbol is not defined");
+    void *address = handle ? symbolOf(handle, symbol, &reason) : nullptr;
     if (!address) {
-        const char *reason = dlerror();
         m_error = QString("Cannot resolve symbol \"") + QString::fromUtf8(symbol) + QString("\" in ") + m_loadedPath +
-                  QString(": ") + (reason ? QString::fromLocal8Bit(reason) : QString("the symbol is not defined"));
+                  QString(": ") + reason;
         return nullptr;
     }
     m_error.clear();
     // POSIX requires that a pointer to an object converts to a pointer to a function, for this very use.
     return reinterpret_cast<QFunctionPointer>(address);
-#endif
 }
 
 /*!
@@ -234,38 +296,22 @@ bool QLibrary::load() {
         m_error = QString("The shared library was not found.");
         return false;
     }
-#ifdef _WIN32
-    m_error = QString("Loading libraries is not supported on this platform.");
-    return false;
-#else
-    int flags = m_hints.testFlag(ResolveAllSymbolsHint) ? RTLD_NOW : RTLD_LAZY;
-    flags |= m_hints.testFlag(ExportExternalSymbolsHint) ? RTLD_GLOBAL : RTLD_LOCAL;
-    if (m_hints.testFlag(PreventUnloadHint))
-        flags |= RTLD_NODELETE;
-#  ifdef RTLD_DEEPBIND
-    if (m_hints.testFlag(DeepBindHint))
-        flags |= RTLD_DEEPBIND;
-#  endif
     QString reason;
     const QStringList names = candidates(m_fileName, m_version);
     for (const QString &name : names) {
         // A name with a directory must be that file; one without is left to the search of the system.
         if (name.contains(QChar(u'/')) && !QFileInfo::exists(name))
             continue;
-        void *handle = dlopen(name.toLocal8Bit().constData(), flags);
-        if (!handle) {
-            if (reason.isEmpty()) {
-                const char *text = dlerror();
-                reason = text ? QString::fromLocal8Bit(text) : QString();
-            }
+        void *handle = openLibrary(name, m_hints, &reason);
+        if (!handle)
             continue;
-        }
         const QString path = name.contains(QChar(u'/')) ? QFileInfo(name).absoluteFilePath() : name;
         const std::lock_guard<std::mutex> lock(registryMutex());
         Loaded &entry = registry()[path];
-        if (entry.references > 0)
-            dlclose(handle); // the registry holds the one reference of the process
-        else
+        if (entry.references > 0) {
+            QString ignored;
+            closeLibrary(handle, &ignored); // the registry holds the one reference of the process
+        } else
             entry.handle = handle;
         ++entry.references;
         m_loadedPath = path;
@@ -276,7 +322,6 @@ bool QLibrary::load() {
     m_error = QString("Cannot load library ") + m_fileName + QString(": ") +
               (reason.isEmpty() ? QString("the file was not found") : reason);
     return false;
-#endif
 }
 
 /*!
@@ -289,9 +334,6 @@ bool QLibrary::unload() {
     if (!m_loaded)
         return false;
     m_loaded = false;
-#ifdef _WIN32
-    return false;
-#else
     const std::lock_guard<std::mutex> lock(registryMutex());
     const auto it = registry().find(m_loadedPath);
     m_loadedPath.clear();
@@ -299,15 +341,13 @@ bool QLibrary::unload() {
         return false;
     void *handle = it->second.handle;
     registry().erase(it);
-    if (dlclose(handle) != 0) {
-        const char *reason = dlerror();
-        m_error = QString("Cannot unload library ") + m_fileName + QString(": ") +
-                  (reason ? QString::fromLocal8Bit(reason) : QString());
+    QString reason;
+    if (!closeLibrary(handle, &reason)) {
+        m_error = QString("Cannot unload library ") + m_fileName + QString(": ") + reason;
         return false;
     }
     m_error.clear();
     return true;
-#endif
 }
 
 /*!

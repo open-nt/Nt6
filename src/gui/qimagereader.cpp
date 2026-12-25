@@ -400,7 +400,7 @@ QByteArray QImageReader::imageFormat(QIODevice *device) {
     Returns the formats the reader can decode, as lower-case names, in alphabetical order: \c "bmp", \c "cur",
     \c "dib", \c "gif", \c "icns", \c "ico", \c "pbm", \c "pgm", \c "png", \c "pnm", \c "ppm", \c "tga",
     \c "tif", \c "tiff", \c "wbmp", \c "xbm" and \c "xpm"; \c "jpeg" and \c "jpg" when Nt GUI is built with libjpeg,
-    or on Android 11 and later, where the system's image decoder reads JPEG; \c "webp" when the system has libwebp;
+    on Windows, where the Windows Imaging Component reads them, or on Android 11 and later, where the system's image decoder reads JPEG; \c "webp" when the system has libwebp;
     and \c "svg" when the program links Nt SVG.
 */
 QList<QByteArray> QImageReader::supportedImageFormats() {

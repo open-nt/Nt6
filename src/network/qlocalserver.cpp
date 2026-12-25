@@ -6,11 +6,18 @@
 
 #include "sockaddr_p.h"
 
+#ifdef _WIN32
+#include <afunix.h>
+
+#include <sys/stat.h>
+#include <unistd.h>
+#else
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
+#endif
 
 #include <cerrno>
 #include <cstring>
@@ -18,7 +25,7 @@
 namespace {
 
 QString resolveName(const QString &name) {
-    return name.startsWith(QChar(u'/')) ? name : QDir::tempPath() + QChar(u'/') + name;
+    return QDir::isAbsolutePath(name) ? name : QDir::tempPath() + QChar(u'/') + name;
 }
 
 } // namespace
@@ -110,17 +117,18 @@ bool QLocalServer::listen(const QString &name) {
 
     const int fd = QtPrivate::nonBlockingSocket(AF_UNIX, SOCK_STREAM);
     if (fd < 0) {
-        fail(QLocalSocket::SocketResourceError, QString::fromUtf8(std::strerror(errno)));
+        fail(QLocalSocket::SocketResourceError, QString::fromUtf8(NtSocket::errorString(errno)));
         return false;
     }
-    if (::bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0) {
+    if (NtSocket::bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0) {
         const int err = errno;
-        ::close(fd);
+        NtSocket::close(fd);
         fail(err == EACCES ? QLocalSocket::SocketAccessError : QLocalSocket::ConnectionError,
-             QString::fromUtf8(std::strerror(err)));
+             QString::fromUtf8(NtSocket::errorString(err)));
         return false;
     }
     // Applied before listen(), so nobody can connect under the wrong mode.
+#ifndef _WIN32 // the file of the socket has the access rights of its directory on Windows
     if (m_options != NoOptions) {
         mode_t mode = 0;
         if (m_options.testFlag(UserAccessOption))
@@ -131,11 +139,12 @@ bool QLocalServer::listen(const QString &name) {
             mode |= S_IRWXO;
         ::chmod(path.constData(), mode);
     }
-    if (::listen(fd, SOMAXCONN) != 0) {
+#endif
+    if (NtSocket::listen(fd, SOMAXCONN) != 0) {
         const int err = errno;
-        ::close(fd);
+        NtSocket::close(fd);
         ::unlink(path.constData());
-        fail(QLocalSocket::SocketResourceError, QString::fromUtf8(std::strerror(err)));
+        fail(QLocalSocket::SocketResourceError, QString::fromUtf8(NtSocket::errorString(err)));
         return false;
     }
     m_fd = fd;
@@ -161,7 +170,7 @@ void QLocalServer::close() {
         m_notifier = nullptr;
     }
     if (m_fd >= 0) {
-        ::close(m_fd);
+        NtSocket::close(m_fd);
         ::unlink(m_fullName.toUtf8().constData());
     }
     m_fd = -1;
@@ -258,10 +267,10 @@ bool QLocalServer::waitForNewConnection(int msec, bool *timedOut) {
     if (m_fd < 0)
         return false;
     if (m_pending.isEmpty()) {
-        pollfd p = {m_fd, POLLIN, 0};
+        pollfd p = NtSocket::pollEntry(m_fd, POLLIN);
         int rc;
         do {
-            rc = ::poll(&p, 1, msec);
+            rc = NtSocket::poll(&p, 1, msec);
         } while (rc < 0 && errno == EINTR);
         if (rc == 0 && timedOut)
             *timedOut = true;

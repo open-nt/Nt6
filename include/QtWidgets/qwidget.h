@@ -135,10 +135,10 @@ public:
     // Geometry
     QRect geometry() const;
     QRect rect() const { return QRect(0, 0, width(), height()); }
-    QPoint pos() const { return geometry().topLeft(); }
+    QPoint pos() const;
     QSize size() const { return geometry().size(); }
-    int x() const { return geometry().x(); }
-    int y() const { return geometry().y(); }
+    int x() const { return pos().x(); }
+    int y() const { return pos().y(); }
     int width() const { return geometry().width(); }
     int height() const { return geometry().height(); }
     void setGeometry(const QRect &rect);

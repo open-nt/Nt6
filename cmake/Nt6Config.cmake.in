@@ -33,7 +33,11 @@ if(@NT_HAVE_OPENSSL@)
         set(ENV{PKG_CONFIG_PATH} "${_nt_pkg_config_path}")
     endif()
 endif()
-if(@NT_HAVE_ZLIB@)
+# Every program gets the application manifest on Windows, as a resource (see doc/windows.h).
+if(WIN32)
+    enable_language(RC)
+endif()
+if(@NT_HAVE_ZLIB@ AND NOT @NT_ZLIB_IS_BUNDLED@)
     find_dependency(ZLIB)
 endif()
 # The system SQLite only: a bundled one (Android, or no system SQLite) is compiled into Nt SQL.

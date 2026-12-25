@@ -318,7 +318,7 @@ Nt GUI is layered like Qt GUI: a `QGuiApplication` loads a platform integration 
 
 | Class | Notes |
 |---|---|
-| `QGuiApplication`, `QScreen` | platform selection, screens, focus window, keyboard modifiers and mouse buttons, `quitOnLastWindowClosed` |
+| `QGuiApplication`, `QScreen` | platform selection, screens (`refreshRate()` and `grabWindow()` on Windows), focus window, keyboard modifiers and mouse buttons, `quitOnLastWindowClosed` |
 | `QWindow`, `QBackingStore` | top-level windows: geometry, title, show/hide/close, expose, `requestUpdate`, mouse, wheel, key, focus, enter/leave, move, resize and close events |
 | `QPaintDeviceWindow`, `QRasterWindow` | windows you paint on with `QPainter`, repainted from the event loop |
 | `QPainter`, `QPaintDevice`, `QPaintEngine`, `QPainterStateGuard`, `QStaticText` | software raster engine, or OpenGL through Nt OpenGL: pen, brush, background, opacity, clipping, transformations, composition modes; rectangles, lines, points, ellipses, arcs, polygons, paths, images, tiled pixmaps, text and static text, with integer and floating-point coordinates, antialiased on request |
@@ -477,7 +477,7 @@ target_link_libraries(app PRIVATE Nt6::Widgets Nt6::Icons Nt6::BrandIcons Nt6::F
 ### Platforms and tools
 
 - **Zephyr.** Nt Core, Nt Network, Nt HTTP Server, Nt Mqtt, Nt GPIO, Nt Serial Port, Nt Sensors, Nt SerialBus (CAN and Modbus), the audio part of Nt Multimedia and Nt FM build as a Zephyr module for microcontrollers, and so do Nt GUI and Nt Widgets, which draw on the board's display; see [Zephyr](#zephyr-embedded-headless).
-- **Windows.** Nt Core, GUI, Widgets, Svg, Svg Widgets, Xml, Concurrent and Test cross build with MinGW-w64, with a `windows` platform for Nt GUI and the Fluent style (`windows11`), the look of Windows 11, which is the default there; tested on Windows and under Wine; see [Windows](#windows).
+- **Windows.** Nt Core, Network, WebSockets, GUI, Widgets, Svg, Svg Widgets, Xml, Concurrent and Test cross build with MinGW-w64, with a `windows` platform for Nt GUI and the Fluent style (`windows11`), the look of Windows 11, which is the default there; tested on Windows and under Wine; see [Windows](#windows).
 - **macOS.** Nt Core, Network, GUI, Widgets, Concurrent, Xml, Svg, Svg Widgets and Test build natively with Apple clang, with a `cocoa` platform for Nt GUI; see [macOS](#macos).
 - **The web.** Nt Core and Nt GUI build with Emscripten into WebAssembly, with a `wasm` platform that draws into a canvas and an event loop that yields to the browser; see [Nt on the web](https://open-nt.github.io/Nt6/nt-wasm.html).
 - **Android.** Projects written for Qt 6 build with the NDK into APKs with their `CMakeLists.txt` unchanged (`find_package(Qt6)`, `qt_add_executable()`); see [Android](#android).
@@ -1055,7 +1055,7 @@ The guide [Nt on Android](https://open-nt.github.io/Nt6/nt-android.html) has the
 
 ### Windows
 
-Nt Core, GUI, Widgets, Svg, Svg Widgets, Xml, Concurrent and Test cross build for 64-bit Windows with MinGW-w64, and Nt GUI has a `windows` platform (Win32 windows, per-monitor DPI, mouse, keyboard, clipboard, dark mode) with the Fluent style, `windows11`, as its default style. The port is at its first stage: it has been run on Windows and under Wine, there is no MSVC build, installation or CI for it yet, and Mica, motion, OpenGL/Vulkan, sockets and `QProcess` are not there. The pages [Nt on Windows](https://open-nt.github.io/Nt6/nt-windows.html) and [Fluent (windows11)](https://open-nt.github.io/Nt6/nt-fluent.html) say what works and show the widgets.
+Nt Core, Network, WebSockets, GUI, Widgets, Svg, Svg Widgets, Xml, Concurrent and Test cross build for 64-bit Windows with MinGW-w64, and Nt GUI has a `windows` platform (Win32 windows and their states, per-monitor DPI, mouse, keyboard, clipboard, notification area icons, dark mode) with the Fluent style, `windows11`, as its default style. The port is at its first stage: it has been run on Windows and under Wine, there is no MSVC build, installation or CI for it yet, and Mica, motion, OpenGL/Vulkan, TLS and `QProcess` are not there. The pages [Nt on Windows](https://open-nt.github.io/Nt6/nt-windows.html) and [Fluent (windows11)](https://open-nt.github.io/Nt6/nt-fluent.html) say what works and show the widgets.
 
 ```sh
 sudo apt install g++-mingw-w64-x86-64-posix

@@ -7,11 +7,17 @@
 
 #include "sockaddr_p.h"
 
+#ifdef _WIN32
+#include <afunix.h>
+
+#include <QtCore/qfileinfo.h>
+#else
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#endif
 
 #include <cerrno>
 #include <cstring>
@@ -116,7 +122,7 @@ void QLocalSocket::closeDescriptor() {
     }
     m_rn = m_wn = nullptr;
     if (m_fd >= 0)
-        ::close(m_fd);
+        NtSocket::close(m_fd);
     m_fd = -1;
     m_wbuf.clear();
 }
@@ -141,7 +147,7 @@ void QLocalSocket::receive() {
             if (room <= 0)
                 break;
         }
-        const ssize_t n = ::recv(m_fd, chunk.data(), static_cast<std::size_t>(room), 0);
+        const ssize_t n = NtSocket::recv(m_fd, chunk.data(), static_cast<std::size_t>(room), 0);
         if (n > 0) {
             m_rbuf.append(chunk.data(), n);
             m_received += n;
@@ -178,15 +184,15 @@ qint64 QLocalSocket::send() {
     }
     qint64 sent = 0;
     while (sent < m_wbuf.size()) {
-        const ssize_t n =
-            ::send(m_fd, m_wbuf.constData() + sent, static_cast<std::size_t>(m_wbuf.size() - sent), MSG_NOSIGNAL);
+        const ssize_t n = NtSocket::send(m_fd, m_wbuf.constData() + sent,
+                                         static_cast<std::size_t>(m_wbuf.size() - sent), MSG_NOSIGNAL);
         if (n < 0) {
             if (errno == EINTR)
                 continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK)
                 break;
             m_wbuf.clear();
-            setError(PeerClosedError, QString::fromUtf8(std::strerror(errno)));
+            setError(PeerClosedError, QString::fromUtf8(NtSocket::errorString(errno)));
             finishClosing();
             return -1;
         }
@@ -234,7 +240,7 @@ void QLocalSocket::connectToServer(OpenMode openMode) {
         setError(ServerNotFoundError, QString("Invalid name"));
         return;
     }
-    m_fullName = m_name.startsWith(QChar(u'/')) ? m_name : QDir::tempPath() + QChar(u'/') + m_name;
+    m_fullName = QDir::isAbsolutePath(m_name) ? m_name : QDir::tempPath() + QChar(u'/') + m_name;
     sockaddr_un addr = {};
     addr.sun_family = AF_UNIX;
     const QByteArray path = m_fullName.toUtf8();
@@ -245,27 +251,40 @@ void QLocalSocket::connectToServer(OpenMode openMode) {
     std::memcpy(addr.sun_path, path.constData(), static_cast<std::size_t>(path.size()));
 
     setState(ConnectingState);
+#ifdef _WIN32
+    // Made non-blocking once it is connected: Winsock would answer the connection later, not at once.
+    const int fd = NtSocket::socket(AF_UNIX, SOCK_STREAM, 0);
+#else
     const int fd = QtPrivate::nonBlockingSocket(AF_UNIX, SOCK_STREAM);
+#endif
     if (fd < 0) {
-        setError(SocketResourceError, QString::fromUtf8(std::strerror(errno)));
+        setError(SocketResourceError, QString::fromUtf8(NtSocket::errorString(errno)));
         setState(UnconnectedState);
         return;
     }
     int rc;
     do {
-        rc = ::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr);
+        rc = NtSocket::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr);
     } while (rc != 0 && errno == EINTR);
     if (rc != 0) {
+#ifdef _WIN32
+        // Winsock refuses the connection whether the server is gone or was never there.
+        const int err = QFileInfo::exists(m_fullName) ? errno : ENOENT;
+#else
         const int err = errno;
-        ::close(fd);
+#endif
+        NtSocket::close(fd);
         const LocalSocketError e = err == ENOENT                          ? ServerNotFoundError
                                    : err == EACCES || err == EPERM        ? SocketAccessError
                                    : err == EAGAIN || err == ECONNREFUSED ? ConnectionRefusedError
                                                                           : ConnectionError;
-        setError(e, QString::fromUtf8(std::strerror(err)));
+        setError(e, QString::fromUtf8(NtSocket::errorString(err)));
         setState(UnconnectedState);
         return;
     }
+#ifdef _WIN32
+    NtSocket::setNonBlocking(fd);
+#endif
     adopt(fd);
     QIODevice::open(openMode);
     setState(ConnectedState);
@@ -429,7 +448,11 @@ bool QLocalSocket::setSocketDescriptor(qintptr socketDescriptor, LocalSocketStat
         return false;
     closeDescriptor();
     const int fd = static_cast<int>(socketDescriptor);
+#ifdef _WIN32
+    NtSocket::setNonBlocking(fd);
+#else
     ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+#endif
     adopt(fd);
     QIODevice::open(openMode);
     setState(socketState);
@@ -467,8 +490,8 @@ bool QLocalSocket::waitForDisconnected(int msecs) {
         const qint64 left = msecs < 0 ? -1 : msecs - t.elapsed();
         if (msecs >= 0 && left <= 0)
             return false;
-        pollfd p = {m_fd, static_cast<short>(POLLIN | (m_wbuf.isEmpty() ? 0 : POLLOUT)), 0};
-        if (::poll(&p, 1, static_cast<int>(left)) < 0 && errno != EINTR)
+        pollfd p = NtSocket::pollEntry(m_fd, static_cast<short>(POLLIN | (m_wbuf.isEmpty() ? 0 : POLLOUT)));
+        if (NtSocket::poll(&p, 1, static_cast<int>(left)) < 0 && errno != EINTR)
             return false;
         if (p.revents & POLLOUT)
             send();
@@ -500,8 +523,8 @@ bool QLocalSocket::waitForReadyRead(int msecs) {
             return false;
         }
         const short events = static_cast<short>(m_wbuf.isEmpty() ? POLLIN : POLLIN | POLLOUT);
-        pollfd p = {m_fd, events, 0};
-        const int rc = ::poll(&p, 1, static_cast<int>(left));
+        pollfd p = NtSocket::pollEntry(m_fd, events);
+        const int rc = NtSocket::poll(&p, 1, static_cast<int>(left));
         if (rc < 0 && errno != EINTR)
             return false;
         if (rc <= 0)
@@ -535,8 +558,8 @@ bool QLocalSocket::waitForBytesWritten(int msecs) {
             setError(SocketTimeoutError, QString("Socket operation timed out"));
             return false;
         }
-        pollfd p = {m_fd, POLLOUT, 0};
-        if (::poll(&p, 1, static_cast<int>(left)) < 0 && errno != EINTR)
+        pollfd p = NtSocket::pollEntry(m_fd, POLLOUT);
+        if (NtSocket::poll(&p, 1, static_cast<int>(left)) < 0 && errno != EINTR)
             return false;
         if (p.revents & POLLOUT)
             send();

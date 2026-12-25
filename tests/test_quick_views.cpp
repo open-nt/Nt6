@@ -1039,6 +1039,40 @@ static void testOutOfSightIsNotPainted() {
     CHECK(inked);
 }
 
+// An item that cannot be seen (in a page that is not shown) asks the window for no frame when it changes: a hidden page
+// of live values does not keep the window drawing. Showing it, and hiding it, draw a frame.
+static void testHiddenItemsAskNoFrame() {
+    QQuickWindow window;
+    window.resize(100, 100);
+    auto *page = new QQuickItem(window.contentItem());
+    page->setSize(QSizeF(100, 100));
+    auto *gauge = new PaintCounter(page);
+    gauge->setSize(QSizeF(50, 50));
+    int frames = 0;
+    QObject::connect(&window, &QQuickWindow::afterFrameEnd, [&frames] { ++frames; });
+    window.show();
+    wait(50);
+    CHECK(frames >= 1);
+
+    frames = 0;
+    page->setVisible(false);
+    wait(50);
+    CHECK(frames >= 1); // the page goes
+
+    frames = 0;
+    for (int i = 0; i < 5; ++i) {
+        gauge->update();
+        gauge->setX(i);
+        wait(10);
+    }
+    CHECK(frames == 0);
+
+    page->setVisible(true);
+    wait(50);
+    CHECK(frames >= 1);
+    CHECK(gauge->x() == 4);
+}
+
 // Model indexes in scripts: the functions of an item model, the properties of an index, DelegateModel.rootIndex
 // and ItemSelectionModel.
 static void testModelIndexes() {
@@ -1251,6 +1285,7 @@ int main(int argc, char **argv) {
     testRendering();
     testTextureAtDeviceSize();
     testOutOfSightIsNotPainted();
+    testHiddenItemsAskNoFrame();
     if (g_failures)
         std::printf("%d failure(s)\n", g_failures);
     else

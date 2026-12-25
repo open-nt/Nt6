@@ -500,7 +500,7 @@ QWidget *QApplication::widgetAt(const QPoint &point) {
     for (auto it = g_topLevels.rbegin(); it != g_topLevels.rend(); ++it) {
         QWidget *top = *it;
         if (top->isVisible() && top->geometry().contains(point))
-            return QtPrivate::WidgetAccess::widgetAt(top, point - top->pos());
+            return QtPrivate::WidgetAccess::widgetAt(top, point - top->geometry().topLeft());
     }
     return nullptr;
 }

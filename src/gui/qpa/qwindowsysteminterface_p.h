@@ -28,6 +28,9 @@ public:
     static void handleExposeEvent(QWindow *window, const QRegion &region);
     static void handleGeometryChange(QWindow *window, const QRect &newRect);
     static void handleCloseEvent(QWindow *window);
+    // The user, or the window system, minimized, maximized or restored the window: windowStates() returns `states`
+    // from now on and windowStateChanged() is emitted. The platform is not asked to apply them.
+    static void handleWindowStateChanged(QWindow *window, Qt::WindowStates states);
     static void handleWindowActivated(QWindow *window);
     static void handleEnterEvent(QWindow *window, const QPointF &local, const QPointF &global);
     static void handleLeaveEvent(QWindow *window);

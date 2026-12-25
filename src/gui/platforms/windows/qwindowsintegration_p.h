@@ -26,6 +26,7 @@ public:
     qreal textScaleFactor() const override;
     bool transparencyEnabled() const override;
     QPoint cursorPosition() const override;
+    bool usesSizeLimits() const override { return true; }
     void setCursorPosition(const QPoint &pos) override;
     QPlatformClipboard *clipboard() const override;
 

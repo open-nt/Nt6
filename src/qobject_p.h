@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -29,13 +30,55 @@ struct ConnectionData {
     bool singleShot = false; // Qt::SingleShotConnection
     bool fired = false;      // a single-shot connection has been emitted; guarded by the signal-slot lock
     std::atomic<bool> alive{true};
+    // Where the connection sits in its sender's and its receiver's ConnectionList, so that it is removed in
+    // constant time. Guarded by the signal-slot lock.
+    std::size_t senderIndex = 0;
+    std::size_t receiverIndex = 0;
+};
+
+// The connections from or to an object, in the order they were made. Removing one empties its entry instead of
+// moving the rest, so that destroying many objects connected to one sender (bindings to an application-wide
+// object) is not quadratic; the empty entries are dropped once they are at least half the list. Iterate entries
+// and skip the null ones. Guarded by the signal-slot lock.
+struct ConnectionList {
+    std::vector<std::shared_ptr<ConnectionData>> entries;
+    std::size_t empty = 0;
+
+    // Appends `c` and records its index in `c->*index`.
+    void add(const std::shared_ptr<ConnectionData> &c, std::size_t ConnectionData::*index) {
+        (*c).*index = entries.size();
+        entries.push_back(c);
+    }
+    // Empties the entry of `c`, found through `c->*index`, and compacts the list when half of it is empty.
+    void remove(const ConnectionData *c, std::size_t ConnectionData::*index) {
+        const std::size_t i = (*c).*index;
+        if (i >= entries.size() || entries[i].get() != c)
+            return;
+        entries[i].reset();
+        ++empty;
+        if (empty >= 16 && empty * 2 >= entries.size())
+            compact(index);
+    }
+    void compact(std::size_t ConnectionData::*index) {
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            if (!entries[i])
+                continue;
+            (*entries[i]).*index = kept;
+            if (kept != i)
+                entries[kept] = std::move(entries[i]);
+            ++kept;
+        }
+        entries.resize(kept);
+        empty = 0;
+    }
 };
 
 struct ObjectData {
     QObject *parent = nullptr;
     QObjectList children;
-    std::vector<std::shared_ptr<ConnectionData>> outgoing;
-    std::vector<std::shared_ptr<ConnectionData>> incoming;
+    ConnectionList outgoing; // connections from this object's signals
+    ConnectionList incoming; // connections to this object
     std::atomic<bool> blocked{false};
     QString objectName;
     std::shared_ptr<PointerData> guard;

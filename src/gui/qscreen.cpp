@@ -13,9 +13,10 @@
     and QGuiApplication::screens() all of them. Windows are created on a screen.
 
     \differences
-    Only the geometry, depth and resolution are available. There is no
-    orientation, refresh rate, manufacturer, virtual siblings or
-    \c grabWindow(). The device pixel ratio is always 1.
+    The geometry, depth, resolution, device pixel ratio and refresh rate are available. There is no
+    orientation, manufacturer or model. refreshRate() and grabWindow() are implemented by the windows
+    platform only: elsewhere the rate is 60 and the grabbed pixmap is null. There is no
+    \c refreshRateChanged() signal.
     \enddifferences
 
     \sa QGuiApplication, QWindow
@@ -107,6 +108,43 @@ qreal QScreen::physicalDotsPerInch() const {
     A QWindow, a QScreen and a QWidget measure in these units, whereas a QImage counts pixels.
 */
 qreal QScreen::devicePixelRatio() const { return m_platform->devicePixelRatio(); }
+
+/*!
+    Returns how many times a second the screen is redrawn, in Hz.
+
+    \differences
+    Only the windows platform asks the system. Every other platform returns 60, as Qt does when a screen does
+    not tell its rate.
+    \enddifferences
+
+    \sa grabWindow()
+*/
+qreal QScreen::refreshRate() const { return m_platform->refreshRate(); }
+
+/*!
+    Returns a picture of what \a window shows on the screen, or of the whole screen if \a window is 0.
+
+    \a x and \a y are where the picture begins in the window (or on the screen), and \a width and \a height are its
+    size; a negative size reaches to the right or the bottom edge. All four are in device-independent pixels, while
+    the pixmap has the pixels of the screen: on a screen with a scale factor it has more of them, and its
+    QPixmap::devicePixelRatio() is that factor.
+
+    QWidget::winId() and QWindow::winId() give the identifier of a window.
+
+    The picture is taken from the screen. Another window that covers this one is in it, and a part of the window that
+    is beyond the edge of the screen is not. QWidget::grab() paints a widget instead, whatever is over it.
+
+    \warning The system may refuse to show the screen to a program, and the pixmap is then null.
+
+    \differences
+    Only the windows platform grabs. Every other platform returns a null pixmap.
+    \enddifferences
+
+    \sa QWidget::grab(), refreshRate()
+*/
+QPixmap QScreen::grabWindow(WId window, int x, int y, int width, int height) {
+    return m_platform->grabWindow(window, x, y, width, height);
+}
 
 /*!
     \since 6.0

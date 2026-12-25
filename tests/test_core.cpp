@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <memory>
 #include <thread>
+#include <vector>
 
 static int g_failures = 0;
 #define CHECK(cond)                                                              \
@@ -346,6 +347,79 @@ struct Counter : QObject {
 };
 } // namespace
 
+// Many connections to one sender, removed in any order: the rest keep the order they were made in, across the
+// compaction of the emptied entries, and new ones go last. Children leave their parent's list in the same way.
+static void testManyConnections() {
+    auto *source = new QTimer;
+    std::vector<int> order;
+    std::vector<QObject *> receivers;
+    std::vector<QMetaObject::Connection> handles;
+    for (int i = 0; i < 200; ++i) {
+        receivers.push_back(new QObject);
+        handles.push_back(
+            QObject::connect(source, &QTimer::timeout, receivers.back(), [&order, i] { order.push_back(i); }));
+    }
+    auto expect = [&](const std::vector<int> &wanted) {
+        order.clear();
+        source->timeout();
+        return order == wanted;
+    };
+    std::vector<int> wanted;
+    for (int i = 0; i < 200; ++i)
+        wanted.push_back(i);
+    CHECK(expect(wanted));
+
+    // Disconnect every even one, last to first and first to last.
+    for (int i = 198; i >= 100; i -= 2)
+        CHECK(QObject::disconnect(handles[static_cast<std::size_t>(i)]));
+    for (int i = 0; i < 100; i += 2)
+        CHECK(QObject::disconnect(handles[static_cast<std::size_t>(i)]));
+    CHECK(!QObject::disconnect(handles[0])); // already gone
+    wanted.clear();
+    for (int i = 1; i < 200; i += 2)
+        wanted.push_back(i);
+    CHECK(expect(wanted));
+
+    // Destroying receivers removes their connections too.
+    std::vector<int> left;
+    for (int i : wanted) {
+        if (i % 3 == 0) {
+            delete receivers[static_cast<std::size_t>(i)];
+            receivers[static_cast<std::size_t>(i)] = nullptr;
+        } else {
+            left.push_back(i);
+        }
+    }
+    CHECK(expect(left));
+
+    // A new connection goes last; a whole-receiver disconnect takes only that receiver's connection.
+    QObject late;
+    QObject::connect(source, &QTimer::timeout, &late, [&order] { order.push_back(1000); });
+    left.push_back(1000);
+    CHECK(expect(left));
+    CHECK(QObject::disconnect(source, nullptr, receivers[1], nullptr));
+    left.erase(left.begin());
+    CHECK(expect(left));
+
+    // The sender goes first; the receivers are destroyed afterwards with nothing left to unlink.
+    delete source;
+    for (QObject *r : receivers)
+        delete r;
+
+    // Children: removed from the middle, the front and the back, the rest keep their order.
+    QObject parent;
+    std::vector<QObject *> kids;
+    for (int i = 0; i < 100; ++i)
+        kids.push_back(new QObject(&parent));
+    delete kids[50];
+    kids[0]->setParent(nullptr);
+    delete kids[0];
+    delete kids[99];
+    CHECK(parent.children().size() == 97);
+    CHECK(parent.children().at(0) == kids[1] && parent.children().at(48) == kids[49] &&
+          parent.children().at(49) == kids[51] && parent.children().at(96) == kids[98]);
+}
+
 static void testConnectionFlags() {
     QTimer source;
     Counter counter;
@@ -596,6 +670,7 @@ int main(int argc, char **argv) {
     testIO();
     testSocketNotifier();
     testConnectionFlags();
+    testManyConnections();
     testTimerExtras();
     testApplicationInfo();
     testAtomicOrders();

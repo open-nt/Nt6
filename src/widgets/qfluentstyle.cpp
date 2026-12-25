@@ -70,6 +70,8 @@ constexpr int spinMargin = 4;
 constexpr int sliderExtent = 20;
 constexpr int progressThickness = 4;
 constexpr int footerButtonWidth = 110; // of the buttons of a dialog
+constexpr int footerPadding = 14;      // between the top of a dialog's footer and its buttons
+constexpr int footerGap = 6;           // between what is over the footer and the footer
 constexpr int menuMargin = 4;
 constexpr int menuLeft = 32;  // before the text of a menu row: its check mark or icon
 constexpr int menuRight = 12; // after its shortcut
@@ -282,6 +284,12 @@ void QFluentStyle::polish(QWidget *widget) {
     if (auto *button = qobject_cast<QPushButton *>(widget);
         button && qobject_cast<QDialogButtonBox *>(button->parentWidget()))
         button->setMinimumWidth(std::max(button->minimumWidth(), footerButtonWidth));
+    // The footer of a dialog is painted from above its buttons. The button box keeps that room as a margin of its own:
+    // the spacing of the dialog's layout is smaller, and the footer would cover the last line of the text over it.
+    if (auto *box = qobject_cast<QDialogButtonBox *>(widget); box && qobject_cast<QDialog *>(box->window())) {
+        const QMargins m = box->contentsMargins();
+        box->setContentsMargins(m.left(), std::max(m.top(), footerPadding + footerGap), m.right(), m.bottom());
+    }
     // An InfoBar has room for its icon, and the text of a command bar is beside the icons of its buttons.
     if (auto *frame = qobject_cast<QFrame *>(widget); frame && infoBarSeverity(frame) >= 0) {
         const QMargins m = frame->contentsMargins();
@@ -1086,7 +1094,9 @@ void QFluentStyle::drawDialog(QPainter *painter, const QDialog *dialog) const {
     const auto *buttons = dialog->findChild<QDialogButtonBox *>();
     if (!buttons || !buttons->isVisible())
         return;
-    const int top = std::max(0, buttons->mapTo(dialog, QPoint(0, 0)).y() - 14);
+    // The footer begins in the top margin that polish() gave the button box, so it never covers what is above the box.
+    const int top =
+        std::max(0, buttons->mapTo(dialog, QPoint(0, 0)).y() + buttons->contentsMargins().top() - footerPadding);
     painter->fillRect(QRect(0, top, dialog->width(), dialog->height() - top), c.window);
     painter->fillRect(QRect(0, top, dialog->width(), 1), fluentOver(c.divider, c.window));
 }
@@ -1486,7 +1496,9 @@ QSize QFluentStyle::sizeFromContents(ContentsType type, const QStyleOption *opti
     case CT_ComboBox:
         return QSize(contentsSize.width() + fieldPadding + chevronWidth, tall(contentsSize.height()));
     case CT_SpinBox:
-        return QSize(contentsSize.width() + fieldPadding + 2 * spinButtonWidth + 2 * spinMargin,
+        // A little more than the text: the line edit in the field keeps room for its cursor, and scrolls the first
+        // digit out of sight without it.
+        return QSize(contentsSize.width() + 4 + fieldPadding + 2 * spinButtonWidth + 2 * spinMargin,
                      tall(contentsSize.height()));
     case CT_MenuItem: {
         const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(option);

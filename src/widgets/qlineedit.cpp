@@ -87,6 +87,7 @@ QLineEdit::QLineEdit(QWidget *parent) : QWidget(parent) {
     setFocusPolicy(Qt::StrongFocus);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setMouseTracking(true); // for the icon button under the pointer
+    setCursor(Qt::IBeamCursor);
     // As in Qt; a widget that holds the line edit may turn it off to keep an on-screen keyboard away.
     setAttribute(Qt::WA_InputMethodEnabled);
 }

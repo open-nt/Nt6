@@ -542,7 +542,8 @@ void QCoreApplication::setApplicationName(const QString &name) {
 /*!
     Returns the application name. Unless it was set with
     setApplicationName(), this is the file name part of the program path in
-    the command line, or an empty string if there is no command line.
+    the command line (without \c .exe on Windows), or an empty string if there
+    is no command line.
 
     \sa setApplicationName(), arguments()
 */
@@ -552,7 +553,13 @@ QString QCoreApplication::applicationName() {
     if (g_arguments.isEmpty())
         return QString();
     const QString &exe = g_arguments.first();
+#ifdef _WIN32
+    // The path has backslashes, and the name has no ".exe", as in Qt.
+    const QString name = exe.mid(std::max(exe.lastIndexOf(QChar(u'/')), exe.lastIndexOf(QChar(u'\\'))) + 1);
+    return name.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive) ? name.chopped(4) : name;
+#else
     return exe.mid(exe.lastIndexOf(QChar(u'/')) + 1);
+#endif
 }
 
 /*!

@@ -23,8 +23,18 @@ struct GuiAccess {
     static void setFullScreen(QWindow *window, bool fullScreen);
     // Sets the state of the window, applied when it is next shown (or now if it shows).
     static void setWindowStates(QWindow *window, Qt::WindowStates states);
+    // Records the states that the window system gave the window, without asking the platform to apply them.
+    static void windowStatesChanged(QWindow *window, Qt::WindowStates states);
     // Applies a geometry the platform reports and sends the move and resize events for it.
     static void applyGeometry(QWindow *window, const QRect &rect);
+    // Whether the application has left the position of the window alone, so that a platform with no window
+    // manager of its own to place windows (windows) may choose one. Moving the window ends it.
+    static bool positionAutomatic(const QWindow *window);
+    static void setPositionAutomatic(QWindow *window, bool automatic);
+    // Whether the position of a window without a native one yet is that of its frame, which QWidget::move() gives. A
+    // platform that knows the frame (windows) moves the window by it as it makes the native window, and clears this.
+    static bool framePosition(const QWindow *window);
+    static void setFramePosition(QWindow *window, bool frame);
     static void setExposed(QWindow *window, bool exposed);
     static void setActive(QWindow *window, bool active);
 

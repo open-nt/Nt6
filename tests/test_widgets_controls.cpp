@@ -2262,6 +2262,23 @@ static void testWindowStates() {
     top.showMaximized();
     top.showMaximized();
     CHECK(states == QList<Qt::WindowState>{Qt::WindowMaximized});
+    // The widget is told once for each change, with the state before it.
+    struct Told : QWidget {
+        QList<Qt::WindowStates> before;
+        void changeEvent(QEvent *event) override {
+            if (event->type() == QEvent::WindowStateChange)
+                before << static_cast<QWindowStateChangeEvent *>(event)->oldState();
+            QWidget::changeEvent(event);
+        }
+    } told;
+    told.show();
+    settle(&told);
+    CHECK(told.before.isEmpty());
+    told.showMaximized();
+    told.showMaximized();
+    CHECK(told.before == QList<Qt::WindowStates>{Qt::WindowNoState});
+    told.showNormal();
+    CHECK(told.before == (QList<Qt::WindowStates>{Qt::WindowNoState, Qt::WindowMaximized}));
     QWidget child(&top);
     child.showMaximized(); // a child has no state
     CHECK(!child.isMaximized() && child.windowState() == Qt::WindowNoState);

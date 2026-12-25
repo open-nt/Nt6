@@ -83,7 +83,15 @@ void QQuickItemPrivate::addChild(QQuickItem *child) {
 }
 
 void QQuickItemPrivate::removeChild(QQuickItem *child) {
-    childItems.removeAll(child);
+    // An item is in the list once. Children usually go first to last or last to first (a parent being destroyed),
+    // so look at the last one before searching from the front; destroying many children then stays linear.
+    if (!childItems.isEmpty() && childItems.at(childItems.size() - 1) == child) {
+        childItems.removeAt(childItems.size() - 1);
+    } else {
+        const qsizetype index = childItems.indexOf(child);
+        if (index >= 0)
+            childItems.removeAt(index);
+    }
     notifyItemChange(QQuickItem::ItemChildRemovedChange, QQuickItem::ItemChangeData(child));
     notify(QQuickItemChangeListener::Children, [&](QQuickItemChangeListener *l) { l->itemChildRemoved(q, child); });
     if (!inDestructor) {
@@ -207,7 +215,9 @@ void QQuickItemPrivate::setEffectiveVisibleRecur(bool visible) {
     if (visible == effectiveVisible)
         return;
     effectiveVisible = visible;
-    dirty(false);
+    // Shown or hidden, the window draws again; dirty() would ask nothing for an item just hidden.
+    if (window)
+        QQuickWindowPrivate::get(window)->scheduleUpdate();
     if (!visible && window)
         QQuickWindowPrivate::get(window)->itemRemoved(q, false);
     for (QQuickItem *child : childItems)
@@ -248,7 +258,10 @@ QSGNode *QQuickItemPrivate::ensurePaintNode(QSGTransformNode *transformNode) {
 void QQuickItemPrivate::dirty(bool contents) {
     if (contents)
         dirtyContents = true;
-    if (window)
+    // A hidden item (or one in a hidden subtree: a page not shown) asks for no frame: nothing of it is drawn, and its
+    // contents are made again when it is shown, which asks for a frame itself. Without this a hidden page that keeps
+    // changing, as live gauges do, has the window redraw continuously.
+    if (window && effectiveVisible)
         QQuickWindowPrivate::get(window)->scheduleUpdate();
 }
 

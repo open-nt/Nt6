@@ -326,7 +326,8 @@ static void testScan(FakeBluez &bluez) {
     CHECK(!agent.isActive());
     CHECK(agent.error() == QBluetoothDeviceDiscoveryAgent::NoError);
     CHECK(bluez.filterTransport() == QStringLiteral("le"));
-    CHECK(!bluez.discovering); // stopped when the time was up
+    // Stopped when the time was up. BlueZ gets the call after finished(): it is sent, and not waited for.
+    CHECK(waitFor([&] { return !bluez.discovering; }));
     CHECK(found.size() == 1);
     if (!found.isEmpty()) {
         const QBluetoothDeviceInfo &info = found.first();

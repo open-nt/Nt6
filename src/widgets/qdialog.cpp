@@ -193,10 +193,16 @@ void QDialog::setVisible(bool visible) {
     } else if (visible && isWindow() && !isVisible() && !m_positioned) {
         m_positioned = true;
         if (!QtPrivate::WidgetAccess::data(this).geometrySet) {
+            // The style may widen the widgets as it polishes them (the buttons of a Fluent dialog): the size that
+            // the dialog is centered with has to be the one it is shown with.
+            ensurePolished();
+            const QList<QWidget *> inside = findChildren<QWidget *>();
+            for (QWidget *child : inside)
+                child->ensurePolished();
             adjustSize();
             fitPlatformWidth();
         }
-        if (pos() == QPoint(0, 0))
+        if (geometry().topLeft() == QPoint(0, 0))
             adjustPosition(parentWidget());
     }
     // A sheet that goes leaves a picture of itself sliding back to its edge; the dialog itself is hidden now.
@@ -345,8 +351,20 @@ void QDialog::adjustPosition(QWidget *w) {
         area = w->window()->geometry();
     else if (QScreen *screen = QGuiApplication::primaryScreen())
         area = screen->availableGeometry();
-    if (area.isValid())
-        move(area.center() - QPoint(width() / 2, height() / 2));
+    if (!area.isValid())
+        return;
+    QPoint at = area.center() - QPoint(width() / 2, height() / 2);
+    // A dialog wider than its parent, or one whose parent is at the edge, stays on the screen, title bar and all.
+    const QScreen *screen = w ? QGuiApplication::screenAt(area.center()) : QGuiApplication::primaryScreen();
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    if (screen) {
+        const QRect room = screen->availableGeometry();
+        at.setX(std::max(std::min(at.x(), room.right() + 1 - width()), room.left()));
+        at.setY(std::max(std::min(at.y(), room.bottom() + 1 - height()), room.top() + 32));
+    }
+    // The area inside the frame: move() would place the frame there.
+    setGeometry(QRect(at, size()));
 }
 
 /*!

@@ -2,6 +2,7 @@
 #include <QtWidgets/qwidget.h>
 
 #include "gui/qpa/qplatformintegration_p.h"
+#include "gui/qpa/qplatformwindow_p.h"
 #include "gui/qwindow_p.h"
 #include "gui/qaccessible_p.h"
 #include "qaccessiblewidgets_p.h"
@@ -56,7 +57,7 @@ std::vector<QWidget *> WidgetAccess::childWidgets(const QWidget *w) {
 QPoint WidgetAccess::windowOffset(const QWidget *w) {
     QPoint offset;
     while (!w->isWindow()) {
-        offset += w->pos();
+        offset += w->geometry().topLeft();
         w = w->parentWidget();
     }
     return offset;
@@ -470,6 +471,22 @@ using QtPrivate::WidgetAccess;
 
 namespace {
 
+// Tells the window of a top-level widget the least and greatest size that the user may give it: the sizes of the
+// widget, and the least size of its layout.
+void syncSizeLimits(QWidget *w) {
+    auto &d = WidgetAccess::data(w);
+    const QPlatformIntegration *integration = QtPrivate::GuiAccess::integration();
+    if (!d.window || !w->isWindow() || !integration || !integration->usesSizeLimits())
+        return;
+    QSize least = d.minimumSize;
+    if (d.layout)
+        least = QtPrivate::expandedTo(least, w->minimumSizeHint());
+    d.window->setProperty("_nt_minimumSize", least);
+    d.window->setProperty("_nt_maximumSize", d.maximumSize);
+    if (QPlatformWindow *platform = QtPrivate::GuiAccess::platformWindow(d.window.get()))
+        platform->setSizeLimits(least, d.maximumSize);
+}
+
 // Makes the QWindow of the window `w`, if it has none, with the title, flags and screen of the widget.
 void ensureWindow(QWidget *w) {
     auto &d = WidgetAccess::data(w);
@@ -487,6 +504,12 @@ void ensureWindow(QWidget *w) {
     if (d.screen)
         d.window->setScreen(d.screen);
     QtPrivate::GuiAccess::setQuitOnClose(d.window.get(), w->testAttribute(Qt::WA_QuitOnClose));
+    // Read by the platform when it makes the native window.
+    if (d.modality != Qt::NonModal)
+        d.window->setProperty("_nt_modal", true);
+    if (d.windowOpacity < 1.0)
+        d.window->setProperty("_nt_opacity", d.windowOpacity);
+    syncSizeLimits(w);
 }
 
 } // namespace
@@ -1006,14 +1029,6 @@ QRect QWidget::geometry() const { return m_d->geometry; }
 */
 
 /*!
-    \fn QPoint QWidget::pos() const
-
-    Returns the position of the widget in its parent, or on the screen for a window.
-
-    \sa move()
-*/
-
-/*!
     \fn QSize QWidget::size() const
 
     Returns the size of the widget.
@@ -1096,6 +1111,7 @@ void QWidget::setGeometry(const QRect &rect) {
     QRect r = rect.normalized();
     r.setSize(QtPrivate::boundedTo(QtPrivate::expandedTo(r.size(), m_d->minimumSize), m_d->maximumSize));
     m_d->geometrySet = true;
+    m_d->framePositionPending = false;
     if (isWindow() && m_d->window) {
         m_d->window->setGeometry(r);
         return;
@@ -1115,7 +1131,22 @@ void QWidget::setGeometry(const QRect &rect) {
 
     \sa pos(), setGeometry()
 */
-void QWidget::move(const QPoint &pos) { setGeometry(QRect(pos, size())); }
+void QWidget::move(const QPoint &pos) {
+    if (!isWindow()) {
+        setGeometry(QRect(pos, size()));
+        return;
+    }
+    // The position of a window is that of its frame, as pos() returns it; the geometry is inside the frame.
+    QPlatformWindow *platform = m_d->window ? QtPrivate::GuiAccess::platformWindow(m_d->window.get()) : nullptr;
+    if (platform) {
+        const QMargins frame = platform->frameMargins();
+        setGeometry(QRect(pos + QPoint(frame.left(), frame.top()), size()));
+        return;
+    }
+    // The frame is not known before there is a native window: the platform moves the window by it then.
+    setGeometry(QRect(pos, size()));
+    m_d->framePositionPending = true;
+}
 
 /*!
     \fn void QWidget::move(int x, int y)
@@ -1129,7 +1160,12 @@ void QWidget::move(const QPoint &pos) { setGeometry(QRect(pos, size())); }
 
     \sa size(), setGeometry()
 */
-void QWidget::resize(const QSize &size) { setGeometry(QRect(pos(), size)); }
+void QWidget::resize(const QSize &size) {
+    // Not a move: a position that move() gave before the window was shown stays one of the frame.
+    const bool framePosition = m_d->framePositionPending;
+    setGeometry(QRect(geometry().topLeft(), size));
+    m_d->framePositionPending = framePosition;
+}
 
 /*!
     \fn void QWidget::resize(int w, int h)
@@ -1158,6 +1194,7 @@ QSize QWidget::maximumSize() const { return m_d->maximumSize; }
 */
 void QWidget::setMinimumSize(const QSize &size) {
     m_d->minimumSize = size;
+    syncSizeLimits(this);
     if (width() < size.width() || height() < size.height())
         resize(QtPrivate::expandedTo(this->size(), size));
     updateGeometry();
@@ -1177,6 +1214,7 @@ void QWidget::setMinimumSize(const QSize &size) {
 */
 void QWidget::setMaximumSize(const QSize &size) {
     m_d->maximumSize = size;
+    syncSizeLimits(this);
     if (width() > size.width() || height() > size.height())
         resize(QtPrivate::boundedTo(this->size(), size));
     updateGeometry();
@@ -1195,6 +1233,7 @@ void QWidget::setMaximumSize(const QSize &size) {
 void QWidget::setFixedSize(const QSize &size) {
     m_d->minimumSize = size;
     m_d->maximumSize = size;
+    syncSizeLimits(this);
     resize(size);
     updateGeometry();
 }
@@ -1212,6 +1251,7 @@ void QWidget::setFixedSize(const QSize &size) {
 void QWidget::setFixedWidth(int w) {
     m_d->minimumSize.setWidth(w);
     m_d->maximumSize.setWidth(w);
+    syncSizeLimits(this);
     resize(w, height());
     updateGeometry();
 }
@@ -1278,6 +1318,7 @@ void QWidget::setMaximumHeight(int maxh) { setMaximumSize(QSize(maximumSize().wi
 void QWidget::setFixedHeight(int h) {
     m_d->minimumSize.setHeight(h);
     m_d->maximumSize.setHeight(h);
+    syncSizeLimits(this);
     resize(width(), h);
     updateGeometry();
 }
@@ -1382,7 +1423,7 @@ void QWidget::updateGeometry() {
 */
 QPoint QWidget::mapToGlobal(const QPoint &pos) const {
     const QWidget *top = window();
-    return pos + WidgetAccess::windowOffset(this) + top->pos();
+    return pos + WidgetAccess::windowOffset(this) + top->geometry().topLeft();
 }
 
 /*!
@@ -1392,7 +1433,7 @@ QPoint QWidget::mapToGlobal(const QPoint &pos) const {
 */
 QPoint QWidget::mapFromGlobal(const QPoint &pos) const {
     const QWidget *top = window();
-    return pos - WidgetAccess::windowOffset(this) - top->pos();
+    return pos - WidgetAccess::windowOffset(this) - top->geometry().topLeft();
 }
 
 /*!
@@ -1400,7 +1441,7 @@ QPoint QWidget::mapFromGlobal(const QPoint &pos) const {
 */
 QPointF QWidget::mapToGlobal(const QPointF &pos) const {
     const QWidget *top = window();
-    return pos + QPointF(WidgetAccess::windowOffset(this) + top->pos());
+    return pos + QPointF(WidgetAccess::windowOffset(this) + top->geometry().topLeft());
 }
 
 /*!
@@ -1408,7 +1449,7 @@ QPointF QWidget::mapToGlobal(const QPointF &pos) const {
 */
 QPointF QWidget::mapFromGlobal(const QPointF &pos) const {
     const QWidget *top = window();
-    return pos - QPointF(WidgetAccess::windowOffset(this) + top->pos());
+    return pos - QPointF(WidgetAccess::windowOffset(this) + top->geometry().topLeft());
 }
 
 /*!
@@ -1429,7 +1470,7 @@ QPointF QWidget::mapFromGlobal(const QPointF &pos) const {
 QPoint QWidget::mapTo(const QWidget *parent, const QPoint &pos) const {
     QPoint p = pos;
     for (const QWidget *w = this; w && w != parent; w = w->parentWidget())
-        p += w->pos();
+        p += w->geometry().topLeft();
     return p;
 }
 
@@ -1439,7 +1480,7 @@ QPoint QWidget::mapTo(const QWidget *parent, const QPoint &pos) const {
 QPoint QWidget::mapFrom(const QWidget *parent, const QPoint &pos) const {
     QPoint p = pos;
     for (const QWidget *w = this; w && w != parent; w = w->parentWidget())
-        p -= w->pos();
+        p -= w->geometry().topLeft();
     return p;
 }
 
@@ -1652,8 +1693,11 @@ void QWidget::setWindowModality(Qt::WindowModality windowModality) {
     if (shown && m_d->modality != Qt::NonModal)
         WidgetAccess::modalHidden(this);
     m_d->modality = windowModality;
-    if (shown && m_d->window)
+    if (m_d->window) {
         m_d->window->setProperty("_nt_modal", windowModality != Qt::NonModal);
+        if (QPlatformWindow *platform = QtPrivate::GuiAccess::platformWindow(m_d->window.get()))
+            platform->setModal(windowModality != Qt::NonModal);
+    }
     if (shown && windowModality != Qt::NonModal)
         WidgetAccess::modalShown(this);
 }
@@ -2004,6 +2048,9 @@ void QWidget::setVisible(bool visible) {
             m_d->showing = true;
             if (!m_d->geometrySet)
                 adjustSize();
+            syncSizeLimits(this); // the layout has its widgets by now
+            QtPrivate::GuiAccess::setFramePosition(m_d->window.get(), m_d->framePositionPending);
+            m_d->framePositionPending = false;
             m_d->window->setGeometry(m_d->geometry);
             WidgetAccess::activateLayout(this);
             WidgetAccess::sendShowEvents(this);
@@ -2931,6 +2978,7 @@ bool QWidget::event(QEvent *e) {
     case QEvent::LocaleChange:
     case QEvent::WindowIconChange:
     case QEvent::IconTextChange:
+    case QEvent::WindowStateChange:
         changeEvent(e);
         return true;
     case QEvent::LanguageChange: {
@@ -3249,8 +3297,8 @@ void QWidget::leaveEvent(QEvent *event) {
 /*!
     Handles the change \a event, which is of the type EnabledChange, FontChange, PaletteChange, StyleChange,
     ParentChange, WindowTitleChange, WindowActivate, WindowDeactivate, MouseTrackingChange, LayoutDirectionChange,
-    LocaleChange, WindowIconChange, IconTextChange or LanguageChange. The default repaints the
-    widget, and lays it out again if its size hint may have changed.
+    LocaleChange, WindowIconChange, IconTextChange, WindowStateChange (a QWindowStateChangeEvent) or LanguageChange. The
+    default repaints the widget, and lays it out again if its size hint may have changed.
 
     A LanguageChange arrives after a translator is installed or removed (see
     QCoreApplication::installTranslator()); the widget gets it first, then its children. A form made with

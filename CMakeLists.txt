@@ -258,7 +258,7 @@ add_library(NtCore
 )
 # Zephyr has no processes, shared libraries, named shared memory, file change notification or statvfs().
 if(NOT NT_ZEPHYR)
-    # On Windows QLibrary does not load anything yet.
+    # On Windows QLibrary loads with LoadLibrary().
     target_sources(NtCore PRIVATE src/qlibrary.cpp src/qpluginloader.cpp)
 endif()
 # QFileSystemWatcher polls on the web and on Windows, which have no inotify.
@@ -326,6 +326,7 @@ elseif(WIN32)
     # information yet. See doc/windows.h.
     target_sources(NtCore PRIVATE
         src/windows/ntposix_windows.cpp
+        src/windows/qlocale_windows.cpp
         src/windows/qwindowspaths.cpp
         src/windows/qwindowswait.cpp)
     target_compile_definitions(NtCore
@@ -333,7 +334,7 @@ elseif(WIN32)
         # <windows.h> must not take the names min and max.
         PUBLIC NOMINMAX
         PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 _FILE_OFFSET_BITS=64)
-    target_link_libraries(NtCore PRIVATE bcrypt user32)
+    target_link_libraries(NtCore PRIVATE bcrypt user32 shell32 ole32 ws2_32)
     if(MINGW)
         # printf() as C has it ("%zu"), not as the old C runtime of Windows has it.
         target_compile_definitions(NtCore PUBLIC __USE_MINGW_ANSI_STDIO=1)
@@ -383,7 +384,9 @@ if(CMAKE_CROSSCOMPILING)
     set(NT_USE_ZSTD OFF)
 endif()
 set(NT_HAVE_ZLIB OFF)
+set(NT_ZLIB_IS_BUNDLED OFF) # its objects are in NtCore, and an application needs no zlib of its own
 set(NT_HAVE_ZSTD OFF)
+set(_nt_zlib ZLIB::ZLIB)
 if(NT_USE_ZLIB AND NT_WASM)
     # The zlib port of Emscripten, which its compiler fetches and builds the first time it is asked for.
     # GLOBAL, as a static NtCore names it to the programs that link it, which may be in another directory.
@@ -394,6 +397,35 @@ if(NT_USE_ZLIB AND NT_WASM)
 elseif(NT_USE_ZLIB)
     find_package(ZLIB QUIET)
     if(ZLIB_FOUND)
+        set(NT_HAVE_ZLIB ON)
+    elseif(WIN32)
+        # A MinGW toolchain has no zlib, and without it there are no PNG images, no qCompress() and no compressed
+        # resources. Built from source like FreeType, and its objects go into NtCore, so that a program links
+        # nothing more. NT_ZLIB_SOURCE_DIR names an unpacked release; without it the release is downloaded.
+        set(NT_ZLIB_SOURCE_DIR "" CACHE PATH "zlib source to build for Windows; downloaded when empty")
+        include(FetchContent)
+        if(NT_ZLIB_SOURCE_DIR)
+            set(nt_zlib_SOURCE_DIR "${NT_ZLIB_SOURCE_DIR}")
+        else()
+            FetchContent_Declare(nt_zlib
+                URL https://zlib.net/fossils/zlib-1.3.1.tar.gz
+                URL_HASH SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+                SOURCE_SUBDIR nt-no-cmake) # only the sources are wanted, not the project of zlib
+            FetchContent_MakeAvailable(nt_zlib)
+        endif()
+        enable_language(C)
+        set(_nt_zlib_sources adler32 compress crc32 deflate infback inffast inflate inftrees trees uncompr zutil)
+        list(TRANSFORM _nt_zlib_sources PREPEND "${nt_zlib_SOURCE_DIR}/")
+        list(TRANSFORM _nt_zlib_sources APPEND ".c")
+        add_library(nt_zlib OBJECT ${_nt_zlib_sources})
+        target_include_directories(nt_zlib PRIVATE "${nt_zlib_SOURCE_DIR}")
+        target_sources(NtCore PRIVATE $<TARGET_OBJECTS:nt_zlib>)
+        # The headers, for the libraries of Nt that call zlib themselves. Not part of what Nt exports.
+        add_library(nt_zlib_headers INTERFACE)
+        target_include_directories(nt_zlib_headers SYSTEM INTERFACE "$<BUILD_INTERFACE:${nt_zlib_SOURCE_DIR}>")
+        add_library(ZLIB::ZLIB ALIAS nt_zlib_headers)
+        set(_nt_zlib "$<BUILD_INTERFACE:nt_zlib_headers>")
+        set(NT_ZLIB_IS_BUNDLED ON)
         set(NT_HAVE_ZLIB ON)
     else()
         message(WARNING "zlib was not found: building Nt without zlib-compressed resources")
@@ -414,7 +446,7 @@ endif()
 function(nt_link_compression target)
     if(NT_HAVE_ZLIB)
         target_compile_definitions(${target} PRIVATE NT_HAVE_ZLIB)
-        target_link_libraries(${target} PRIVATE ZLIB::ZLIB)
+        target_link_libraries(${target} PRIVATE ${_nt_zlib})
     endif()
     if(NT_HAVE_ZSTD)
         target_compile_definitions(${target} PRIVATE NT_HAVE_ZSTD)
@@ -565,6 +597,11 @@ if(NT_HAVE_OPENSSL OR NT_HAVE_MBEDTLS)
     endif()
 else()
     target_compile_definitions(NtNetwork PUBLIC QT_NO_SSL QT_NO_DTLS)
+endif()
+if(WIN32)
+    # Winsock, and the list of network adapters.
+    target_link_libraries(NtNetwork PRIVATE ws2_32 iphlpapi)
+    target_compile_definitions(NtNetwork PRIVATE _WIN32_WINNT=0x0A00)
 endif()
 nt_set_compile_options(NtNetwork)
 
@@ -1698,6 +1735,12 @@ if(NT_USE_JPEG AND NOT CMAKE_CROSSCOMPILING)
         message(WARNING "libjpeg was not found: building Nt GUI without JPEG images")
     endif()
 endif()
+if(WIN32 AND NT_USE_JPEG AND NOT NT_HAVE_JPEG)
+    # Windows has no libjpeg, but it has the Windows Imaging Component, which reads and writes JPEG.
+    target_sources(NtGui PRIVATE src/gui/qimagejpeg_wic.cpp)
+    target_compile_definitions(NtGui PRIVATE NT_HAVE_WIC_JPEG)
+    target_link_libraries(NtGui PRIVATE windowscodecs ole32 oleaut32 uuid)
+endif()
 if(NT_HAVE_JPEG)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_JPEG)
     target_include_directories(NtGui SYSTEM PRIVATE ${NT_JPEG_INCLUDE_DIRS})
@@ -1718,7 +1761,7 @@ if(NT_HAVE_JPEG)
 endif()
 if(NT_HAVE_ZLIB)
     target_compile_definitions(NtGui PRIVATE NT_HAVE_ZLIB)
-    target_link_libraries(NtGui PRIVATE ZLIB::ZLIB)
+    target_link_libraries(NtGui PRIVATE ${_nt_zlib})
 endif()
 
 # WebP images are read and written with libwebp, loaded when first needed (dlopen), so programs do not link it: only
@@ -1976,6 +2019,8 @@ target_include_directories(NtWidgets
 target_link_libraries(NtWidgets PUBLIC NtGui)
 if(WIN32)
     target_sources(NtWidgets PRIVATE src/windows/qsystemtrayicon_windows.cpp)
+    # Shell_NotifyIcon() and the hidden window of the tray icon.
+    target_link_libraries(NtWidgets PRIVATE user32 gdi32 shell32)
 elseif(NT_MACOS)
     target_sources(NtWidgets PRIVATE src/macos/qsystemtrayicon_macos.cpp)
 elseif(NT_ZEPHYR)
@@ -2603,7 +2648,7 @@ target_link_libraries(NtFM PUBLIC NtCore)
 # VGZ music is gzipped VGM.
 if(NT_HAVE_ZLIB)
     target_compile_definitions(NtFM PRIVATE NT_HAVE_ZLIB)
-    target_link_libraries(NtFM PRIVATE ZLIB::ZLIB)
+    target_link_libraries(NtFM PRIVATE ${_nt_zlib})
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(NtFM PRIVATE src/fm/qfmoutput_alsa.cpp)
@@ -3914,7 +3959,8 @@ endif()
 # The Windows port is at its first stage: only these libraries are ported. The others stay out of the default build,
 # so that building everything works. See doc/windows.h.
 if(WIN32)
-    set(_nt_windows_targets NtCore NtGui NtWidgets NtConcurrent NtXml NtSvg NtSvgWidgets NtTest)
+    set(_nt_windows_targets NtCore NtGui NtWidgets NtConcurrent NtXml NtSvg NtSvgWidgets NtTest NtNetwork
+        NtWebSockets)
     get_property(_nt_all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     foreach(_nt_target IN LISTS _nt_all_targets)
         get_target_property(_nt_type ${_nt_target} TYPE)
@@ -3959,9 +4005,9 @@ if(NT_MACOS)
 endif()
 
 # The rest is the documentation, the packages and the tests, none of which is cross built. A cross build for Android
-# installs the libraries and the CMake package, so that applications can be built against them.
+# or for Windows installs the libraries and the CMake package, so that applications can be built against them.
 if(CMAKE_CROSSCOMPILING)
-    if(NT_ANDROID AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    if((NT_ANDROID OR WIN32) AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         include(GNUInstallDirs)
         include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/NtInstall.cmake)
     endif()

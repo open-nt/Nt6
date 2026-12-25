@@ -4,7 +4,9 @@
 #include <QtGui/qicon.h>
 
 #include <QtCore/qnamespace.h>
+#include <QtCore/qmargins.h>
 #include <QtCore/qrect.h>
+#include <QtCore/qsize.h>
 #include <QtCore/qstring.h>
 
 #include <functional>
@@ -45,6 +47,20 @@ public:
     virtual void lower() {}
     // Shows the mouse cursor with this shape while it is over the window.
     virtual void setCursor(Qt::CursorShape shape) { (void)shape; }
+    // The opacity of the whole window, frame and all, from 0 (not seen) to 1. Also read, when the platform window is
+    // made, from the "_nt_opacity" property of the window.
+    virtual void setOpacity(qreal level) { (void)level; }
+    // The least and the greatest size the user may give the window; a maximum of QWIDGETSIZE_MAX or more is none.
+    // Also read from the "_nt_minimumSize" and "_nt_maximumSize" properties when the platform window is made.
+    virtual void setSizeLimits(const QSize &minimum, const QSize &maximum) {
+        (void)minimum;
+        (void)maximum;
+    }
+    // Whether the window keeps the user from the other windows of the application while it shows. Also read from the
+    // "_nt_modal" property when the platform window is made.
+    virtual void setModal(bool modal) { (void)modal; }
+    // What the frame of the window system adds around the geometry of the window; nothing where it is not known.
+    virtual QMargins frameMargins() const { return QMargins(); }
     // The native window handle that EGL makes a window surface of, on a platform whose handle is a pointer (Android's
     // ANativeWindow); null where the platform passes the window id instead.
     virtual void *eglNativeWindow() const { return nullptr; }

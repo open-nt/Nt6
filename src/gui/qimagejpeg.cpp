@@ -248,7 +248,7 @@ bool canReadJpeg() { return api().ok; }
 
 } // namespace NtImageCodecs
 
-#else // NT_HAVE_JPEG
+#elif !defined(NT_HAVE_WIC_JPEG) // Windows without libjpeg uses WIC: qimagejpeg_wic.cpp
 
 namespace NtImageCodecs {
 

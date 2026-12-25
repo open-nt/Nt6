@@ -7,6 +7,8 @@
 #include <QtCore/qrect.h>
 #include <QtCore/qsize.h>
 #include <QtCore/qstring.h>
+#include <QtGui/qpixmap.h>
+#include <QtGui/qwindowdefs.h>
 
 class QPlatformScreen;
 
@@ -23,6 +25,7 @@ class QScreen : public QObject {
     Q_PROPERTY(QRect availableGeometry READ availableGeometry)
     Q_PROPERTY(qreal logicalDotsPerInch READ logicalDotsPerInch)
     Q_PROPERTY(qreal devicePixelRatio READ devicePixelRatio)
+    Q_PROPERTY(qreal refreshRate READ refreshRate)
 public:
     ~QScreen() override;
 
@@ -37,6 +40,8 @@ public:
     qreal logicalDotsPerInch() const;
     qreal physicalDotsPerInch() const;
     qreal devicePixelRatio() const;
+    qreal refreshRate() const;
+    QPixmap grabWindow(WId window = 0, int x = 0, int y = 0, int width = -1, int height = -1);
     QList<QScreen *> virtualSiblings() const;
     QRect virtualGeometry() const;
     QSize virtualSize() const { return virtualGeometry().size(); }

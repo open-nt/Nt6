@@ -22,7 +22,7 @@ extern "C" const char *__lsan_default_suppressions();
 extern "C" const char *__asan_default_options() { return "fast_unwind_on_malloc=0"; }
 extern "C" const char *__lsan_default_suppressions() {
     return "leak:libvulkan\nleak:libvulkan_lvp\nleak:libvulkan_intel\nleak:libvulkan_radeon\nleak:libnvidia-\nleak:"
-           "libVkLayer\n"
+           "libVkLayer\nleak:libEGL_nvidia\n"
            "leak:libgallium\nleak:libLLVM\nleak:libdrm\nleak:libdbus-1\nleak:libxcb\nleak:libX11\n";
 }
 #endif

@@ -221,7 +221,8 @@ QString QImageWriter::errorString() const { return d->errorString; }
 /*!
     Returns the formats the writer can write, as lower-case names, in alphabetical order: \c "bmp", \c "dib",
     \c "ico", \c "pbm", \c "pgm", \c "pnm", \c "ppm", \c "tif", \c "tiff", \c "wbmp", \c "xbm" and \c "xpm";
-    \c "png" and \c "icns" when Nt GUI is built with zlib; \c "jpeg" and \c "jpg" when it is built with libjpeg; and
+    \c "png" and \c "icns" when Nt GUI is built with zlib; \c "jpeg" and \c "jpg" when it is built with libjpeg or
+    for Windows, where the Windows Imaging Component writes them; and
     \c "webp" when the system has libwebp.
 */
 QList<QByteArray> QImageWriter::supportedImageFormats() {

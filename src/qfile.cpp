@@ -27,6 +27,7 @@
 #include <vector>
 #ifdef _WIN32
 #include "windows/ntposix_windows_p.h"
+#include "windows/qwindowspaths_p.h"
 #endif
 
 // The contents of a resource opened by a file device. Resources are read from memory.
@@ -1116,9 +1117,9 @@ namespace {
 // The trash directory for `path` (absolute) as the freedesktop.org trash specification defines
 // it: the home trash if the file is on the same file system as it, or $topdir/.Trash-$uid on the
 // top directory of the file's mount. Returns false if neither can be created.
-bool trashFor(const std::string &path, std::string &trash, bool &relativePaths) {
+[[maybe_unused]] bool trashFor(const std::string &path, std::string &trash, bool &relativePaths) {
 #ifdef _WIN32
-    // The freedesktop.org trash is not the Recycle Bin of Windows, which Nt does not use yet.
+    // The trash of Windows is the Recycle Bin, which moveToTrash() uses instead.
     Q_UNUSED(path)
     Q_UNUSED(trash)
     Q_UNUSED(relativePaths)
@@ -1188,7 +1189,8 @@ bool QFile::moveToTrash() {
         setFileError(RenameError, QString::fromUtf8("unable to move the file to the trash"));
         return false;
     }
-    m_name = inTrash;
+    if (!inTrash.isEmpty()) // Windows does not say where in the Recycle Bin the file is
+        m_name = inTrash;
     return true;
 }
 
@@ -1203,6 +1205,17 @@ bool QFile::moveToTrash() {
 bool QFile::moveToTrash(const QString &fileName, QString *pathInTrash) {
     if (fileName.isEmpty())
         return false;
+#ifdef _WIN32
+    // The trash of Windows is the Recycle Bin, which gives the file a name of its own and does not say which.
+    const QFileInfo info(fileName);
+    if (!info.exists() && !info.isSymLink())
+        return false;
+    if (!QtPrivate::moveToRecycleBin(info.absoluteFilePath()))
+        return false;
+    if (pathInTrash)
+        pathInTrash->clear();
+    return true;
+#else
     const std::string path = QFileInfo(fileName).absoluteFilePath().toStdString();
     std::string trash;
     bool relative = false;
@@ -1250,6 +1263,7 @@ bool QFile::moveToTrash(const QString &fileName, QString *pathInTrash) {
         return true;
     }
     return false;
+#endif
 }
 
 /*!

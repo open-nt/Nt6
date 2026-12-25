@@ -30,7 +30,9 @@ set(CMAKE_RC_COMPILER "${NT_MINGW_ROOT}/bin/${_nt_triplet}-windres")
 set(CMAKE_RC_FLAGS_INIT
     "--preprocessor=${CMAKE_C_COMPILER} --preprocessor-arg=-E --preprocessor-arg=-xc-header --preprocessor-arg=-DRC_INVOKED")
 
-set(CMAKE_FIND_ROOT_PATH "${NT_MINGW_ROOT}/${_nt_triplet}")
+# What the caller names is kept: the prefix of an installed Nt, for an application that is built against it.
+list(APPEND CMAKE_FIND_ROOT_PATH "${NT_MINGW_ROOT}/${_nt_triplet}")
+list(REMOVE_DUPLICATES CMAKE_FIND_ROOT_PATH)
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

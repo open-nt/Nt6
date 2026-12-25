@@ -720,7 +720,9 @@ static void testDialog() {
     const QImage picture = dialog.grab().toImage();
     const QColor body = fluentOver(c.card, c.window);
     CHECK(near(picture.pixelColor(300, 20), body)); // beside the text, above the footer
-    const int top = buttons->mapTo(&dialog, QPoint(0, 0)).y() - 14;
+    // The footer begins in the margin that the style gives the button box, below everything over the box.
+    const int top = buttons->mapTo(&dialog, QPoint(0, 0)).y() + buttons->contentsMargins().top() - 14;
+    CHECK(top > buttons->geometry().top());
     CHECK(top > 20 && top < dialog.height());
     CHECK(near(picture.pixelColor(3, top + 6), window)); // the footer, to the edge
     CHECK(near(picture.pixelColor(dialog.width() - 3, dialog.height() - 3), window));

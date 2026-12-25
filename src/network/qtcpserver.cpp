@@ -1,8 +1,10 @@
 // MIT License - see LICENSE
+#ifndef _WIN32
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <unistd.h>
+#endif
 
 #include "sockaddr_p.h"
 
@@ -86,13 +88,11 @@ bool QTcpServer::setSocketDescriptor(qintptr fd) {
         return false;
     sockaddr_storage ss;
     socklen_t len = sizeof ss;
-    if (::getsockname(static_cast<int>(fd), reinterpret_cast<sockaddr *>(&ss), &len) != 0) {
-        m_errorString = QString::fromUtf8(std::strerror(errno));
+    if (NtSocket::getsockname(static_cast<int>(fd), reinterpret_cast<sockaddr *>(&ss), &len) != 0) {
+        m_errorString = QString::fromUtf8(NtSocket::errorString(errno));
         return false;
     }
-    const int fl = ::fcntl(static_cast<int>(fd), F_GETFL, 0);
-    if (fl >= 0)
-        ::fcntl(static_cast<int>(fd), F_SETFL, fl | O_NONBLOCK);
+    NtSocket::setNonBlocking(static_cast<int>(fd));
     m_fd = static_cast<int>(fd);
     d->address = QtPrivate::fromSockaddr(ss, &d->port); // NOLINT(clang-analyzer-core.CallAndMessage)
     m_notifier = new QSocketNotifier(m_fd, QSocketNotifier::Read, this);
@@ -124,36 +124,36 @@ bool QTcpServer::listen(const QHostAddress &address, quint16 port) {
         fd = QtPrivate::nonBlockingSocket(fam, SOCK_STREAM);
     }
     auto fail = [&](int e) {
-        m_errorString = QString::fromUtf8(std::strerror(e));
+        m_errorString = QString::fromUtf8(NtSocket::errorString(e));
         m_error = e == EADDRINUSE               ? QAbstractSocket::AddressInUseError
                   : e == EADDRNOTAVAIL          ? QAbstractSocket::SocketAddressNotAvailableError
                   : (e == EACCES || e == EPERM) ? QAbstractSocket::SocketAccessError
                                                 : QAbstractSocket::UnknownSocketError;
         if (fd >= 0)
-            ::close(fd);
+            NtSocket::close(fd);
         return false;
     };
     if (fd < 0)
         return fail(errno);
     const int on = 1;
-    ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+    NtSocket::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
     if (fam == AF_INET6) {
         // A system that cannot make the socket dual-stack would accept no IPv4 clients, so listen
         // on IPv4 only.
         if (!QtPrivate::setV6Only(fd, address.kind() == 6) && dual) {
-            ::close(fd);
+            NtSocket::close(fd);
             fam = AF_INET;
             fd = QtPrivate::nonBlockingSocket(fam, SOCK_STREAM);
             if (fd < 0)
                 return fail(errno);
-            ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+            NtSocket::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
         }
     }
     sockaddr_storage ss;
     const socklen_t len = QtPrivate::toSockaddr(address, port, fam, &ss);
-    if (::bind(fd, reinterpret_cast<sockaddr *>(&ss), len) != 0)
+    if (NtSocket::bind(fd, reinterpret_cast<sockaddr *>(&ss), len) != 0)
         return fail(errno);
-    if (::listen(fd, 128) != 0)
+    if (NtSocket::listen(fd, 128) != 0)
         return fail(errno);
     return setSocketDescriptor(fd);
 }
@@ -171,7 +171,7 @@ void QTcpServer::close() {
         m_notifier = nullptr;
     }
     if (m_fd >= 0) {
-        ::close(m_fd);
+        NtSocket::close(m_fd);
         m_fd = -1;
     }
     d->port = 0;
@@ -225,7 +225,7 @@ void QTcpServer::acceptActivated() {
             if (errno == EINTR)
                 continue;
             if (errno != EAGAIN && errno != EWOULDBLOCK) {
-                m_errorString = QString::fromUtf8(std::strerror(errno));
+                m_errorString = QString::fromUtf8(NtSocket::errorString(errno));
                 m_error = (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM)
                               ? QAbstractSocket::SocketResourceError
                               : QAbstractSocket::UnknownSocketError;
@@ -262,7 +262,7 @@ void QTcpServer::acceptActivated() {
 void QTcpServer::incomingConnection(qintptr handle) {
     auto *s = new QTcpSocket(this);
     if (!s->setSocketDescriptor(handle)) {
-        ::close(static_cast<int>(handle));
+        NtSocket::close(static_cast<int>(handle));
         delete s;
         return;
     }
@@ -325,10 +325,10 @@ bool QTcpServer::waitForNewConnection(int msec, bool *timedOut) {
         return false;
     if (!d->pending.empty())
         return true;
-    pollfd p{m_fd, POLLIN, 0};
+    pollfd p = NtSocket::pollEntry(m_fd, POLLIN);
     int r;
     do {
-        r = ::poll(&p, 1, msec);
+        r = NtSocket::poll(&p, 1, msec);
     } while (r < 0 && errno == EINTR);
     if (r <= 0) {
         if (timedOut && r == 0)

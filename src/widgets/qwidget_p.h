@@ -33,6 +33,8 @@ struct QWidget::Data {
     QPointer<QWidget> popupAnchor;
     QRect geometry;
     bool geometrySet = false;
+    // move() placed the window before it had a native one: the position is that of the frame.
+    bool framePositionPending = false;
     QSize minimumSize{0, 0};
     QSize maximumSize{QLAYOUTSIZE_MAX, QLAYOUTSIZE_MAX};
     QSizePolicy sizePolicy;

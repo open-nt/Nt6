@@ -7,6 +7,10 @@
 #include "../zephyr/qnetworkinterface_zephyr_p.h"
 
 #include <net/if.h>
+#elif defined(_WIN32)
+#include <iphlpapi.h>
+
+#include <vector>
 #else
 #include <ifaddrs.h>
 #ifdef __APPLE__
@@ -68,7 +72,7 @@ QHostAddress maskFromPrefix(int length, bool v6) {
     return QHostAddress(length <= 0 ? 0u : 0xffffffffu << (32 - qMin(length, 32)));
 }
 
-#ifndef __ZEPHYR__
+#if !defined(__ZEPHYR__) && !defined(_WIN32)
 int interfaceMtu(const char *name) {
 #ifdef SOCK_CLOEXEC
     const int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
@@ -107,7 +111,7 @@ QNetworkInterface::InterfaceFlags toFlags(unsigned f) {
         r |= QNetworkInterface::CanMulticast;
     return r;
 }
-#endif // !__ZEPHYR__
+#endif // !__ZEPHYR__ && !_WIN32
 
 } // namespace
 
@@ -379,6 +383,86 @@ QList<QNetworkInterface> QNetworkInterface::allInterfaces() {
                 entry.setIp(v4(address.ip));
                 if (address.hasMask)
                     entry.setNetmask(v4(address.mask));
+            }
+            i.m_entries.append(entry);
+        }
+        result.append(i);
+    }
+    return result;
+#elif defined(_WIN32)
+    // The list may grow between the call that says how long it is and the one that fills it.
+    ULONG size = 16 * 1024;
+    std::vector<unsigned char> buffer;
+    const ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    ULONG rc = ERROR_BUFFER_OVERFLOW;
+    for (int attempt = 0; attempt < 4 && rc == ERROR_BUFFER_OVERFLOW; ++attempt) {
+        buffer.resize(size);
+        rc = ::GetAdaptersAddresses(AF_UNSPEC, flags, nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data()),
+                                    &size);
+    }
+    if (rc != NO_ERROR)
+        return result;
+    for (const IP_ADAPTER_ADDRESSES *a = reinterpret_cast<const IP_ADAPTER_ADDRESSES *>(buffer.data()); a;
+         a = a->Next) {
+        QNetworkInterface i;
+        // The name is the one that if_nametoindex() takes, such as "ethernet_32769", as in Qt.
+        char name[IF_MAX_STRING_SIZE + 1] = {};
+        NET_LUID luid = a->Luid;
+        if (::ConvertInterfaceLuidToNameA(&luid, name, sizeof name) == NO_ERROR)
+            i.m_name = QString::fromUtf8(name);
+        else
+            i.m_name = QString::fromUtf8(a->AdapterName);
+        i.m_index = static_cast<int>(a->IfIndex ? a->IfIndex : a->Ipv6IfIndex);
+        i.m_mtu = a->Mtu > 0x7fffffffu ? 0 : static_cast<int>(a->Mtu);
+        if (a->OperStatus == IfOperStatusUp)
+            i.m_flags |= IsUp | IsRunning;
+        if (!(a->Flags & IP_ADAPTER_NO_MULTICAST))
+            i.m_flags |= CanMulticast;
+        switch (a->IfType) {
+        case IF_TYPE_SOFTWARE_LOOPBACK:
+            i.m_type = Loopback;
+            i.m_flags |= IsLoopBack;
+            break;
+        case IF_TYPE_ETHERNET_CSMACD:
+            i.m_type = Ethernet;
+            i.m_flags |= CanBroadcast;
+            break;
+        case IF_TYPE_IEEE80211:
+            i.m_type = Wifi;
+            i.m_flags |= CanBroadcast;
+            break;
+        case IF_TYPE_PPP:
+            i.m_type = Ppp;
+            i.m_flags |= IsPointToPoint;
+            break;
+        case IF_TYPE_TUNNEL:
+        case IF_TYPE_PROP_VIRTUAL:
+            i.m_type = Virtual;
+            break;
+        default:
+            break;
+        }
+        QString mac;
+        for (ULONG b = 0; b < a->PhysicalAddressLength; ++b) {
+            char hex[4];
+            std::snprintf(hex, sizeof hex, b ? ":%02X" : "%02X", a->PhysicalAddress[b]);
+            mac.append(QString::fromUtf8(hex));
+        }
+        i.m_hardware = mac;
+        for (const IP_ADAPTER_UNICAST_ADDRESS *u = a->FirstUnicastAddress; u; u = u->Next) {
+            const sockaddr *sa = u->Address.lpSockaddr;
+            if (!sa || (sa->sa_family != AF_INET && sa->sa_family != AF_INET6))
+                continue;
+            QNetworkAddressEntry entry;
+            entry.setIp(toAddress(sa));
+            const bool v6 = sa->sa_family == AF_INET6;
+            entry.setNetmask(maskFromPrefix(u->OnLinkPrefixLength, v6));
+            if (!v6 && i.m_flags.testFlag(CanBroadcast)) {
+                bool ok = false;
+                const quint32 ip = entry.ip().toIPv4Address(&ok);
+                const quint32 mask = entry.netmask().toIPv4Address();
+                if (ok)
+                    entry.setBroadcast(QHostAddress(ip | ~mask));
             }
             i.m_entries.append(entry);
         }

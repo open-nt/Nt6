@@ -1240,6 +1240,9 @@ static void testScreens() {
     CHECK(screen->physicalDotsPerInch() > 90 && screen->physicalDotsPerInch() < 100);
     CHECK(screen->property("name").toString() == QString("offscreen"));
     CHECK(screen->property("depth").toInt() == 32);
+    // Only the windows platform asks the system for these (tests/windows).
+    CHECK(screen->refreshRate() == 60.0 && screen->property("refreshRate").toDouble() == 60.0);
+    CHECK(screen->grabWindow().isNull() && screen->grabWindow(0, 10, 10, 20, 20).isNull());
 }
 
 static void testWindowLifecycle() {

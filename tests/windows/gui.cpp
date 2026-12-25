@@ -7,6 +7,7 @@
 #include <QScreen>
 #include <windows.h>
 #include <cstdio>
+#include <cstdlib>
 #undef MessageBox
 static int bad = 0;
 #define CHECK(x)                                                                                                       \
@@ -73,8 +74,72 @@ int main(int argc, char **argv) {
     w.activateWindow();
     pump(500);
     HWND h = reinterpret_cast<HWND>(w.winId());
+    {
+        // The application did not place the window, so Windows did: the title bar is on the screen, not above it,
+        // and the widget knows where its client area is.
+        RECT fr;
+        GetWindowRect(h, &fr);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof mi;
+        GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+        POINT placed{0, 0};
+        ClientToScreen(h, &placed);
+        std::printf("placed: frame top %ld, work top %ld, client %ld,%ld, widget %d,%d\n", fr.top, mi.rcWork.top,
+                    placed.x, placed.y, w.geometry().x(), w.geometry().y());
+        CHECK(fr.top >= mi.rcWork.top && placed.y > fr.top);
+        CHECK(w.geometry().x() == qRound(placed.x / w.devicePixelRatioF()) &&
+              w.geometry().y() == qRound(placed.y / w.devicePixelRatioF()));
+    }
     CHECK(IsWindow(h));
     CHECK(IsWindowVisible(h));
+    // move() places the frame, before the window is shown and after, and pos() is where the frame is.
+    for (const QPoint &to : {QPoint(200, 150), QPoint(0, 0)}) {
+        QWidget moved;
+        moved.move(to);
+        moved.resize(300, 200); // not a move
+        moved.show();
+        pump(200);
+        const auto frameAt = [&](const QPoint &at) {
+            RECT fr;
+            GetWindowRect(reinterpret_cast<HWND>(moved.winId()), &fr);
+            const qreal ratio = moved.devicePixelRatioF();
+            std::printf("move %d,%d: frame %ld,%ld, pos %d,%d, client %d,%d\n", at.x(), at.y(), fr.left, fr.top,
+                        moved.pos().x(), moved.pos().y(), moved.geometry().x(), moved.geometry().y());
+            return std::abs(fr.left - at.x() * ratio) <= 1 && std::abs(fr.top - at.y() * ratio) <= 1 &&
+                   moved.pos() == at && moved.frameGeometry().topLeft() == at && moved.geometry().y() > at.y() &&
+                   moved.size() == QSize(300, 200);
+        };
+        CHECK(frameAt(to));
+        CHECK(moved.mapToGlobal(QPoint(0, 0)) == moved.geometry().topLeft());
+        moved.move(to + QPoint(60, 40));
+        pump(100);
+        CHECK(frameAt(to + QPoint(60, 40)));
+        moved.move(moved.pos()); // stays
+        pump(100);
+        CHECK(frameAt(to + QPoint(60, 40)));
+    }
+    // The screen as Windows shows it: the client area of the window is the one that Windows gives back.
+    {
+        CHECK(s->refreshRate() > 0);
+        const QPixmap all = s->grabWindow();
+        CHECK(!all.isNull() && all.width() == qRound(s->geometry().width() * all.devicePixelRatio()));
+        const QPixmap part = s->grabWindow(w.winId(), 10, 10, 50, 40);
+        CHECK(part.width() == qRound(50 * part.devicePixelRatio()) &&
+              part.height() == qRound(40 * part.devicePixelRatio()));
+    }
+    // A dialog goes over the middle of its parent.
+    {
+        QDialog dialog(&w);
+        dialog.resize(120, 80);
+        dialog.show();
+        pump(200);
+        const QPoint off = dialog.geometry().center() - w.geometry().center();
+        std::printf("dialog: %d,%d from the middle of its parent\n", off.x(), off.y());
+        CHECK(std::abs(off.x()) <= 2 && std::abs(off.y()) <= 2);
+        dialog.hide();
+        w.activateWindow();
+        pump(200);
+    }
     wchar_t title[128];
     GetWindowTextW(h, title, 128);
     CHECK(QString::fromUtf16(reinterpret_cast<char16_t *>(title)) == w.windowTitle());

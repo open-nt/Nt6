@@ -5,7 +5,9 @@
 
 #include "qpa/qwindowsysteminterface_p.h"
 
+#include <QtGui/qguiapplication.h>
 #include <QtGui/qscreen.h>
+#include <QtGui/qstylehints.h>
 
 #include <shellscalingapi.h>
 
@@ -42,6 +44,28 @@ BOOL CALLBACK addMonitor(HMONITOR handle, HDC, LPRECT, LPARAM data) {
 }
 
 QString fromWide(const wchar_t *text) { return QString::fromUtf16(reinterpret_cast<const char16_t *>(text)); }
+
+// The user's mouse and caret settings, which QStyleHints holds as plain values: the time within which two clicks are
+// a double click, and the time of one blink of the text cursor (on and off, so twice what Windows counts; 0 when the
+// user turned blinking off). Called when the platform starts and when the settings of the system change. A value the
+// program set itself since then is left alone: only one that is still what was put here last is replaced.
+void applyInputSettings(bool first) {
+    static int lastDoubleClick = 0;
+    static int lastFlash = 0;
+    QStyleHints *hints = QGuiApplication::styleHints();
+    if (!hints)
+        return;
+    const int doubleClick = static_cast<int>(::GetDoubleClickTime());
+    const UINT blink = ::GetCaretBlinkTime();
+    // 0 is a failure to read the setting; the value in place stays.
+    const int flash = blink == INFINITE ? 0 : blink == 0 ? hints->cursorFlashTime() : static_cast<int>(blink) * 2;
+    if (first || hints->mouseDoubleClickInterval() == lastDoubleClick)
+        hints->setMouseDoubleClickInterval(doubleClick);
+    if (first || hints->cursorFlashTime() == lastFlash)
+        hints->setCursorFlashTime(flash);
+    lastDoubleClick = doubleClick;
+    lastFlash = flash;
+}
 
 } // namespace
 
@@ -146,6 +170,87 @@ void QWindowsContext::updateScreens() {
             QWindowSystemInterface::handleScreenRemoved(gone.get());
 }
 
+qreal QWindowsScreen::refreshRate() const {
+    MONITORINFOEXW info = {};
+    info.cbSize = sizeof info;
+    DEVMODEW mode = {};
+    mode.dmSize = sizeof mode;
+    // A frequency of 0 or 1 stands for "the default of the display hardware", which tells nothing.
+    if (::GetMonitorInfoW(monitor, &info) && ::EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) &&
+        mode.dmDisplayFrequency > 1)
+        return static_cast<qreal>(mode.dmDisplayFrequency);
+    return QPlatformScreen::refreshRate();
+}
+
+// Copies what the screen shows: of the client area of a window, or of this monitor for window 0. The rectangle is in
+// window coordinates and the pixmap holds its pixels, with the ratio between the two as its device pixel ratio.
+QPixmap QWindowsScreen::grabWindow(quintptr window, int x, int y, int width, int height) const {
+    const HWND handle = reinterpret_cast<HWND>(window);
+    qreal ratio = m_ratio;
+    POINT origin = {pixels.left, pixels.top}; // of the grabbed thing, in the coordinates of the device context
+    SIZE whole = {pixels.right - pixels.left, pixels.bottom - pixels.top};
+    if (handle) {
+        RECT client = {};
+        if (!::IsWindow(handle) || !::GetClientRect(handle, &client))
+            return QPixmap();
+        // A window is scaled for the monitor it is on, which need not be this one.
+        if (const UINT dpi = ::GetDpiForWindow(handle))
+            ratio = dpi / 96.0;
+        origin = {0, 0};
+        whole = {client.right, client.bottom};
+    }
+    const auto toPixels = [ratio](int logical) { return static_cast<LONG>(std::lround(logical * ratio)); };
+    const LONG left = toPixels(x);
+    const LONG top = toPixels(y);
+    const LONG w = width < 0 ? whole.cx - left : toPixels(width);
+    const LONG h = height < 0 ? whole.cy - top : toPixels(height);
+    if (w <= 0 || h <= 0 || w > 32767 || h > 32767)
+        return QPixmap();
+
+    // The device context of the whole desktop for a screen, in which a monitor is at its place on the desktop.
+    const HDC source = ::GetDC(handle);
+    if (!source)
+        return QPixmap();
+    QImage image;
+    BITMAPINFO info = {};
+    info.bmiHeader.biSize = sizeof info.bmiHeader;
+    info.bmiHeader.biWidth = w;
+    info.bmiHeader.biHeight = -h; // top row first, as a QImage has it
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void *bits = nullptr;
+    const HDC memory = ::CreateCompatibleDC(source);
+    const HBITMAP bitmap = memory ? ::CreateDIBSection(memory, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    if (bitmap && bits) {
+        const HGDIOBJ previous = ::SelectObject(memory, bitmap);
+        // CAPTUREBLT takes layered (translucent) windows too.
+        if (::BitBlt(memory, 0, 0, w, h, source, origin.x + left, origin.y + top, SRCCOPY | CAPTUREBLT)) {
+            ::GdiFlush();
+            image = QImage(static_cast<int>(w), static_cast<int>(h), QImage::Format_RGB32);
+            for (int row = 0; row < h && !image.isNull(); ++row) {
+                const auto *from =
+                    static_cast<const quint32 *>(bits) + static_cast<std::size_t>(row) * static_cast<std::size_t>(w);
+                auto *to = reinterpret_cast<quint32 *>(image.scanLine(row));
+                // GDI leaves the fourth byte of a pixel as it likes; the screen is opaque.
+                for (LONG column = 0; column < w; ++column)
+                    to[column] = from[column] | 0xff000000u;
+            }
+        }
+        ::SelectObject(memory, previous);
+    }
+    if (bitmap)
+        ::DeleteObject(bitmap);
+    if (memory)
+        ::DeleteDC(memory);
+    ::ReleaseDC(handle, source);
+    if (image.isNull())
+        return QPixmap();
+    QPixmap pixmap = QPixmap::fromImage(image);
+    pixmap.setDevicePixelRatio(ratio);
+    return pixmap;
+}
+
 QWindowsScreen *QWindowsContext::primaryScreen() const { return m_screens.empty() ? nullptr : m_screens.front().get(); }
 
 QWindowsScreen *QWindowsContext::screenOf(HMONITOR monitor) const {
@@ -229,6 +334,7 @@ LRESULT QWindowsContext::handleSystemMessage(HWND handle, UINT message, WPARAM w
         QWindowSystemInterface::handleDesktopSettingsChange();
         break;
     case WM_SETTINGCHANGE:
+        applyInputSettings(false);
         if (wParam == SPI_SETHIGHCONTRAST) {
             QWindowSystemInterface::handleDesktopSettingsChange();
         } else if (wParam == SPI_SETWORKAREA) {
@@ -252,7 +358,10 @@ QWindowsIntegration::QWindowsIntegration() : m_context(std::make_unique<QWindows
 
 QWindowsIntegration::~QWindowsIntegration() = default;
 
-void QWindowsIntegration::initialize() { m_context->updateScreens(); }
+void QWindowsIntegration::initialize() {
+    m_context->updateScreens();
+    applyInputSettings(true);
+}
 
 QPlatformWindow *QWindowsIntegration::createPlatformWindow(QWindow *window) const {
     return new QWindowsWindow(window, m_context.get());

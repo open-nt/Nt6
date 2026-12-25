@@ -25,6 +25,8 @@ struct QWindow::Data {
     QPointer<QWindow> transientParent;
     QPointer<QWindow> parent; // the window this one is a child of, inside it
     QRect geometry;           // relative to the parent window for a child window
+    bool positionAutomatic = true; // the application has not placed the window yet
+    bool framePosition = false;    // the position is that of the frame, given before the frame could be measured
     bool visible = false;
     bool exposed = false;
     bool active = false;
@@ -464,6 +466,8 @@ QRect QWindow::geometry() const { return m_d->geometry; }
     \sa geometry(), resize(), setPosition()
 */
 void QWindow::setGeometry(const QRect &rect) {
+    if (rect.topLeft() != m_d->geometry.topLeft())
+        m_d->positionAutomatic = false;
     if (rect == m_d->geometry && (!m_d->platform || m_d->platform->geometry() == rect))
         return;
     QtPrivate::GuiAccess::applyGeometry(this, rect);
@@ -1055,9 +1059,29 @@ void GuiAccess::setFullScreen(QWindow *window, bool fullScreen) { window->setFul
 
 void GuiAccess::setWindowStates(QWindow *window, Qt::WindowStates states) { window->setWindowStates(states); }
 
+void GuiAccess::windowStatesChanged(QWindow *window, Qt::WindowStates states) {
+    states &= ~Qt::WindowStates(Qt::WindowActive);
+    if (window->m_d->states == states)
+        return;
+    window->m_d->states = states;
+    emit window->windowStateChanged(window->windowState());
+}
+
 void GuiAccess::setQuitOnClose(QWindow *window, bool quit) { window->m_d->quitOnClose = quit; }
 
 bool GuiAccess::quitOnClose(const QWindow *window) { return window->m_d->quitOnClose; }
+
+bool GuiAccess::positionAutomatic(const QWindow *window) { return window->m_d->positionAutomatic; }
+
+bool GuiAccess::framePosition(const QWindow *window) { return window->m_d->framePosition; }
+
+void GuiAccess::setFramePosition(QWindow *window, bool frame) {
+    window->m_d->framePosition = frame;
+    if (frame)
+        window->m_d->positionAutomatic = false; // placed, at (0, 0) too, which does not change the geometry
+}
+
+void GuiAccess::setPositionAutomatic(QWindow *window, bool automatic) { window->m_d->positionAutomatic = automatic; }
 
 void GuiAccess::applyGeometry(QWindow *window, const QRect &rect) {
     QWindow::Data &d = *window->m_d;

@@ -8,8 +8,10 @@
 #include "sockaddr_p.h"
 #include "threaddata_p.h"
 
+#ifndef _WIN32
 #include <netdb.h>
 #include <unistd.h>
+#endif
 
 #include <atomic>
 #include <cerrno>
@@ -194,6 +196,7 @@ QHostInfo QHostInfo::fromName(const QString &name) {
         sockaddr_storage ss;
         const socklen_t len = QtPrivate::toSockaddr(
             literal, 0, literal.protocol() == QAbstractSocket::IPv4Protocol ? AF_INET : AF_INET6, &ss);
+        NtSocket::startup();
         char host[NI_MAXHOST];
         if (getnameinfo(reinterpret_cast<sockaddr *>(&ss), len, host, sizeof host, nullptr, 0, NI_NAMEREQD) == 0)
             result.setHostName(QString::fromUtf8(host));
@@ -205,6 +208,7 @@ QHostInfo QHostInfo::fromName(const QString &name) {
     hints.ai_socktype = SOCK_STREAM;
     addrinfo *res = nullptr;
     const QByteArray encoded = name.toUtf8();
+    NtSocket::startup();
     const int rc = getaddrinfo(encoded.constData(), nullptr, &hints, &res);
     if (rc != 0) {
         const bool missing = rc == EAI_NONAME
@@ -213,7 +217,11 @@ QHostInfo QHostInfo::fromName(const QString &name) {
 #endif
             ;
         result.setError(missing ? HostNotFound : UnknownError);
+#ifdef _WIN32
+        result.setErrorString(QString::fromLocal8Bit(gai_strerrorA(rc)));
+#else
         result.setErrorString(QString::fromUtf8(gai_strerror(rc)));
+#endif
         return result;
     }
     QList<QHostAddress> addresses;
@@ -265,6 +273,7 @@ void QHostInfo::abortHostLookup(int lookupId) {
 */
 QString QHostInfo::localHostName() {
     char name[256] = {};
+    NtSocket::startup();
     if (gethostname(name, sizeof name - 1) != 0)
         return QString();
     return QString::fromUtf8(name);

@@ -29,6 +29,8 @@ public:
     QString name() const override { return m_name; }
     qreal devicePixelRatio() const override { return m_ratio; }
     QSizeF physicalSize() const override { return m_physicalSize; }
+    qreal refreshRate() const override;
+    QPixmap grabWindow(quintptr window, int x, int y, int width, int height) const override;
 
     HMONITOR monitor = nullptr;
     QString m_name;
@@ -60,6 +62,10 @@ public:
     void lower() override;
     quintptr winId() const override { return reinterpret_cast<quintptr>(m_handle); }
     void setCursor(Qt::CursorShape shape) override;
+    void setOpacity(qreal level) override;
+    void setSizeLimits(const QSize &minimum, const QSize &maximum) override;
+    void setModal(bool modal) override;
+    QMargins frameMargins() const override;
 
     HWND handle() const { return m_handle; }
     // The window procedure of every window of the platform.
@@ -91,6 +97,20 @@ private:
     bool m_child = false;
     bool m_visible = false;
     bool m_inSetGeometry = false;
+    bool m_placedByWindows = false; // made at CW_USEDEFAULT; the position is not reported yet
+    QSize m_minimum;                // what the user may resize the window to; see setSizeLimits()
+    QSize m_maximum;
+    qreal m_opacity = 1.0;
+    bool m_modal = false;
+    quint64 m_shown = 0; // grows with each window that is shown: a modal window blocks those shown before it
+    // The window has one size only: no sizing border and no maximize button.
+    bool fixedSize() const;
+    bool customizedButtons() const;
+    void applyOpacity();
+    // Tells the application the state that Windows gave the window with a WM_SIZE of this kind.
+    void reportState(WPARAM kind);
+    // Disables the windows that a modal window is in front of, and enables the others.
+    static void updateModalBlocks(QWindowsContext *context);
     bool m_trackingLeave = false;
     bool m_fullScreen = false;
     WINDOWPLACEMENT m_normalPlacement{};
@@ -157,6 +177,7 @@ public:
 
     QWindowsWindow *windowOf(HWND handle) const;
     void add(QWindowsWindow *window) { m_windows.push_back(window); }
+    const std::vector<QWindowsWindow *> &windows() const { return m_windows; }
     void remove(QWindowsWindow *window);
 
     QPlatformClipboard *clipboard();

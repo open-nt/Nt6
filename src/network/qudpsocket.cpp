@@ -1,8 +1,10 @@
 // MIT License - see LICENSE
+#ifndef _WIN32
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <unistd.h>
+#endif
 
 #include "sockaddr_p.h"
 
@@ -111,9 +113,7 @@ QUdpSocket::~QUdpSocket() = default;
 qint64 QUdpSocket::pendingDatagramSize() const {
     if (socketDescriptor() < 0)
         return -1;
-    char c;
-    const ssize_t n = ::recv(static_cast<int>(socketDescriptor()), &c, 1, MSG_PEEK | MSG_TRUNC | MSG_DONTWAIT);
-    return n < 0 ? -1 : n;
+    return NtSocket::pendingDatagramSize(static_cast<int>(socketDescriptor()));
 }
 
 /*!
@@ -139,8 +139,8 @@ qint64 QUdpSocket::readDatagram(char *data, qint64 maxSize, QHostAddress *addres
     socklen_t len = sizeof ss;
     ssize_t n;
     do {
-        n = ::recvfrom(static_cast<int>(socketDescriptor()), data, static_cast<std::size_t>(maxSize), 0,
-                       reinterpret_cast<sockaddr *>(&ss), &len);
+        n = NtSocket::recvfrom(static_cast<int>(socketDescriptor()), data, static_cast<std::size_t>(maxSize), 0,
+                               reinterpret_cast<sockaddr *>(&ss), &len);
     } while (n < 0 && errno == EINTR);
     if (n < 0) {
         if (errno != EAGAIN && errno != EWOULDBLOCK)
@@ -201,8 +201,8 @@ qint64 QUdpSocket::writeDatagram(const char *data, qint64 size, const QHostAddre
     const socklen_t len = QtPrivate::toSockaddr(address, port, socketFamily(), &ss);
     ssize_t n;
     do {
-        n = ::sendto(static_cast<int>(socketDescriptor()), data, static_cast<std::size_t>(size), MSG_NOSIGNAL,
-                     reinterpret_cast<sockaddr *>(&ss), len);
+        n = NtSocket::sendto(static_cast<int>(socketDescriptor()), data, static_cast<std::size_t>(size), MSG_NOSIGNAL,
+                             reinterpret_cast<sockaddr *>(&ss), len);
     } while (n < 0 && errno == EINTR);
     if (n < 0) {
         setSocketErrorFromErrno(errno);
@@ -248,7 +248,7 @@ qint64 QUdpSocket::writeData(const char *data, qint64 maxSize) {
     }
     ssize_t n;
     do {
-        n = ::send(static_cast<int>(socketDescriptor()), data, static_cast<std::size_t>(maxSize), MSG_NOSIGNAL);
+        n = NtSocket::send(static_cast<int>(socketDescriptor()), data, static_cast<std::size_t>(maxSize), MSG_NOSIGNAL);
     } while (n < 0 && errno == EINTR);
     if (n < 0) {
         setSocketErrorFromErrno(errno);
@@ -283,7 +283,7 @@ static bool membership(QUdpSocket *s, const QHostAddress &group, bool join, cons
             if (!found)
                 return false;
         }
-        rc = ::setsockopt(fd, IPPROTO_IP, join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP, &m, sizeof m);
+        rc = NtSocket::setsockopt(fd, IPPROTO_IP, join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP, &m, sizeof m);
     } else {
         ipv6_mreq m;
         std::memset(&m, 0, sizeof m);
@@ -295,7 +295,7 @@ static bool membership(QUdpSocket *s, const QHostAddress &group, bool join, cons
             m.ipv6mr_interface = static_cast<decltype(m.ipv6mr_interface)>(iface->index());
 #endif
         }
-        rc = ::setsockopt(fd, IPPROTO_IPV6, join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP, &m, sizeof m);
+        rc = NtSocket::setsockopt(fd, IPPROTO_IPV6, join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP, &m, sizeof m);
     }
     return rc == 0;
 }
@@ -361,12 +361,12 @@ void QUdpSocket::setMulticastInterface(const QNetworkInterface &iface) {
     m_multicastIndex = iface.index();
     const unsigned index = static_cast<unsigned>(iface.index());
     // Both families: the socket may send either.
-    (void)::setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, &index, sizeof index);
+    (void)NtSocket::setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, &index, sizeof index);
     for (const QNetworkAddressEntry &entry : iface.addressEntries()) {
         if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol) {
             in_addr address;
             address.s_addr = htonl(entry.ip().toIPv4Address());
-            (void)::setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, &address, sizeof address);
+            (void)NtSocket::setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, &address, sizeof address);
             break;
         }
     }

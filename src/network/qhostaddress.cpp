@@ -1,6 +1,10 @@
 // MIT License - see LICENSE
+#ifdef _WIN32
+#include "ntsocket_p.h"
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#endif
 
 #include <QtNetwork/qhostaddress.h>
 

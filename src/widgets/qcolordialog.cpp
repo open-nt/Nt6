@@ -11,6 +11,8 @@
 #include <QtWidgets/qlineedit.h>
 #include <QtWidgets/qpushbutton.h>
 #include <QtWidgets/qspinbox.h>
+#include <QtWidgets/qstyle.h>
+#include <QtWidgets/qstyleoption.h>
 
 #include <algorithm>
 #include <array>
@@ -234,11 +236,62 @@ private:
     QColor m_color;
 };
 
+// A spin box for a number of up to three digits that is always wide enough to show all of them. The size hint of
+// QSpinBox leaves it to the style how wide the field is, and a style may make it exactly as wide as the text: then
+// the line edit, which keeps a pixel free at each end for the cursor, scrolls the first digit out of view.
+class NumberBox : public QSpinBox {
+public:
+    using QSpinBox::QSpinBox;
+    QSize sizeHint() const override {
+        QSize hint = QSpinBox::sizeHint();
+        const QLineEdit *edit = lineEdit();
+        if (!edit)
+            return hint;
+        // The widest text: as many digits as the maximum has, each as wide as the widest digit.
+        const QFontMetrics fm = edit->fontMetrics();
+        int digit = 0;
+        for (char c = '0'; c <= '9'; ++c)
+            digit = std::max(digit, fm.horizontalAdvance(QChar(c)));
+        const int digits = static_cast<int>(QString::number(maximum()).size());
+        const int text = std::max(digits * digit, fm.horizontalAdvance(QString::number(maximum())));
+
+        // The field the style gives the line edit in a spin box of the hinted size, and what of it is for the text.
+        QStyleOptionSpinBox option;
+        initStyleOption(&option);
+        option.rect = QRect(QPoint(0, 0), hint);
+        const QRect field = style()->subElementRect(QStyle::SE_SpinBoxEditField, &option, this);
+        QStyleOptionFrame frame;
+        frame.initFrom(edit);
+        frame.rect = QRect(QPoint(0, 0), field.size());
+        frame.lineWidth = edit->hasFrame() ? style()->pixelMetric(QStyle::PM_DefaultFrameWidth, nullptr, edit) : 0;
+        const QRect contents = style()->subElementRect(QStyle::SE_LineEditContents, &frame, edit);
+        const QMargins margins = edit->textMargins();
+        const int room = contents.width() - margins.left() - margins.right();
+        const int cursorRoom = 4; // two pixels at each end of the text
+        if (room < text + cursorRoom)
+            hint.rwidth() += text + cursorRoom - room;
+        return hint;
+    }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+};
+
 QSpinBox *spin(QWidget *parent, int maximum) {
-    auto *box = new QSpinBox(parent);
+    auto *box = new NumberBox(parent);
     box->setRange(0, maximum);
     return box;
 }
+
+// The label of a field. It asks for some room after its text, so that the text does not run into the field beside it
+// where the spacing of the style is small.
+class Caption : public QLabel {
+public:
+    using QLabel::QLabel;
+    QSize sizeHint() const override { return QLabel::sizeHint() + QSize(kGap, 0); }
+    QSize minimumSizeHint() const override { return QLabel::minimumSizeHint() + QSize(kGap, 0); }
+
+private:
+    static constexpr int kGap = 6;
+};
 
 } // namespace
 
@@ -376,13 +429,13 @@ void QColorDialog::init(const QColor &initial) {
     } fields[] = {{"Hue:", m_hue, 0, 0}, {"Sat:", m_sat, 1, 0},     {"Val:", m_val, 2, 0},
                   {"Red:", m_red, 0, 2}, {"Green:", m_green, 1, 2}, {"Blue:", m_blue, 2, 2}};
     for (const auto &f : fields) {
-        grid->addWidget(new QLabel(QString::fromUtf8(f.label), this), f.row, f.column);
+        grid->addWidget(new Caption(QString::fromUtf8(f.label), this), f.row, f.column);
         grid->addWidget(f.box, f.row, f.column + 1);
     }
-    m_alphaLabel = new QLabel(QStringLiteral("Alpha channel:"), this);
+    m_alphaLabel = new Caption(QStringLiteral("Alpha channel:"), this);
     grid->addWidget(m_alphaLabel, 3, 0, 1, 2);
     grid->addWidget(m_alpha, 3, 2, 1, 2);
-    grid->addWidget(new QLabel(QStringLiteral("HTML:"), this), 4, 0);
+    grid->addWidget(new Caption(QStringLiteral("HTML:"), this), 4, 0);
     m_html = new QLineEdit(this);
     grid->addWidget(m_html, 4, 1, 1, 3);
     for (QSpinBox *box : {m_hue, m_sat, m_val})

@@ -69,7 +69,8 @@
          \li geometry, implicit sizes, z, opacity, clip, rotation and scale, anchors, states and
              transitions; rounded rectangles with borders and gradients; plain text with
              wrapping, eliding, styles and \c lineCount; single-line editing with validators, echo modes
-             and selection; images from files and resources, with fill modes, mirroring and \c sourceSize
+             and selection; images from files, resources and image providers, with fill modes, mirroring and
+             \c sourceSize
     \row \li \c TextEdit, \c TextDocument
          \li text of many lines to edit, plain, rich (HTML) or Markdown, in a QTextDocument: the cursor and the
              selection with the keys and the mouse, undo and redo, the clipboard, links (\c linkActivated,
@@ -1036,6 +1037,43 @@
     flat, vertex-color and texture materials. Register the type with qmlRegisterType() to use it in
     documents. QQuickWindow::grabWindow() renders the window into an image, also offscreen, which suits
     tests.
+
+    QQuickItem::grabToImage() paints one item and its children into a QQuickItemGrabResult when control returns
+    to the event loop; from QML, \c{item.grabToImage(function(result) { ... }, Qt.size(64, 64))} hands the
+    result to a function. Its \c url, of the form \c{itemgrabber:#1}, is the source of an Image for as long as
+    the result lives.
+
+    \section1 Image providers
+
+    An Image whose source is \c{image://<provider>/<id>} asks the provider added to the engine under that name
+    with QQmlEngine::addImageProvider() for the picture of \c{<id>}. A QQuickImageProvider returns a QImage, a
+    QPixmap or a QQuickTextureFactory at once, on a thread of the global QThreadPool when the Image sets
+    \c asynchronous or the provider has QQmlImageProviderBase::ForceAsynchronousImageLoading. A
+    QQuickAsyncImageProvider returns a QQuickImageResponse that finishes later, while the Image shows the
+    \c Loading status:
+
+    \code
+    class ColorProvider : public QQuickImageProvider {
+    public:
+        ColorProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+        QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override {
+            QImage image(requestedSize.isValid() ? requestedSize : QSize(32, 32), QImage::Format_ARGB32);
+            image.fill(QColor(id));
+            if (size)
+                *size = QSize(32, 32);
+            return image;
+        }
+    };
+
+    engine.addImageProvider(QStringLiteral("colors"), new ColorProvider);
+    \endcode
+
+    \code
+    Image { source: "image://colors/orange"; sourceSize: Qt.size(16, 16) }
+    \endcode
+
+    QQuickStyle names the style of the controls, from QQuickStyle::setStyle(), the \c{-style} argument or
+    \c QT_QUICK_CONTROLS_STYLE; Nt draws every style in the built-in Basic look.
 
     \section1 Rendering
 

@@ -11,6 +11,7 @@
 #include "qqmlengine.h"
 #include "qqmlerror.h"
 #include "qqmlexpression.h"
+#include "qqmlimageproviderbase.h"
 #include "qqmllist.h"
 #include "qqmlnetworkaccessmanagerfactory.h"
 #include "qqmlparserstatus.h"

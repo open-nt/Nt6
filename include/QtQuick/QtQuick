@@ -1,6 +1,8 @@
 #include <QtGui/QtGui>
 #include <QtQml/QtQml>
+#include "qquickimageprovider.h"
 #include "qquickitem.h"
+#include "qquickitemgrabresult.h"
 #include "qquickpainteditem.h"
 #include "qquicktextdocument.h"
 #include "qquickview.h"

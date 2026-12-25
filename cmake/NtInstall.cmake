@@ -112,6 +112,13 @@ foreach(module IN LISTS NT_INSTALL_MODULES)
         COMPONENT Nt${module})
 endforeach()
 
+# QQuickStyle (QtQuickControls2) ships with Nt Quick, which has the controls.
+if(TARGET NtQuick)
+    install(DIRECTORY include/QtQuickControls2
+        DESTINATION ${NT_INSTALL_INCLUDEDIR}
+        COMPONENT NtQuick)
+endif()
+
 # The interfaces of the custom widget plugins of Designer (QtUiPlugin) ship with Nt UI Tools, which loads the plugins.
 if(TARGET NtUiTools)
     install(DIRECTORY include/QtUiPlugin

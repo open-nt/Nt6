@@ -140,6 +140,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the commit that set VERSION, for the description
 
       - uses: actions/download-artifact@v4
         with:
@@ -155,8 +157,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --notes ""
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+
+      # The provenance job has made the release by now, without a description. One that somebody
+      # wrote is kept, and a failure here must not hold back the package repositories.
+      - name: Describe the release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: packaging/release-notes.sh "$GITHUB_REF_NAME"
 
   r2-repos:
     name: Package repositories on R2

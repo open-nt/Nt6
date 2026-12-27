@@ -1146,7 +1146,7 @@ The snap has its own target, `cmake --build build --target snap`, which runs `sn
 
 ### Release provenance
 
-Pushing a `v*` tag runs `slsa.yml`: it builds the packages for all six systems and the snap, generates [SLSA](https://slsa.dev) level 3 provenance with the [SLSA GitHub generator](https://github.com/slsa-framework/slsa-github-generator), and attaches the packages and `multiple.intoto.jsonl` to the GitHub release, and publishes the snap to the Snap Store (the `candidate` channel for a pre-release version such as `6.3.0-rc.1`, otherwise `stable`; this needs the `SNAPCRAFT_STORE_CREDENTIALS` secret, see `snap.yml`). Check a download with [slsa-verifier](https://github.com/slsa-framework/slsa-verifier):
+Pushing a `v*` tag runs `slsa.yml`: it builds the packages for all six systems and the snap, generates [SLSA](https://slsa.dev) level 3 provenance with the [SLSA GitHub generator](https://github.com/slsa-framework/slsa-github-generator), attaches the packages and `multiple.intoto.jsonl` to the GitHub release, describes the release if it has no description yet (`packaging/release-notes.sh`), and publishes the snap to the Snap Store (the `candidate` channel for a pre-release version such as `6.3.0-rc.1`, otherwise `stable`; this needs the `SNAPCRAFT_STORE_CREDENTIALS` secret, see `snap.yml`). Check a download with [slsa-verifier](https://github.com/slsa-framework/slsa-verifier):
 
 ```sh
 slsa-verifier verify-artifact libnt6-dev_6.2.3-1.ubuntu24.04_amd64.deb \

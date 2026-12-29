@@ -371,6 +371,99 @@ void testXml() {
     CHECK(!error.isEmpty());
 }
 
+// The schema as an application sees it that builds a form from it.
+void testNodes() {
+    QYangContext yang;
+    CHECK(!QYangNode().isValid() && QYangNode().kind() == QYangNode::Invalid && QYangNode().path().isEmpty());
+    CHECK(!QYangNode().parent().isValid() && QYangNode().children().isEmpty() && QYangNode().minimum().isEmpty());
+    CHECK(yang.addModule(R"(
+module other {
+  namespace "urn:other"; prefix o;
+  identity speed; identity fast { base speed; } identity faster { base fast; }
+  typedef seconds { type uint16 { range "1..3600"; } units "seconds"; default 30; }
+})"));
+    CHECK(yang.addModule(R"(
+module form {
+  yang-version 1.1; namespace "urn:form"; prefix f;
+  import other { prefix o; }
+  grouping timer { leaf wait { type o:seconds; } leaf-list tag { type string; default a; default b; } }
+  container top {
+    description "Everything";
+    list port {
+      key "name"; min-elements 1; max-elements 8;
+      leaf name { type string { length "1..15"; } description "The port"; }
+      leaf on { type boolean; default true; }
+      leaf mode { type enumeration { enum access; enum trunk; } mandatory true; }
+      leaf flags { type bits { bit one; bit two; } }
+      leaf load { type decimal64 { fraction-digits 2; range "-1.5..99.95"; } }
+      leaf narrow { type int32 { range "1..10 | 20..30"; } }
+      leaf wide { type int64; }
+      leaf kind { type identityref { base o:speed; } }
+      leaf state { config false; type string; }
+      leaf either { type union { type int8; type string; } }
+      leaf must-wait { type o:seconds; mandatory true; }
+      uses timer { refine wait { default 5; description "Refined"; } refine tag { default c; } }
+      choice how { case x { leaf ex { type empty; } } leaf why { when "../on"; type string; } }
+    }
+    leaf main-port { type leafref { path "../port/name"; } }
+    container extra { presence "on"; }
+  }
+  rpc reset { input { leaf now { type boolean; } } }
+})"));
+    const QYangNode root = yang.node();
+    CHECK(root.isValid() && root.kind() == QYangNode::Root && root.path().isEmpty() && root.children().size() == 2);
+    const QYangNode top = yang.node(QStringLiteral("form:top"));
+    CHECK(top.kind() == QYangNode::Container && top.description() == QLatin1String("Everything") && !top.isPresence());
+    CHECK(top.module() == QLatin1String("form") && top.parent() == root && top != root && top.isConfig());
+    CHECK(yang.node(QStringLiteral("form:top/extra")).isPresence());
+    CHECK(!yang.node(QStringLiteral("form:none")).isValid());
+    const QYangNode port = yang.node(QStringLiteral("form:top/port=x"));
+    CHECK(port.kind() == QYangNode::List && port.keys() == QStringList(QStringLiteral("name")));
+    CHECK(port.minimumElements() == 1 && port.maximumElements() == 8 && port.valueType() == QYangNode::NoValue);
+    const auto leaf = [&port](const char *name) {
+        const QList<QYangNode> nodes = port.dataChildren();
+        for (const QYangNode &node : nodes) {
+            if (node.name() == QLatin1String(name))
+                return node;
+        }
+        return QYangNode();
+    };
+    CHECK(leaf("name").isKey() && leaf("name").isMandatory() && leaf("name").maximum() == QLatin1String("15"));
+    CHECK(leaf("name").path() == QLatin1String("form:top/port/name"));
+    CHECK(leaf("on").valueType() == QYangNode::Boolean);
+    CHECK(leaf("on").defaultValues() == QStringList(QStringLiteral("true")));
+    CHECK(leaf("mode").valueNames().size() == 2 && leaf("mode").isMandatory() && !leaf("mode").isKey());
+    CHECK(leaf("flags").valueType() == QYangNode::Bits && leaf("flags").valueNames().size() == 2);
+    CHECK(leaf("load").minimum() == QLatin1String("-1.5") && leaf("load").maximum() == QLatin1String("99.95"));
+    CHECK(leaf("load").fractionDigits() == 2);
+    CHECK(leaf("narrow").minimum() == QLatin1String("1") && leaf("narrow").maximum() == QLatin1String("30"));
+    CHECK(leaf("wide").minimum() == QLatin1String("-9223372036854775808"));
+    CHECK(leaf("state").isValid() && !leaf("state").isConfig() && leaf("either").valueType() == QYangNode::Union);
+    CHECK(leaf("either").minimum().isEmpty());
+    CHECK(yang.identities(leaf("kind")) == (QStringList{QStringLiteral("other:fast"), QStringLiteral("other:faster")}));
+    CHECK(yang.identities(leaf("on")).isEmpty());
+    // From the typedef, but not for a leaf that must be given; a refinement comes first.
+    CHECK(leaf("must-wait").defaultValues().isEmpty() && leaf("must-wait").units() == QLatin1String("seconds"));
+    CHECK(leaf("wait").defaultValues() == QStringList(QStringLiteral("5")));
+    CHECK(leaf("wait").description() == QLatin1String("Refined"));
+    CHECK(leaf("tag").kind() == QYangNode::LeafList);
+    CHECK(leaf("tag").defaultValues() == QStringList(QStringLiteral("c")));
+    // Choices are in children() and not in the data.
+    CHECK(leaf("ex").valueType() == QYangNode::Empty && leaf("ex").parent().kind() == QYangNode::Case);
+    CHECK(leaf("ex").path() == QLatin1String("form:top/port/ex") && !leaf("how").isValid());
+    CHECK(leaf("ex").parent().parent().path() == port.path());
+    CHECK(leaf("why").isConditional() && port.children().last().kind() == QYangNode::Choice);
+    const QYangNode reference = yang.node(QStringLiteral("form:top/main-port"));
+    CHECK(reference.valueType() == QYangNode::LeafRef && yang.leafrefTarget(reference) == leaf("name"));
+    CHECK(!yang.leafrefTarget(port).isValid());
+    CHECK(yang.node(QStringLiteral("form:reset")).kind() == QYangNode::Rpc);
+
+    // A node outlives a change of the context.
+    CHECK(yang.addModule("module more { namespace \"urn:more\"; prefix m; leaf a { type string; } }"));
+    CHECK(yang.node().children().size() == 3 && port.dataChildren().size() > 10);
+    CHECK(yang.node(QStringLiteral("form:top/port")) != port && !yang.leafrefTarget(reference).isValid());
+}
+
 } // namespace
 
 int main() {
@@ -378,6 +471,7 @@ int main() {
     testSearchPath();
     testValidate();
     testXml();
+    testNodes();
     if (failures > 0) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return EXIT_FAILURE;

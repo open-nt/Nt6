@@ -526,6 +526,10 @@ std::shared_ptr<const Type> Schema::buildType(const Statement *statement, int de
         if (!derived)
             return nullptr;
         *type = *derived;
+        if (const Statement *value = definition->find(L1("default")))
+            type->defaultValue = value->argument.isNull() ? QStringLiteral("") : value->argument;
+        if (const Statement *unit = definition->find(L1("units")))
+            type->units = unit->argument;
     }
     if (type->base == Base::Union && builtIn) {
         for (const auto &child : statement->children) {
@@ -542,6 +546,7 @@ std::shared_ptr<const Type> Schema::buildType(const Statement *statement, int de
 
 // Takes over the substatements that a refine and a deviation can change too.
 bool Schema::applyProperties(const Statement *statement, Node *node, bool refine) {
+    bool replaced = false; // the defaults: a leaf-list has several, and a refinement replaces them all
     for (const auto &child : statement->children) {
         const QString &keyword = child->keyword;
         const QString &argument = child->argument;
@@ -557,6 +562,15 @@ bool Schema::applyProperties(const Statement *statement, Node *node, bool refine
             node->maximum = argument.toULongLong(); // 0 for "unbounded"
         } else if (keyword == L1("when")) {
             node->conditional = true;
+        } else if (keyword == L1("description")) {
+            node->description = argument;
+        } else if (keyword == L1("units")) {
+            node->units = argument;
+        } else if (keyword == L1("default") && (node->kind == Kind::Leaf || node->kind == Kind::LeafList)) {
+            if (!replaced)
+                node->defaults.clear();
+            replaced = true;
+            node->defaults.append(argument);
         } else if (keyword == L1("unique") && !refine) {
             node->uniques.append(argument.simplified().split(QLatin1Char(' ')));
         } else if (keyword == L1("key") && !refine) {
@@ -747,6 +761,10 @@ bool Schema::applyDeviations() {
                 if (change->argument == L1("delete")) {
                     if (change->find(L1("unique")))
                         target->uniques.clear();
+                    if (change->find(L1("units")))
+                        target->units.clear();
+                    for (const QString &value : change->values(L1("default")))
+                        target->defaults.removeAll(value);
                 } else if (!applyProperties(change.get(), target, false)) {
                     return false;
                 }
@@ -762,7 +780,7 @@ bool Schema::resolve() {
     error.clear();
     if (!loadDependencies())
         return false;
-    root = std::make_unique<Node>();
+    root = std::make_shared<Node>();
     bool ok = collectIdentities();
     for (auto it = units.begin(); ok && it != units.end(); ++it)
         ok = buildChildren(it->second->root.get(), root.get(), it->second->module, 0);

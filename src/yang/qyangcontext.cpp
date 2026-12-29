@@ -3,6 +3,8 @@
 
 #include <QtYang/qyangcontext.h>
 
+#include <algorithm>
+
 using namespace QtYangPrivate;
 
 /*!
@@ -109,7 +111,7 @@ QString QYangError::toString() const {
     This class is part of Nt only; Qt has no YANG support.
     \enddifferences
 
-    \sa {Using Nt Yang}, QRestconfClient::setSchema()
+    \sa QYangNode, {Using Nt Yang}, QRestconfClient::setSchema()
 */
 
 /*!
@@ -229,6 +231,44 @@ QString QYangContext::namespaceUri(const QString &module) const {
     otherwise returns \c false.
 */
 bool QYangContext::contains(const QString &path) const { return d->resolve() && d->nodeAt(path); }
+
+/*!
+    Returns the schema node at \a path, or the root, whose children are the top level nodes of all modules, if it is
+    empty. The node is not valid if there is none or the schema cannot be built.
+*/
+QYangNode QYangContext::node(const QString &path) const {
+    const Node *found = d->resolve() ? d->nodeAt(path) : nullptr;
+    return found ? QYangNode(std::shared_ptr<const Node>(d->root, found)) : QYangNode();
+}
+
+/*!
+    Returns the identities that \a node, whose type is QYangNode::IdentityRef, can have, as \c{module:name}.
+*/
+QStringList QYangContext::identities(const QYangNode &node) const {
+    QStringList names;
+    if (node.valueType() != QYangNode::IdentityRef || !d->resolve())
+        return names;
+    for (auto it = d->identities.constBegin(); it != d->identities.constEnd(); ++it) {
+        const QStringList &bases = node.d->type->identities;
+        if (std::all_of(bases.begin(), bases.end(), [&](const QString &base) { return d->isDerived(it.key(), base); }))
+            names.append(it.key());
+    }
+    names.sort();
+    return names;
+}
+
+/*!
+    Returns the leaf whose values \a node, whose type is QYangNode::LeafRef, refers to. If that one refers to another,
+    this is the last of them. The result is not valid if the path of the type cannot be followed.
+*/
+QYangNode QYangContext::leafrefTarget(const QYangNode &node) const {
+    // The types of a node of an earlier schema refer to modules that may be gone.
+    if (node.valueType() != QYangNode::LeafRef || !d->resolve() || !d->nodeAt(node.path()) ||
+        node.d.get() != d->nodeAt(node.path()))
+        return QYangNode();
+    const Node *target = node.d.get();
+    return d->follow(&target, target->type) ? QYangNode(std::shared_ptr<const Node>(d->root, target)) : QYangNode();
+}
 
 /*!
     Checks \a data, which is in the node at \a path, and returns what is wrong with it; an empty list if it is

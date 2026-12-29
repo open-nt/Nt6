@@ -98,6 +98,8 @@ struct Type {
     QStringList identities;                           // the bases of an identityref, as "module:name"
     std::vector<std::shared_ptr<const Type>> members; // of a union
     QString path;                                     // of a leafref
+    QString defaultValue;                             // of a typedef; null without one
+    QString units;                                    // of a typedef
     const Unit *unit = nullptr;                       // whose prefixes `path` uses
 };
 
@@ -124,6 +126,9 @@ struct Node {
     Node *parent = nullptr;
     std::vector<std::unique_ptr<Node>> children;
     std::shared_ptr<const Type> type;
+    QString description;
+    QString units;
+    QStringList defaults;
     QStringList keys;
     QList<QStringList> uniques;
     std::optional<bool> ownConfig;
@@ -149,7 +154,7 @@ struct Schema {
     QHash<QString, QStringList> features;
     QString error;
     bool resolved = false;
-    std::unique_ptr<Node> root;
+    std::shared_ptr<Node> root;             // shared with each QYangNode
     QHash<QString, QStringList> identities; // the bases of each, all as "module:name"
 
     bool add(const QString &text, QString *name = nullptr);

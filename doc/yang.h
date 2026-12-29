@@ -70,10 +70,21 @@
     The conversion needs the modules, since XML alone does not tell a number from a string, or a list with one entry
     from a container.
 
+    \section1 Looking at the schema
+
+    QYangContext::node() describes a node: whether it is a list or a leaf, its type and limits, its default and the
+    description in the module. An application can build tables and forms from it for modules that it does not know.
+
+    \code
+    const QYangNode interface = yang.node("ietf-interfaces:interfaces/interface");
+    for (const QYangNode &node : interface.dataChildren())
+        qInfo() << node.name() << node.valueNames() << node.description();
+    \endcode
+
     \section1 Limits
 
     Conditions written in XPath (\c must and \c when) and the targets of references are not checked; the device does
     that. QYangContext lists what else is left out.
 
-    \sa QYangContext, QYangError, {Using Nt Netconf}, {Using Nt Restconf}
+    \sa QYangContext, QYangNode, QYangError, {Using Nt Netconf}, {Using Nt Restconf}
 */

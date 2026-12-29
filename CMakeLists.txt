@@ -1024,6 +1024,7 @@ nt_set_compile_options(NtCoap)
 add_library(NtYang
     src/yang/qyangcontext.cpp
     src/yang/qyangdata.cpp
+    src/yang/qyangnode.cpp
     src/yang/qyangparser.cpp
     src/yang/qyangschema.cpp
 )

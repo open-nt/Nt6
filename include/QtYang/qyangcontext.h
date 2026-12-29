@@ -11,8 +11,9 @@
 #include <memory>
 
 namespace QtYangPrivate {
+struct Node;
 struct Schema;
-}
+} // namespace QtYangPrivate
 
 class QYangError {
 public:
@@ -26,6 +27,88 @@ public:
 private:
     QString m_path;
     QString m_message;
+};
+
+class QYangNode {
+public:
+    enum Kind {
+        Invalid,
+        Root,
+        Container,
+        List,
+        Leaf,
+        LeafList,
+        Choice,
+        Case,
+        AnyData,
+        AnyXml,
+        Rpc,
+        Input,
+        Output,
+        Notification
+    };
+    enum ValueType {
+        NoValue,
+        Binary,
+        Bits,
+        Boolean,
+        Decimal64,
+        Empty,
+        Enumeration,
+        IdentityRef,
+        InstanceIdentifier,
+        Int8,
+        Int16,
+        Int32,
+        Int64,
+        Uint8,
+        Uint16,
+        Uint32,
+        Uint64,
+        LeafRef,
+        String,
+        Union
+    };
+
+    QYangNode() = default;
+
+    bool isValid() const { return d != nullptr; }
+    Kind kind() const;
+    QString name() const;
+    QString module() const;
+    QString path() const;
+    QString description() const;
+    QString units() const;
+
+    bool isConfig() const;
+    bool isMandatory() const;
+    bool isPresence() const;
+    bool isConditional() const;
+    bool isKey() const;
+    QStringList keys() const;
+    quint64 minimumElements() const;
+    quint64 maximumElements() const;
+
+    ValueType valueType() const;
+    QStringList valueNames() const;
+    QStringList defaultValues() const;
+    QString minimum() const;
+    QString maximum() const;
+    int fractionDigits() const;
+
+    QYangNode parent() const;
+    QList<QYangNode> children() const;
+    QList<QYangNode> dataChildren() const;
+
+    friend bool operator==(const QYangNode &a, const QYangNode &b) { return a.d == b.d; }
+    friend bool operator!=(const QYangNode &a, const QYangNode &b) { return a.d != b.d; }
+
+private:
+    friend class QYangContext;
+    explicit QYangNode(const std::shared_ptr<const QtYangPrivate::Node> &node) : d(node) {}
+    QYangNode sibling(const QtYangPrivate::Node *node) const;
+
+    std::shared_ptr<const QtYangPrivate::Node> d;
 };
 
 class QYangContext {
@@ -52,6 +135,9 @@ public:
     QString revision(const QString &module) const;
     QString namespaceUri(const QString &module) const;
     bool contains(const QString &path) const;
+    QYangNode node(const QString &path = QString()) const;
+    QStringList identities(const QYangNode &node) const;
+    QYangNode leafrefTarget(const QYangNode &node) const;
 
     QList<QYangError> validate(const QJsonObject &data, ValidationOptions options = FullData,
                                const QString &path = QString()) const;

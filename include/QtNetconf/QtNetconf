@@ -1,0 +1,4 @@
+#include "qnetconfclient.h"
+#include "qnetconfnamespace.h"
+#include "qnetconfreply.h"
+#include "qnetconfschemaloader.h"

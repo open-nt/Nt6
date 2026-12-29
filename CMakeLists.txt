@@ -1019,6 +1019,65 @@ target_include_directories(NtCoap
 )
 target_link_libraries(NtCoap PUBLIC NtNetwork)
 nt_set_compile_options(NtCoap)
+
+# Nt Yang (Nt only): YANG modules (RFC 7950), and the data that they describe in JSON and XML.
+add_library(NtYang
+    src/yang/qyangcontext.cpp
+    src/yang/qyangdata.cpp
+    src/yang/qyangparser.cpp
+    src/yang/qyangschema.cpp
+)
+add_library(Nt::Yang ALIAS NtYang)
+target_include_directories(NtYang
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtYang>
+        $<INSTALL_INTERFACE:include/nt6/QtYang>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/yang
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtYang PUBLIC NtCore)
+nt_set_compile_options(NtYang)
+
+# Nt Netconf (Nt only): a client of NETCONF (RFC 6241) over the ssh program or TLS.
+add_library(NtNetconf
+    src/netconf/qnetconfclient.cpp
+    src/netconf/qnetconfprotocol.cpp
+    src/netconf/qnetconfreply.cpp
+    src/netconf/qnetconfschemaloader.cpp
+)
+add_library(Nt::Netconf ALIAS NtNetconf)
+target_include_directories(NtNetconf
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtNetconf>
+        $<INSTALL_INTERFACE:include/nt6/QtNetconf>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/netconf
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtNetconf PUBLIC NtNetwork NtYang)
+nt_set_compile_options(NtNetconf)
+
+# Nt Restconf (Nt only): a client of RESTCONF (RFC 8040), which configures network devices that have YANG models.
+add_library(NtRestconf
+    src/restconf/qrestconfclient.cpp
+    src/restconf/qrestconfeventstream.cpp
+    src/restconf/qrestconfprotocol.cpp
+    src/restconf/qrestconfreply.cpp
+    src/restconf/qrestconfrequest.cpp
+    src/restconf/qrestconfyangpatch.cpp
+)
+add_library(Nt::Restconf ALIAS NtRestconf)
+target_include_directories(NtRestconf
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtRestconf>
+        $<INSTALL_INTERFACE:include/nt6/QtRestconf>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/restconf
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(NtRestconf PUBLIC NtNetwork NtYang)
+nt_set_compile_options(NtRestconf)
 endif() # NOT NT_ZEPHYR
 
 # Nt Device (Nt only): QWatchdog and QFirmwareUpdate. Linux and Android use /dev/watchdog and a file or partition;
@@ -3504,6 +3563,14 @@ endif()
 if(TARGET NtCoap)
     nt_moc_library(NtCoap include/QtCoap)
 endif()
+if(TARGET NtRestconf)
+    if(NOT NT_HAVE_TLS)
+        set(NT_MOC_DEFINES -DQT_NO_SSL)
+    endif()
+    nt_moc_library(NtRestconf include/QtRestconf)
+    nt_moc_library(NtNetconf include/QtNetconf)
+    set(NT_MOC_DEFINES)
+endif()
 if(TARGET NtTaskTree)
     if(NOT NT_HAVE_TLS)
         set(NT_MOC_DEFINES -DQT_NO_SSL)
@@ -5197,6 +5264,30 @@ nt_set_compile_options(nt_glassstyle_tests)
         target_include_directories(nt_coap_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/coap)
         add_test(NAME nt_coap_tests COMMAND nt_coap_tests)
         nt_set_compile_options(nt_coap_tests)
+    endif()
+
+    # Nt Yang: parsing, checking and converting. Nt Restconf and Nt Netconf: the clients against servers written in the
+    # tests, on 127.0.0.1; nt_netconf_tests also stands in for ssh.
+    if(TARGET NtRestconf)
+        add_executable(nt_yang_tests tests/test_yang.cpp)
+        target_link_libraries(nt_yang_tests PRIVATE Nt::Yang)
+        add_executable(nt_restconf_tests tests/test_restconf.cpp)
+        target_link_libraries(nt_restconf_tests PRIVATE Nt::Restconf)
+        target_include_directories(nt_restconf_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/restconf)
+        add_executable(nt_netconf_tests tests/test_netconf.cpp)
+        target_link_libraries(nt_netconf_tests PRIVATE Nt::Netconf)
+        target_include_directories(nt_netconf_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/netconf)
+        foreach(test nt_yang_tests nt_restconf_tests nt_netconf_tests)
+            add_test(NAME ${test} COMMAND ${test})
+            nt_set_compile_options(${test})
+        endforeach()
+        foreach(test nt_restconf_tests nt_netconf_tests)
+            if(NT_HAVE_OPENSSL) # for the certificates of tests/test_certificates.h
+                target_include_directories(${test} PRIVATE tests)
+                target_link_libraries(${test} PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+                target_compile_definitions(${test} PRIVATE NT_TEST_TLS)
+            endif()
+        endforeach()
     endif()
 
     # Nt TaskTree: recipes, policies, loops, conditions, storages, the ready-made tasks and the runners.

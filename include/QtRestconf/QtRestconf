@@ -1,0 +1,7 @@
+#include "qrestconfclient.h"
+#include "qrestconferror.h"
+#include "qrestconfeventstream.h"
+#include "qrestconfnamespace.h"
+#include "qrestconfreply.h"
+#include "qrestconfrequest.h"
+#include "qrestconfyangpatch.h"

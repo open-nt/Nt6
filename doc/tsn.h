@@ -155,8 +155,9 @@
     message comes back in errorString() when it refuses, for example an offload the driver lacks.
     Run ptp4l on the interface and phc2sys to keep the system's TAI clock in step with it.
 
-    To hand the same plan to a TSN switch, write it with toYang() and send it with the switch's
-    NETCONF or RESTCONF client; the gate schedule, the largest frames, the priority map and which
+    To hand the same plan to a TSN switch, write it with toYang() and send it with QRestconfClient::patch()
+    (see \l{Using Nt Restconf}), or, through QYangContext::toXml(), with QNetconfClient::editConfig()
+    (see \l{Using Nt Netconf}); the gate schedule, the largest frames, the priority map and which
     priorities are preemptible go in the IEEE 802.1Q modules.
 
     \section1 The real-time loop
@@ -219,8 +220,8 @@
     \section1 Plans
 
     Linux and Zephyr are done, with frame preemption, stream filters, frame replication and
-    elimination, gPTP status, transmit timestamps and YANG. Next come a NETCONF or RESTCONF client to
-    send the YANG to a switch, a raw Ethernet socket for IEEE 1722 streams, and a backend for the TSN
+    elimination, gPTP status, transmit timestamps and YANG, which \l{Using Nt Restconf}{Nt Restconf} or
+    \l{Using Nt Netconf}{Nt Netconf} sends to a switch. Next come a raw Ethernet socket for IEEE 1722 streams, and a backend for the TSN
     ioctl of the Jetson AGX Orin's \c nvethernet driver.
 
     \sa {Time-Sensitive Networking Explained}, {TSN Concepts}, {Nt Tsn C++ Classes}

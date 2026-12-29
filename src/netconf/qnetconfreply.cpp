@@ -1,0 +1,184 @@
+// MIT License - see LICENSE
+#include <QtNetconf/qnetconfclient.h>
+#include <QtNetconf/qnetconfreply.h>
+
+#include <QtCore/qtimer.h>
+
+/*!
+    \class QNetconfError
+    \inmodule NtNetconf
+    \since 6.6
+    \brief The QNetconfError class is one error or warning that a NETCONF server reports.
+
+    A server that refuses a request says why in a list of errors (RFC 6241, section 4.3), which
+    QNetconfReply::errors() returns. A request that succeeds can have warnings.
+
+    \differences
+    This class is part of Nt only; Qt has no NETCONF support.
+    \enddifferences
+
+    \sa QNetconfReply::errors()
+*/
+
+/*!
+    \fn QNetconfError::QNetconfError()
+
+    Constructs an error with no content.
+*/
+
+/*!
+    \fn QString QNetconfError::type() const
+
+    Returns the layer where the error occurred: \c transport, \c rpc, \c protocol or \c application.
+*/
+
+/*!
+    \fn QString QNetconfError::tag() const
+
+    Returns what kind of error it is, such as \c invalid-value, \c lock-denied or \c access-denied.
+*/
+
+/*!
+    \fn QString QNetconfError::severity() const
+
+    Returns \c error or \c warning.
+
+    \sa isWarning()
+*/
+
+/*!
+    \fn QString QNetconfError::appTag() const
+
+    Returns the error tag that the application or the YANG module defines, if there is one.
+*/
+
+/*!
+    \fn QString QNetconfError::path() const
+
+    Returns the XPath expression of the node at fault, if the server names one.
+*/
+
+/*!
+    \fn QString QNetconfError::message() const
+
+    Returns the message for people, if there is one.
+*/
+
+/*!
+    \fn QByteArray QNetconfError::info() const
+
+    Returns the XML element \c error-info with further data about the error, if there is one.
+*/
+
+/*!
+    Returns \c true if this is a warning, with which the request still succeeded; otherwise returns \c false.
+*/
+bool QNetconfError::isWarning() const { return m_severity == QLatin1String("warning"); }
+
+/*!
+    \class QNetconfReply
+    \inmodule NtNetconf
+    \since 6.6
+    \brief The QNetconfReply class holds the answer to a request of QNetconfClient.
+
+    finished() is emitted once for each reply. After it, data() holds what the server returned as XML. If the request
+    failed, error() says in which way, errorString() gives a message, and errors() lists what the server reported.
+
+    The reply belongs to the client that made it. Delete it with deleteLater() when it is no longer needed.
+
+    \differences
+    This class is part of Nt only; Qt has no NETCONF support.
+    \enddifferences
+
+    \sa QNetconfClient
+*/
+
+QNetconfReply::QNetconfReply(QObject *parent) : QObject(parent) {}
+
+/*!
+    Destroys the reply. The answer of a request that is still running is ignored.
+*/
+QNetconfReply::~QNetconfReply() {
+    if (m_client)
+        m_client->m_pending.removeOne(this);
+}
+
+/*!
+    \fn bool QNetconfReply::isFinished() const
+
+    Returns \c true if the server has answered or the request has failed; otherwise returns \c false.
+
+    \sa finished()
+*/
+
+/*!
+    \fn bool QNetconfReply::isSuccessful() const
+
+    Returns \c true if the request is finished and did not fail; otherwise returns \c false. It may have warnings.
+
+    \sa error(), errors()
+*/
+
+/*!
+    \fn QtNetconf::Error QNetconfReply::error() const
+
+    Returns in which way the request failed, or QtNetconf::Error::NoError.
+
+    \sa errorString(), errors()
+*/
+
+/*!
+    \fn QString QNetconfReply::errorString() const
+
+    Returns a message about the failure: that of the server's first error if it sent one.
+
+    \sa error()
+*/
+
+/*!
+    \fn QList<QNetconfError> QNetconfReply::errors() const
+
+    Returns the errors and warnings that the server reported.
+*/
+
+/*!
+    \fn QByteArray QNetconfReply::data() const
+
+    Returns the XML elements in the answer, without errors; empty if the server only answered \c ok. For
+    QNetconfClient::get() and QNetconfClient::getConfig() it is the element \c data with the nodes in it. Each element
+    has the namespaces that it needs, so it can be parsed by itself. QYangContext::fromXml() of Nt Yang turns it into
+    JSON.
+
+    \sa text()
+*/
+
+/*!
+    \fn QString QNetconfReply::text() const
+
+    Returns the character data of data(), without its markup. For QNetconfClient::getSchema() it is the text of the
+    module.
+*/
+
+/*!
+    Stops waiting for the answer. The reply finishes with QtNetconf::Error::OperationCanceledError. NETCONF cannot call
+    a request back: the server still carries it out. Does nothing if the reply is finished.
+*/
+void QNetconfReply::abort() {
+    finish(QtNetconf::Error::OperationCanceledError, QStringLiteral("The request was abandoned"));
+}
+
+void QNetconfReply::finish(QtNetconf::Error error, const QString &text) {
+    if (m_finished)
+        return;
+    if (m_client)
+        m_client->m_pending.removeOne(this);
+    m_client = nullptr;
+    delete m_timer;
+    m_timer = nullptr;
+    m_finished = true;
+    m_error = error;
+    m_errorString = text;
+    finished(); // a slot may delete the reply
+}
+
+#include "moc_qnetconfreply.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

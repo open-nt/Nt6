@@ -342,6 +342,24 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
         <code>Nt::ZeroConf</code>
         <p><code>QZeroConf</code> finds SIP servers, printers and other services on the local network, and publishes your own, with DNS-SD and the Avahi daemon on Linux.</p>
       </a>
+      <a class="mod" href="@DOCS@nt-restconf.html">
+        <span class="tag">Networking</span>
+        <h3>Nt Restconf</h3>
+        <code>Nt::Restconf</code>
+        <p><code>QRestconfClient</code> reads and changes the configuration of switches and routers that have YANG models, over HTTPS with RESTCONF, and receives their notifications.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-netconf.html">
+        <span class="tag">Networking</span>
+        <h3>Nt Netconf</h3>
+        <code>Nt::Netconf</code>
+        <p><code>QNetconfClient</code> configures the same devices with NETCONF over SSH or TLS: locks, validation, and commits that undo themselves unless you confirm them.</p>
+      </a>
+      <a class="mod" href="@DOCS@nt-yang.html">
+        <span class="tag">Networking</span>
+        <h3>Nt Yang</h3>
+        <code>Nt::Yang</code>
+        <p><code>QYangContext</code> reads YANG modules, checks data against them, and converts it between JSON and XML.</p>
+      </a>
       <a class="mod" href="@DOCS@nt-device.html">
         <span class="tag">Embedded</span>
         <h3>Nt Device</h3>
@@ -591,7 +609,7 @@ target_link_libraries(app PRIVATE Nt::Core Nt::Network)</pre>
       <span class="chip">Nt Graphs</span><span class="chip">Nt CoAP</span><span class="chip">Nt Network Auth</span><span class="chip">Nt WebChannel</span><span class="chip">Nt WebChannel Quick</span>
       <span class="chip">Nt Task Tree</span><span class="chip">Nt Labs Platform</span>
       <span class="chip only">Nt Gamepad</span><span class="chip only">Nt FM</span><span class="chip only">Nt FM QML</span><span class="chip only">Nt glTF</span><span class="chip only">Nt GPIO</span><span class="chip only">Nt Barcode</span>
-      <span class="chip only">Nt Cast</span><span class="chip only">Nt ZeroConf</span><span class="chip only">Nt Device</span><span class="chip only">Nt Twin</span><span class="chip only">Nt Twin Network</span><span class="chip only">Nt Comms</span><span class="chip only">Nt Tsn</span><span class="chip only">Nt Material Symbols</span>
+      <span class="chip only">Nt Cast</span><span class="chip only">Nt ZeroConf</span><span class="chip only">Nt Restconf</span><span class="chip only">Nt Netconf</span><span class="chip only">Nt Yang</span><span class="chip only">Nt Device</span><span class="chip only">Nt Twin</span><span class="chip only">Nt Twin Network</span><span class="chip only">Nt Comms</span><span class="chip only">Nt Tsn</span><span class="chip only">Nt Material Symbols</span>
       <span class="chip only">Nt Location Widgets</span><span class="chip only">Nt Flags</span><span class="chip only">Nt Icons</span><span class="chip only">Nt Icon Packs</span><span class="chip only">Nt Brand Icons</span><span class="chip only">Nt Font Awesome</span>
     </div>
   </div>

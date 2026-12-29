@@ -54,8 +54,9 @@ are on `main` since 6.2.3.
 
 ### Not in this phase, and why
 
-- **NETCONF/RESTCONF transport.** Feature 7 produces and reads the instance data; sending it needs a NETCONF (SSH) or
-  RESTCONF (HTTPS) client and a chosen switch. Next once the Microchip part is chosen.
+- **NETCONF/RESTCONF transport.** Done since, outside this plan: Nt Restconf (`QRestconfClient`) and Nt Netconf
+  (`QNetconfClient`) send the instance data of feature 7. Both were tried against a virtual switch
+  (2026-12-29), not yet with a TSN schedule or a hardware switch.
 - **Jetson AGX Orin backend.** The `nvethernet` TSN ioctl is private and needs the board to verify; the schedule keeps
   running in software there, as documented.
 - **Layer-2 socket (`AF_PACKET`).** Useful for IEEE 1722; not needed by the current UDP streams.

@@ -34,7 +34,7 @@ if(WIN32)
         "$<INSTALL_INTERFACE:$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:$<INSTALL_PREFIX>/${NT_INSTALL_CMAKEDIR}/windows/nt.rc>>")
 endif()
 
-set(NT_MODULES Core Network Gpio SerialPort Sql DBus Bluetooth HttpServer WebSockets NetworkAuth WebChannel WebChannelQuick Coap Gui Widgets VirtualKeyboard Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml Quick FM FMQml Gamepad Gltf Quick3D Barcode Flags Icons Positioning PositioningQuick Location LocationWidgets LocationQuick TextToSpeech Sensors SensorsQuick Protobuf ProtobufWellKnownTypes Grpc RemoteObjects SerialBus Mqtt Cast ZeroConf Installer Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets MultimediaQuick Concurrent TaskTree Xml StateMachine Scxml UiTools Designer InstallerGui Test QuickTest QuickWidgets LabsPlatform WaylandCompositor QuickUltralite)
+set(NT_MODULES Core Network Gpio SerialPort Sql DBus Bluetooth HttpServer WebSockets NetworkAuth WebChannel WebChannelQuick Coap Yang Netconf Restconf Gui Widgets VirtualKeyboard Svg SvgWidgets Pdf PdfWidgets PrintSupport Charts OpenGL OpenGLWidgets Qml Quick FM FMQml Gamepad Gltf Quick3D Barcode Flags Icons Positioning PositioningQuick Location LocationWidgets LocationQuick TextToSpeech Sensors SensorsQuick Protobuf ProtobufWellKnownTypes Grpc RemoteObjects SerialBus Mqtt Cast ZeroConf Installer Device Twin Comms TwinNetwork Tsn Multimedia MultimediaWidgets MultimediaQuick Concurrent TaskTree Xml StateMachine Scxml UiTools Designer InstallerGui Test QuickTest QuickWidgets LabsPlatform WaylandCompositor QuickUltralite)
 set(NT_INSTALL_MODULES)
 foreach(module IN LISTS NT_MODULES)
     # A cross build for Android leaves out some modules (see doc/android.h), and macOS keeps the modules that are not

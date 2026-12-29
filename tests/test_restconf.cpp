@@ -133,6 +133,7 @@ void testErrorsAndLinks() {
     CHECK(errors.value(1).tag() == QLatin1String("operation-failed") && errors.value(1).message().isEmpty());
     CHECK(QtRestconfPrivate::parseErrors(R"({"errors": {"error": {"error-tag": "in-use"}}})").size() == 1);
     CHECK(QtRestconfPrivate::parseErrors("<errors/>").isEmpty());
+    CHECK(QtRestconfPrivate::parseErrors("<errors><error><error-tag>in-use</error-tag></error><error><err").size() == 1);
 
     using QtRestconfPrivate::restconfLink;
     CHECK(restconfLink("<XRD xmlns='http://docs.oasis-open.org/ns/xri/xrd-1.0'><Link rel='lrdd' href='/x'/>"
@@ -178,6 +179,15 @@ void testRequestValues() {
     CHECK(client.userName() == QLatin1String("user"));
     client.setRootPath(QStringLiteral("/"));
     CHECK(client.rootPath().isEmpty());
+    // The same server keeps the credentials, another forgets them and the root path.
+    client.setServerUrl(QUrl(QStringLiteral("https://switch.example:8443")));
+    CHECK(client.userName() == QLatin1String("user") && client.rootPath().isEmpty());
+    client.setServerUrl(QUrl(QStringLiteral("https://other.example:8443")));
+    CHECK(client.userName().isEmpty() && client.rootPath() == QLatin1String("/restconf"));
+    QRestconfClient later;
+    later.setCredentials(QStringLiteral("admin"), QStringLiteral("secret"));
+    later.setServerUrl(QUrl(QStringLiteral("https://switch.example")));
+    CHECK(later.userName() == QLatin1String("admin"));
     CHECK(QRestconfClient().rootPath() == QLatin1String("/restconf"));
 }
 

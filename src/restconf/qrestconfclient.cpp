@@ -191,11 +191,17 @@ QRestconfClient::~QRestconfClient() = default;
 
 /*!
     Sets the server to the scheme, host and port of \a url. A path in \a url becomes the rootPath(), and a user name
-    and password the credentials.
+    and password the credentials. When the scheme, host or port changes, the credentials and the rootPath() of the
+    server before, if there was one, are forgotten, so that they are not sent to the new one.
 
     \sa serverUrl(), setRootPath(), setCredentials()
 */
 void QRestconfClient::setServerUrl(const QUrl &url) {
+    if (!m_serverUrl.isEmpty() && (url.scheme() != m_serverUrl.scheme() || url.host() != m_serverUrl.host() || url.port() != m_serverUrl.port())) {
+        m_user.clear();
+        m_password.clear();
+        m_rootPath = QStringLiteral("/restconf");
+    }
     m_serverUrl = QUrl();
     m_serverUrl.setScheme(url.scheme());
     m_serverUrl.setHost(url.host());
@@ -332,7 +338,9 @@ void QRestconfClient::setCredentials(const QString &userName, const QString &pas
 QRestconfReply *QRestconfClient::discover() {
     QUrl url = m_serverUrl;
     url.setPath(QStringLiteral("/.well-known/host-meta"));
-    QNetworkReply *network = m_manager->get(networkRequest(url, "application/xrd+xml"));
+    QNetworkRequest request = networkRequest(url, "application/xrd+xml");
+    request.setTransferTimeout(m_transferTimeout);
+    QNetworkReply *network = m_manager->get(request);
     auto *reply = new QRestconfReply(network, this);
     connect(network, &QNetworkReply::finished, reply, [this, reply] {
         reply->readResponse(QRestconfReply::Raw);

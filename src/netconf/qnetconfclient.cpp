@@ -26,6 +26,19 @@ constexpr qsizetype MaximumDiagnostics = 4096;
 
 QByteArray escaped(const QString &text) { return text.toHtmlEscaped().toUtf8(); }
 
+// A prefix of a namespace, the NCName of XML (ASCII only), so that it cannot add attributes to an element.
+bool isPrefix(const QString &text) {
+    if (text.isEmpty())
+        return false;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const char16_t c = text.at(i).unicode();
+        const bool letter = (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || c == u'_';
+        if (!letter && (i == 0 || !((c >= u'0' && c <= u'9') || c == u'-' || c == u'.')))
+            return false;
+    }
+    return true;
+}
+
 QByteArray element(const char *name, const QByteArray &content) {
     return content.isEmpty() ? '<' + QByteArray(name) + "/>"
                              : '<' + QByteArray(name) + '>' + content + "</" + name + '>';
@@ -123,7 +136,8 @@ QByteArray QNetconfFilter::toXml() const {
         return m_subtree.isEmpty() ? QByteArray() : "<filter type=\"subtree\">" + m_subtree + "</filter>";
     QByteArray result = "<filter type=\"xpath\"";
     for (auto it = m_namespaces.constBegin(); it != m_namespaces.constEnd(); ++it)
-        result += " xmlns:" + it.key().toUtf8() + "=\"" + escaped(it.value()) + '"';
+        if (isPrefix(it.key()))
+            result += " xmlns:" + it.key().toUtf8() + "=\"" + escaped(it.value()) + '"';
     return result + " select=\"" + escaped(m_xpath) + "\"/>";
 }
 
@@ -382,8 +396,8 @@ void QNetconfClient::connectToHost(const QString &host, quint16 port) {
     });
     connect(process, &QProcess::finished, this, [this, process] {
         m_diagnostics += process->readAllStandardError();
-        readMessages();
-        end(QtNetconf::Error::ConnectionError, connectionError());
+        if (readMessages())
+            end(QtNetconf::Error::ConnectionError, connectionError());
     });
     process->start(m_sshProgram, arguments);
 #endif
@@ -403,12 +417,12 @@ void QNetconfClient::connectToHostEncrypted(const QString &host, quint16 port) {
     attach(socket, true);
     connect(socket, &QSslSocket::encrypted, this, [this] { sendHello(); });
     connect(socket, &QAbstractSocket::errorOccurred, this, [this, socket] {
-        readMessages(); // what came before the end
-        end(QtNetconf::Error::ConnectionError, socket->errorString());
+        if (readMessages()) // what came before the end
+            end(QtNetconf::Error::ConnectionError, socket->errorString());
     });
     connect(socket, &QAbstractSocket::disconnected, this, [this] {
-        readMessages();
-        end(QtNetconf::Error::ConnectionError, connectionError());
+        if (readMessages())
+            end(QtNetconf::Error::ConnectionError, connectionError());
     });
     socket->connectToHostEncrypted(host, port);
 }
@@ -425,14 +439,16 @@ void QNetconfClient::connectToDevice(QIODevice *device) {
         return;
     attach(device, false);
     const auto ended = [this] {
-        readMessages();
-        end(QtNetconf::Error::ConnectionError, connectionError());
+        if (readMessages())
+            end(QtNetconf::Error::ConnectionError, connectionError());
     };
     connect(device, &QIODevice::readChannelFinished, this, ended);
     connect(device, &QIODevice::aboutToClose, this, ended);
     connect(device, &QObject::destroyed, this, ended);
+    const QPointer<QNetconfClient> guard(this);
     sendHello();
-    QTimer::singleShot(0, this, [this] { readMessages(); }); // what has arrived before
+    if (guard) // a slot of messageSent() may have deleted the client
+        QTimer::singleShot(0, this, [this] { readMessages(); }); // what has arrived before
 }
 
 QString QNetconfClient::connectionError() const {
@@ -447,8 +463,10 @@ void QNetconfClient::sendHello() {
 }
 
 void QNetconfClient::send(const QByteArray &message) {
-    if (m_device)
-        m_device->write(frame(message, m_reader->isChunked()));
+    if (!m_device)
+        return;
+    m_device->write(frame(message, m_reader->isChunked()));
+    messageSent(message);
 }
 
 /*!
@@ -464,8 +482,11 @@ void QNetconfClient::close() {
         abort();
         return;
     }
-    QNetconfReply *reply = rpc("<close-session/>");
-    m_state = QtNetconf::State::Closing;
+    m_state = QtNetconf::State::Closing; // before sending, so that a slot of messageSent() sees it
+    const QPointer<QNetconfClient> guard(this);
+    QNetconfReply *reply = request("<close-session/>", {}, true);
+    if (!guard)
+        return;
     connect(reply, &QNetconfReply::finished, this, [this, reply] {
         reply->deleteLater();
         end(QtNetconf::Error::NoError, QString());
@@ -527,20 +548,24 @@ void QNetconfClient::end(QtNetconf::Error error, const QString &text) {
         disconnected();
 }
 
-void QNetconfClient::readMessages() {
+bool QNetconfClient::readMessages() {
     if (!m_device)
-        return;
+        return true;
     const QPointer<QNetconfClient> guard(this);
     const QPointer<QIODevice> device = m_device;
     m_reader->append(device->readAll());
     QByteArray message;
     while (m_reader->next(&message)) {
+        messageReceived(message);
+        if (!guard || !m_device || m_device != device)
+            return !guard.isNull(); // a slot ended the session
         handle(Message::parse(message));
         if (!guard || !m_device || m_device != device)
-            return; // a slot ended the session
+            return !guard.isNull(); // a slot ended the session
     }
     if (!m_reader->error().isEmpty())
         end(QtNetconf::Error::ProtocolError, m_reader->error());
+    return !guard.isNull();
 }
 
 void QNetconfClient::handle(const Message &message) {
@@ -649,15 +674,22 @@ bool QNetconfClient::hasCapability(const QString &capability) const {
 
     If there is no session or \a operation is not well formed, the reply fails with QtNetconf::Error::RequestError.
 */
-QNetconfReply *QNetconfClient::rpc(const QByteArray &operation) {
+QNetconfReply *QNetconfClient::rpc(const QByteArray &operation) { return request(operation, {}, false); }
+
+// Sends operation, into which the caller's XML fragment has been put. The fragment must be well-formed on its own, so
+// that it cannot end the elements around it and add operations of its own.
+QNetconfReply *QNetconfClient::request(const QByteArray &operation, const QByteArray &fragment, bool closing) {
     auto *reply = new QNetconfReply(this);
     reply->m_id = QString::number(m_nextId++);
     const QByteArray message = "<rpc xmlns=\"" + QByteArray(BaseNamespace.latin1()) + "\" message-id=\"" +
                                reply->m_id.toLatin1() + "\">" + operation + "</rpc>";
     QString problem;
-    if (m_state != QtNetconf::State::Connected)
+    const QByteArray wrapped = "<x xmlns=\"" + QByteArray(BaseNamespace.latin1()) + "\">" + fragment + "</x>";
+    if (m_state != (closing ? QtNetconf::State::Closing : QtNetconf::State::Connected))
         problem = QStringLiteral("There is no session");
-    else if (problem = wellFormedError(message); !problem.isEmpty())
+    else if (problem = fragment.isEmpty() ? QString() : wellFormedError(wrapped),
+             problem = problem.isEmpty() ? wellFormedError(message) : problem;
+             !problem.isEmpty())
         problem = QStringLiteral("The request is not well-formed XML: %1").arg(problem);
     else if (!m_reader->isChunked() && message.contains("]]>]]>"))
         problem = QStringLiteral("NETCONF 1.0 cannot carry the characters ]]>]]>");
@@ -686,7 +718,9 @@ QNetconfReply *QNetconfClient::rpc(const QByteArray &operation) {
 
     \sa getConfig()
 */
-QNetconfReply *QNetconfClient::get(const QNetconfFilter &filter) { return rpc(element("get", filter.toXml())); }
+QNetconfReply *QNetconfClient::get(const QNetconfFilter &filter) {
+    return request(element("get", filter.toXml()), filter.toXml(), false);
+}
 
 /*!
     Reads the configuration \a source, limited to \a filter.
@@ -694,7 +728,7 @@ QNetconfReply *QNetconfClient::get(const QNetconfFilter &filter) { return rpc(el
     \sa get(), editConfig()
 */
 QNetconfReply *QNetconfClient::getConfig(QtNetconf::Datastore source, const QNetconfFilter &filter) {
-    return rpc(element("get-config", datastore("source", source) + filter.toXml()));
+    return request(element("get-config", datastore("source", source) + filter.toXml()), filter.toXml(), false);
 }
 
 /*!
@@ -714,7 +748,7 @@ QNetconfReply *QNetconfClient::editConfig(QtNetconf::Datastore target, const QBy
     if (option != QtNetconf::ErrorOption::StopOnError)
         content += element("error-option", option == QtNetconf::ErrorOption::ContinueOnError ? "continue-on-error"
                                                                                              : "rollback-on-error");
-    return rpc(element("edit-config", content + element("config", config)));
+    return request(element("edit-config", content + element("config", config)), config, false);
 }
 
 /*!
@@ -822,9 +856,10 @@ QNetconfReply *QNetconfClient::getSchema(const QString &module, const QString &r
 */
 QNetconfReply *QNetconfClient::subscribe(const QString &stream, const QNetconfFilter &filter,
                                          const QDateTime &startTime, const QDateTime &stopTime) {
-    return rpc("<create-subscription xmlns=\"urn:ietf:params:xml:ns:netconf:notification:1.0\">" +
-               optional("stream", stream) + filter.toXml() + dateTime("startTime", startTime) +
-               dateTime("stopTime", stopTime) + "</create-subscription>");
+    return request("<create-subscription xmlns=\"urn:ietf:params:xml:ns:netconf:notification:1.0\">" +
+                       optional("stream", stream) + filter.toXml() + dateTime("startTime", startTime) +
+                       dateTime("stopTime", stopTime) + "</create-subscription>",
+                   filter.toXml(), false);
 }
 
 #include "moc_qnetconfclient.cpp" // NOLINT(bugprone-suspicious-include): generated by ntmoc

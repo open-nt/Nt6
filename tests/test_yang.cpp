@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 namespace {
 
@@ -464,14 +465,67 @@ module form {
     CHECK(yang.node(QStringLiteral("form:top/port")) != port && !yang.leafrefTarget(reference).isValid());
 }
 
+// Every published module of third_party/yang loads and resolves, on its own and with all the others. The modules are
+// split into parts, to run at the same time; the first part also loads all of them together.
+void testPublishedModules(int part, int parts) {
+    const QString root = QStringLiteral(NT_YANG_MODULES_DIR);
+    QStringList folders;
+    QStringList names;
+    for (const char *publisher : {"ietf", "iana", "ieee"}) {
+        const QString folder = root + QLatin1Char('/') + QLatin1String(publisher);
+        const QStringList files = QDir(folder).entryList({QStringLiteral("*.yang")}, QDir::Files);
+        CHECK(!files.isEmpty());
+        folders.append(folder);
+        for (const QString &file : files)
+            names.append(file.chopped(5).section(QLatin1Char('@'), 0, 0)); // name.yang or name@revision.yang
+    }
+    CHECK(names.size() > 300);
+
+    QYangContext all;
+    for (const QString &folder : std::as_const(folders))
+        all.addSearchPath(folder);
+    const auto load = [](QYangContext &yang, const QString &name) {
+        if (yang.loadModule(name) && yang.resolve() && yang.missingModules().isEmpty())
+            return;
+        std::fprintf(stderr, "%s: %s (missing: %s)\n", qPrintable(name), qPrintable(yang.errorString()),
+                     qPrintable(yang.missingModules().join(QLatin1Char(' '))));
+        ++failures;
+    };
+    for (qsizetype i = part; i < names.size(); i += parts) {
+        QYangContext yang;
+        for (const QString &folder : std::as_const(folders))
+            yang.addSearchPath(folder);
+        load(yang, names.at(i));
+    }
+    if (part != 0)
+        return;
+    for (const QString &name : std::as_const(names))
+        CHECK(all.loadModule(name));
+    CHECK(all.resolve() && all.missingModules().isEmpty());
+    // A module of the IEEE augments one of the IETF.
+    CHECK(all.contains(QStringLiteral("ietf-interfaces:interfaces/interface/ieee802-dot1q-bridge:bridge-port")));
+}
+
 } // namespace
 
-int main() {
-    testModules();
-    testSearchPath();
-    testValidate();
-    testXml();
-    testNodes();
+// Without arguments, everything. CTest runs the parts next to each other: "basic", and "modules <part> <parts>".
+int main(int argc, char *argv[]) {
+    const QByteArray what = argc > 1 ? QByteArray(argv[1]) : QByteArray();
+    const int part = argc > 3 ? std::atoi(argv[2]) : 0;
+    const int parts = argc > 3 ? std::atoi(argv[3]) : 1;
+    if ((!what.isEmpty() && what != "basic" && what != "modules") || part < 0 || part >= parts) {
+        std::fprintf(stderr, "usage: %s [basic | modules <part> <parts>]\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+    if (what != "modules") {
+        testModules();
+        testSearchPath();
+        testValidate();
+        testXml();
+        testNodes();
+    }
+    if (what != "basic")
+        testPublishedModules(part, parts);
     if (failures > 0) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return EXIT_FAILURE;

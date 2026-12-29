@@ -116,13 +116,29 @@ Q_SIGNALS:
     void notificationReceived(const QByteArray &event, const QDateTime &eventTime) {
         emitSignal(&QNetconfClient::notificationReceived, event, eventTime);
     }
+    /*!
+        This signal is emitted when \a message is sent: the whole XML document of a greeting or a request, without the
+        marks that separate messages, for example for a log. Configuration in it can hold secrets of the device; the
+        password for SSH is never in it. Do not end the session or delete the client in a slot.
+
+        \sa messageReceived()
+    */
+    void messageSent(const QByteArray &message) { emitSignal(&QNetconfClient::messageSent, message); }
+    /*!
+        This signal is emitted when \a message has arrived, before the client acts on it: the whole XML document of a
+        greeting, an answer or a notification, as the server sent it. It need not be valid.
+
+        \sa messageSent()
+    */
+    void messageReceived(const QByteArray &message) { emitSignal(&QNetconfClient::messageReceived, message); }
 
 private:
     friend class QNetconfReply;
     bool begin();
     void attach(QIODevice *device, bool owned);
     void sendHello();
-    void readMessages();
+    bool readMessages();
+    QNetconfReply *request(const QByteArray &operation, const QByteArray &fragment, bool closing);
     void handle(const QtNetconfPrivate::Message &message);
     void send(const QByteArray &message);
     void end(QtNetconf::Error error, const QString &text);

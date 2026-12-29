@@ -109,11 +109,12 @@ bool MessageReader::nextChunked(QByteArray *message) {
             return true;
         }
         bool ok = !size.isEmpty() && size.at(0) >= '1' && size.at(0) <= '9';
-        m_chunkLeft = ok ? qsizetype(size.toUInt(&ok)) : 0;
+        const quint64 chunk = ok ? size.toULongLong(&ok) : 0; // 64 bits, so that no size wraps where qsizetype has 32
         if (!ok)
             return fail("The size of a chunk is malformed");
-        if (m_message.size() + m_chunkLeft > MaximumMessageSize)
+        if (chunk > quint64(MaximumMessageSize - m_message.size()))
             return fail("A message is too large");
+        m_chunkLeft = qsizetype(chunk);
     }
 }
 

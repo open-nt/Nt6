@@ -251,6 +251,83 @@ void testMessages() {
     }
 }
 
+void testMessageSignals() {
+    for (const bool chunked : {false, true}) {
+        Session s;
+        s.server.peer.greeting = hello(true, chunked);
+        QList<QByteArray> sent, received;
+        State then = State::Unconnected;
+        QObject::connect(&s.client, &QNetconfClient::messageSent, &s.client,
+                         [&](const QByteArray &m) { sent.append(m); });
+        QObject::connect(&s.client, &QNetconfClient::messageReceived, &s.client, [&](const QByteArray &m) {
+            received.append(m);
+            then = s.client.state();
+        });
+        CHECK(s.open());
+        CHECK(sent.size() == 1 && sent.value(0).contains("<hello") && sent.value(0).endsWith("</hello>"));
+        CHECK(received == QList<QByteArray>({s.server.peer.greeting}) && then == State::Connecting);
+
+        s.server.peer.handler = [](const QByteArray &) { return QByteArray("<data><a xmlns=\"urn:a\"/></data>"); };
+        QNetconfReply *reply = s.client.get();
+        CHECK(sent.size() == 2 && sent.last().startsWith("<rpc ") && sent.last().endsWith("<get/></rpc>"));
+        CHECK(finish(reply) && received.size() == 2 && received.last().startsWith("<rpc-reply "));
+        CHECK(received.last().endsWith("<data><a xmlns=\"urn:a\"/></data></rpc-reply>"));
+
+        // What is not sent is not reported, and what cannot be understood is.
+        CHECK(finish(s.client.rpc("<a>")) && sent.size() == 2);
+        s.server.socket->write(QtNetconfPrivate::frame("<nonsense/>", chunked));
+        CHECK(waitFor([&s] { return s.disconnected == 1; }) && received.last() == "<nonsense/>");
+    }
+    // A slot may end the session, or the client with it, before the message is handled.
+    Session s;
+    QObject::connect(&s.client, &QNetconfClient::messageReceived, &s.client,
+                     [&s](const QByteArray &) { s.client.abort(); });
+    CHECK(!s.open() && s.connected == 0 && s.errors.isEmpty());
+
+    Server server;
+    QTcpSocket socket;
+    socket.connectToHost(QHostAddress(QHostAddress::LocalHost), server.tcp->serverPort());
+    CHECK(socket.waitForConnected(5000));
+    QPointer<QNetconfClient> client = new QNetconfClient;
+    QObject::connect(client.data(), &QNetconfClient::messageReceived, &socket, [&client] { delete client.data(); });
+    client->connectToDevice(&socket);
+    CHECK(waitFor([&client] { return client.isNull(); }));
+
+    // A slot of messageSent() may delete the client as the session begins, or end the session as it closes.
+    {
+        QTcpSocket socket2;
+        socket2.connectToHost(QHostAddress(QHostAddress::LocalHost), server.tcp->serverPort());
+        CHECK(socket2.waitForConnected(5000));
+        QPointer<QNetconfClient> doomed = new QNetconfClient;
+        QObject::connect(doomed.data(), &QNetconfClient::messageSent, &socket2, [&doomed] { delete doomed.data(); });
+        doomed->connectToDevice(&socket2);
+        CHECK(doomed.isNull());
+    }
+    {
+        Session c;
+        CHECK(c.open());
+        QObject::connect(&c.client, &QNetconfClient::messageSent, &c.client, [&c] { c.client.abort(); });
+        c.client.close();
+        CHECK(c.client.state() == State::Unconnected && c.disconnected == 1);
+    }
+    // The server answers and goes away at once, and a slot of the answer deletes the client.
+    {
+        Server last;
+        last.peer.handler = [](const QByteArray &) { return QByteArray("<ok/>"); };
+        QTcpSocket socket3;
+        socket3.connectToHost(QHostAddress(QHostAddress::LocalHost), last.tcp->serverPort());
+        CHECK(socket3.waitForConnected(5000));
+        QPointer<QNetconfClient> gone = new QNetconfClient;
+        gone->connectToDevice(&socket3);
+        CHECK(waitFor([&gone] { return gone->state() == State::Connected; }));
+        QObject::connect(last.socket.data(), &QTcpSocket::readyRead, last.socket.data(),
+                         [&last] { last.socket->disconnectFromHost(); }); // after the answer is written
+        QNetconfReply *reply = gone->rpc("<a/>");
+        QObject::connect(reply, &QNetconfReply::finished, &socket3, [&gone] { delete gone.data(); });
+        CHECK(waitFor([&gone] { return gone.isNull(); }));
+    }
+}
+
 void testOperations(bool version10, bool version11) {
     Session s;
     s.server.peer.greeting = hello(version10, version11);
@@ -315,6 +392,20 @@ void testOperations(bool version10, bool version11) {
         CHECK(!reply->isFinished());
         CHECK(finish(reply) && reply->error() == Error::RequestError && !reply->errorString().isEmpty());
     }
+    // A filter or a configuration cannot end the elements around it, nor a prefix add attributes.
+    const QByteArray escape = "</filter></get><delete-config><target><startup/></target></delete-config><get><filter>";
+    for (QNetconfReply *wrong :
+         {c.get(escape), c.getConfig(Datastore::Running, escape),
+          c.editConfig(Datastore::Running, "</config></edit-config><delete-config><target><startup/></target>"
+                                           "</delete-config><edit-config><config>"),
+          c.subscribe(QString(), QNetconfFilter(escape))}) {
+        CHECK(finish(wrong) && wrong->error() == Error::RequestError);
+        delete wrong;
+    }
+    CHECK(s.server.peer.requests.isEmpty());
+    CHECK(QNetconfFilter::xpath(QStringLiteral("/p:a"), {{QStringLiteral("p=\"urn:p\" q"), QStringLiteral("urn:q")},
+                                                         {QStringLiteral("q.1"), QStringLiteral("urn:q")}})
+              .toXml() == "<filter type=\"xpath\" xmlns:q.1=\"urn:q\" select=\"/p:a\"/>");
     reply = c.rpc("<a><![CDATA[]]]]><![CDATA[>]]]]><![CDATA[>]]></a>");
     CHECK(finish(reply) && reply->isSuccessful());
     reply = c.rpc("<a b=']]>]]>'/>"); // the mark of NETCONF 1.0 in the data
@@ -713,6 +804,7 @@ int main(int argc, char **argv) {
 #endif
     testFraming();
     testMessages();
+    testMessageSignals();
     testOperations(true, true);
     testOperations(true, false);
     testOperations(false, true);

@@ -287,6 +287,7 @@
 
     QNetconfClient::errorString() has the words of \c ssh or TLS, and QNetconfReply::errors() what the device said,
     with the path of the element that it did not like.
+    QNetconfClient::messageSent() and QNetconfClient::messageReceived() give every message for a log.
 
     \table
     \header \li What you see \li What to do

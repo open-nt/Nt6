@@ -33,9 +33,10 @@ QList<QRestconfError> parseXmlErrors(const QByteArray &body) {
             const QString name = xml.name().toString();
             error.insert(name, xml.readElementText(QXmlStreamReader::IncludeChildElements).trimmed());
         }
-        result.append(QRestconfError(error));
+        if (!xml.hasError()) // not one that is cut off
+            result.append(QRestconfError(error));
     }
-    return xml.hasError() ? QList<QRestconfError>() : result;
+    return result; // what could be read, also of a body that is cut off
 }
 
 } // namespace

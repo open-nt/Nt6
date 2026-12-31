@@ -1081,6 +1081,30 @@ target_link_libraries(NtRestconf PUBLIC NtNetwork NtYang)
 nt_set_compile_options(NtRestconf)
 endif() # NOT NT_ZEPHYR
 
+# Nt Feedback: the haptics of Qt Feedback (a Qt 5 module). Android drives the vibrator of the device through JNI; the
+# other platforms have no actuators yet.
+if(NOT NT_ZEPHYR AND NOT EMSCRIPTEN)
+add_library(NtFeedback
+    src/feedback/qfeedbackactuator.cpp
+    src/feedback/qfeedbackeffect.cpp)
+add_library(Nt::Feedback ALIAS NtFeedback)
+add_library(Qt6::Feedback ALIAS NtFeedback)
+target_include_directories(NtFeedback
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/QtFeedback>
+        $<INSTALL_INTERFACE:include/nt6/QtFeedback>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/feedback
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(NtFeedback PUBLIC NtCore)
+if(NT_ANDROID)
+    target_sources(NtFeedback PRIVATE src/feedback/qfeedbackbackend_android.cpp)
+else()
+    target_sources(NtFeedback PRIVATE src/feedback/qfeedbackbackend_null.cpp)
+endif()
+nt_set_compile_options(NtFeedback)
+endif()
+
 # Nt Device (Nt only): QWatchdog and QFirmwareUpdate. Linux and Android use /dev/watchdog and a file or partition;
 # Zephyr (CONFIG_NT_DEVICE) its watchdog drivers and MCUboot.
 if((NT_ZEPHYR AND CONFIG_NT_DEVICE) OR (NOT NT_ZEPHYR AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NT_ANDROID)))
@@ -3448,6 +3472,9 @@ endif()
 if(TARGET NtDevice)
 nt_moc_library(NtDevice include/QtDevice)
 endif()
+if(TARGET NtFeedback)
+nt_moc_library(NtFeedback include/QtFeedback)
+endif()
 if(TARGET NtTsn)
 nt_moc_library(NtTsn include/QtTsn)
 endif()
@@ -5626,6 +5653,15 @@ nt_set_compile_options(nt_glassstyle_tests)
         target_link_libraries(nt_device_tests PRIVATE Nt::Device)
         add_test(NAME nt_device_tests COMMAND nt_device_tests)
         nt_set_compile_options(nt_device_tests)
+    endif()
+
+    # Nt Feedback: QFeedbackHapticsEffect, QFeedbackActuator and theme effects against a fake backend.
+    if(TARGET NtFeedback)
+        add_executable(nt_feedback_tests tests/test_feedback.cpp)
+        target_include_directories(nt_feedback_tests PRIVATE src/feedback)
+        target_link_libraries(nt_feedback_tests PRIVATE Nt::Feedback)
+        add_test(NAME nt_feedback_tests COMMAND nt_feedback_tests)
+        nt_set_compile_options(nt_feedback_tests)
     endif()
 
     # Nt Mqtt: topics, the bytes of the packets, a broker inside the test, and mosquitto when it is installed.

@@ -1,0 +1,3 @@
+#include <QtCore/QtCore>
+#include "qfeedbackactuator.h"
+#include "qfeedbackeffect.h"

@@ -838,6 +838,7 @@ Not yet: video playback and recording (no video codecs), compressed audio (MP3, 
 | Qt CoAP | Nt CoAP | ✔ (`QCoapClient` with GET, PUT, POST and DELETE, confirmable messages retransmitted with back-off, separate responses, Block1 and Block2 transfers (RFC 7959), observation with freshness checks (RFC 7641), discovery at a server or a multicast group (RFC 6690) and forward proxies; checked against aiocoap. No DTLS: `coaps` and the secure modes are refused. |
 | Qt Concurrent | Nt Concurrent | ✔ |
 | (none, [Nt Only](#nt-only)) | Nt FM | ✔ (see Status) |
+| Qt Feedback (Qt 5 only, [Nt Only](#nt-only)) | Nt Feedback | ✔ (haptics: `QFeedbackHapticsEffect`, `QFeedbackActuator` and the theme effects of `QFeedbackEffect`; the vibrator of an Android device, no actuators on the other platforms yet; no file effects, envelope or period) |
 | Qt Gamepad (Qt 5 only, [Nt Only](#nt-only)) | Nt Gamepad | ✔ (Linux) |
 | (none, [Nt Only](#nt-only)) | Nt GPIO | ✔ |
 | Qt Graphs | Nt Graphs | ✔ 2D (part of Nt Quick, also `Qt6::Graphs`: `GraphsView` with value, category and date axes, line, spline, scatter, area, bar and pie series, `GraphsTheme` and its themes, delegates, selection, dragging, pan and zoom, and the model mappers; colours and layout matched to what Qt Graphs draws; QML only, as the C++ class names are those of Nt Charts; no 3D) |

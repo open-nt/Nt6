@@ -14,6 +14,20 @@
 using namespace QtFeedbackPrivate;
 
 /*!
+    \module NtFeedback
+    \title Nt Feedback C++ Classes
+    \brief Classes for tactile feedback: the vibrator of a phone.
+    \cmaketarget Nt::Feedback
+
+    Nt Feedback has the haptics of Qt Feedback, a module of Qt 5. QFeedbackEffect plays the effects of the
+    system's theme, such as the tick of a press, QFeedbackHapticsEffect vibrates for a time at an intensity, and
+    QFeedbackActuator describes what the device vibrates with. On Android that is the vibrator of the device; the
+    other platforms have no actuators yet.
+
+    See \l{Using Nt Feedback} for a walk through.
+*/
+
+/*!
     \class QFeedbackEffect
     \brief The QFeedbackEffect class is the base class of feedback effects, and plays the effects of the system's
     theme.

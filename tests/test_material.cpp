@@ -359,6 +359,19 @@ void testComboAndMenu() {
     QWidget *popup = window.childAt(below + QPoint(20, 60));
     CHECK(popup && popup->height() == 3 * 48 + 2);
     if (popup) {
+        // The pointer over the third row: the current value keeps its mark, and the row under the pointer has a
+        // state layer over the container, not the mark.
+        const QPointF over(20, 1 + 2 * 48 + 24);
+        QMouseEvent move(QEvent::MouseMove, over, popup->mapToGlobal(over.toPoint()), Qt::NoButton, Qt::NoButton,
+                         Qt::NoModifier);
+        QCoreApplication::sendEvent(popup, &move);
+        QCoreApplication::processEvents();
+        const QImage hovered = window.grab().toImage();
+        const QColor third = hovered.pixelColor(below.x() + 200, below.y() + 2 * 48 + 6);
+        CHECK(near(hovered.pixelColor(below.x() + 200, below.y() + 6), style->color(Role::SecondaryContainer), 3));
+        CHECK(!near(third, style->color(Role::SecondaryContainer), 3));
+        CHECK(!near(third, style->color(Role::SurfaceContainer), 3));
+        CHECK(near(hovered.pixelColor(below.x() + 200, below.y() + 48 + 6), style->color(Role::SurfaceContainer), 3));
         const QPointF at(20, 1 + 48 + 24);
         QMouseEvent press(QEvent::MouseButtonPress, at, popup->mapToGlobal(at.toPoint()), Qt::LeftButton,
                           Qt::LeftButton, Qt::NoModifier);

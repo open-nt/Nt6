@@ -107,6 +107,16 @@ protected:
             }
             const bool enabled = m_combo->isItemEnabled(index);
             const bool hot = index == m_hover && enabled;
+            // Material keeps the current value marked while the list is open and shows the row under the pointer,
+            // the finger or the keys as a state layer over it, so the mark does not follow the pointer away from
+            // the value. The other styles have one highlight, which follows the pointer.
+            const bool marked = material() ? index == m_combo->currentIndex() && enabled : hot;
+            const bool layered = material() && hot && !marked;
+            if (layered) {
+                QColor layer = palette().color(group, QPalette::Text);
+                layer.setAlphaF(0.08); // Material's hover state layer
+                painter.fillRect(item, layer);
+            }
             if (QAbstractItemDelegate *delegate = m_combo->itemDelegate()) {
                 QStyleOptionViewItem option;
                 option.initFrom(this);
@@ -114,17 +124,19 @@ protected:
                 option.state &= ~QStyle::State_Enabled;
                 if (enabled)
                     option.state |= QStyle::State_Enabled;
+                if (marked)
+                    option.state |= QStyle::State_Selected;
                 if (hot)
-                    option.state |= QStyle::State_Selected | QStyle::State_MouseOver;
+                    option.state |= QStyle::State_MouseOver;
                 option.decorationSize = m_combo->iconSize();
                 painter.save();
                 delegate->paint(&painter, option, m_combo->itemIndex(index));
                 painter.restore();
                 continue;
             }
-            if (hot)
+            if (marked)
                 painter.fillRect(item, palette().color(group, QPalette::Highlight));
-            painter.setPen(enabled ? palette().color(group, hot ? QPalette::HighlightedText : QPalette::Text)
+            painter.setPen(enabled ? palette().color(group, marked ? QPalette::HighlightedText : QPalette::Text)
                                    : palette().color(QPalette::Disabled, QPalette::Text));
             int left = material() ? 16 : 7;
             const QIcon icon = m_combo->itemIcon(index);
@@ -133,7 +145,7 @@ protected:
                 icon.paint(&painter, QRect(item.left() + left, item.top(), size.width(), item.height()),
                            Qt::AlignCenter,
                            !enabled ? QIcon::Disabled
-                           : hot    ? QIcon::Selected
+                           : marked ? QIcon::Selected
                                     : QIcon::Normal);
                 left += size.width() + 4;
             }

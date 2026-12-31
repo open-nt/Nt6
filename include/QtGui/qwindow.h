@@ -45,6 +45,8 @@ class QWindow : public QObject, public QSurface {
 public:
     enum AncestorMode { ExcludeTransients, IncludeTransients };
     Q_ENUM(AncestorMode)
+    enum Visibility { Hidden = 0, AutomaticVisibility, Windowed, Minimized, Maximized, FullScreen };
+    Q_ENUM(Visibility)
 
     explicit QWindow(QScreen *screen = nullptr);
     explicit QWindow(QWindow *parent);
@@ -93,6 +95,10 @@ public:
     void setY(int arg);
     void setWidth(int arg);
     void setHeight(int arg);
+    QSize minimumSize() const;
+    QSize maximumSize() const;
+    void setMinimumSize(const QSize &size);
+    void setMaximumSize(const QSize &size);
     QPoint mapToGlobal(const QPoint &pos) const;
     QPoint mapFromGlobal(const QPoint &pos) const;
 
@@ -111,6 +117,7 @@ public:
     void setCursor(const QCursor &cursor);
     void unsetCursor();
     bool isFullScreen() const;
+    Visibility visibility() const;
     Qt::WindowState windowState() const;
     Qt::WindowStates windowStates() const;
     void setWindowState(Qt::WindowState state);

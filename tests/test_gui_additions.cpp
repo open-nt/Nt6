@@ -67,6 +67,7 @@ class TestGuiAdditions : public QObject {
     Q_OBJECT
 private slots:
     void strokedRoundedRectStaysInsideItsBounds();
+    void windowSizeLimitsAndVisibility();
     void imageIsGrayscale();
     void fontInfoFixedPitchIsTheMatchedFace();
     void windowFlagsScreenStacking();
@@ -996,6 +997,30 @@ void TestGuiAdditions::strokedRoundedRectStaysInsideItsBounds() {
             }
         }
     }
+}
+
+void TestGuiAdditions::windowSizeLimitsAndVisibility() {
+    QWindow window;
+    QCOMPARE(window.minimumSize(), QSize(0, 0));
+    QCOMPARE(window.maximumSize(), QSize(16777215, 16777215));
+    window.setMinimumSize(QSize(800, 600));
+    window.setMaximumSize(QSize(1600, 1200));
+    QCOMPARE(window.minimumSize(), QSize(800, 600));
+    QCOMPARE(window.maximumSize(), QSize(1600, 1200));
+    window.setMinimumSize(QSize(-5, 10));
+    QCOMPARE(window.minimumSize(), QSize(0, 10));
+
+    QCOMPARE(window.visibility(), QWindow::Hidden);
+    window.show();
+    QCOMPARE(window.visibility(), QWindow::Windowed);
+    window.showMaximized();
+    QCOMPARE(window.visibility(), QWindow::Maximized);
+    window.showFullScreen();
+    QCOMPARE(window.visibility(), QWindow::FullScreen);
+    window.showMinimized();
+    QCOMPARE(window.visibility(), QWindow::Minimized);
+    window.hide();
+    QCOMPARE(window.visibility(), QWindow::Hidden);
 }
 
 QTEST_MAIN(TestGuiAdditions)

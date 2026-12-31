@@ -15,6 +15,7 @@
 
 namespace {
 constexpr int kDefaultSize = 160;
+constexpr int kNoMaximumSize = (1 << 24) - 1; // QWIDGETSIZE_MAX, which Nt Widgets defines
 }
 
 struct QWindow::Data {
@@ -587,6 +588,56 @@ void QWindow::setWidth(int arg) { resize(QSize(arg, height())); }
 void QWindow::setHeight(int arg) { resize(QSize(width(), arg)); }
 
 /*!
+    \since 6.6
+    Returns the least size that the user may give the window; (0, 0), the default, is no limit.
+
+    \sa setMinimumSize(), maximumSize()
+*/
+QSize QWindow::minimumSize() const {
+    const QVariant size = property("_nt_minimumSize");
+    return size.isValid() ? size.toSize() : QSize(0, 0);
+}
+
+/*!
+    \since 6.6
+    Returns the greatest size that the user may give the window; (16777215, 16777215), the default, is no limit.
+
+    \sa setMaximumSize(), minimumSize()
+*/
+QSize QWindow::maximumSize() const {
+    const QVariant size = property("_nt_maximumSize");
+    return size.isValid() ? size.toSize() : QSize(kNoMaximumSize, kNoMaximumSize);
+}
+
+/*!
+    \since 6.6
+    Sets the least size that the user may give the window to \a size. It is a hint to the windowing system, which
+    only some platforms follow (Windows does); resize() and setGeometry() are not limited by it.
+
+    \sa minimumSize(), setMaximumSize()
+*/
+void QWindow::setMinimumSize(const QSize &size) {
+    setProperty("_nt_minimumSize",
+                QSize(qBound(0, size.width(), kNoMaximumSize), qBound(0, size.height(), kNoMaximumSize)));
+    if (m_d->platform)
+        m_d->platform->setSizeLimits(minimumSize(), maximumSize());
+}
+
+/*!
+    \since 6.6
+    Sets the greatest size that the user may give the window to \a size. It is a hint to the windowing system, as
+    setMinimumSize() is.
+
+    \sa maximumSize(), setMinimumSize()
+*/
+void QWindow::setMaximumSize(const QSize &size) {
+    setProperty("_nt_maximumSize",
+                QSize(qBound(0, size.width(), kNoMaximumSize), qBound(0, size.height(), kNoMaximumSize)));
+    if (m_d->platform)
+        m_d->platform->setSizeLimits(minimumSize(), maximumSize());
+}
+
+/*!
     Returns the platform window, or \c nullptr if the window has not been
     created. The type is private to Nt.
 
@@ -734,6 +785,41 @@ void QWindow::showMaximized() {
 void QWindow::showMinimized() {
     setWindowStates(Qt::WindowMinimized);
     show();
+}
+
+/*!
+    \enum QWindow::Visibility
+    \since 6.6
+
+    How a window shows on the screen.
+
+    \value Hidden The window is not shown.
+    \value AutomaticVisibility The platform chooses how to show the window. visibility() never returns it.
+    \value Windowed The window takes part of the screen.
+    \value Minimized The window is an icon or an entry in the task bar.
+    \value Maximized The window takes the whole screen but for the task bar, and keeps its frame.
+    \value FullScreen The window takes the whole screen, without a frame.
+*/
+
+/*!
+    \since 6.6
+    Returns how the window shows: \c Hidden while it is not visible, otherwise what windowState() makes of it.
+
+    \sa isVisible(), windowState()
+*/
+QWindow::Visibility QWindow::visibility() const {
+    if (!m_d->visible)
+        return Hidden;
+    switch (windowState()) {
+    case Qt::WindowMinimized:
+        return Minimized;
+    case Qt::WindowMaximized:
+        return Maximized;
+    case Qt::WindowFullScreen:
+        return FullScreen;
+    default:
+        return Windowed;
+    }
 }
 
 /*!

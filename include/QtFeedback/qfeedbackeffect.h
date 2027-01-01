@@ -68,6 +68,7 @@ class QFeedbackHapticsEffect : public QFeedbackEffect {
     Q_OBJECT
     Q_PROPERTY(int duration READ duration WRITE setDuration)
     Q_PROPERTY(double intensity READ intensity WRITE setIntensity)
+    Q_PROPERTY(int period READ period WRITE setPeriod)
     Q_PROPERTY(QFeedbackActuator *actuator READ actuator WRITE setActuator)
 public:
     explicit QFeedbackHapticsEffect(QObject *parent = nullptr);
@@ -78,6 +79,9 @@ public:
 
     void setIntensity(double intensity);
     double intensity() const;
+
+    void setPeriod(int msecs);
+    int period() const;
 
     void setActuator(QFeedbackActuator *actuator);
     QFeedbackActuator *actuator() const;

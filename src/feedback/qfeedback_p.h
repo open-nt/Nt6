@@ -16,6 +16,7 @@ struct ActuatorInfo {
     int id = -1;
     QString name;
     bool amplitudeControl = false; // false: the actuator is on or off, the intensity is ignored
+    bool period = false;           // vibrate() can pulse with a period
 };
 
 class Backend {
@@ -27,7 +28,9 @@ public:
 
     virtual QList<ActuatorInfo> actuators() = 0;
     // Vibrates for msecs (-1: until cancel()) at an intensity of 0 to 1, replacing what the actuator was doing.
-    virtual bool vibrate(int actuator, int msecs, double intensity) = 0;
+    // With a period above 0 the actuator pulses instead: on for the first half of each period and off for the
+    // second, until cancel(), which the caller calls when msecs are over.
+    virtual bool vibrate(int actuator, int msecs, double intensity, int period) = 0;
     virtual void cancel(int actuator) = 0;
     // The values of QFeedbackEffect::Effect.
     virtual bool supportsThemeEffect(int effect) = 0;

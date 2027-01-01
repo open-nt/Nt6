@@ -8,7 +8,7 @@ namespace {
 class NullBackend final : public QtFeedbackPrivate::Backend {
 public:
     QList<QtFeedbackPrivate::ActuatorInfo> actuators() override { return {}; }
-    bool vibrate(int, int, double) override { return false; }
+    bool vibrate(int, int, double, int) override { return false; }
     void cancel(int) override {}
     bool supportsThemeEffect(int) override { return false; }
     bool playThemeEffect(int) override { return false; }

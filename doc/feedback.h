@@ -40,7 +40,8 @@
     \endcode
 
     A duration of QFeedbackEffect::Infinite vibrates until stop(). pause() stops the vibration and start() then
-    plays what was left.
+    plays what was left. With setPeriod() the device pulses instead of vibrating without a break, which is how an
+    alarm is told from a press: a period of 600 milliseconds is 300 on and 300 off.
 
     \section1 Actuators
 

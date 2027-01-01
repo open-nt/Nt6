@@ -123,6 +123,8 @@ public:
     explicit QFeedbackHapticsEffectPrivate(QFeedbackHapticsEffect *effect) : q(effect) {
         timer.setSingleShot(true);
         QObject::connect(&timer, &QTimer::timeout, q, [this] {
+            if (pulsing) // pulses go on until they are cancelled
+                backend()->cancel(actuatorId);
             release();
             q->setState(QFeedbackEffect::Stopped);
         });
@@ -149,7 +151,9 @@ public:
         const int id = target->id();
         if (QFeedbackHapticsEffect *other = playing().value(id))
             other->stop();
-        if (!backend()->vibrate(id, msecs, intensity)) {
+        const ActuatorInfo *info = actuatorInfo(id);
+        pulsing = period > 0 && info && info->period;
+        if (!backend()->vibrate(id, msecs, intensity, pulsing ? period : 0)) {
             q->error(QFeedbackEffect::UnknownError);
             return;
         }
@@ -197,6 +201,8 @@ public:
     QFeedbackHapticsEffect *q;
     int duration = 250;
     double intensity = 1.0;
+    int period = -1;
+    bool pulsing = false; // the running vibration has a period
     QPointer<QFeedbackActuator> actuator;
     QFeedbackActuator *defaultActuator = nullptr; // a child of q
     QFeedbackEffect::State state = QFeedbackEffect::Stopped;
@@ -306,12 +312,13 @@ void QFeedbackEffect::pause() {
     first. Use the effects of one actuator from one thread.
 
     On Android the effect is a one-shot vibration (\c android.os.VibrationEffect), which needs the permission
-    \c android.permission.VIBRATE. A vibrator without amplitude control ignores the intensity, except that an
+    \c android.permission.VIBRATE; with a period it is a waveform that repeats. A vibrator without amplitude control ignores the intensity, except that an
     intensity of 0 does not vibrate. The other platforms have no actuators yet: start() emits error().
 
     \differences
-    The envelope (attack and fade) and the period of Qt Feedback are not there. A duration or an intensity set
-    while the effect is running is used from the next start().
+    The envelope (attack and fade) of Qt Feedback is not there. A duration, an intensity or a period set while the
+    effect is running is used from the next start(). An effect with a period that is resumed after pause() starts
+    with a pulse.
     \enddifferences
 
     \sa QFeedbackActuator, QFeedbackEffect::playThemeEffect()
@@ -351,6 +358,25 @@ void QFeedbackHapticsEffect::setIntensity(double intensity) { d->intensity = std
     Returns the intensity of the effect. The default is 1.
 */
 double QFeedbackHapticsEffect::intensity() const { return d->intensity; }
+
+/*!
+    Sets the period of the effect to \a msecs milliseconds: the actuator then pulses, on for the first half of each
+    period and off for the second, for the duration of the effect. A value of 0 or less, which is the default,
+    vibrates without a break. An actuator without the capability QFeedbackActuator::Period ignores the period.
+
+    \code
+    QFeedbackHapticsEffect alarm;
+    alarm.setDuration(QFeedbackEffect::Infinite);
+    alarm.setPeriod(600);     // 300 ms on, 300 ms off, until stop()
+    alarm.start();
+    \endcode
+*/
+void QFeedbackHapticsEffect::setPeriod(int msecs) { d->period = msecs; }
+
+/*!
+    Returns the period of the effect in milliseconds, or -1 if it has none.
+*/
+int QFeedbackHapticsEffect::period() const { return d->period; }
 
 /*!
     Sets the actuator the effect plays on to \a actuator; null means the first actuator of the device. The effect

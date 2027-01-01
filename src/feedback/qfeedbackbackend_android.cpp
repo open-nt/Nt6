@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 
 namespace {
 
@@ -77,11 +78,11 @@ public:
     QList<ActuatorInfo> actuators() override {
         if (!m_vibrator.isValid())
             return {};
-        return {
-            ActuatorInfo{kVibrator, QCoreApplication::translate("QFeedbackActuator", "Vibrator"), m_amplitudeControl}};
+        return {ActuatorInfo{kVibrator, QCoreApplication::translate("QFeedbackActuator", "Vibrator"),
+                             m_amplitudeControl, true}};
     }
 
-    bool vibrate(int actuator, int msecs, double intensity) override {
+    bool vibrate(int actuator, int msecs, double intensity, int period) override {
         if (actuator != kVibrator || !m_vibrator.isValid())
             return false;
         if (intensity <= 0.0) {
@@ -92,23 +93,13 @@ public:
                                    ? static_cast<jint>(std::clamp(std::lround(intensity * 255.0), 1L, 255L))
                                    : kDefaultAmplitude;
         QJniObject effect;
-        if (msecs < 0) {
-            // Until cancel(): a waveform of one second that repeats from its start.
-            QJniEnvironment env;
-            const jlong timing = 1000;
-            jlongArray timings = env->NewLongArray(1);
-            jintArray amplitudes = env->NewIntArray(1);
-            if (timings && amplitudes) {
-                env->SetLongArrayRegion(timings, 0, 1, &timing);
-                env->SetIntArrayRegion(amplitudes, 0, 1, &amplitude);
-                effect = QJniObject::callStaticObjectMethod("android/os/VibrationEffect", "createWaveform",
-                                                            "([J[II)Landroid/os/VibrationEffect;", timings, amplitudes,
-                                                            jint(0));
-            }
-            if (timings)
-                env->DeleteLocalRef(timings);
-            if (amplitudes)
-                env->DeleteLocalRef(amplitudes);
+        if (period > 0) {
+            // Pulses until cancel(): on for the first half of the period, off for the second.
+            const jlong on = std::max(1, period / 2);
+            effect = waveform({on, std::max<jlong>(1, period - on)}, {amplitude, 0});
+        } else if (msecs < 0) {
+            // Until cancel(): one second that repeats.
+            effect = waveform({1000}, {amplitude});
         } else {
             effect = QJniObject::callStaticObjectMethod("android/os/VibrationEffect", "createOneShot",
                                                         "(JI)Landroid/os/VibrationEffect;", jlong(msecs), amplitude);
@@ -156,6 +147,26 @@ public:
     }
 
 private:
+    // A VibrationEffect of these segments (milliseconds and amplitudes) that repeats from its start.
+    static QJniObject waveform(std::initializer_list<jlong> timings, std::initializer_list<jint> amplitudes) {
+        QJniEnvironment env;
+        const auto count = static_cast<jsize>(timings.size());
+        jlongArray times = env->NewLongArray(count);
+        jintArray levels = env->NewIntArray(count);
+        QJniObject effect;
+        if (times && levels) {
+            env->SetLongArrayRegion(times, 0, count, timings.begin());
+            env->SetIntArrayRegion(levels, 0, count, amplitudes.begin());
+            effect = QJniObject::callStaticObjectMethod("android/os/VibrationEffect", "createWaveform",
+                                                        "([J[II)Landroid/os/VibrationEffect;", times, levels, jint(0));
+        }
+        if (times)
+            env->DeleteLocalRef(times);
+        if (levels)
+            env->DeleteLocalRef(levels);
+        return effect;
+    }
+
     // AudioAttributes that say "touch feedback": USAGE_ASSISTANCE_SONIFICATION, CONTENT_TYPE_SONIFICATION.
     const QJniObject &touchAttributes() {
         if (!m_touchAttributes.isValid()) {

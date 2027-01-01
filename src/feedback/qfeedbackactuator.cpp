@@ -153,11 +153,12 @@ QString QFeedbackActuator::name() const {
 QFeedbackActuator::State QFeedbackActuator::state() const { return isValid() ? Ready : Unknown; }
 
 /*!
-    Returns whether the actuator has \a capability. No actuator of Nt has one yet.
+    Returns whether the actuator has \a capability. The vibrator of an Android device has \c Period; no actuator of
+    Nt has \c Envelope yet.
 */
 bool QFeedbackActuator::isCapabilitySupported(Capability capability) const {
-    Q_UNUSED(capability);
-    return false;
+    const ActuatorInfo *info = actuatorInfo(m_id);
+    return info && capability == Period && info->period;
 }
 
 /*!

@@ -32,11 +32,13 @@ struct Call {
     int actuator;
     int msecs;
     double intensity;
+    int period;
 };
 
 struct Fake {
     int actuatorCount = 1;
     bool fail = false;
+    bool period = true;
     QList<Call> vibrations;
     QList<int> cancels;
     QList<int> themeEffects;
@@ -48,13 +50,13 @@ public:
     QList<ActuatorInfo> actuators() override {
         QList<ActuatorInfo> list;
         for (int i = 0; i < g_fake.actuatorCount; ++i)
-            list.append(ActuatorInfo{i + 7, QStringLiteral("Fake %1").arg(i), true});
+            list.append(ActuatorInfo{i + 7, QStringLiteral("Fake %1").arg(i), true, g_fake.period});
         return list;
     }
-    bool vibrate(int actuator, int msecs, double intensity) override {
+    bool vibrate(int actuator, int msecs, double intensity, int period) override {
         if (g_fake.fail)
             return false;
-        g_fake.vibrations.append(Call{actuator, msecs, intensity});
+        g_fake.vibrations.append(Call{actuator, msecs, intensity, period});
         return true;
     }
     void cancel(int actuator) override { g_fake.cancels.append(actuator); }
@@ -67,9 +69,10 @@ public:
     }
 };
 
-void install(int actuatorCount = 1) {
+void install(int actuatorCount = 1, bool period = true) {
     g_fake = Fake();
     g_fake.actuatorCount = actuatorCount;
+    g_fake.period = period;
     setBackend(std::make_unique<FakeBackend>());
 }
 
@@ -105,6 +108,7 @@ void testActuators() {
     CHECK(list.at(1)->name() == QStringLiteral("Fake 1"));
     CHECK(list.at(0)->isValid() && list.at(0)->state() == QFeedbackActuator::Ready);
     CHECK(!list.at(0)->isCapabilitySupported(QFeedbackActuator::Envelope));
+    CHECK(list.at(0)->isCapabilitySupported(QFeedbackActuator::Period));
 
     QFeedbackActuator first;
     CHECK(first == *list.at(0));
@@ -243,6 +247,37 @@ void testOneEffectPerActuator() {
     first.stop();
 }
 
+void testPeriod() {
+    install();
+    QFeedbackHapticsEffect effect;
+    CHECK(effect.period() == -1);
+    effect.setDuration(60);
+    effect.start();
+    CHECK(g_fake.vibrations.last().period == 0); // no period: one vibration
+    effect.stop();
+    g_fake.cancels.clear();
+
+    // Pulses go on until they are cancelled, so the end of the effect cancels them.
+    effect.setPeriod(20);
+    CHECK(effect.period() == 20);
+    effect.start();
+    CHECK(g_fake.vibrations.last().period == 20 && g_fake.vibrations.last().msecs == 60);
+    spinEvents(200);
+    CHECK(effect.state() == QFeedbackEffect::Stopped);
+    CHECK(g_fake.cancels.size() == 1);
+
+    // An actuator that cannot pulse vibrates without a break.
+    install(1, false);
+    CHECK(!QFeedbackActuator().isCapabilitySupported(QFeedbackActuator::Period));
+    QFeedbackHapticsEffect plain;
+    plain.setPeriod(20);
+    plain.setDuration(40);
+    plain.start();
+    CHECK(g_fake.vibrations.last().period == 0);
+    spinEvents(150);
+    CHECK(plain.state() == QFeedbackEffect::Stopped && g_fake.cancels.isEmpty());
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -253,6 +288,7 @@ int main(int argc, char **argv) {
     testEffectRunsToItsEnd();
     testPauseAndStop();
     testOneEffectPerActuator();
+    testPeriod();
     setBackend(nullptr);
     if (g_failures == 0)
         std::printf("All feedback tests passed\n");
